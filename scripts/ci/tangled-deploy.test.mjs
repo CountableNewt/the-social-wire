@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { assertCurrentBranch, command, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, waitForVerification } from './tangled-deploy.mjs';
+
+const sha = 'a'.repeat(40), repo = 'did:plc:repository';
+const environment = {
+  TANGLED_REF: 'refs/heads/dev', TANGLED_REF_NAME: 'dev', TANGLED_SHA: sha,
+  TANGLED_PIPELINE_KIND: 'push', TANGLED_PIPELINE_ID: '3mpipeline', TANGLED_REPO_REPO_DID: repo,
+  TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'split',
+  VERCEL_WEB_PROJECT_ID: 'prj_web', VERCEL_APPVIEW_PROJECT_ID: 'prj_appview', VERCEL_ORG_ID: 'team_owner',
+};
+const context = deploymentContext(environment);
+
+function pipeline(overrides = {}) {
+  return { id: context.pipeline, repo, commit: sha,
+    trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', newSha: sha },
+    workflows: requiredWorkflows.map(id => ({ id, status: 'success', definition: { id,
+      source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })), ...overrides };
+}
+
+test('deployment context rejects PR, fork, tag, missing branch and implicit topology', () => {
+  for (const override of [
+    { TANGLED_PIPELINE_KIND: 'pull_request' }, { TANGLED_PIPELINE_SOURCE: 'did:plc:fork' },
+    { TANGLED_REF: 'refs/tags/dev' }, { TANGLED_REF_NAME: 'feature/anything' },
+    { TANGLED_VERCEL_TOPOLOGY: undefined }, { TANGLED_SPINDLE_URL: 'http://spindle.example' },
+    { TANGLED_SPINDLE_URL: 'https://user:password@spindle.example' }, { TANGLED_SHA: 'HEAD' },
+  ]) assert.throws(() => deploymentContext({ ...environment, ...override }));
+  assert.equal(deploymentContext({ ...environment, TANGLED_REF: 'refs/heads/main', TANGLED_REF_NAME: 'main' }).target, 'production');
+  assert.equal(context.target, 'preview');
+});
+
+test('requires all exact same-pipeline file definitions and successful statuses', () => {
+  assert.equal(pipelineVerified(pipeline(), context), true);
+  for (const override of [{ id: 'other-pipeline' }, { repo: 'did:plc:other' }, { commit: 'b'.repeat(40) },
+    { sourceRepo: 'did:plc:fork' }, { trigger: { $type: 'org.tangled.event.pullRequest' } }, { workflows: [] }]) {
+    assert.throws(() => pipelineVerified(pipeline(override), context));
+  }
+  for (const modify of [
+    p => p.workflows.push(p.workflows[0]),
+    p => { p.workflows[0].definition.source.repo = 'did:plc:fork'; },
+    p => { p.workflows[0].definition.source.commit = 'b'.repeat(40); },
+    p => { p.workflows[0].definition.source.path = '.tangled/workflows/weaker.yml'; },
+    p => { p.workflows[0].definition.source.$type = 'org.tangled.ci.defs#externalSource'; },
+    p => { p.workflows[0].definition.id = 'different'; },
+  ]) {
+    const p = pipeline(); modify(p); assert.throws(() => pipelineVerified(p, context));
+  }
+  for (const status of ['failed', 'blocked', 'timeout', 'cancelled', 'unknown']) {
+    const p = pipeline(); p.workflows[0].status = status; assert.throws(() => pipelineVerified(p, context));
+  }
+  for (const status of ['pending', 'scheduled', 'running']) {
+    const p = pipeline(); p.workflows[0].status = status; assert.equal(pipelineVerified(p, context), false);
+  }
+});
+
+test('manual deployment requires same explicit protected branch and commit', () => {
+  const manual = { ...context, kind: 'manual' };
+  const p = pipeline({ trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: 'refs/heads/dev', commit: sha } });
+  assert.equal(pipelineVerified(p, manual), true);
+  delete p.trigger.ref;
+  assert.throws(() => pipelineVerified(p, manual));
+});
+
+test('verification polling is bounded, public and waits through pending checks', async () => {
+  let requests = 0, sleeps = 0;
+  const request = async (url, options) => {
+    assert.equal(url.origin, 'https://spindle.tangled.network');
+    assert.equal(url.searchParams.get('pipeline'), context.pipeline);
+    assert.equal(url.searchParams.get('repo'), repo);
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(options.headers, { Accept: 'application/json' });
+    const p = pipeline();
+    if (requests++ === 0) p.workflows[0].status = 'running';
+    return new Response(JSON.stringify(p));
+  };
+  await waitForVerification(context, { request, attempts: 2, intervalMS: 0, sleep: async () => { sleeps++; } });
+  assert.equal(requests, 2); assert.equal(sleeps, 1);
+  await assert.rejects(waitForVerification(context, { attempts: 181 }));
+  await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => new Response('denied', { status: 401 }) }));
+  await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => new Response('x'.repeat(1024 * 1024 + 1)) }));
+  const pending = pipeline(); pending.workflows[0].status = 'pending';
+  await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => new Response(JSON.stringify(pending)) }), /deadline/);
+});
+
+test('stale branch revision cannot deploy', () => {
+  assertCurrentBranch(context, () => `${sha}\trefs/heads/dev\n`);
+  for (const response of ['', `${'b'.repeat(40)}\trefs/heads/dev`, `${sha}\trefs/heads/main`, `${sha}\trefs/heads/dev\n${sha}\trefs/heads/main`]) {
+    assert.throws(() => assertCurrentBranch(context, () => response));
+  }
+});
+
+test('split deployment requires old split config and cannot activate root consolidation', () => {
+  const targets = deploymentTargets(context, environment, { exists: () => true });
+  assert.deepEqual(targets.map(t => t.project), ['prj_appview', 'prj_web']);
+  assert.throws(() => deploymentTargets(context, environment, { exists: () => false }), /do not activate consolidation implicitly/);
+  assert.throws(() => deploymentTargets(context, { ...environment, VERCEL_APPVIEW_PROJECT_ID: 'prj_web' }, { exists: () => true }));
+  assert.deepEqual(deploymentTargets({ ...context, topology: 'consolidated' }, environment, { exists: () => true }).map(t => t.project), ['prj_web']);
+});
+
+test('deployment arguments preserve target and metadata while disabling schema initialization', () => {
+  const args = deploymentArguments(context, { project: 'prj_web' });
+  assert.ok(args.includes('--skip-domain'));
+  assert.ok(args.includes('preview'));
+  assert.ok(args.includes(`tangledCommitSha=${sha}`));
+  assert.ok(args.includes('APP_ENV=dev'));
+  assert.ok(args.includes('VERCEL_GIT_COMMIT_REF=dev'));
+  assert.equal(args.filter(arg => arg === 'DEPLOY_SCHEMA_INITIALIZATION=false').length, 2);
+  assert.ok(!args.some(arg => /TOKEN|SECRET/.test(arg)));
+});
+
+test('command execution supports inherited output and fails without leaking child diagnostics', () => {
+  assert.equal(command(process.execPath, ['-e', 'process.exit(0)']), '');
+  assert.equal(command(process.execPath, ['-e', 'process.stdout.write("captured")'], { capture: true }), 'captured');
+  assert.throws(() => command(process.execPath, ['-e', 'process.stderr.write("private diagnostic");process.exit(1)'], { capture: true }), error => !error.message.includes('private diagnostic'));
+});
+
+test('private source clone preserves generic Git branch and exact source revision', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'tangled-deploy-git-'));
+  const source = join(directory, 'source'), archive = join(directory, 'archive');
+  const git = (args, cwd = directory) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const execute = (tool, args, options = {}) => command(tool, args, { ...options, capture: true });
+  try {
+    git(['init', '-q', source]);
+    git(['config', 'user.email', 'ci@example.invalid'], source);
+    git(['config', 'user.name', 'CI Fixture'], source);
+    git(['remote', 'add', 'origin', 'https://tangled.org/example.test/repo'], source);
+    writeFileSync(join(source, 'tracked.txt'), 'source\n');
+    git(['add', 'tracked.txt'], source); git(['commit', '-qm', 'fixture'], source);
+    const expected = git(['rev-parse', 'HEAD'], source);
+    prepareSourceArchive(source, archive, { sha: expected, branch: 'dev' }, process.env, execute);
+    assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD'], archive), 'dev');
+    assert.equal(git(['rev-parse', 'HEAD'], archive), expected);
+    assert.equal(git(['rev-parse', 'HEAD^{tree}'], archive), git(['rev-parse', 'HEAD^{tree}'], source));
+    assert.equal(git(['remote', 'get-url', 'origin'], archive), 'https://tangled.org/example.test/repo');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('candidate smoke requires provider readiness, exact generic Git metadata and same-origin OAuth', () => {
+  const candidate = { name: 'web', project: 'prj_web', url: 'https://candidate.vercel.app', archive: '/private/archive', environment: { VERCEL_TOKEN: 'scoped' } };
+  const details = { projectId: 'prj_web', readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sha } };
+  const calls = [];
+  const execute = (tool, args, options) => {
+    assert.equal(tool, 'vercel'); assert.equal(options.environment.VERCEL_TOKEN, 'scoped');
+    calls.push(args);
+    if (args[0] === 'api') return JSON.stringify(details);
+    if (args[1] === '/') return '<html>Web</html>';
+    return JSON.stringify({ client_id: `${candidate.url}/oauth-client-metadata.json`, redirect_uris: [`${candidate.url}/callback`] });
+  };
+  verifyCandidate(candidate, context, execute);
+  assert.ok(calls.some(args => args[0] === 'curl' && args[1] === '/oauth-client-metadata.json'));
+  for (const override of [{ projectId: 'prj_other' }, { readyState: 'ERROR' }, { meta: { gitCommitRef: 'main', gitCommitSha: sha } }, { meta: { gitCommitRef: 'dev', gitCommitSha: 'b'.repeat(40) } }]) {
+    assert.throws(() => verifyCandidate(candidate, context, () => JSON.stringify({ ...details, ...override })));
+  }
+  assert.throws(() => verifyCandidate(candidate, context, (tool, args, options) => args[0] === 'api' ? JSON.stringify(details) : args[1] === '/' ? '<html>Web</html>' : JSON.stringify({ client_id: 'https://production.example/oauth-client-metadata.json', redirect_uris: ['https://production.example/callback'] })));
+});
