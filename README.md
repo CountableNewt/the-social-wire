@@ -22,7 +22,9 @@ retains the public XRPC and `/v1/*` compatibility contracts on the existing API
 domains. See the [standalone cutover runbook](docs/architecture/standalone-reader.md)
 for data import, key preservation, backups, and Development-first acceptance.
 
-GitHub remains origin and GitHub Actions runs required verification. The retained project
+[Tangled](https://tangled.org/samclemente.me/the-social-wire) is the canonical source repository.
+Web and Go verification is moving to Tangled Spindle with direct Vercel CLI deployment;
+GitHub remains a historical archive and temporary CI fallback during acceptance. The retained project
 uses `main` for Production and the `dev` branch Preview for Development.
 [Issue #992 consolidation](docs/runbooks/vercel-project-consolidation.md) tracks hosted acceptance; generic previews remain disabled until isolated resources are provisioned.
 Issue #963 records the hosted cutover and separate Railway infrastructure retirement.
