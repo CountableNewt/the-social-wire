@@ -194,7 +194,7 @@ export async function probeLatrGatewayServerCredentials(): Promise<LatrGatewayCr
   }
 
   const upstreamBaseUrl = latrGatewayUpstreamBaseUrl();
-  const probeUrl = `${upstreamBaseUrl}/v1/latr/og-preview?${new URLSearchParams({
+  const probeUrl = `${upstreamBaseUrl}/xrpc/link.latr.preview.getOpenGraph?${new URLSearchParams({
     url: "https://example.com",
   }).toString()}`;
 

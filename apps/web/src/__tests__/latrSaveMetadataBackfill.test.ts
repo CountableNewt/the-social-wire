@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import {
   backfillUrlForLatrSave,
   fetchLatrOgPreview,
+  reconcileSparseLatrSaveOnGateway,
   isLatrSaveMetadataSparse,
   isWeakLatrSaveTitle,
   mergeLatrExternalSubjectPreview,
@@ -214,6 +215,7 @@ describe("latrSaveMetadataBackfill", () => {
           headers: { "DPoP-Nonce": "pds-nonce" },
         });
       }
+      expect(String(url)).toContain("/xrpc/link.latr.preview.getOpenGraph?");
       gatewayCalls += 1;
       return new Response(
         JSON.stringify({
@@ -257,4 +259,45 @@ describe("latrSaveMetadataBackfill", () => {
     expect(gatewayCalls).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+  it("reconciles sparse saves through canonical bookmarks without legacy fields", async () => {
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      value: new URL("https://testing.thesocialwire.app/saved"),
+    });
+    const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetcher = mock(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("https://pds.example/xrpc/")) {
+        return new Response("{}", {
+          status: 400,
+          headers: { "DPoP-Nonce": "nonce" },
+        });
+      }
+      sent.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response("{}", { status: 200 });
+    });
+    globalThis.fetch = fetcher as unknown as typeof fetch;
+    const oauth = {
+      did: "did:plc:a",
+      getTokenSet: async () => ({ access_token: "token", token_type: "DPoP" }),
+      getTokenInfo: async () => ({ aud: "https://pds.example" }),
+      fetchHandler: fetcher,
+      server: {
+        dpopKey: {
+          bareJwk: { kty: "EC", crv: "P-256", x: "x", y: "y" },
+          algorithms: ["ES256"],
+          createJwt: async () => "proof",
+        },
+        dpopNonces: { get: async () => undefined, set: async () => {} },
+        serverMetadata: { dpop_signing_alg_values_supported: ["ES256"] },
+      },
+    } as never;
+    await reconcileSparseLatrSaveOnGateway(oauth, {
+      ...externalRow,
+      itemRkey: "canonical-reconcile",
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toContain("/xrpc/link.latr.bookmarks.saveBookmark");
+    expect(sent[0]?.body).toEqual({ subject: externalRow.url });
+  });
+
 });

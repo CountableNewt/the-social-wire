@@ -43,7 +43,7 @@ describe("latrGatewayFetch", () => {
         });
       }
 
-      expect(url).toBe(`${LATR_GATEWAY_PROXY_PREFIX}/v1/latr/og-preview?url=https://example.com`);
+      expect(url).toBe(`${LATR_GATEWAY_PROXY_PREFIX}/xrpc/link.latr.preview.getOpenGraph?url=https://example.com`);
       const headers = new Headers(init?.headers);
       expect(headers.get("Authorization")).toBe("DPoP access-token");
       expect(headers.get("DPoP")).toBe("same-origin-dpop-proof");
@@ -91,18 +91,18 @@ describe("latrGatewayFetch", () => {
       },
     } as never;
 
-    await latrGatewayFetch(oauthSession, "/v1/latr/og-preview?url=https://example.com", {
+    await latrGatewayFetch(oauthSession, "/xrpc/link.latr.preview.getOpenGraph?url=https://example.com", {
       method: "GET",
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(dpopClaims[0]?.htm).toBe("GET");
     expect(dpopClaims[0]?.htu).toBe(
-      "https://testing.thesocialwire.app/api/latr-gateway/v1/latr/og-preview"
+      "https://testing.thesocialwire.app/api/latr-gateway/xrpc/link.latr.preview.getOpenGraph"
     );
     expect(dpopClaims[0]?.ath).toBeTruthy();
     expect(dpopClaims[1]?.htm).toBe("GET");
     expect(dpopClaims[1]?.htu).toBe(
-      "https://api.testing.latr.link/v1/latr/og-preview"
+      "https://api.testing.latr.link/xrpc/link.latr.preview.getOpenGraph"
     );
     expect(dpopClaims[1]?.ath).toBeTruthy();
     expect(dpopClaims[2]?.htm).toBe("GET");
@@ -125,7 +125,7 @@ describe("latrGatewayFetch", () => {
 
     const fetchMock = mock(async (...args: Parameters<typeof fetch>) => {
       const [url] = args;
-      if (String(url).includes("/v1/latr/saves")) {
+      if (String(url).includes("/xrpc/link.latr.bookmarks.saveBookmark")) {
         proxyCalls += 1;
         if (proxyCalls === 1) {
           return new Response(JSON.stringify({ error: "Unauthorized" }), {
@@ -170,19 +170,19 @@ describe("latrGatewayFetch", () => {
       },
     } as never;
 
-    const res = await latrGatewayFetch(oauthSession, "/v1/latr/saves", {
+    const res = await latrGatewayFetch(oauthSession, "/xrpc/link.latr.bookmarks.saveBookmark", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "subject", subjectUri: "at://did/entry" }),
+      body: JSON.stringify({ subject: "at://did/entry" }),
     });
 
     expect(res.status).toBe(200);
     expect(proxyCalls).toBe(2);
-    // Each request gets two createRecord and two putRecord proofs, including the retry.
-    expect(nonceCounter).toBe(8);
+    // Each attempt obtains the published eleven bookmark proofs.
+    expect(nonceCounter).toBe(22);
 
     const saveCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/v1/latr/saves")
+      String(url).includes("/xrpc/link.latr.bookmarks.saveBookmark")
     );
     expect(saveCall).toBeDefined();
     const saveHeaders = new Headers(saveCall?.[1]?.headers);
@@ -194,7 +194,7 @@ describe("latrGatewayFetch", () => {
     const latrBoundClaims = dpopClaims.filter((claims) =>
       String(claims.htu).startsWith("https://api.testing.latr.link/")
     );
-    expect(latrBoundClaims[0]?.htu).toBe("https://api.testing.latr.link/v1/latr/saves");
+    expect(latrBoundClaims[0]?.htu).toBe("https://api.testing.latr.link/xrpc/link.latr.bookmarks.saveBookmark");
     expect(latrBoundClaims[0]?.nonce).toBeUndefined();
     expect(latrBoundClaims[1]?.nonce).toBe("fresh-nonce");
   });
@@ -209,7 +209,7 @@ describe("latrGatewayFetch", () => {
 
     const fetchMock = mock(async (_url: string, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
-      expect(headers.get(LATR_UPSTREAM_DPOP_HEADER)?.split(",")).toHaveLength(8);
+      expect(headers.get(LATR_UPSTREAM_DPOP_HEADER)?.split(",")).toHaveLength(9);
       return new Response(JSON.stringify({ records: [] }), { status: 200 });
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -249,12 +249,12 @@ describe("latrGatewayFetch", () => {
       },
     } as never;
 
-    await latrGatewayFetch(oauthSession, "/v1/latr/saves", { method: "GET" });
+    await latrGatewayFetch(oauthSession, "/xrpc/link.latr.bookmarks.listBookmarks", { method: "GET" });
 
     const upstreamClaims = dpopClaims.filter((claims) =>
       String(claims.htu).endsWith("/xrpc/com.atproto.repo.listRecords")
     );
-    expect(upstreamClaims).toHaveLength(8);
+    expect(upstreamClaims).toHaveLength(9);
     expect(
       upstreamClaims.every(
         (claims) =>
@@ -263,7 +263,7 @@ describe("latrGatewayFetch", () => {
             "https://jellybaby.us-east.host.bsky.network/xrpc/com.atproto.repo.listRecords"
       )
     ).toBe(true);
-    expect(new Set(upstreamClaims.map((claims) => claims.nonce)).size).toBe(8);
+    expect(new Set(upstreamClaims.map((claims) => claims.nonce)).size).toBe(9);
   });
 });
 
