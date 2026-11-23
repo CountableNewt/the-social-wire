@@ -13,9 +13,8 @@ dependencies: [nodejs_24, bun, git]
 
 environment:
   TANGLED_SPINDLE_URL: https://spindle.tangled.network
-  TANGLED_VERCEL_TOPOLOGY: split
+  TANGLED_VERCEL_TOPOLOGY: consolidated
   VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
-  VERCEL_APPVIEW_PROJECT_ID: prj_YVyXzsI9iCoLTt4KsQ0CretVjrGC
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
 
 steps:
