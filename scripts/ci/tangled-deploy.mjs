@@ -20,29 +20,31 @@ function httpsOrigin(raw) {
 export function deploymentContext(environment) {
   const branch = environment.TANGLED_REF_NAME;
   if (!['main', 'dev'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}`) throw new Error('Deployments require an explicit main or dev branch.');
-  if (!['push', 'manual'].includes(environment.TANGLED_PIPELINE_KIND)) throw new Error('Only branch pushes and manual runs may deploy.');
+  if (environment.TANGLED_PIPELINE_KIND !== 'manual') throw new Error('Only explicit manual runs may deploy.');
   if (!shaPattern.test(environment.TANGLED_SHA ?? '')) throw new Error('A full immutable deployment commit is required.');
   if (!/^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/.test(environment.TANGLED_REPO_REPO_DID ?? '')) throw new Error('Repository DID is required.');
   if (!/^[A-Za-z0-9._~-]{1,128}$/.test(environment.TANGLED_PIPELINE_ID ?? '')) throw new Error('Pipeline ID is required.');
+  if (!/^[A-Za-z0-9._~-]{1,128}$/.test(environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID ?? '')) throw new Error('An explicit verification pipeline ID is required.');
   if (environment.TANGLED_PIPELINE_SOURCE && environment.TANGLED_PIPELINE_SOURCE !== environment.TANGLED_REPO_REPO_DID) throw new Error('Fork source cannot deploy.');
   const topology = environment.TANGLED_VERCEL_TOPOLOGY;
   if (!['split', 'consolidated'].includes(topology)) throw new Error('Explicit split or consolidated deployment topology is required.');
   return {
     branch, sha: environment.TANGLED_SHA, repo: environment.TANGLED_REPO_REPO_DID,
     pipeline: environment.TANGLED_PIPELINE_ID, kind: environment.TANGLED_PIPELINE_KIND,
+    verificationPipeline: environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID,
     spindle: httpsOrigin(environment.TANGLED_SPINDLE_URL), topology,
     appEnv: branch === 'main' ? 'prod' : 'dev', target: branch === 'main' ? 'production' : 'preview',
   };
 }
 
-/** Accept only this pipeline's own file-based checks on this exact repository commit. */
+/** Accept only explicitly selected file-based checks on this exact protected revision. */
 export function pipelineVerified(pipeline, context) {
-  if (!pipeline || pipeline.id !== context.pipeline || pipeline.repo !== context.repo || pipeline.commit !== context.sha ||
+  if (!pipeline || pipeline.id !== context.verificationPipeline || pipeline.repo !== context.repo || pipeline.commit !== context.sha ||
     (pipeline.sourceRepo && pipeline.sourceRepo !== context.repo)) throw new Error('Pipeline identity does not match the deployment.');
   const trigger = pipeline.trigger;
   if (!trigger || trigger.repo !== context.repo || trigger.ref !== `refs/heads/${context.branch}` ||
-    trigger.$type !== (context.kind === 'push' ? pushType : manualType) ||
-    (context.kind === 'push' ? trigger.newSha : trigger.commit) !== context.sha) throw new Error('Pipeline trigger does not match the protected branch revision.');
+    ![pushType, manualType].includes(trigger.$type) ||
+    (trigger.$type === pushType ? trigger.newSha : trigger.commit) !== context.sha) throw new Error('Pipeline trigger does not match the protected branch revision.');
   if (!Array.isArray(pipeline.workflows) || pipeline.workflows.length > 50) throw new Error('Invalid pipeline workflows.');
   let complete = true;
   for (const id of requiredWorkflows) {
@@ -64,7 +66,7 @@ export async function waitForVerification(context, {
 } = {}) {
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > 180 || !Number.isInteger(intervalMS) || intervalMS < 0 || intervalMS > 10_000) throw new Error('Invalid verification wait bounds.');
   const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle);
-  url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.pipeline);
+  url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.verificationPipeline);
   for (let attempt = 0; attempt < attempts; attempt++) {
     const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`Spindle verification query failed (${response.status}).`);
@@ -73,7 +75,7 @@ export async function waitForVerification(context, {
     if (pipelineVerified(JSON.parse(body), context)) return;
     if (attempt + 1 < attempts) await sleep(intervalMS);
   }
-  throw new Error('Required verification did not finish within the deployment deadline.');
+  throw new Error(attempts === 1 ? 'Selected verification pipeline has not completed all required checks.' : 'Required verification did not finish within the deployment deadline.');
 }
 
 export function deploymentTargets(context, environment, { exists = existsSync, cwd = process.cwd() } = {}) {
@@ -99,8 +101,12 @@ export function assertCurrentBranch(context, readGit) {
 
 export function deploymentArguments(context, target) {
   const args = ['deploy', '--yes', '--project', target.project, '--environment', context.target,
-    '--meta', `tangledCommitSha=${context.sha}`, '--meta', `tangledPipelineId=${context.pipeline}`];
+    '--meta', `tangledCommitSha=${context.sha}`, '--meta', `tangledPipelineId=${context.pipeline}`,
+    '--meta', `tangledVerificationPipelineId=${context.verificationPipeline}`];
   if (context.target === 'production') args.push('--skip-domain');
+  // Vercel's GitHub-linked project uses these compatibility keys to attach the
+  // dev Preview variables. Uploaded source and generic Git metadata stay Tangled.
+  if (context.branch === 'dev' && context.target === 'preview') args.push('--meta', 'githubDeployment=1', '--meta', 'githubCommitRef=dev');
   for (const [key, value] of Object.entries({ APP_ENV: context.appEnv, VERCEL_GIT_COMMIT_REF: context.branch, DEPLOY_SCHEMA_INITIALIZATION: 'false' })) {
     args.push('--env', `${key}=${value}`, '--build-env', `${key}=${value}`);
   }
@@ -164,7 +170,7 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   const clean = verificationEnvironment(environment);
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   assertCurrentBranch(context, readGit);
-  await wait(context);
+  await wait(context, { attempts: 1, intervalMS: 0 });
   verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }));
   assertCurrentBranch(context, readGit);
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-vercel-'));
@@ -173,8 +179,8 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
     for (const target of targets) {
       assertCurrentBranch(context, readGit);
       const archive = join(directory, target.name);
-      // A private clone preserves generic Git commit/branch metadata for Vercel's
-      // branch-scoped Preview variables without uploading credentials or caches.
+      // A private clone preserves actual Tangled Git provenance independently of
+      // Vercel's provider compatibility keys, without credentials or caches.
       prepareSourceArchive(cwd, archive, context, clean, execute);
       const rendererEnvironment = { ...clean, APP_ENV: context.appEnv, VERCEL_ENV: context.target, VERCEL_GIT_COMMIT_REF: context.branch };
       if (target.name !== 'web') {
@@ -207,7 +213,7 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       if (context.target === 'production') execute('vercel', ['promote', candidate.url, '--yes'], { cwd: candidate.archive, environment: candidate.environment });
       else for (const domain of candidate.domains) execute('vercel', ['alias', 'set', candidate.url, domain], { cwd: candidate.archive, environment: candidate.environment });
     }
-    return { version: 1, commit: context.sha, pipeline: context.pipeline, branch: context.branch,
+    return { version: 1, commit: context.sha, pipeline: context.pipeline, verificationPipeline: context.verificationPipeline, branch: context.branch,
       topology: context.topology, deployments: candidates.map(({ name, project, url }) => ({ name, project, url })) };
   } finally {
     rmSync(directory, { recursive: true, force: true });
