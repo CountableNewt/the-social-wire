@@ -1,0 +1,208 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { verifyCheckout, verifyProductionParity, verificationEnvironment } from './tangled-verify.mjs';
+
+export const requiredWorkflows = ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml'];
+const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
+const failureStates = new Set(['failed', 'timeout', 'cancelled', 'blocked']);
+const pushType = 'org.tangled.event.push';
+const manualType = 'org.tangled.ci.trigger.manual';
+
+function httpsOrigin(raw) {
+  const url = new URL(raw);
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('A public HTTPS spindle origin is required.');
+  return url.origin;
+}
+
+export function deploymentContext(environment) {
+  const branch = environment.TANGLED_REF_NAME;
+  if (!['main', 'dev'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}`) throw new Error('Deployments require an explicit main or dev branch.');
+  if (!['push', 'manual'].includes(environment.TANGLED_PIPELINE_KIND)) throw new Error('Only branch pushes and manual runs may deploy.');
+  if (!shaPattern.test(environment.TANGLED_SHA ?? '')) throw new Error('A full immutable deployment commit is required.');
+  if (!/^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/.test(environment.TANGLED_REPO_REPO_DID ?? '')) throw new Error('Repository DID is required.');
+  if (!/^[A-Za-z0-9._~-]{1,128}$/.test(environment.TANGLED_PIPELINE_ID ?? '')) throw new Error('Pipeline ID is required.');
+  if (environment.TANGLED_PIPELINE_SOURCE && environment.TANGLED_PIPELINE_SOURCE !== environment.TANGLED_REPO_REPO_DID) throw new Error('Fork source cannot deploy.');
+  const topology = environment.TANGLED_VERCEL_TOPOLOGY;
+  if (!['split', 'consolidated'].includes(topology)) throw new Error('Explicit split or consolidated deployment topology is required.');
+  return {
+    branch, sha: environment.TANGLED_SHA, repo: environment.TANGLED_REPO_REPO_DID,
+    pipeline: environment.TANGLED_PIPELINE_ID, kind: environment.TANGLED_PIPELINE_KIND,
+    spindle: httpsOrigin(environment.TANGLED_SPINDLE_URL), topology,
+    appEnv: branch === 'main' ? 'prod' : 'dev', target: branch === 'main' ? 'production' : 'preview',
+  };
+}
+
+/** Accept only this pipeline's own file-based checks on this exact repository commit. */
+export function pipelineVerified(pipeline, context) {
+  if (!pipeline || pipeline.id !== context.pipeline || pipeline.repo !== context.repo || pipeline.commit !== context.sha ||
+    (pipeline.sourceRepo && pipeline.sourceRepo !== context.repo)) throw new Error('Pipeline identity does not match the deployment.');
+  const trigger = pipeline.trigger;
+  if (!trigger || trigger.repo !== context.repo || trigger.ref !== `refs/heads/${context.branch}` ||
+    trigger.$type !== (context.kind === 'push' ? pushType : manualType) ||
+    (context.kind === 'push' ? trigger.newSha : trigger.commit) !== context.sha) throw new Error('Pipeline trigger does not match the protected branch revision.');
+  if (!Array.isArray(pipeline.workflows) || pipeline.workflows.length > 50) throw new Error('Invalid pipeline workflows.');
+  let complete = true;
+  for (const id of requiredWorkflows) {
+    const matches = pipeline.workflows.filter(workflow => workflow.id === id);
+    if (matches.length !== 1) throw new Error(`Required verification is missing or ambiguous: ${id}`);
+    const workflow = matches[0], source = workflow.definition?.source;
+    if (workflow.definition?.id !== id || source?.repo !== context.repo || source?.commit !== context.sha ||
+      source?.path !== `.tangled/workflows/${id}` ||
+      source?.$type !== 'org.tangled.ci.defs#fileSource') throw new Error(`Verification provenance is invalid: ${id}`);
+    if (failureStates.has(workflow.status)) throw new Error(`Required verification did not succeed: ${id}`);
+    if (!['pending', 'scheduled', 'running', 'success'].includes(workflow.status)) throw new Error(`Unknown verification status: ${id}`);
+    if (workflow.status !== 'success') complete = false;
+  }
+  return complete;
+}
+
+export async function waitForVerification(context, {
+  request = fetch, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 180, intervalMS = 10_000,
+} = {}) {
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 180 || !Number.isInteger(intervalMS) || intervalMS < 0 || intervalMS > 10_000) throw new Error('Invalid verification wait bounds.');
+  const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle);
+  url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.pipeline);
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error(`Spindle verification query failed (${response.status}).`);
+    const body = await response.text();
+    if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('Spindle verification response is too large.');
+    if (pipelineVerified(JSON.parse(body), context)) return;
+    if (attempt + 1 < attempts) await sleep(intervalMS);
+  }
+  throw new Error('Required verification did not finish within the deployment deadline.');
+}
+
+export function deploymentTargets(context, environment, { exists = existsSync, cwd = process.cwd() } = {}) {
+  const web = environment.VERCEL_WEB_PROJECT_ID, appview = environment.VERCEL_APPVIEW_PROJECT_ID;
+  if (!/^prj_[A-Za-z0-9]+$/.test(web ?? '') || !/^team_[A-Za-z0-9]+$/.test(environment.VERCEL_ORG_ID ?? '')) throw new Error('Verified Vercel team and project IDs are required.');
+  if (context.topology === 'consolidated') {
+    if (!exists(join(cwd, 'vercel.ts')) || !exists(join(cwd, 'scripts/render-vercel-config.ts'))) throw new Error('Consolidated source configuration is missing.');
+    return [{ name: 'consolidated', project: web, root: '.', domains: context.branch === 'dev' ? ['testing.thesocialwire.app', 'api.testing.thesocialwire.app'] : [] }];
+  }
+  if (!/^prj_[A-Za-z0-9]+$/.test(appview ?? '') || appview === web) throw new Error('Split topology requires two distinct existing projects.');
+  if (!exists(join(cwd, 'apps/web/vercel.json')) || !exists(join(cwd, 'services/appview/scripts/vercel-config.ts'))) throw new Error('Split source configuration is missing; do not activate consolidation implicitly.');
+  return [
+    { name: 'appview', project: appview, root: 'services/appview', domains: context.branch === 'dev' ? ['api.testing.thesocialwire.app'] : [] },
+    { name: 'web', project: web, root: 'apps/web', domains: context.branch === 'dev' ? ['testing.thesocialwire.app'] : [] },
+  ];
+}
+
+export function assertCurrentBranch(context, readGit) {
+  const output = readGit(['ls-remote', '--exit-code', 'origin', `refs/heads/${context.branch}`]).trim();
+  const lines = output.split('\n');
+  if (lines.length !== 1 || lines[0] !== `${context.sha}\trefs/heads/${context.branch}`) throw new Error('Deployment branch moved; the newer revision must be verified instead.');
+}
+
+export function deploymentArguments(context, target) {
+  const args = ['deploy', '--yes', '--project', target.project, '--environment', context.target,
+    '--meta', `tangledCommitSha=${context.sha}`, '--meta', `tangledPipelineId=${context.pipeline}`];
+  if (context.target === 'production') args.push('--skip-domain');
+  for (const [key, value] of Object.entries({ APP_ENV: context.appEnv, VERCEL_GIT_COMMIT_REF: context.branch, DEPLOY_SCHEMA_INITIALIZATION: 'false' })) {
+    args.push('--env', `${key}=${value}`, '--build-env', `${key}=${value}`);
+  }
+  return args;
+}
+
+export function command(command, args, { cwd, environment = process.env, capture = false, timeout = 30 * 60 * 1000 } = {}) {
+  try {
+    const output = execFileSync(command, args, { cwd, env: environment, encoding: 'utf8', timeout,
+      maxBuffer: 2 * 1024 * 1024, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
+    return capture ? output.trim() : '';
+  } catch {
+    throw new Error(`${command} failed; deployment stopped.`);
+  }
+}
+
+export function prepareSourceArchive(cwd, archive, context, clean, execute = command) {
+  execute('git', ['clone', '--local', '--no-hardlinks', '--no-checkout', cwd, archive], { environment: clean });
+  execute('git', ['checkout', '--detach', context.sha], { cwd: archive, environment: clean });
+  execute('git', ['update-ref', `refs/heads/${context.branch}`, context.sha], { cwd: archive, environment: clean });
+  execute('git', ['symbolic-ref', 'HEAD', `refs/heads/${context.branch}`], { cwd: archive, environment: clean });
+  const remote = execute('git', ['remote', 'get-url', 'origin'], { cwd, environment: clean, capture: true });
+  execute('git', ['remote', 'set-url', 'origin', remote], { cwd: archive, environment: clean });
+}
+
+export function verifyCandidate(candidate, context, execute = command) {
+  const options = { cwd: candidate.archive, environment: candidate.environment, capture: true };
+  const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${new URL(candidate.url).hostname}`, '--method', 'GET'], options));
+  const branch = deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef;
+  const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
+  if (deployment.projectId !== candidate.project || deployment.readyState !== 'READY' || branch !== context.branch || commit !== context.sha) throw new Error('Candidate readiness or generic Git branch metadata is invalid.');
+  const curl = path => execute('vercel', ['curl', path, '--deployment', candidate.url, '--', '--fail', '--silent', '--show-error', '--max-time', '20', '--retry', '2', '--retry-all-errors'], options);
+  if (candidate.name !== 'web') curl('/readyz');
+  if (candidate.name !== 'appview') {
+    curl('/');
+    const metadata = JSON.parse(curl('/oauth-client-metadata.json'));
+    if (metadata.client_id !== `${candidate.url}/oauth-client-metadata.json` || !metadata.redirect_uris?.includes(`${candidate.url}/callback`)) throw new Error('Candidate Web OAuth metadata is not deployment-local.');
+  }
+}
+
+export async function deploy({ cwd = process.cwd(), environment = process.env, execute = command, wait = waitForVerification } = {}) {
+  const context = deploymentContext(environment);
+  verifyCheckout(context.sha, { cwd });
+  const targets = deploymentTargets(context, environment, { cwd });
+  for (const target of targets) {
+    const token = target.name === 'appview' ? environment.VERCEL_APPVIEW_TOKEN : environment.VERCEL_WEB_TOKEN;
+    if (!token) throw new Error(`A project-scoped token is required for ${target.name}.`);
+  }
+  const clean = verificationEnvironment(environment);
+  const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
+  assertCurrentBranch(context, readGit);
+  await wait(context);
+  verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }));
+  assertCurrentBranch(context, readGit);
+  const directory = mkdtempSync(join(tmpdir(), 'social-wire-vercel-'));
+  const candidates = [];
+  try {
+    for (const target of targets) {
+      assertCurrentBranch(context, readGit);
+      const archive = join(directory, target.name);
+      // A private clone preserves generic Git commit/branch metadata for Vercel's
+      // branch-scoped Preview variables without uploading credentials or caches.
+      prepareSourceArchive(cwd, archive, context, clean, execute);
+      const rendererEnvironment = { ...clean, APP_ENV: context.appEnv, VERCEL_ENV: context.target, VERCEL_GIT_COMMIT_REF: context.branch };
+      if (target.name !== 'web') {
+        const entrypoint = target.name === 'consolidated' ? 'scripts/render-vercel-config.ts' : undefined;
+        const args = entrypoint ? [entrypoint] : ['--eval', 'import { appViewVercelConfig } from "./services/appview/scripts/vercel-config.ts"; console.log(JSON.stringify(appViewVercelConfig(process.env.APP_ENV, process.env.VERCEL_ENV, process.env.VERCEL_GIT_COMMIT_REF)))'];
+        const rendered = execute('bun', args, { cwd: archive, environment: rendererEnvironment, capture: true });
+        JSON.parse(rendered);
+        const configRoot = join(archive, target.root);
+        writeFileSync(join(configRoot, 'vercel.json'), rendered, { mode: 0o600 });
+        rmSync(join(configRoot, 'vercel.ts'), { force: true });
+      }
+      const link = join(archive, '.vercel'); mkdirSync(link, { recursive: true, mode: 0o700 });
+      writeFileSync(join(link, 'project.json'), JSON.stringify({ orgId: environment.VERCEL_ORG_ID, projectId: target.project }), { mode: 0o600 });
+      const token = target.name === 'appview' ? environment.VERCEL_APPVIEW_TOKEN : environment.VERCEL_WEB_TOKEN;
+      const deployEnvironment = { ...clean, VERCEL_TOKEN: token, VERCEL_ORG_ID: environment.VERCEL_ORG_ID, VERCEL_PROJECT_ID: target.project };
+      const project = JSON.parse(execute('vercel', ['api', `/v9/projects/${target.project}`, '--method', 'GET'], { cwd: archive, environment: deployEnvironment, capture: true }));
+      const expectedRoot = target.root === '.' ? null : target.root;
+      if (project.id !== target.project || project.accountId !== environment.VERCEL_ORG_ID || (project.rootDirectory ?? null) !== expectedRoot) throw new Error('Vercel project identity or source root differs from the approved topology.');
+      const output = execute('vercel', deploymentArguments(context, target), { cwd: archive, environment: deployEnvironment, capture: true });
+      const candidate = output.trim().split(/\s+/).at(-1);
+      const url = new URL(candidate);
+      if (url.protocol !== 'https:' || !url.hostname.endsWith('.vercel.app') || url.pathname !== '/' || url.search || url.hash) throw new Error('Vercel returned an invalid deployment URL.');
+      candidates.push({ ...target, url: url.origin, environment: deployEnvironment, archive });
+    }
+    for (const candidate of candidates) verifyCandidate(candidate, context, execute);
+    // Do not assign a stale candidate after a newer push arrived during builds.
+    assertCurrentBranch(context, readGit);
+    for (const candidate of candidates) {
+      assertCurrentBranch(context, readGit);
+      if (context.target === 'production') execute('vercel', ['promote', candidate.url, '--yes'], { cwd: candidate.archive, environment: candidate.environment });
+      else for (const domain of candidate.domains) execute('vercel', ['alias', 'set', candidate.url, domain], { cwd: candidate.archive, environment: candidate.environment });
+    }
+    return { version: 1, commit: context.sha, pipeline: context.pipeline, branch: context.branch,
+      topology: context.topology, deployments: candidates.map(({ name, project, url }) => ({ name, project, url })) };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  deploy().then(receipt => console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`))
+    .catch(error => { console.error(`Deployment failed: ${error.message}`); process.exitCode = 1; });
+}

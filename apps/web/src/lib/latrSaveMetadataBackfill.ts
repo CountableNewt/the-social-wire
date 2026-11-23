@@ -1,4 +1,5 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { LATR_XRPC, latrXrpcPath } from "latr-packages/gateway-client";
 
 import {
   resolveLatrExternalSavedSubjectPreview,
@@ -161,7 +162,7 @@ export async function fetchLatrOgPreview(
     const res = await withOgPreviewSlot(() =>
       latrGatewayFetch(
         oauthSession,
-        `/v1/latr/og-preview?${params}`,
+        `${latrXrpcPath(LATR_XRPC.getOpenGraph)}?${params}`,
         { method: "GET", signal }
       )
     );
@@ -262,29 +263,11 @@ export async function reconcileSparseLatrSaveOnGateway(
   reconciledItemRkeys.add(row.itemRkey);
 
   try {
-    if (row.kind === "external") {
-      await latrGatewayJson(oauthSession, "/v1/latr/saves", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: "url",
-          url: row.url,
-          ...(row.title?.trim() ? { title: row.title.trim() } : {}),
-          ...(row.excerpt?.trim() ? { excerpt: row.excerpt.trim() } : {}),
-        }),
-      });
-      return;
-    }
-
-    const linkedWebUrl = backfillUrlForLatrSave(row);
-    await latrGatewayJson(oauthSession, "/v1/latr/saves", {
+    const subject = row.kind === "external" ? row.url : row.subjectUri;
+    await latrGatewayJson(oauthSession, latrXrpcPath(LATR_XRPC.saveBookmark), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        kind: "subject",
-        subjectUri: row.subjectUri,
-        ...(linkedWebUrl ? { linkedWebUrl } : {}),
-      }),
+      body: JSON.stringify({ subject }),
     });
   } catch {
     reconciledItemRkeys.delete(row.itemRkey);

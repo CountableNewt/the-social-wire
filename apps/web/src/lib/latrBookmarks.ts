@@ -53,7 +53,8 @@ export class LatrBookmarksClient {
 
   async listAll(
     state: LatrSaveListState = "all",
-    tag?: string
+    tag?: string,
+    signal?: AbortSignal
   ): Promise<MergedLatrSave[]> {
     const rows: MergedLatrSave[] = [];
     let cursor: string | undefined;
@@ -66,7 +67,8 @@ export class LatrBookmarksClient {
         cursor?: string;
       }>(
         this.oauthSession,
-        `${latrXrpcPath(LATR_XRPC.listBookmarks)}?${query.toString()}`
+        `${latrXrpcPath(LATR_XRPC.listBookmarks)}?${query.toString()}`,
+        { signal }
       );
       rows.push(...page.bookmarks.map(bookmarkViewToRow));
       cursor = page.cursor?.trim() || undefined;

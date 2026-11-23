@@ -23,7 +23,7 @@ import {
 import {
   resolveLatrSaveRowDisplay,
 } from "@/lib/latrSaveMetadataBackfill";
-import { listLatrSavedItemsViaGateway } from "@/lib/latrGatewaySaves";
+import { LatrBookmarksClient } from "@/lib/latrBookmarks";
 import { normalizeHttpUrlToHttps } from "@/lib/publicResourceUrl";
 import {
   parseAtUri,
@@ -605,10 +605,6 @@ export function mergeGatewayItemsWithExternalRecords(
     const tb = Date.parse(b.savedAt);
     return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
   });
-}
-
-function latrReadLaterUsesGateway(): boolean {
-  return process.env.NEXT_PUBLIC_LATR_READ_LATER_PROVIDER?.trim() !== "pds-direct";
 }
 
 // ── Client class ──────────────────────────────────────────────────────────────
@@ -1471,25 +1467,14 @@ export class PDSClient {
 
   // ── Feed entry read state (unread sync) ─────────────────────────────────────
 
-  /** Joins wrappers with queue rows for read-later browsing. */
+  /** Loads canonical bookmarks with gateway preview and archive metadata. */
   async listMergedLatrSaves(
     options: { state?: LatrSaveListState; signal?: AbortSignal } = {}
   ): Promise<MergedLatrSave[]> {
     const { state = "active", signal } = options;
 
-    let rows: MergedLatrSave[];
-    if (latrReadLaterUsesGateway()) {
-      rows = mergedLatrSavesFromGatewayItems(
-        await listLatrSavedItemsViaGateway(this.oauthSession, { signal })
-      );
-    } else {
-      rows = mergeExternalsAndItemsToHttpsRows(
-        await this.listLatrSavedExternals(signal),
-        await this.listLatrSavedItems(signal)
-      );
-    }
-
-    const filtered = filterMergedLatrSavesByState(rows, state);
+    signal?.throwIfAborted();
+    const filtered = await new LatrBookmarksClient(this.oauthSession).listAll(state, undefined, signal);
 
     signal?.throwIfAborted();
     return Promise.all(

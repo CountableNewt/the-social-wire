@@ -16,10 +16,7 @@ import { latrGatewayErrorMessage } from "@/lib/latrGatewayErrors";
 import {
   bookmarkUpstreamProofPlanForGatewayRequest,
   createBookmarkUpstreamDpopProofPool,
-  createSaveUpstreamDpopProofPool,
   createUpstreamDpopProof,
-  createUpstreamDpopProofPool,
-  pdsXrpcMethodForGatewayRequest,
 } from "latr-packages/gateway-client";
 import { latrGatewayProxyPath } from "@/lib/latrGatewayProxyPath";
 import {
@@ -42,8 +39,9 @@ export {
 export { latrGatewayBaseUrl } from "@/lib/latrGatewayUrl";
 
 const PDS_SESSION_ATTESTATION_PATHS = new Set([
-  "/v1/latr/discover/at-uri",
-  "/v1/latr/og-preview",
+  latrXrpcPath(LATR_XRPC.resolveUrl),
+  latrXrpcPath(LATR_XRPC.authProbe),
+  latrXrpcPath(LATR_XRPC.getOpenGraph),
 ]);
 
 function shouldRetryLatrGatewayDpopNonce(res: Response): boolean {
@@ -74,31 +72,7 @@ async function buildUpstreamDpopHeader(
     );
   }
 
-  if (method === "GET" && gatewayPath === "/v1/latr/saves") {
-    return createUpstreamDpopProofPool(
-      oauthSession,
-      [
-        {
-          xrpcMethod: "com.atproto.repo.listRecords",
-          httpMethod: "GET",
-          count: 8,
-        },
-      ]
-    );
-  }
-
-  if (method === "POST" && gatewayPath === "/v1/latr/saves") {
-    return createSaveUpstreamDpopProofPool(oauthSession);
-  }
-
-  const upstream = pdsXrpcMethodForGatewayRequest(method, gatewayPath);
-  if (!upstream) return undefined;
-
-  return createUpstreamDpopProof(
-    oauthSession,
-    upstream.xrpcMethod,
-    upstream.httpMethod
-  );
+  return undefined;
 }
 
 async function buildLatrGatewayProxyRequestHeaders(

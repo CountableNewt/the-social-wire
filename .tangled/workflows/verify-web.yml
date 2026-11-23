@@ -1,0 +1,16 @@
+when:
+  - event: push
+    branch: [main, dev]
+  - event: pull_request
+    branch: [main, dev]
+  - event: manual
+
+engine: microvm
+image: nixos
+dependencies: [nodejs_24, git, docker, python3]
+virtualisation:
+  docker: true
+
+steps:
+  - name: Verify exact revision, Development parity, Web coverage and source contracts
+    command: node scripts/ci/tangled-verify.mjs web
