@@ -1,41 +1,45 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assertCurrentBranch, command, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, waitForVerification } from './tangled-deploy.mjs';
+import { assertCurrentBranch, command, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, waitForVerification } from './tangled-deploy.mjs';
 
 const sha = 'a'.repeat(40), repo = 'did:plc:repository';
 const environment = {
   TANGLED_REF: 'refs/heads/dev', TANGLED_REF_NAME: 'dev', TANGLED_SHA: sha,
-  TANGLED_PIPELINE_KIND: 'push', TANGLED_PIPELINE_ID: '3mpipeline', TANGLED_REPO_REPO_DID: repo,
+  TANGLED_PIPELINE_KIND: 'manual', TANGLED_PIPELINE_ID: '3mdeploy', TANGLED_REPO_REPO_DID: repo,
+  TANGLED_INPUT_VERIFICATION_PIPELINE_ID: '3mverification',
   TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'split',
   VERCEL_WEB_PROJECT_ID: 'prj_web', VERCEL_APPVIEW_PROJECT_ID: 'prj_appview', VERCEL_ORG_ID: 'team_owner',
 };
 const context = deploymentContext(environment);
 
 function pipeline(overrides = {}) {
-  return { id: context.pipeline, repo, commit: sha,
+  return { id: context.verificationPipeline, repo, commit: sha,
     trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', newSha: sha },
     workflows: requiredWorkflows.map(id => ({ id, status: 'success', definition: { id,
       source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })), ...overrides };
 }
 
-test('deployment context rejects PR, fork, tag, missing branch and implicit topology', () => {
+test('deployment context requires manual release, explicit verification selection and protected branch', () => {
   for (const override of [
-    { TANGLED_PIPELINE_KIND: 'pull_request' }, { TANGLED_PIPELINE_SOURCE: 'did:plc:fork' },
+    { TANGLED_PIPELINE_KIND: 'push' }, { TANGLED_PIPELINE_KIND: 'pull_request' }, { TANGLED_PIPELINE_SOURCE: 'did:plc:fork' },
     { TANGLED_REF: 'refs/tags/dev' }, { TANGLED_REF_NAME: 'feature/anything' },
     { TANGLED_VERCEL_TOPOLOGY: undefined }, { TANGLED_SPINDLE_URL: 'http://spindle.example' },
     { TANGLED_SPINDLE_URL: 'https://user:password@spindle.example' }, { TANGLED_SHA: 'HEAD' },
+    ...[undefined, '', 'other/pipeline', 'pipeline?repo=other', 'x'.repeat(129)].map(value => ({ TANGLED_INPUT_VERIFICATION_PIPELINE_ID: value })),
   ]) assert.throws(() => deploymentContext({ ...environment, ...override }));
   assert.equal(deploymentContext({ ...environment, TANGLED_REF: 'refs/heads/main', TANGLED_REF_NAME: 'main' }).target, 'production');
   assert.equal(context.target, 'preview');
+  assert.equal(context.pipeline, '3mdeploy');
+  assert.equal(context.verificationPipeline, '3mverification');
 });
 
-test('requires all exact same-pipeline file definitions and successful statuses', () => {
+test('requires every exact selected-pipeline file definition and successful status', () => {
   assert.equal(pipelineVerified(pipeline(), context), true);
-  for (const override of [{ id: 'other-pipeline' }, { repo: 'did:plc:other' }, { commit: 'b'.repeat(40) },
+  for (const override of [{ id: context.pipeline }, { id: 'other-pipeline' }, { repo: 'did:plc:other' }, { commit: 'b'.repeat(40) },
     { sourceRepo: 'did:plc:fork' }, { trigger: { $type: 'org.tangled.event.pullRequest' } }, { workflows: [] }]) {
     assert.throws(() => pipelineVerified(pipeline(override), context));
   }
@@ -57,19 +61,25 @@ test('requires all exact same-pipeline file definitions and successful statuses'
   }
 });
 
-test('manual deployment requires same explicit protected branch and commit', () => {
-  const manual = { ...context, kind: 'manual' };
-  const p = pipeline({ trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: 'refs/heads/dev', commit: sha } });
-  assert.equal(pipelineVerified(p, manual), true);
-  delete p.trigger.ref;
-  assert.throws(() => pipelineVerified(p, manual));
+test('manual releases accept selected push or manual verification only for the same protected revision', () => {
+  for (const trigger of [
+    { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', newSha: sha },
+    { $type: 'org.tangled.ci.trigger.manual', repo, ref: 'refs/heads/dev', commit: sha },
+  ]) {
+    assert.equal(pipelineVerified(pipeline({ trigger }), context), true);
+    for (const override of [{ ref: undefined }, { ref: 'refs/heads/main' }, { ref: 'refs/heads/feature/dev' },
+      { repo: 'did:plc:fork' }, { $type: 'org.tangled.event.pullRequest' },
+      trigger.newSha ? { newSha: 'b'.repeat(40) } : { commit: 'b'.repeat(40) }]) {
+      assert.throws(() => pipelineVerified(pipeline({ trigger: { ...trigger, ...override } }), context));
+    }
+  }
 });
 
 test('verification polling is bounded, public and waits through pending checks', async () => {
   let requests = 0, sleeps = 0;
   const request = async (url, options) => {
     assert.equal(url.origin, 'https://spindle.tangled.network');
-    assert.equal(url.searchParams.get('pipeline'), context.pipeline);
+    assert.equal(url.searchParams.get('pipeline'), context.verificationPipeline);
     assert.equal(url.searchParams.get('repo'), repo);
     assert.equal(options.redirect, 'error');
     assert.deepEqual(options.headers, { Accept: 'application/json' });
@@ -83,13 +93,52 @@ test('verification polling is bounded, public and waits through pending checks',
   await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => new Response('denied', { status: 401 }) }));
   await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => new Response('x'.repeat(1024 * 1024 + 1)) }));
   const pending = pipeline(); pending.workflows[0].status = 'pending';
-  await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => new Response(JSON.stringify(pending)) }), /deadline/);
+  let pendingRequests = 0;
+  await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => { pendingRequests++; return new Response(JSON.stringify(pending)); },
+    sleep: async () => assert.fail('An incomplete selected pipeline must not be waited on during release.') }), /not completed/);
+  assert.equal(pendingRequests, 1);
 });
 
 test('stale branch revision cannot deploy', () => {
   assertCurrentBranch(context, () => `${sha}\trefs/heads/dev\n`);
   for (const response of ['', `${'b'.repeat(40)}\trefs/heads/dev`, `${sha}\trefs/heads/main`, `${sha}\trefs/heads/dev\n${sha}\trefs/heads/main`]) {
     assert.throws(() => assertCurrentBranch(context, () => response));
+  }
+});
+
+test('release checks the selected completed verification once before any Vercel action', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tangled-release-gate-'));
+  const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    git(['init', '-q']);
+    git(['config', 'user.email', 'ci@example.invalid']);
+    git(['config', 'user.name', 'CI Fixture']);
+    mkdirSync(join(cwd, 'scripts'));
+    writeFileSync(join(cwd, 'vercel.ts'), 'export default {};\n');
+    writeFileSync(join(cwd, 'scripts/render-vercel-config.ts'), 'console.log("{}");\n');
+    git(['add', '.']); git(['commit', '-qm', 'fixture']);
+    const exactSha = git(['rev-parse', 'HEAD']);
+    let waits = 0;
+    const commands = [];
+    await assert.rejects(deploy({ cwd,
+      environment: { ...environment, TANGLED_SHA: exactSha, TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_WEB_TOKEN: 'fixture' },
+      execute: (tool, args) => { commands.push(tool); assert.equal(tool, 'git'); return `${exactSha}\trefs/heads/dev`; },
+      wait: async (selected, options) => {
+        waits++;
+        assert.equal(selected.pipeline, '3mdeploy');
+        assert.equal(selected.verificationPipeline, '3mverification');
+        assert.deepEqual(options, { attempts: 1, intervalMS: 0 });
+        const pending = pipeline({ commit: exactSha, trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', newSha: exactSha } });
+        for (const workflow of pending.workflows) workflow.definition.source.commit = exactSha;
+        pending.workflows[0].status = 'running';
+        await waitForVerification(selected, { ...options, request: async () => new Response(JSON.stringify(pending)),
+          sleep: async () => assert.fail('Release must fail immediately for pending verification.') });
+      },
+    }), /not completed/);
+    assert.equal(waits, 1);
+    assert.deepEqual(commands, ['git']);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
 
@@ -106,12 +155,18 @@ test('deployment arguments preserve target and metadata while disabling schema i
   assert.ok(!args.includes('--skip-domain'));
   assert.ok(args.includes('preview'));
   assert.ok(args.includes(`tangledCommitSha=${sha}`));
+  assert.ok(args.includes(`tangledPipelineId=${context.pipeline}`));
+  assert.ok(args.includes(`tangledVerificationPipelineId=${context.verificationPipeline}`));
+  assert.ok(args.includes('githubDeployment=1'));
+  assert.ok(args.includes('githubCommitRef=dev'));
+  assert.ok(!args.includes('--git-source'));
   assert.ok(args.includes('APP_ENV=dev'));
   assert.ok(args.includes('VERCEL_GIT_COMMIT_REF=dev'));
   assert.equal(args.filter(arg => arg === 'DEPLOY_SCHEMA_INITIALIZATION=false').length, 2);
   assert.ok(!args.some(arg => /TOKEN|SECRET/.test(arg)));
   const productionArgs = deploymentArguments({ ...context, target: 'production', appEnv: 'prod', branch: 'main' }, { project: 'prj_web' });
   assert.ok(productionArgs.includes('--skip-domain'));
+  assert.ok(!productionArgs.some(arg => /githubDeployment|githubCommitRef/.test(arg)));
 });
 
 test('command execution supports inherited output and fails without leaking child diagnostics', () => {
@@ -160,4 +215,31 @@ test('candidate smoke requires provider readiness, exact generic Git metadata an
     assert.throws(() => verifyCandidate(candidate, context, () => JSON.stringify({ ...details, ...override })));
   }
   assert.throws(() => verifyCandidate(candidate, context, (tool, args, options) => args[0] === 'api' ? JSON.stringify(details) : args[1] === '/' ? '<html>Web</html>' : JSON.stringify({ client_id: 'https://production.example/oauth-client-metadata.json', redirect_uris: ['https://production.example/callback'] })));
+});
+
+test('READY backend candidates missing branch-scoped runtime variables fail before protected smoke requests', () => {
+  const required = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN',
+    'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET',
+    'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
+  for (const name of ['appview', 'consolidated']) {
+    const candidate = { name, project: 'prj_backend', url: 'https://candidate.vercel.app', archive: '/private/archive', environment: {} };
+    const details = { projectId: candidate.project, readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sha } };
+    for (const env of [undefined, { TURSO_AUTH_TOKEN: 'private-value-must-not-be-read' }, ['APP_ENV', 'DATABASE_BACKEND', 'RUNTIME_MODE'],
+      ...required.map(missing => required.filter(key => key !== missing))]) {
+      const calls = [];
+      const execute = (_tool, args) => { calls.push(args); return JSON.stringify({ ...details, env }); };
+      assert.throws(() => verifyCandidate(candidate, context, execute), error => /missing required environment variable names/.test(error.message) && !error.message.includes('private-value'));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0][0], 'api');
+    }
+    const smokePaths = [];
+    verifyCandidate(candidate, context, (_tool, args) => {
+      if (args[0] === 'api') return JSON.stringify({ ...details, env: required });
+      smokePaths.push(args[1]);
+      return args[1] === '/oauth-client-metadata.json'
+        ? JSON.stringify({ client_id: `${candidate.url}/oauth-client-metadata.json`, redirect_uris: [`${candidate.url}/callback`] })
+        : 'ready';
+    });
+    assert.deepEqual(smokePaths, name === 'appview' ? ['/readyz'] : ['/readyz', '/', '/oauth-client-metadata.json']);
+  }
 });
