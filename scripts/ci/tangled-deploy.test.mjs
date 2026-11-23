@@ -103,13 +103,15 @@ test('split deployment requires old split config and cannot activate root consol
 
 test('deployment arguments preserve target and metadata while disabling schema initialization', () => {
   const args = deploymentArguments(context, { project: 'prj_web' });
-  assert.ok(args.includes('--skip-domain'));
+  assert.ok(!args.includes('--skip-domain'));
   assert.ok(args.includes('preview'));
   assert.ok(args.includes(`tangledCommitSha=${sha}`));
   assert.ok(args.includes('APP_ENV=dev'));
   assert.ok(args.includes('VERCEL_GIT_COMMIT_REF=dev'));
   assert.equal(args.filter(arg => arg === 'DEPLOY_SCHEMA_INITIALIZATION=false').length, 2);
   assert.ok(!args.some(arg => /TOKEN|SECRET/.test(arg)));
+  const productionArgs = deploymentArguments({ ...context, target: 'production', appEnv: 'prod', branch: 'main' }, { project: 'prj_web' });
+  assert.ok(productionArgs.includes('--skip-domain'));
 });
 
 test('command execution supports inherited output and fails without leaking child diagnostics', () => {

@@ -98,8 +98,9 @@ export function assertCurrentBranch(context, readGit) {
 }
 
 export function deploymentArguments(context, target) {
-  const args = ['deploy', '--yes', '--project', target.project, '--environment', context.target, '--skip-domain',
+  const args = ['deploy', '--yes', '--project', target.project, '--environment', context.target,
     '--meta', `tangledCommitSha=${context.sha}`, '--meta', `tangledPipelineId=${context.pipeline}`];
+  if (context.target === 'production') args.push('--skip-domain');
   for (const [key, value] of Object.entries({ APP_ENV: context.appEnv, VERCEL_GIT_COMMIT_REF: context.branch, DEPLOY_SCHEMA_INITIALIZATION: 'false' })) {
     args.push('--env', `${key}=${value}`, '--build-env', `${key}=${value}`);
   }
