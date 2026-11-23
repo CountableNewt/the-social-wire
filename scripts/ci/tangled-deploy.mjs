@@ -134,6 +134,16 @@ export function verifyCandidate(candidate, context, execute = command) {
   const branch = deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef;
   const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
   if (deployment.projectId !== candidate.project || deployment.readyState !== 'READY' || branch !== context.branch || commit !== context.sha) throw new Error('Candidate readiness or generic Git branch metadata is invalid.');
+  if (candidate.name !== 'web') {
+    // READY confirms the build, not that branch-scoped runtime configuration was
+    // attached. Vercel returns only variable names here; never pull their values.
+    const required = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN',
+      'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET',
+      'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
+    const attached = new Set(Array.isArray(deployment.env) ? deployment.env.filter(key => typeof key === 'string') : []);
+    const missing = required.filter(key => !attached.has(key));
+    if (missing.length) throw new Error(`Candidate runtime configuration is missing required environment variable names: ${missing.join(', ')}.`);
+  }
   const curl = path => execute('vercel', ['curl', path, '--deployment', candidate.url, '--', '--fail', '--silent', '--show-error', '--max-time', '20', '--retry', '2', '--retry-all-errors'], options);
   if (candidate.name !== 'web') curl('/readyz');
   if (candidate.name !== 'appview') {

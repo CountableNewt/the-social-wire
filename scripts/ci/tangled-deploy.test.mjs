@@ -161,3 +161,30 @@ test('candidate smoke requires provider readiness, exact generic Git metadata an
   }
   assert.throws(() => verifyCandidate(candidate, context, (tool, args, options) => args[0] === 'api' ? JSON.stringify(details) : args[1] === '/' ? '<html>Web</html>' : JSON.stringify({ client_id: 'https://production.example/oauth-client-metadata.json', redirect_uris: ['https://production.example/callback'] })));
 });
+
+test('READY backend candidates missing branch-scoped runtime variables fail before protected smoke requests', () => {
+  const required = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN',
+    'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET',
+    'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
+  for (const name of ['appview', 'consolidated']) {
+    const candidate = { name, project: 'prj_backend', url: 'https://candidate.vercel.app', archive: '/private/archive', environment: {} };
+    const details = { projectId: candidate.project, readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sha } };
+    for (const env of [undefined, { TURSO_AUTH_TOKEN: 'private-value-must-not-be-read' }, ['APP_ENV', 'DATABASE_BACKEND', 'RUNTIME_MODE'],
+      ...required.map(missing => required.filter(key => key !== missing))]) {
+      const calls = [];
+      const execute = (_tool, args) => { calls.push(args); return JSON.stringify({ ...details, env }); };
+      assert.throws(() => verifyCandidate(candidate, context, execute), error => /missing required environment variable names/.test(error.message) && !error.message.includes('private-value'));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0][0], 'api');
+    }
+    const smokePaths = [];
+    verifyCandidate(candidate, context, (_tool, args) => {
+      if (args[0] === 'api') return JSON.stringify({ ...details, env: required });
+      smokePaths.push(args[1]);
+      return args[1] === '/oauth-client-metadata.json'
+        ? JSON.stringify({ client_id: `${candidate.url}/oauth-client-metadata.json`, redirect_uris: [`${candidate.url}/callback`] })
+        : 'ready';
+    });
+    assert.deepEqual(smokePaths, name === 'appview' ? ['/readyz'] : ['/readyz', '/', '/oauth-client-metadata.json']);
+  }
+});
