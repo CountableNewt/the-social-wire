@@ -149,6 +149,25 @@ export function verifyPreviewDomainStaging(target, context, environment, execute
   }
 }
 
+function loginBrandingImagePaths(html, origin) {
+  const assets = new Set();
+  const isBranding = path => /^\/_next\/static\/media\/icon\.[A-Za-z0-9._-]+\.png$/.test(path) || /^\/icons\/social-wire-icon-(?:light|dark)-192\.png$/.test(path);
+  for (const [tag] of html.matchAll(/<img\b[^>]*>/gi)) {
+    const src = tag.match(/\ssrc\s*=\s*(["'])(.*?)\1/i)?.[2];
+    if (!src) continue;
+    let image;
+    try { image = new URL(src.replaceAll('&amp;', '&'), origin); } catch { throw new Error('Login image resource URL is invalid.'); }
+    if (image.origin !== origin || image.username || image.password || image.hash) throw new Error('Login image resources must stay on the candidate origin.');
+    let original = image;
+    if (image.pathname === '/_next/image') {
+      try { original = new URL(image.searchParams.get('url') ?? '', origin); } catch { throw new Error('Login image resource URL is invalid.'); }
+    }
+    if (original.origin === origin && isBranding(original.pathname)) assets.add(`${image.pathname}${image.search}`);
+  }
+  if (!assets.size) throw new Error('Candidate login page does not render a local branding image.');
+  return assets;
+}
+
 export function verifyCandidate(candidate, context, execute = command) {
   const team = candidate.environment.VERCEL_ORG_ID;
   if (!/^team_[A-Za-z0-9]+$/.test(team ?? '') || !/^prj_[A-Za-z0-9]+$/.test(candidate.project ?? '')) throw new Error('Candidate team or project identity is invalid.');
@@ -168,12 +187,17 @@ export function verifyCandidate(candidate, context, execute = command) {
     const missing = required.filter(key => !attached.has(key));
     if (missing.length) throw new Error(`Candidate runtime configuration is missing required environment variable names: ${missing.join(', ')}.`);
   }
-  const curl = path => execute('vercel', ['curl', path, '--deployment', candidate.url, '--', '--fail', '--silent', '--show-error', '--max-time', '20', '--retry', '2', '--retry-all-errors'], options);
+  const curl = (path, image = false) => execute('vercel', ['curl', path, '--deployment', candidate.url, '--', '--fail', '--silent', '--show-error', '--max-time', '20', '--retry', '2', '--retry-all-errors',
+    ...(image ? ['--output', '/dev/null', '--write-out', '%{http_code} %{content_type}'] : [])], options);
   if (candidate.name !== 'web') curl('/readyz');
   if (candidate.name !== 'appview') {
     curl('/');
     const metadata = JSON.parse(curl('/oauth-client-metadata.json'));
     if (metadata.client_id !== `${candidate.url}/oauth-client-metadata.json` || !metadata.redirect_uris?.includes(`${candidate.url}/callback`)) throw new Error('Candidate Web OAuth metadata is not deployment-local.');
+    for (const asset of loginBrandingImagePaths(curl('/login'), candidate.url)) {
+      const [status, mime] = curl(asset, true).trim().split(/\s+/);
+      if (status !== '200' || !/^image\//i.test(mime ?? '')) throw new Error('Candidate login branding resource must return HTTP 200 with an image content type.');
+    }
   }
   return deployment.id;
 }
@@ -186,14 +210,29 @@ export async function activateCandidate(candidate, context, execute = command, {
   const options = { cwd: candidate.archive, environment: candidate.environment, capture: true };
   if (context.target === 'production') {
     if (!Number.isInteger(attempts) || attempts < 1 || attempts > 60 || !Number.isInteger(intervalMS) || intervalMS < 0 || intervalMS > 1000) throw new Error('Invalid promotion wait bounds.');
+    const domainPage = JSON.parse(execute('vercel', ['api', `/v9/projects/${candidate.project}/domains?teamId=${team}&limit=100`, '--method', 'GET'], options));
+    if (!Array.isArray(domainPage.domains) || domainPage.pagination?.next != null) throw new Error('Production domains could not be completely verified.');
+    const domains = domainPage.domains.filter(domain => domain.gitBranch == null && domain.customEnvironmentId == null);
+    if (!domains.length || domains.some(domain => domain.projectId !== candidate.project || domain.verified !== true || !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(domain.name))) throw new Error('Production domains do not match the verified project.');
     beforeMutation();
     execute('vercel', ['api', `/v10/projects/${candidate.project}/promote/${candidate.id}?teamId=${team}`, '--method', 'POST'], options);
     for (let attempt = 0; attempt < attempts; attempt++) {
       const project = JSON.parse(execute('vercel', ['api', `/v9/projects/${candidate.project}?teamId=${team}`, '--method', 'GET'], options));
-      const promotion = project.lastAliasRequest;
-      if (project.id !== candidate.project || project.accountId !== team || promotion?.toDeploymentId !== candidate.id || promotion.type !== 'promote') throw new Error('Promotion status does not match the verified candidate.');
-      if (promotion.jobStatus === 'succeeded') return;
-      if (!['pending', 'in-progress'].includes(promotion.jobStatus)) throw new Error('Candidate promotion did not succeed.');
+      if (project.id !== candidate.project || project.accountId !== team) throw new Error('Promotion project does not match the verified candidate.');
+      const page = JSON.parse(execute('vercel', ['api', `/v1/projects/${candidate.project}/promote/aliases?teamId=${team}&limit=100`, '--method', 'GET'], options));
+      if (!Array.isArray(page.aliases) || page.pagination?.next != null || page.aliases.some(alias => !['pending', 'completed', 'failed'].includes(alias.status))) throw new Error('Promotion alias status is invalid or incomplete.');
+      if (page.aliases.some(alias => alias.status === 'failed')) throw new Error('Candidate promotion did not succeed.');
+      const production = project.targets?.production;
+      if (production?.id === candidate.id && production.teamId === team && production.target === 'production' &&
+        page.aliases.every(alias => alias.status === 'completed') &&
+        domains.every(domain => page.aliases.filter(alias => alias.alias === domain.name && alias.status === 'completed').length === 1)) {
+        let mapped = true;
+        for (const domain of domains) {
+          const alias = JSON.parse(execute('vercel', ['api', `/v4/aliases/${domain.name}?teamId=${team}`, '--method', 'GET'], options));
+          if (alias.alias !== domain.name || alias.deploymentId !== candidate.id || alias.projectId !== candidate.project) mapped = false;
+        }
+        if (mapped) return;
+      }
       if (attempt + 1 < attempts) await sleep(intervalMS);
     }
     throw new Error('Candidate promotion did not complete before the deadline.');

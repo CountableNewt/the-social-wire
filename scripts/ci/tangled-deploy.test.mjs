@@ -15,6 +15,8 @@ const environment = {
   VERCEL_WEB_PROJECT_ID: 'prj_web', VERCEL_APPVIEW_PROJECT_ID: 'prj_appview', VERCEL_ORG_ID: 'team_owner',
 };
 const context = deploymentContext(environment);
+const brandingAsset = '/_next/static/media/icon.a12b34c5.png';
+const loginHTML = `<html><body><img alt="" width="56" height="56" decoding="async" data-nimg="1" class="rounded-2xl" src="${brandingAsset}"/><h1>The Social Wire</h1></body></html>`;
 
 function pipeline(overrides = {}) {
   return { id: context.verificationPipeline, repo, commit: sha,
@@ -253,15 +255,91 @@ test('candidate smoke requires provider readiness, exact generic Git metadata an
     calls.push(args);
     if (args[0] === 'api') return JSON.stringify(details);
     if (args[1] === '/') return '<html>Web</html>';
+    if (args[1] === '/login') return loginHTML;
+    if (args[1] === brandingAsset) return '200 image/png';
     return JSON.stringify({ client_id: `${candidate.url}/oauth-client-metadata.json`, redirect_uris: [`${candidate.url}/callback`] });
   };
   assert.equal(verifyCandidate(candidate, context, execute), 'dpl_verified');
   assert.ok(calls.some(args => args[0] === 'curl' && args[1] === '/oauth-client-metadata.json'));
+  assert.ok(calls.some(args => args[0] === 'curl' && args[1] === brandingAsset));
   for (const override of [{ id: undefined }, { id: 'dpl_invalid/path' }, { projectId: 'prj_other' }, { readyState: 'ERROR' }, { target: 'production' }, { meta: { gitCommitRef: 'main', gitCommitSha: sha } }, { meta: { gitCommitRef: 'dev', gitCommitSha: 'b'.repeat(40) } }]) {
     assert.throws(() => verifyCandidate(candidate, context, () => JSON.stringify({ ...details, ...override })));
   }
   assert.throws(() => verifyCandidate(candidate, { ...context, target: 'production' }, () => JSON.stringify(details)));
   assert.throws(() => verifyCandidate(candidate, context, (tool, args, options) => args[0] === 'api' ? JSON.stringify(details) : args[1] === '/' ? '<html>Web</html>' : JSON.stringify({ client_id: 'https://production.example/oauth-client-metadata.json', redirect_uris: ['https://production.example/callback'] })));
+});
+
+test('login smoke loads each rendered branding resource once and never requests another origin', () => {
+  const candidate = { name: 'web', project: 'prj_web', url: 'https://candidate.vercel.app', archive: '/private/archive', environment: { VERCEL_ORG_ID: 'team_owner' } };
+  const details = { id: 'dpl_verified', projectId: candidate.project, readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sha } };
+  const requests = [];
+  const execute = (html, broken, imageStatus = '200 image/png') => (_tool, args) => {
+    if (args[0] === 'api') return JSON.stringify(details);
+    requests.push(args[1]);
+    if (args[1] === '/oauth-client-metadata.json') return JSON.stringify({ client_id: `${candidate.url}/oauth-client-metadata.json`, redirect_uris: [`${candidate.url}/callback`] });
+    if (args[1] === '/login') return html;
+    if (args[1] === broken) throw new Error('resource returned 404');
+    if (args[1] !== '/') {
+      assert.deepEqual(args.slice(-4), ['--output', '/dev/null', '--write-out', '%{http_code} %{content_type}']);
+      return imageStatus;
+    }
+    return 'fixture';
+  };
+  verifyCandidate(candidate, context, execute(loginHTML + loginHTML));
+  assert.equal(requests.filter(path => path === brandingAsset).length, 1);
+  const optimized = `/_next/image?url=${encodeURIComponent(brandingAsset)}&w=128&q=75`;
+  assert.throws(() => verifyCandidate(candidate, context, execute(`<img alt="" src="${optimized.replaceAll('&', '&amp;')}"/>`, optimized)), /resource returned 404/);
+  assert.ok(requests.includes(optimized));
+  for (const response of ['302 image/png', '200 text/html', '200 application/octet-stream']) {
+    assert.throws(() => verifyCandidate(candidate, context, execute(loginHTML, undefined, response)), /HTTP 200 with an image content type/);
+  }
+  for (const html of ['<html>No logo</html>', '<img data-src="/icons/social-wire-icon-light-192.png"/>',
+    '<img src="https://outside.example/logo.png"/>', '<img src="//outside.example/logo.png"/>', '<img src="data:image/png;base64,test"/>']) {
+    requests.length = 0;
+    assert.throws(() => verifyCandidate(candidate, context, execute(html)), /branding image|candidate origin/);
+    assert.ok(requests.every(path => ['/', '/oauth-client-metadata.json', '/login'].includes(path)));
+  }
+});
+
+test('missing login logo or broken rendered asset prevents the release from activating domains', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tangled-login-smoke-'));
+  const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    git(['init', '-q']); git(['config', 'user.email', 'ci@example.invalid']); git(['config', 'user.name', 'CI Fixture']);
+    git(['remote', 'add', 'origin', 'https://tangled.org/example.test/repo']);
+    mkdirSync(join(cwd, 'scripts'));
+    writeFileSync(join(cwd, 'vercel.ts'), 'export default {};\n');
+    writeFileSync(join(cwd, 'scripts/render-vercel-config.ts'), 'console.log("{}");\n');
+    git(['add', '.']); git(['commit', '-qm', 'fixture']);
+    const exactSha = git(['rev-parse', 'HEAD']);
+    for (const missing of [true, false]) {
+      const requests = [];
+      await assert.rejects(deploy({ cwd, environment: { ...environment, TANGLED_SHA: exactSha, TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_WEB_TOKEN: 'fixture' }, wait: async () => {},
+        execute: (tool, args, options) => {
+          if (tool === 'git') return args[0] === 'ls-remote' ? `${exactSha}\trefs/heads/dev` : command(tool, args, { ...options, capture: true });
+          if (tool === 'bun') return '{}';
+          assert.equal(tool, 'vercel'); requests.push(args);
+          if (args[0] === 'deploy') return 'https://candidate.vercel.app';
+          if (args[0] === 'api') {
+            assert.equal(args[3], 'GET', 'Failed login asset smoke must not activate any alias or promotion.');
+            if (args[1].includes('/domains/')) return JSON.stringify({ name: new URL(args[1], 'https://api.vercel.com').pathname.split('/domains/')[1], projectId: 'prj_web', verified: true, gitBranch: 'chore/remove-editorial-feeds' });
+            if (args[1].startsWith('/v9/projects/')) return JSON.stringify({ id: 'prj_web', accountId: 'team_owner', rootDirectory: null });
+            return JSON.stringify({ id: 'dpl_candidate', projectId: 'prj_web', readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: exactSha },
+              env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN', 'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET', 'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'] });
+          }
+          assert.equal(args[0], 'curl');
+          if (args[1] === '/oauth-client-metadata.json') return JSON.stringify({ client_id: 'https://candidate.vercel.app/oauth-client-metadata.json', redirect_uris: ['https://candidate.vercel.app/callback'] });
+          if (args[1] === '/login') return missing ? '<html>Missing logo</html>' : loginHTML;
+          if (args[1] === brandingAsset) throw new Error('resource returned 404');
+          return 'fixture';
+        },
+      }), missing ? /branding image/ : /resource returned 404/);
+      assert.equal(requests.filter(args => args[0] === 'deploy').length, 1);
+      assert.equal(requests.filter(args => args[0] === 'api' && args[3] === 'POST').length, 0);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('candidate aliases use the verified deployment ID, explicit team and private domain-only body files', async () => {
@@ -309,27 +387,51 @@ test('candidate aliases use the verified deployment ID, explicit team and privat
   }
 });
 
-test('candidate promotion uses scoped REST and waits for exact deployment completion', async () => {
+test('candidate promotion observes documented alias completion and actual Production mappings', async () => {
   const candidate = { id: 'dpl_verified', project: 'prj_web', archive: '/private/archive', environment: { VERCEL_ORG_ID: 'team_owner' } };
   const production = { ...context, target: 'production', branch: 'main' };
+  const domains = ['thesocialwire.app', 'www.thesocialwire.app', 'api.thesocialwire.app'];
+  const domainPage = { domains: [...domains.map(name => ({ name, projectId: candidate.project, verified: true, gitBranch: null })),
+    { name: 'testing.thesocialwire.app', projectId: candidate.project, verified: true, gitBranch: 'chore/remove-editorial-feeds' }] };
+  // The actual project API exposes targets.production, with no lastAliasRequest.
+  const project = { id: candidate.project, accountId: 'team_owner', targets: {
+    production: { id: candidate.id, teamId: 'team_owner', target: 'production' },
+  } };
+  const complete = { aliases: domains.map(alias => ({ alias, id: `alias-${alias}`, status: 'completed' })), pagination: { next: null } };
   const calls = [];
-  let reads = 0, sleeps = 0;
+  let statusReads = 0, sleeps = 0;
+  const response = (args, overrides = {}) => {
+    if (args[1].includes('/domains?')) return JSON.stringify(overrides.domainPage ?? domainPage);
+    if (args[3] === 'POST') return '';
+    if (args[1].includes('/promote/aliases?')) return JSON.stringify(overrides.status ?? complete);
+    if (args[1].startsWith('/v4/aliases/')) {
+      const alias = new URL(args[1], 'https://api.vercel.com').pathname.slice('/v4/aliases/'.length);
+      return JSON.stringify({ alias, deploymentId: candidate.id, projectId: candidate.project, ...overrides.alias });
+    }
+    return JSON.stringify(overrides.project ?? project);
+  };
   await activateCandidate(candidate, production, (tool, args) => {
     assert.equal(tool, 'vercel'); calls.push(args);
-    if (args[3] === 'POST') return '{}';
-    return JSON.stringify({ id: candidate.project, accountId: 'team_owner', lastAliasRequest: {
-      type: 'promote', toDeploymentId: candidate.id, jobStatus: reads++ === 0 ? 'in-progress' : 'succeeded',
-    } });
+    if (args[1].includes('/promote/aliases?') && statusReads++ === 0) return response(args, { status: { aliases: domains.map(alias => ({ alias, status: 'pending' })) } });
+    return response(args);
   }, { attempts: 2, intervalMS: 0, sleep: async () => { sleeps++; } });
-  assert.deepEqual(calls[0], ['api', '/v10/projects/prj_web/promote/dpl_verified?teamId=team_owner', '--method', 'POST']);
-  assert.deepEqual(calls.slice(1), Array.from({ length: 2 }, () => ['api', '/v9/projects/prj_web?teamId=team_owner', '--method', 'GET']));
+  assert.deepEqual(calls[0], ['api', '/v9/projects/prj_web/domains?teamId=team_owner&limit=100', '--method', 'GET']);
+  assert.deepEqual(calls[1], ['api', '/v10/projects/prj_web/promote/dpl_verified?teamId=team_owner', '--method', 'POST']);
+  assert.equal(calls.filter(args => args[1] === '/v1/projects/prj_web/promote/aliases?teamId=team_owner&limit=100').length, 2);
+  assert.deepEqual(calls.slice(-3).map(args => args[1]), domains.map(domain => `/v4/aliases/${domain}?teamId=team_owner`));
   assert.equal(sleeps, 1);
-  for (const override of [{ id: 'prj_other' }, { accountId: 'team_other' },
-    ...[{ toDeploymentId: 'dpl_other' }, { type: 'rollback' }, { jobStatus: 'failed' }, { jobStatus: 'skipped' }, { jobStatus: 'unknown' }, { jobStatus: 'pending' }]
-      .map(lastAliasRequest => ({ lastAliasRequest: { type: 'promote', toDeploymentId: candidate.id, jobStatus: 'succeeded', ...lastAliasRequest } }))]) {
-    await assert.rejects(activateCandidate(candidate, production, (_tool, args) => args[3] === 'POST' ? '{}' : JSON.stringify({
-      id: candidate.project, accountId: 'team_owner', ...override,
-    }), { attempts: 1, intervalMS: 0 }));
+  for (const overrides of [
+    { project: { ...project, id: 'prj_other' } }, { project: { ...project, accountId: 'team_other' } },
+    ...[{ id: 'dpl_other' }, { teamId: 'team_other' }, { target: 'preview' }].map(change => ({ project: { ...project, targets: { production: { ...project.targets.production, ...change } } } })),
+    ...['pending', 'failed', 'unknown'].map(status => ({ status: { aliases: domains.map(alias => ({ alias, status })) } })),
+    { status: { aliases: [] } }, { status: { ...complete, pagination: { next: 123 } } },
+    { status: { aliases: [...complete.aliases, { alias: 'generated.vercel.app', status: 'pending' }] } },
+    { status: { aliases: [...complete.aliases, complete.aliases[0]] } },
+    ...[{ deploymentId: 'dpl_other' }, { projectId: 'prj_other' }, { alias: 'other.example' }].map(alias => ({ alias })),
+    { domainPage: { ...domainPage, pagination: { next: 123 } } },
+    { domainPage: { domains: [{ ...domainPage.domains[0], verified: false }] } },
+  ]) {
+    await assert.rejects(activateCandidate(candidate, production, (_tool, args) => response(args, overrides), { attempts: 1, intervalMS: 0 }));
   }
 });
 
@@ -398,10 +500,12 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
     verifyCandidate(candidate, context, (_tool, args) => {
       if (args[0] === 'api') return JSON.stringify({ ...details, env: required });
       smokePaths.push(args[1]);
+      if (args[1] === '/login') return loginHTML;
+      if (args[1] === brandingAsset) return '200 image/png';
       return args[1] === '/oauth-client-metadata.json'
         ? JSON.stringify({ client_id: `${candidate.url}/oauth-client-metadata.json`, redirect_uris: [`${candidate.url}/callback`] })
         : 'ready';
     });
-    assert.deepEqual(smokePaths, name === 'appview' ? ['/readyz'] : ['/readyz', '/', '/oauth-client-metadata.json']);
+    assert.deepEqual(smokePaths, name === 'appview' ? ['/readyz'] : ['/readyz', '/', '/oauth-client-metadata.json', '/login', brandingAsset]);
   }
 });
