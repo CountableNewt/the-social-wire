@@ -112,8 +112,10 @@ export function command(command, args, { cwd, environment = process.env, capture
     const output = execFileSync(command, args, { cwd, env: environment, encoding: 'utf8', timeout,
       maxBuffer: 2 * 1024 * 1024, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
     return capture ? output.trim() : '';
-  } catch {
-    throw new Error(`${command} failed; deployment stopped.`);
+  } catch (error) {
+    const status = Number.isInteger(error.status) ? error.status : 'unknown';
+    const code = /^[A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'unavailable';
+    throw new Error(`${command} ${args[0] ?? ''} failed (exit ${status}, code ${code}); deployment stopped.`);
   }
 }
 

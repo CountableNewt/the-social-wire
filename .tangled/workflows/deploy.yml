@@ -18,7 +18,17 @@ environment:
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
 
 steps:
-  - name: Install pinned Vercel CLI
-    command: npm install --global --prefix "$HOME/.local" vercel@66.6.0
+  - name: Install pinned JavaScript Vercel CLI
+    command: |
+      npm install --global --prefix "$HOME/.local" vercel@65.16.0
+      mkdir -p "$HOME/.local/share/social-wire-vercel/bin"
+      # Vercel's supported JS fallback avoids the native binary's FHS loader.
+      cat > "$HOME/.local/share/social-wire-vercel/bin/vercel" <<'SH'
+      #!/bin/sh
+      exec node "$HOME/.local/lib/node_modules/vercel/node_modules/@vercel/cli-support/dist/vc.js" "$@"
+      SH
+      chmod +x "$HOME/.local/share/social-wire-vercel/bin/vercel"
+  - name: Verify the pinned CLI can execute on the runner
+    command: env -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN "$HOME/.local/share/social-wire-vercel/bin/vercel" --version
   - name: Require exact successful Linux verification and deploy the protected revision
-    command: PATH="$HOME/.local/bin:$PATH" node scripts/ci/tangled-deploy.mjs
+    command: PATH="$HOME/.local/share/social-wire-vercel/bin:$PATH" node scripts/ci/tangled-deploy.mjs
