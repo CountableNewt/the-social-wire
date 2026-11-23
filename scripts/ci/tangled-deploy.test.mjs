@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assertCurrentBranch, command, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, waitForVerification } from './tangled-deploy.mjs';
+import { activateCandidate, assertCurrentBranch, command, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, waitForVerification } from './tangled-deploy.mjs';
 
 const sha = 'a'.repeat(40), repo = 'did:plc:repository';
 const environment = {
@@ -199,8 +199,8 @@ test('private source clone preserves generic Git branch and exact source revisio
 });
 
 test('candidate smoke requires provider readiness, exact generic Git metadata and same-origin OAuth', () => {
-  const candidate = { name: 'web', project: 'prj_web', url: 'https://candidate.vercel.app', archive: '/private/archive', environment: { VERCEL_TOKEN: 'scoped' } };
-  const details = { projectId: 'prj_web', readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sha } };
+  const candidate = { name: 'web', project: 'prj_web', url: 'https://candidate.vercel.app', archive: '/private/archive', environment: { VERCEL_TOKEN: 'scoped', VERCEL_ORG_ID: 'team_owner' } };
+  const details = { id: 'dpl_verified', projectId: 'prj_web', readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sha } };
   const calls = [];
   const execute = (tool, args, options) => {
     assert.equal(tool, 'vercel'); assert.equal(options.environment.VERCEL_TOKEN, 'scoped');
@@ -209,12 +209,91 @@ test('candidate smoke requires provider readiness, exact generic Git metadata an
     if (args[1] === '/') return '<html>Web</html>';
     return JSON.stringify({ client_id: `${candidate.url}/oauth-client-metadata.json`, redirect_uris: [`${candidate.url}/callback`] });
   };
-  verifyCandidate(candidate, context, execute);
+  assert.equal(verifyCandidate(candidate, context, execute), 'dpl_verified');
   assert.ok(calls.some(args => args[0] === 'curl' && args[1] === '/oauth-client-metadata.json'));
-  for (const override of [{ projectId: 'prj_other' }, { readyState: 'ERROR' }, { meta: { gitCommitRef: 'main', gitCommitSha: sha } }, { meta: { gitCommitRef: 'dev', gitCommitSha: 'b'.repeat(40) } }]) {
+  for (const override of [{ id: undefined }, { id: 'dpl_invalid/path' }, { projectId: 'prj_other' }, { readyState: 'ERROR' }, { target: 'production' }, { meta: { gitCommitRef: 'main', gitCommitSha: sha } }, { meta: { gitCommitRef: 'dev', gitCommitSha: 'b'.repeat(40) } }]) {
     assert.throws(() => verifyCandidate(candidate, context, () => JSON.stringify({ ...details, ...override })));
   }
+  assert.throws(() => verifyCandidate(candidate, { ...context, target: 'production' }, () => JSON.stringify(details)));
   assert.throws(() => verifyCandidate(candidate, context, (tool, args, options) => args[0] === 'api' ? JSON.stringify(details) : args[1] === '/' ? '<html>Web</html>' : JSON.stringify({ client_id: 'https://production.example/oauth-client-metadata.json', redirect_uris: ['https://production.example/callback'] })));
+});
+
+test('candidate aliases use the verified deployment ID, explicit team and private domain-only body files', async () => {
+  const archive = mkdtempSync(join(tmpdir(), 'tangled-alias-'));
+  mkdirSync(join(archive, '.vercel'), { mode: 0o700 });
+  const candidate = { id: 'dpl_verified', project: 'prj_web', archive, domains: ['testing.thesocialwire.app', 'api.testing.thesocialwire.app'], environment: { VERCEL_ORG_ID: 'team_owner', VERCEL_TOKEN: 'scoped' } };
+  const bodies = [], paths = [];
+  let branchChecks = 0;
+  try {
+    await activateCandidate(candidate, context, (tool, args, options) => {
+      assert.equal(tool, 'vercel');
+      assert.equal(options.environment.VERCEL_TOKEN, 'scoped');
+      assert.equal(options.cwd, archive);
+      if (args[3] === 'GET') {
+        const domain = new URL(args[1], 'https://api.vercel.com').pathname.slice('/v4/aliases/'.length);
+        return JSON.stringify({ alias: domain, deploymentId: candidate.id, projectId: candidate.project });
+      }
+      assert.deepEqual(args.slice(0, 4), ['api', '/v2/deployments/dpl_verified/aliases?teamId=team_owner', '--method', 'POST']);
+      assert.equal(args[4], '--input');
+      const body = args[5]; paths.push(body);
+      assert.equal(statSync(body).mode & 0o777, 0o600);
+      bodies.push(JSON.parse(readFileSync(body, 'utf8')));
+      return '{}';
+    }, { beforeMutation: () => { branchChecks++; } });
+    assert.deepEqual(bodies, candidate.domains.map(alias => ({ alias })));
+    assert.equal(branchChecks, candidate.domains.length);
+    for (const path of paths) assert.equal(existsSync(path), false);
+    await assert.rejects(activateCandidate(candidate, context, () => { throw new Error('request failed'); }), /request failed/);
+    assert.equal(existsSync(join(archive, '.vercel/alias-0.json')), false);
+    await assert.rejects(activateCandidate(candidate, context, () => assert.fail('A moved branch cannot assign an alias.'), {
+      beforeMutation: () => { throw new Error('branch moved'); },
+    }), /branch moved/);
+    await activateCandidate(candidate, context, (_tool, args) => {
+      if (args[3] === 'POST') throw new Error('already assigned');
+      const domain = new URL(args[1], 'https://api.vercel.com').pathname.slice('/v4/aliases/'.length);
+      return JSON.stringify({ alias: domain, deploymentId: candidate.id, projectId: candidate.project });
+    });
+    for (const override of [{ deploymentId: 'dpl_other' }, { projectId: 'prj_other' }, { alias: 'other.example' }]) {
+      await assert.rejects(activateCandidate(candidate, context, (_tool, args) => args[3] === 'POST' ? '{}' : JSON.stringify({
+        alias: candidate.domains[0], deploymentId: candidate.id, projectId: candidate.project, ...override,
+      })), /does not point/);
+    }
+  } finally {
+    rmSync(archive, { recursive: true, force: true });
+  }
+});
+
+test('candidate promotion uses scoped REST and waits for exact deployment completion', async () => {
+  const candidate = { id: 'dpl_verified', project: 'prj_web', archive: '/private/archive', environment: { VERCEL_ORG_ID: 'team_owner' } };
+  const production = { ...context, target: 'production', branch: 'main' };
+  const calls = [];
+  let reads = 0, sleeps = 0;
+  await activateCandidate(candidate, production, (tool, args) => {
+    assert.equal(tool, 'vercel'); calls.push(args);
+    if (args[3] === 'POST') return '{}';
+    return JSON.stringify({ id: candidate.project, accountId: 'team_owner', lastAliasRequest: {
+      type: 'promote', toDeploymentId: candidate.id, jobStatus: reads++ === 0 ? 'in-progress' : 'succeeded',
+    } });
+  }, { attempts: 2, intervalMS: 0, sleep: async () => { sleeps++; } });
+  assert.deepEqual(calls[0], ['api', '/v10/projects/prj_web/promote/dpl_verified?teamId=team_owner', '--method', 'POST']);
+  assert.deepEqual(calls.slice(1), Array.from({ length: 2 }, () => ['api', '/v9/projects/prj_web?teamId=team_owner', '--method', 'GET']));
+  assert.equal(sleeps, 1);
+  for (const override of [{ id: 'prj_other' }, { accountId: 'team_other' },
+    ...[{ toDeploymentId: 'dpl_other' }, { type: 'rollback' }, { jobStatus: 'failed' }, { jobStatus: 'skipped' }, { jobStatus: 'unknown' }, { jobStatus: 'pending' }]
+      .map(lastAliasRequest => ({ lastAliasRequest: { type: 'promote', toDeploymentId: candidate.id, jobStatus: 'succeeded', ...lastAliasRequest } }))]) {
+    await assert.rejects(activateCandidate(candidate, production, (_tool, args) => args[3] === 'POST' ? '{}' : JSON.stringify({
+      id: candidate.project, accountId: 'team_owner', ...override,
+    }), { attempts: 1, intervalMS: 0 }));
+  }
+});
+
+test('invalid candidate identities prevent every alias or promotion request', async () => {
+  const candidate = { id: 'dpl_verified', project: 'prj_web', environment: { VERCEL_ORG_ID: 'team_owner' } };
+  for (const target of ['preview', 'production']) {
+    for (const override of [{ id: undefined }, { id: 'dpl_invalid/path' }, { project: 'prj_invalid?teamId=other' }, { environment: { VERCEL_ORG_ID: 'team_invalid/path' } }]) {
+      await assert.rejects(activateCandidate({ ...candidate, ...override }, { ...context, target }, () => assert.fail('Invalid candidates cannot change aliases or production.')));
+    }
+  }
 });
 
 test('READY backend candidates missing branch-scoped runtime variables fail before protected smoke requests', () => {
@@ -222,8 +301,8 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
     'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET',
     'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
   for (const name of ['appview', 'consolidated']) {
-    const candidate = { name, project: 'prj_backend', url: 'https://candidate.vercel.app', archive: '/private/archive', environment: {} };
-    const details = { projectId: candidate.project, readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sha } };
+    const candidate = { name, project: 'prj_backend', url: 'https://candidate.vercel.app', archive: '/private/archive', environment: { VERCEL_ORG_ID: 'team_owner' } };
+    const details = { id: 'dpl_verified', projectId: candidate.project, readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sha } };
     for (const env of [undefined, { TURSO_AUTH_TOKEN: 'private-value-must-not-be-read' }, ['APP_ENV', 'DATABASE_BACKEND', 'RUNTIME_MODE'],
       ...required.map(missing => required.filter(key => key !== missing))]) {
       const calls = [];

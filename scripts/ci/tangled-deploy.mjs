@@ -135,11 +135,14 @@ export function prepareSourceArchive(cwd, archive, context, clean, execute = com
 }
 
 export function verifyCandidate(candidate, context, execute = command) {
+  const team = candidate.environment.VERCEL_ORG_ID;
+  if (!/^team_[A-Za-z0-9]+$/.test(team ?? '') || !/^prj_[A-Za-z0-9]+$/.test(candidate.project ?? '')) throw new Error('Candidate team or project identity is invalid.');
   const options = { cwd: candidate.archive, environment: candidate.environment, capture: true };
-  const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${new URL(candidate.url).hostname}`, '--method', 'GET'], options));
+  const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${new URL(candidate.url).hostname}?teamId=${team}`, '--method', 'GET'], options));
   const branch = deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef;
   const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
-  if (deployment.projectId !== candidate.project || deployment.readyState !== 'READY' || branch !== context.branch || commit !== context.sha) throw new Error('Candidate readiness or generic Git branch metadata is invalid.');
+  if (!/^dpl_[A-Za-z0-9]+$/.test(deployment.id ?? '') || deployment.projectId !== candidate.project || deployment.readyState !== 'READY' || branch !== context.branch || commit !== context.sha ||
+    (context.target === 'production' ? deployment.target !== 'production' : deployment.target != null && deployment.target !== 'preview')) throw new Error('Candidate readiness, deployment identity, target or generic Git branch metadata is invalid.');
   if (candidate.name !== 'web') {
     // READY confirms the build, not that branch-scoped runtime configuration was
     // attached. Vercel returns only variable names here; never pull their values.
@@ -156,6 +159,52 @@ export function verifyCandidate(candidate, context, execute = command) {
     curl('/');
     const metadata = JSON.parse(curl('/oauth-client-metadata.json'));
     if (metadata.client_id !== `${candidate.url}/oauth-client-metadata.json` || !metadata.redirect_uris?.includes(`${candidate.url}/callback`)) throw new Error('Candidate Web OAuth metadata is not deployment-local.');
+  }
+  return deployment.id;
+}
+
+export async function activateCandidate(candidate, context, execute = command, {
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 60, intervalMS = 1000, beforeMutation = () => {},
+} = {}) {
+  const team = candidate.environment.VERCEL_ORG_ID;
+  if (!/^team_[A-Za-z0-9]+$/.test(team ?? '') || !/^prj_[A-Za-z0-9]+$/.test(candidate.project ?? '') || !/^dpl_[A-Za-z0-9]+$/.test(candidate.id ?? '')) throw new Error('A verified candidate deployment, team and project are required for activation.');
+  const options = { cwd: candidate.archive, environment: candidate.environment, capture: true };
+  if (context.target === 'production') {
+    if (!Number.isInteger(attempts) || attempts < 1 || attempts > 60 || !Number.isInteger(intervalMS) || intervalMS < 0 || intervalMS > 1000) throw new Error('Invalid promotion wait bounds.');
+    beforeMutation();
+    execute('vercel', ['api', `/v10/projects/${candidate.project}/promote/${candidate.id}?teamId=${team}`, '--method', 'POST'], options);
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const project = JSON.parse(execute('vercel', ['api', `/v9/projects/${candidate.project}?teamId=${team}`, '--method', 'GET'], options));
+      const promotion = project.lastAliasRequest;
+      if (project.id !== candidate.project || project.accountId !== team || promotion?.toDeploymentId !== candidate.id || promotion.type !== 'promote') throw new Error('Promotion status does not match the verified candidate.');
+      if (promotion.jobStatus === 'succeeded') return;
+      if (!['pending', 'in-progress'].includes(promotion.jobStatus)) throw new Error('Candidate promotion did not succeed.');
+      if (attempt + 1 < attempts) await sleep(intervalMS);
+    }
+    throw new Error('Candidate promotion did not complete before the deadline.');
+  }
+  for (const [index, domain] of candidate.domains.entries()) {
+    if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(domain)) throw new Error('Candidate alias hostname is invalid.');
+    const body = join(candidate.archive, '.vercel', `alias-${index}.json`);
+    try {
+      writeFileSync(body, JSON.stringify({ alias: domain }), { mode: 0o600, flag: 'wx' });
+      let assignmentError;
+      beforeMutation();
+      try {
+        execute('vercel', ['api', `/v2/deployments/${candidate.id}/aliases?teamId=${team}`, '--method', 'POST', '--input', body], options);
+      } catch (error) {
+        // Assigning an alias already on this deployment can return 409. Only
+        // exact readback, never the status alone, makes that retry successful.
+        assignmentError = error;
+      }
+      const alias = JSON.parse(execute('vercel', ['api', `/v4/aliases/${domain}?teamId=${team}`, '--method', 'GET'], options));
+      if (alias.alias !== domain || alias.deploymentId !== candidate.id || alias.projectId !== candidate.project) {
+        if (assignmentError) throw assignmentError;
+        throw new Error('Candidate alias does not point to the verified deployment.');
+      }
+    } finally {
+      rmSync(body, { force: true });
+    }
   }
 }
 
@@ -196,7 +245,7 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       writeFileSync(join(link, 'project.json'), JSON.stringify({ orgId: environment.VERCEL_ORG_ID, projectId: target.project }), { mode: 0o600 });
       const token = target.name === 'appview' ? environment.VERCEL_APPVIEW_TOKEN : environment.VERCEL_WEB_TOKEN;
       const deployEnvironment = { ...clean, VERCEL_TOKEN: token, VERCEL_ORG_ID: environment.VERCEL_ORG_ID, VERCEL_PROJECT_ID: target.project };
-      const project = JSON.parse(execute('vercel', ['api', `/v9/projects/${target.project}`, '--method', 'GET'], { cwd: archive, environment: deployEnvironment, capture: true }));
+      const project = JSON.parse(execute('vercel', ['api', `/v9/projects/${target.project}?teamId=${environment.VERCEL_ORG_ID}`, '--method', 'GET'], { cwd: archive, environment: deployEnvironment, capture: true }));
       const expectedRoot = target.root === '.' ? null : target.root;
       if (project.id !== target.project || project.accountId !== environment.VERCEL_ORG_ID || (project.rootDirectory ?? null) !== expectedRoot) throw new Error('Vercel project identity or source root differs from the approved topology.');
       const output = execute('vercel', deploymentArguments(context, target), { cwd: archive, environment: deployEnvironment, capture: true });
@@ -205,16 +254,15 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       if (url.protocol !== 'https:' || !url.hostname.endsWith('.vercel.app') || url.pathname !== '/' || url.search || url.hash) throw new Error('Vercel returned an invalid deployment URL.');
       candidates.push({ ...target, url: url.origin, environment: deployEnvironment, archive });
     }
-    for (const candidate of candidates) verifyCandidate(candidate, context, execute);
+    for (const candidate of candidates) candidate.id = verifyCandidate(candidate, context, execute);
     // Do not assign a stale candidate after a newer push arrived during builds.
     assertCurrentBranch(context, readGit);
     for (const candidate of candidates) {
       assertCurrentBranch(context, readGit);
-      if (context.target === 'production') execute('vercel', ['promote', candidate.url, '--yes'], { cwd: candidate.archive, environment: candidate.environment });
-      else for (const domain of candidate.domains) execute('vercel', ['alias', 'set', candidate.url, domain], { cwd: candidate.archive, environment: candidate.environment });
+      await activateCandidate(candidate, context, execute, { beforeMutation: () => assertCurrentBranch(context, readGit) });
     }
     return { version: 1, commit: context.sha, pipeline: context.pipeline, verificationPipeline: context.verificationPipeline, branch: context.branch,
-      topology: context.topology, deployments: candidates.map(({ name, project, url }) => ({ name, project, url })) };
+      topology: context.topology, deployments: candidates.map(({ name, project, id, url }) => ({ name, project, id, url })) };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
