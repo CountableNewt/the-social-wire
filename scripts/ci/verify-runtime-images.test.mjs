@@ -141,7 +141,9 @@ test('volume guard smoke cleans up when the container fails to exit before the d
 
 test('the actual Web image command preserves failing coverage and report transport statuses', () => {
   const root = mkdtempSync(join(tmpdir(), 'tsw-web-coverage-command-'));
-  const python = spawnSync('which', ['python3'], { encoding: 'utf8' }).stdout.trim();
+  const pythonResult = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
+  assert.equal(pythonResult.status, 0, 'Python 3 is required for report transport verification');
+  const python = pythonResult.stdout.trim();
   try {
     for (const path of ['bin', 'apps/web', 'packages/spec', 'scripts/ci']) mkdirSync(join(root, path), { recursive: true });
     copyFileSync(new URL('./emit-log.py', import.meta.url), join(root, 'scripts/ci/emit-log.py'));

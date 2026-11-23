@@ -7,7 +7,7 @@ when:
 
 engine: microvm
 image: nixos
-dependencies: [nodejs_24, git, docker]
+dependencies: [nodejs_24, git, docker, python3]
 virtualisation:
   docker: true
 
