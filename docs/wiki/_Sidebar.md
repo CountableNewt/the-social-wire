@@ -32,5 +32,5 @@
 
 ### Repository
 
-- [Source](https://github.com/Stygian-Tech/the-social-wire)
-- [Issues](https://github.com/Stygian-Tech/the-social-wire/issues)
+- [Source](https://tangled.org/samclemente.me/the-social-wire)
+- [Issues](https://tangled.org/samclemente.me/the-social-wire/issues)

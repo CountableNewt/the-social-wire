@@ -3,9 +3,9 @@
 Clients call the public **Gateway** host. AppView, Operations, databases, and worker traffic stay on Railway private networking.
 
 **Machine-readable contracts:**
-[OpenAPI](https://github.com/Stygian-Tech/the-social-wire/blob/main/packages/spec/openapi.yaml),
-[endpoint transport manifest](https://github.com/Stygian-Tech/the-social-wire/blob/main/packages/spec/endpoint-manifest.json),
-and [service Lexicons](https://github.com/Stygian-Tech/the-social-wire/tree/main/packages/lexicons/app/thesocialwire).
+[OpenAPI](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/openapi.yaml),
+[endpoint transport manifest](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/endpoint-manifest.json),
+and [service Lexicons](https://tangled.org/samclemente.me/the-social-wire/tree/main/packages/lexicons/app/thesocialwire).
 
 Eligible authenticated JSON queries and procedures use
 `/xrpc/app.thesocialwire.*`, with `/v1/*` compatibility routes retained.

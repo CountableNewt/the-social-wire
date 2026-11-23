@@ -39,6 +39,6 @@ freshness, inbox backlog, dead letters, and recovery incidents independently.
 
 ## Runbooks
 
-Canonical runbooks live in [`docs/runbooks/operations/`](https://github.com/Stygian-Tech/the-social-wire/tree/main/docs/runbooks/operations). Start with the [runbook index](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/runbooks/operations/README.md).
+Canonical runbooks live in [`docs/runbooks/operations/`](https://tangled.org/samclemente.me/the-social-wire/tree/main/docs/runbooks/operations). Start with the [runbook index](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/runbooks/operations/README.md).
 
 Related: [[Deployment-and-environments]], [[Service-API]], [[Database]], [[Testing]].

@@ -4,7 +4,7 @@
 
 Social Wire’s **data-minimized read index** — the current signed-in client read path, server feature-gated, and distinct from the Bluesky **`public.api.bsky.app`** App View.
 
-**Canonical design doc (repo):** [docs/architecture/appview.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/architecture/appview.md)
+**Canonical design doc (repo):** [docs/architecture/appview.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/appview.md)
 
 ## What it is
 
@@ -94,7 +94,7 @@ than a normal XRPC JSON response. See [[Service-API]] and [[Lexicons]].
 
 Web, iOS, and Bruno clients write user-owned publication records directly to the viewer PDS with standard `com.atproto.repo.*` XRPC.
 
-OpenAPI: [packages/spec/openapi.yaml](https://github.com/Stygian-Tech/the-social-wire/blob/main/packages/spec/openapi.yaml)
+OpenAPI: [packages/spec/openapi.yaml](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/openapi.yaml)
 
 ## Database
 
@@ -176,7 +176,7 @@ remains durable and its cache tables remain the rollback target.
 5. Ensure the web deployment does not explicitly set `NEXT_PUBLIC_USE_THIN_APPVIEW=false`.
 6. Validate signed-in Web and iOS flows against the testing gateway before Production or App Store changes.
 7. Verify the fenced ownership and backlog soak gates in the
-   [indexing consolidation runbook](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/runbooks/operations/indexing-service-consolidation.md).
+   [indexing consolidation runbook](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/runbooks/operations/indexing-service-consolidation.md).
 8. Treat future Redis changes as their own Development-first rollout; Redis is not required for correctness of the AppView read path.
 
 ## Client integration

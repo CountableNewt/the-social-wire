@@ -4,7 +4,7 @@ Thank you for contributing to The Social Wire.
 
 ## Getting started
 
-1. Clone the repo and install dependencies: `bun install`
+1. Clone the [canonical Tangled repository](https://tangled.org/samclemente.me/the-social-wire) and install dependencies: `bun install`
 2. Pick the surface you are changing — see [docs/test-plans/README.md](docs/test-plans/README.md)
 3. Copy the relevant `.env.example` to `.env` / `.env.local`
 4. Run tests for affected packages before opening a PR
@@ -31,9 +31,9 @@ Tests must live **inside the owning package**, not in a root-level `tests/` fold
 
 ## Wiki edits
 
-Edit wiki content only under **`docs/wiki/`** in this repository. On push to
-`main`, [publish-wiki.yml](.github/workflows/publish-wiki.yml) validates the wiki
-and syncs it to GitHub Wiki. The public
+Edit wiki content only under **`docs/wiki/`** in the canonical Tangled repository.
+The historical GitHub publishing workflow is not part of the Tangled release
+path. The public
 [Lichen wiki](https://lichen.wiki/@samclemente.me/the-social-wire) is currently
 published separately from the same source; see
 [docs/wiki/Contributing.md](docs/wiki/Contributing.md). Edits made only on either
@@ -49,11 +49,22 @@ hosted wiki can drift or be overwritten, so make the source change here first.
 
 - Playwright / browser E2E
 - Authenticated hosted-environment mutation tests
-- Xcode Cloud (iOS tests run on GitHub-hosted macOS)
+- Native Apple CI/CD (Xcode Cloud setup is deferred; run native checks locally)
 
 ## Branch protection
 
-Require the **`CI — Required`** check from [.github/workflows/ci.yml](.github/workflows/ci.yml) on both `dev` and `main`. It gates merges on path-filtered jobs for Web, Go AppView, native Apple, Lexicons and OpenAPI. Vercel hosts two projects: Web and AppView. Each uses `main` for Production and the `dev` branch Preview for Development. Verify Development before promoting the same source to Production.
+Tangled Spindle verifies Web, Go AppView, Lexicons, OpenAPI and portable runtime
+images through [.tangled/workflows/](.tangled/workflows/). Direct Vercel deployment
+requires successful verification at the exact repository commit; Production also
+requires Development-before-Production patch parity. Native Apple CI/CD is
+deferred to Xcode Cloud.
+
+One retained Vercel project hosts seven Services: Next.js Web and six Go AppView
+services. It uses `main` for Production and the `dev` branch Preview for
+Development. Verify Development before promoting the same source to Production.
+Preserve the disabled historical GitHub link and frozen branch used solely for
+Vercel branch-binding compatibility; see the
+[Tangled migration runbook](docs/runbooks/tangled-migration.md).
 
 ## License
 

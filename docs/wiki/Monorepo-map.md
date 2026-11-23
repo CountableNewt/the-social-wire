@@ -1,6 +1,6 @@
 # Monorepo layout
 
-Root folder name (clone path) may vary; structure matches [`the-social-wire`](https://github.com/Stygian-Tech/the-social-wire).
+Root folder name (clone path) may vary; structure matches [`the-social-wire`](https://tangled.org/samclemente.me/the-social-wire).
 
 ```
 the-social-wire/
@@ -38,11 +38,11 @@ The shared Swift packages include `GatewayCore`, `OperationsCore`,
 tested from its own directory; there is no root Swift package.
 
 The current worker topology is documented in
-[docs/architecture/indexing-services.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/architecture/indexing-services.md).
+[docs/architecture/indexing-services.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/indexing-services.md).
 
 **Pointers**
 
-- [Root README](https://github.com/Stygian-Tech/the-social-wire/blob/main/README.md)
+- [Root README](https://tangled.org/samclemente.me/the-social-wire/blob/main/README.md)
 - [[Thin-AppView]] — read index, routes, and rollout
 - [[Redis]] — disposable cache, coordination, ranking, and rollout
 - [[Deployment-and-environments]] — Railway services and environment boundaries

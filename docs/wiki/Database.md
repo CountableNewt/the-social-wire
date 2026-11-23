@@ -4,8 +4,8 @@
 
 Provider-neutral Postgres migrations for Gateway/AppView data, ingestion recovery, historical Tap parity evidence, and Operations state. Hosted Development and Production use isolated Railway Postgres services.
 
-**Runbook:** [database/README.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/database/README.md)
-**Test plan:** [docs/test-plans/database.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/test-plans/database.md)
+**Runbook:** [database/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/database/README.md)
+**Test plan:** [docs/test-plans/database.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/test-plans/database.md)
 
 ## Local migration validation
 

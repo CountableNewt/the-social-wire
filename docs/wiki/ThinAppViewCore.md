@@ -2,7 +2,7 @@
 
 Shared Swift package for the Thin AppView read index — used by **`services/appview`** (read routes, sidebar projection) and **Gateway**. Background projection, RSS polling and recovery run in Go through `services/indexing-worker`.
 
-**Package:** [packages/swift/ThinAppViewCore](https://github.com/Stygian-Tech/the-social-wire/tree/main/packages/swift/ThinAppViewCore)  
+**Package:** [packages/swift/ThinAppViewCore](https://tangled.org/samclemente.me/the-social-wire/tree/main/packages/swift/ThinAppViewCore)\
 **Architecture:** [[Thin-AppView]]
 
 ## Responsibilities
@@ -40,4 +40,4 @@ CI.
 - [[Database]] — durable and rebuildable table ownership
 - [[Redis]] — optional cache and coordination layer
 - [[Web-app]] / [[Apple-client]] — client flags
-- [Charybdis test plan](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/test-plans/worker.md)
+- [Charybdis test plan](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/test-plans/worker.md)

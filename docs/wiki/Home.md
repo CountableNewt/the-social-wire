@@ -3,8 +3,8 @@
 The Social Wire is a reader for publications on the [standard.site](https://standard.site) ecosystem and RSS/Atom feeds. It connects to your ATProto account, lets you follow and organize publications, keeps a reading queue through [L@tr Link](https://latr.link), and is available on the web plus native iOS and iPadOS clients.
 
 - **Open the web app:** [thesocialwire.app](https://thesocialwire.app)
-- **Source code:** [Stygian-Tech/the-social-wire](https://github.com/Stygian-Tech/the-social-wire)
-- **Source-code license:** [MIT](https://github.com/Stygian-Tech/the-social-wire/blob/main/LICENSE)
+- **Source code:** [samclemente.me/the-social-wire on Tangled](https://tangled.org/samclemente.me/the-social-wire)
+- **Source-code license:** [MIT](https://tangled.org/samclemente.me/the-social-wire/blob/main/LICENSE)
 
 ## For readers
 

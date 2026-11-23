@@ -23,11 +23,17 @@ domains. See the [standalone cutover runbook](docs/architecture/standalone-reade
 for data import, key preservation, backups, and Development-first acceptance.
 
 [Tangled](https://tangled.org/samclemente.me/the-social-wire) is the canonical source repository.
-Web and Go verification is moving to Tangled Spindle with direct Vercel CLI deployment;
-GitHub remains a historical archive and temporary CI fallback during acceptance. The retained project
+Web and Go verification runs on Tangled Spindle and gates direct Vercel CLI
+deployments at the exact verified commit. GitHub remains available for historical
+references and recovery; its disabled Vercel link is retained only for the
+documented branch-binding compatibility path. Apple CI/CD is deferred to Xcode
+Cloud. The retained project
 uses `main` for Production and the `dev` branch Preview for Development.
-[Issue #992 consolidation](docs/runbooks/vercel-project-consolidation.md) tracks hosted acceptance; generic previews remain disabled until isolated resources are provisioned.
-Issue #963 records the hosted cutover and separate Railway infrastructure retirement.
+[Consolidation #354](https://tangled.org/samclemente.me/the-social-wire/issues/354)
+(originally GitHub #992) and its [runbook](docs/runbooks/vercel-project-consolidation.md)
+track hosted acceptance; generic previews remain disabled until isolated resources are provisioned.
+[Serverless migration #351](https://tangled.org/samclemente.me/the-social-wire/issues/351)
+(originally GitHub #963) records the hosted cutover and separate Railway infrastructure retirement.
 
 ## Monorepo Structure
 
@@ -44,7 +50,7 @@ the-social-wire/
     read-state/      # Web read-state protocol implementation
   docs/
     architecture/
-    wiki/        # Canonical public wiki Markdown (GitHub sync; manual Lichen publish)
+    wiki/        # Canonical public wiki Markdown (manual Lichen publish)
 ```
 
 ## Prerequisites
@@ -122,7 +128,7 @@ bash scripts/ci/verify-runtime-images.sh appview
 | Frontend | Retained Vercel project at repository root, Web service `apps/web` |
 | AppView | Same project, six Go services rooted at `services/appview` |
 | Data | Separate US Turso AppView/scheduling databases and private Blob storage per environment |
-| Required CI | GitHub Actions, Web/Go/Apple/source contracts and portable image checks |
+| Required CI | Tangled Spindle: Web, Go, source contracts and portable images; Apple CI/CD deferred to Xcode Cloud |
 | Releases | `dev` branch Preview before `main` Production in the retained project |
 
 Follow the [runtime and cutover guide](docs/architecture/standalone-reader.md)
@@ -134,7 +140,7 @@ The Dockerfiles remain available for local verification and recovery.
 
 - **[Test plans](docs/test-plans/README.md)** — verification commands and coverage inventory
 - **[Contributing](CONTRIBUTING.md)** — PR workflow and test location conventions
-- **[GitHub Wiki](https://github.com/Stygian-Tech/the-social-wire/wiki)** — curated navigation and links into this repository
+- **[Historical GitHub Wiki](https://github.com/Stygian-Tech/the-social-wire/wiki)** — retained documentation history
 - **[Lichen Wiki](https://lichen.wiki/@samclemente.me/the-social-wire)** — public user and developer documentation; publish from `docs/wiki/`
 - [Architecture overview](docs/architecture/overview.md)
 - [Lexicons](docs/architecture/lexicons.md)

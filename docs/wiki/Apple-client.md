@@ -35,7 +35,7 @@ open "The Social Wire.xcodeproj"
 
 Use the `SocialWire` scheme for normal Debug/Release builds and `SocialWire-TestFlight` for the Beta/TestFlight configuration. New top-level Swift files may require regenerating the project.
 
-Full setup: [apps/apple/README.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/apps/apple/README.md).
+Full setup: [apps/apple/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/apps/apple/README.md).
 
 ## Gateway usage
 
@@ -79,6 +79,6 @@ xcodebuild test \
   -destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
-GitHub Actions runs the app's Swift Testing suite with code coverage on a macOS iOS Simulator. See the [Apple test plan](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/test-plans/apple.md).
+Run the app's Swift Testing suite locally on an iOS Simulator. Native Apple CI/CD is deferred to Xcode Cloud and is not part of the Tangled Web/Go workflows. See the [Apple test plan](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/test-plans/apple.md).
 
 Related: [[Getting-started]], [[Reading-and-organizing]], [[Account-settings-and-privacy]], [[Service-API]].

@@ -1,11 +1,11 @@
 # Contributing
 
-Read the full [CONTRIBUTING.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/CONTRIBUTING.md) and the repository `AGENTS.md` before changing code.
+Read the full [CONTRIBUTING.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/CONTRIBUTING.md) and the repository `AGENTS.md` before changing code.
 
 ## Clone and install
 
 ```bash
-git clone https://github.com/Stygian-Tech/the-social-wire.git
+git clone https://tangled.org/samclemente.me/the-social-wire
 cd the-social-wire
 bun install
 ```
@@ -16,8 +16,8 @@ Never work directly on `main`. If the checkout is already on an issue branch, ke
 
 | Area | Reference |
 |------|-----------|
-| Web | [apps/web/README.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/apps/web/README.md) |
-| Apple | [apps/apple/README.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/apps/apple/README.md) |
+| Web | [apps/web/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/apps/web/README.md) |
+| Apple | [apps/apple/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/apps/apple/README.md) |
 | AppView | `services/appview` |
 
 The backend is Go AppView with `APP_ENV=dev|prod` and an absolute SQLite path. Use disposable local databases and the required scheduling/draft configuration; never point experiments at hosted data. Native shared Swift code lives in `apps/apple/Packages/ReadStateCore`.
@@ -38,7 +38,7 @@ See [[Testing]] for commands and CI mapping.
 `docs/wiki/` is the canonical Markdown source. Internal links use
 Lichen-compatible double-bracket wiki-link syntax.
 
-On `main`, `.github/workflows/publish-wiki.yml` mirrors the directory to the GitHub Wiki. It does **not** publish to Lichen. The public [Lichen wiki](https://lichen.wiki/@samclemente.me/the-social-wire) must currently be updated separately:
+The historical GitHub Wiki publishing workflow is not part of the Tangled release path. The public [Lichen wiki](https://lichen.wiki/@samclemente.me/the-social-wire) must currently be updated separately from the canonical Tangled source:
 
 1. Replace Lichen's Home note with `docs/wiki/Home.md`.
 2. Create or update one Lichen note for each other public Markdown file in `docs/wiki/`.

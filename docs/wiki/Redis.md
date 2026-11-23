@@ -45,6 +45,6 @@ Postgres cache tables remain available as the normal backend where Redis is not 
 | AppView/Charybdis projections | `APPVIEW_CACHE_BACKEND=sqlite|postgres|redis` |
 | Connection | `REDIS_URL=redis://…` or `rediss://…` |
 
-Canonical policies, TTLs, key formats, drills, and rollback: [docs/architecture/redis.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/architecture/redis.md).
+Canonical policies, TTLs, key formats, drills, and rollback: [docs/architecture/redis.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/redis.md).
 
 Related: [[Architecture]], [[Database]], [[Deployment-and-environments]], [[Operations]].

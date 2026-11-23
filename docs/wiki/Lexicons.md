@@ -7,10 +7,10 @@ for Social Wire services.
 
 **Reference**
 
-- [packages/lexicons/README.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/packages/lexicons/README.md)
-- [CHANGELOG](https://github.com/Stygian-Tech/the-social-wire/blob/main/packages/lexicons/CHANGELOG.md)
+- [packages/lexicons/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/lexicons/README.md)
+- [CHANGELOG](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/lexicons/CHANGELOG.md)
 
-Related architecture notes: [docs/architecture/lexicons.md](https://github.com/Stygian-Tech/the-social-wire/blob/main/docs/architecture/lexicons.md).
+Related architecture notes: [docs/architecture/lexicons.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/lexicons.md).
 
 ## Tracked collections
 
@@ -43,7 +43,7 @@ These describe service methods intended for `/xrpc/{NSID}`; they are not records
 stored in a user's repository. The migration is implemented in the current
 checkout but is not registered on the public Testing or Production gateways as
 of 2026-08-12. The checked-in
-[`endpoint-manifest.json`](https://github.com/Stygian-Tech/the-social-wire/blob/main/packages/spec/endpoint-manifest.json)
+[`endpoint-manifest.json`](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/endpoint-manifest.json)
 maps each compatible `/v1/*` operation to its NSID and explicitly classifies the
 HTTP surfaces that remain outside XRPC.
 
