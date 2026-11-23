@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { activateCandidate, assertCurrentBranch, command, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, waitForVerification } from './tangled-deploy.mjs';
+import { activateCandidate, assertCurrentBranch, command, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, verifyPreviewDomainStaging, waitForVerification } from './tangled-deploy.mjs';
 
 const sha = 'a'.repeat(40), repo = 'did:plc:repository';
 const environment = {
@@ -150,6 +150,52 @@ test('split deployment requires old split config and cannot activate root consol
   assert.deepEqual(deploymentTargets({ ...context, topology: 'consolidated' }, environment, { exists: () => true }).map(t => t.project), ['prj_web']);
 });
 
+test('consolidated Development staging requires independently verified frozen domain bindings', () => {
+  const consolidated = { ...context, topology: 'consolidated' };
+  const target = deploymentTargets(consolidated, environment, { exists: () => true })[0];
+  const calls = [];
+  const request = (_tool, args) => {
+    calls.push(args);
+    const domain = new URL(args[1], 'https://api.vercel.com').pathname.split('/domains/')[1];
+    return JSON.stringify({ name: domain, projectId: target.project, verified: true, gitBranch: 'chore/remove-editorial-feeds' });
+  };
+  verifyPreviewDomainStaging(target, consolidated, environment, request);
+  assert.deepEqual(calls.map(args => args[1]), target.domains.map(domain => `/v9/projects/prj_web/domains/${domain}?teamId=team_owner`));
+  for (const override of [{ name: 'other.example' }, { projectId: 'prj_other' }, { verified: false },
+    ...[undefined, null, 'dev', 'main'].map(gitBranch => ({ gitBranch }))]) {
+    assert.throws(() => verifyPreviewDomainStaging(target, consolidated, environment, () => JSON.stringify({
+      name: target.domains[0], projectId: target.project, verified: true, gitBranch: 'chore/remove-editorial-feeds', ...override,
+    })), /before staging/);
+  }
+  for (const excluded of [context, { ...consolidated, branch: 'main', target: 'production' }]) {
+    verifyPreviewDomainStaging(target, excluded, environment, () => assert.fail('Split and Production releases do not use Preview domain staging.'));
+  }
+});
+
+test('misbound Development domains prevent every build or deployment command', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tangled-domain-staging-'));
+  const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  try {
+    git(['init', '-q']); git(['config', 'user.email', 'ci@example.invalid']); git(['config', 'user.name', 'CI Fixture']);
+    mkdirSync(join(cwd, 'scripts'));
+    writeFileSync(join(cwd, 'vercel.ts'), 'export default {};\n');
+    writeFileSync(join(cwd, 'scripts/render-vercel-config.ts'), 'console.log("{}");\n');
+    git(['add', '.']); git(['commit', '-qm', 'fixture']);
+    const exactSha = git(['rev-parse', 'HEAD']);
+    const requests = [];
+    await assert.rejects(deploy({ cwd, environment: { ...environment, TANGLED_SHA: exactSha, TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_WEB_TOKEN: 'fixture' },
+      wait: async () => {}, execute: (tool, args) => {
+        if (tool === 'git') { assert.equal(args[0], 'ls-remote'); return `${exactSha}\trefs/heads/dev`; }
+        assert.equal(tool, 'vercel'); assert.equal(args[0], 'api'); requests.push(args);
+        return JSON.stringify({ name: 'testing.thesocialwire.app', projectId: 'prj_web', verified: true, gitBranch: 'dev' });
+      },
+    }), /before staging/);
+    assert.deepEqual(requests, [['api', '/v9/projects/prj_web/domains/testing.thesocialwire.app?teamId=team_owner', '--method', 'GET']]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('deployment arguments preserve target and metadata while disabling schema initialization', () => {
   const args = deploymentArguments(context, { project: 'prj_web' });
   assert.ok(!args.includes('--skip-domain'));
@@ -284,6 +330,43 @@ test('candidate promotion uses scoped REST and waits for exact deployment comple
     await assert.rejects(activateCandidate(candidate, production, (_tool, args) => args[3] === 'POST' ? '{}' : JSON.stringify({
       id: candidate.project, accountId: 'team_owner', ...override,
     }), { attempts: 1, intervalMS: 0 }));
+  }
+});
+
+test('consolidated Preview aliases recheck frozen bindings before each explicit activation', async () => {
+  const archive = mkdtempSync(join(tmpdir(), 'tangled-staged-alias-'));
+  mkdirSync(join(archive, '.vercel'), { mode: 0o700 });
+  const consolidated = { ...context, topology: 'consolidated' };
+  const candidate = { ...deploymentTargets(consolidated, environment, { exists: () => true })[0],
+    id: 'dpl_verified', archive, environment: { VERCEL_ORG_ID: 'team_owner', VERCEL_TOKEN: 'scoped' } };
+  try {
+    const calls = [];
+    const request = (_tool, args) => {
+      calls.push(args);
+      const path = new URL(args[1], 'https://api.vercel.com').pathname;
+      if (path.includes('/domains/')) return JSON.stringify({ name: path.split('/domains/')[1], projectId: candidate.project, verified: true, gitBranch: 'chore/remove-editorial-feeds' });
+      if (args[3] === 'POST') {
+        assert.deepEqual(JSON.parse(readFileSync(args[5], 'utf8')), { alias: candidate.domains[Math.floor(calls.length / 3)] });
+        return '{}';
+      }
+      return JSON.stringify({ alias: path.slice('/v4/aliases/'.length), deploymentId: candidate.id, projectId: candidate.project });
+    };
+    await activateCandidate(candidate, consolidated, request);
+    assert.deepEqual(calls.map(args => args[1]), candidate.domains.flatMap(domain => [
+      `/v9/projects/prj_web/domains/${domain}?teamId=team_owner`,
+      '/v2/deployments/dpl_verified/aliases?teamId=team_owner',
+      `/v4/aliases/${domain}?teamId=team_owner`,
+    ]));
+    let mutations = 0;
+    calls.length = 0;
+    await assert.rejects(activateCandidate(candidate, consolidated, (_tool, args) => {
+      if (args[1].includes('/domains/api.testing.')) return JSON.stringify({ name: candidate.domains[1], projectId: candidate.project, verified: true, gitBranch: 'dev' });
+      if (args[3] === 'POST') mutations++;
+      return request(_tool, args);
+    }), /before staging/);
+    assert.equal(mutations, 1);
+  } finally {
+    rmSync(archive, { recursive: true, force: true });
   }
 });
 

@@ -10,6 +10,7 @@ const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const failureStates = new Set(['failed', 'timeout', 'cancelled', 'blocked']);
 const pushType = 'org.tangled.event.push';
 const manualType = 'org.tangled.ci.trigger.manual';
+const developmentAliasBranch = 'chore/remove-editorial-feeds';
 
 function httpsOrigin(raw) {
   const url = new URL(raw);
@@ -134,6 +135,20 @@ export function prepareSourceArchive(cwd, archive, context, clean, execute = com
   execute('git', ['remote', 'set-url', 'origin', remote], { cwd: archive, environment: clean });
 }
 
+// The frozen compatibility branch keeps stable domains off candidate dev builds.
+// It is outside the main/dev deploy allowlist; explicit aliases control traffic.
+export function verifyPreviewDomainStaging(target, context, environment, execute = command, cwd = process.cwd()) {
+  if (context.topology !== 'consolidated' || context.branch !== 'dev' || context.target !== 'preview' || target.name !== 'consolidated') return;
+  const team = environment.VERCEL_ORG_ID;
+  if (!/^team_[A-Za-z0-9]+$/.test(team ?? '') || !/^prj_[A-Za-z0-9]+$/.test(target.project ?? '')) throw new Error('Preview staging requires a verified team and project.');
+  for (const domain of target.domains) {
+    const configuration = JSON.parse(execute('vercel', ['api', `/v9/projects/${target.project}/domains/${encodeURIComponent(domain)}?teamId=${team}`, '--method', 'GET'], { cwd, environment, capture: true }));
+    if (configuration.name !== domain || configuration.projectId !== target.project || configuration.verified !== true || configuration.gitBranch !== developmentAliasBranch) {
+      throw new Error(`Development domain ${domain} must be verified and bound to ${developmentAliasBranch} before staging.`);
+    }
+  }
+}
+
 export function verifyCandidate(candidate, context, execute = command) {
   const team = candidate.environment.VERCEL_ORG_ID;
   if (!/^team_[A-Za-z0-9]+$/.test(team ?? '') || !/^prj_[A-Za-z0-9]+$/.test(candidate.project ?? '')) throw new Error('Candidate team or project identity is invalid.');
@@ -185,6 +200,7 @@ export async function activateCandidate(candidate, context, execute = command, {
   }
   for (const [index, domain] of candidate.domains.entries()) {
     if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(domain)) throw new Error('Candidate alias hostname is invalid.');
+    verifyPreviewDomainStaging({ ...candidate, domains: [domain] }, context, candidate.environment, execute, candidate.archive);
     const body = join(candidate.archive, '.vercel', `alias-${index}.json`);
     try {
       writeFileSync(body, JSON.stringify({ alias: domain }), { mode: 0o600, flag: 'wx' });
@@ -222,6 +238,10 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   await wait(context, { attempts: 1, intervalMS: 0 });
   verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }));
   assertCurrentBranch(context, readGit);
+  for (const target of targets) {
+    const token = target.name === 'appview' ? environment.VERCEL_APPVIEW_TOKEN : environment.VERCEL_WEB_TOKEN;
+    verifyPreviewDomainStaging(target, context, { ...clean, VERCEL_TOKEN: token, VERCEL_ORG_ID: environment.VERCEL_ORG_ID }, execute, cwd);
+  }
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-vercel-'));
   const candidates = [];
   try {

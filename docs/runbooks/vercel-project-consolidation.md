@@ -15,6 +15,7 @@ No generic preview declares schedules. The final root config declares a quarter-
 3. Configure project Root Directory as repository root and clear project-level framework/build/install/output overrides. Root `vercel.ts` owns service configuration. Web installs the frozen root workspace; Go builds still run from `services/appview`. No store initialization is needed for this topology-only move.
 4. Browser API traffic uses its current deployment origin. Remove obsolete hosted `NEXT_PUBLIC_SOCIALWIRE_API_URL` overrides. Keep canonical API OAuth/native metadata and scheduling origins unchanged. Set explicit frontend CORS origins for each environment. Keep native client IDs and redirect schemes unchanged.
 5. Keep Git deployment restricted while preparing the cutover. A manual CLI archive must contain the complete workspace, root lockfile and local vendor packages. Render `APP_ENV=… VERCEL_ENV=… VERCEL_GIT_COMMIT_REF=… bun scripts/render-vercel-config.ts` into that private archive's sole root `vercel.json`, omitting its `vercel.ts`. Run the CLI from that archive linked to the verified retained project. Never deploy the six-service backend directory alone.
+6. Bind both stable Development domains to the frozen `chore/remove-editorial-feeds` compatibility branch described in `tangled-migration.md`, retaining their current alias pointers. This prevents candidate uploads from taking traffic before smoke checks. Keep runtime variables scoped to `dev`; successful releases explicitly assign the stable aliases.
 
 ## Validate an isolated deployment
 
@@ -28,6 +29,8 @@ Inspect Chrome Network and service logs to prove every gateway request stays in 
 2. Deploy the reviewed source to `dev` with Development-only credentials. Reassign `api.testing.thesocialwire.app` to the retained project's `dev` deployment; retain `testing.thesocialwire.app`. Validate the full acceptance above and record unchanged database/object identities plus exactly one hourly dispatcher. Exercise rollback to the prior accepted deployment and restore the tested candidate.
 3. Only after Development acceptance and required patch-parity CI, repeat for `main` Production: stop/drain old Production maintenance, stage the Production deployment, reassign `api.thesocialwire.app`, and preserve `thesocialwire.app` plus `www.thesocialwire.app`. Verify TLS/aliases and the single quarter-hour dispatcher. Do not change plan or billing settings.
 4. Retire the old AppView project only after full acceptance and recovery checks. Preserve all Turso databases, Blob stores, encryption keys and recovery artifacts. Project deletion is a separate destructive operator action.
+
+CLI-created Development schedules live in the combined CLI-user and branch scope. Use `vercel schedules list --user <deployment-creator-id> --git-branch dev --json` from the retained project's linked context; `--git-branch dev` alone queries a different scope and can misleadingly return no schedules. Use the same two flags for enable/disable and execution history. Stop and drain replacement maintenance while staging a new release, then enable it only after runtime acceptance. Check both old and replacement scopes for duplicate owners.
 
 ## Rollback
 
