@@ -32,6 +32,7 @@ export default function LoginPage() {
         <div className="text-center">
           <div className="mb-4 flex justify-center">
             <Image
+              unoptimized
               src={iconSrc}
               alt=""
               width={56}

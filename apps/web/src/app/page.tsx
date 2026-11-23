@@ -46,6 +46,7 @@ export default function Home() {
     <main className="min-h-[calc(100svh-var(--environment-banner-height,0px))] overflow-hidden text-foreground">
       <section className="relative flex min-h-[min(760px,calc(100svh-var(--environment-banner-height,0px)))] flex-col">
         <Image
+          unoptimized
           src="/og/the-social-wire.png"
           alt=""
           fill
@@ -58,6 +59,7 @@ export default function Home() {
         <header className={`${floatingGlassClasses} mx-auto my-2 flex w-[calc(100%-1rem)] max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 lg:px-8`}>
           <Link href="/" className="flex min-w-0 items-center gap-3">
             <Image
+              unoptimized
               src={iconSrc}
               alt=""
               width={44}
