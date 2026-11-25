@@ -92,6 +92,10 @@ struct NewsShellUITestHarness: View {
             } else {
                 ProgressView()
                     .task {
+                        if ProcessInfo.processInfo.arguments.contains("--ui-testing-reset-tabs") {
+                            UserDefaults.standard.set(NewsStartupDestination.subscribed.rawValue,
+                                                      forKey: NewsStartupDestination.key(viewerDID: "did:plc:fixture"))
+                        }
                         fixtureModel.authService.configureNewsShellFixtureSession()
                         fixtureModel.feedPreferences = ReaderFeedPreferences(
                             visibleFeeds: [.readLater, .archive, .subscribed, .following],
