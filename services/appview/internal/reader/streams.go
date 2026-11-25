@@ -67,14 +67,39 @@ func (s *service) bootstrap(w http.ResponseWriter, r *http.Request) error {
 	for _, warm := range s.bootstrapHooks {
 		warm(requested)
 	}
+	// Finish the shared database snapshot before flushing to the client. A slow
+	// response consumer must not hold a pooled Turso connection between events.
 	var unread map[string]int
+	var selectedID string
+	var page thinstore.EntryListResponse
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		unread, err = counts(ctx, tx, auth.DID, requested)
-		return err
+		matched, migrated, err := readerScopeSnapshot(ctx, tx, auth.DID, requested)
+		if err != nil {
+			return err
+		}
+		unread, err = countMatchedScopes(ctx, tx, auth.DID, requested, matched, migrated)
+		if err != nil {
+			return err
+		}
+		ordered := append(append(append([]publications.Row{}, sidebar.OwnRows...), sidebar.UnfolderedRows...), sidebar.FollowingRows...)
+		for _, row := range ordered {
+			if unread[row.PublicationID] <= 0 {
+				continue
+			}
+			selectedID = row.PublicationID
+			selected := make([]feedMatch, 0, 1)
+			for _, scope := range matched {
+				if scope.PublicationID == selectedID {
+					selected = append(selected, scope)
+				}
+			}
+			page, err = listMatchedEntries(ctx, tx, auth.DID, selected, thinstore.FilterAll, nil, 50, false, migrated)
+			return err
+		}
+		return nil
 	})
 	if err != nil {
-		return emit("error", map[string]string{"message": "The sidebar unread projection could not be loaded."})
+		return emit("error", map[string]string{"message": "The reader projection could not be loaded."})
 	}
 	replace := make([]string, 0, len(requested))
 	for _, scope := range requested {
@@ -83,40 +108,25 @@ func (s *service) bootstrap(w http.ResponseWriter, r *http.Request) error {
 			delete(unread, scope.PublicationID)
 		}
 	}
-	if err := emit("unreadCounts", map[string]any{"counts": unread, "replacePublicationIds": replace, "accuracy": "exact",
-		"countedAt": time.Now().UTC().Format(time.RFC3339)}); err != nil {
+	if err := emit("unreadCounts", map[string]any{"counts": unread, "replacePublicationIds": replace, "accuracy": "exact", "countedAt": time.Now().UTC().Format(time.RFC3339)}); err != nil {
 		return err
 	}
 	if err := emit("sidebarFolders", map[string]any{"folderSections": sidebar.FolderSections, "allPublicationRows": sidebar.AllRows}); err != nil {
 		return err
 	}
-	ordered := append(append(append([]publications.Row{}, sidebar.OwnRows...), sidebar.UnfolderedRows...), sidebar.FollowingRows...)
-	for _, row := range ordered {
-		id := row.PublicationID
-		if unread[id] <= 0 {
-			continue
-		}
-		if err := emit("selectedPublication", map[string]string{"publicationId": id}); err != nil {
+	if selectedID != "" {
+		if err := emit("selectedPublication", map[string]string{"publicationId": selectedID}); err != nil {
 			return err
-		}
-		var page thinstore.EntryListResponse
-		err := s.db.Read(ctx, func(tx *sql.Tx) error {
-			var err error
-			page, err = listEntries(ctx, tx, auth.DID, publicationScopes(auth.DID, []publications.Row{row}), thinstore.FilterAll, nil, 50, false)
-			return err
-		})
-		if err != nil {
-			return emit("error", map[string]string{"message": "The initial article page could not be loaded."})
 		}
 		if err := emit("entriesPage", struct {
 			thinstore.EntryListResponse
 			PublicationID string `json:"publicationId"`
 			Source        string `json:"source"`
-		}{page, id, "live_projection"}); err != nil {
+		}{page, selectedID, "live_projection"}); err != nil {
 			return err
 		}
-		break
 	}
+
 	if lists != nil {
 		if result, ok := <-lists; ok {
 			if err := emit("lists", result); err != nil {

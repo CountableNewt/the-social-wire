@@ -287,36 +287,3 @@ func makeEntry(uri, raw string, position time.Time, isRead bool) (thinstore.Entr
 		ThumbnailURL: render.ThumbnailURL, OriginalURL: original, ContentLabels: render.ContentLabels, IsRead: isRead,
 	}, render, true
 }
-
-func counts(ctx context.Context, db rowsQueryer, viewer string, scopes []thinstore.PublicationScope) (map[string]int, error) {
-	result := make(map[string]int, len(scopes))
-	if len(scopes) == 0 {
-		return result, nil
-	}
-	migrated, err := readAuthority(ctx, db, viewer)
-	if err != nil {
-		return nil, err
-	}
-	for _, scope := range scopes {
-		result[scope.PublicationID] = 0
-	}
-	scopeJSON, err := matches(ctx, db, scopes)
-	if err != nil {
-		return nil, err
-	}
-	query, args := unreadCountsQuery(scopeJSON, migrated, viewer, thinstore.CursorTimestamp(time.Now()))
-	rows, err := db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var count int
-		if err := rows.Scan(&id, &count); err != nil {
-			return nil, err
-		}
-		result[id] = count
-	}
-	return result, rows.Err()
-}
