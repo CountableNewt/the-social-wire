@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -24,7 +25,7 @@ beforeEach(() => {
   viewer = alice; oauth = alice;
   follow.mockReset(); follow.mockResolvedValue({ uri: `at://${alice}/app.bsky.graph.follow/one`, cid: "cid" });
   cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
-  const workspace = spyOn(Workspace, "useSocialWorkspaceSession").mockImplementation(() => ({ did: viewer, sequence: 0, requireSession: () => ({ did: oauth } as OAuthSession) }));
+  const workspace = spyOn(Workspace, "useSocialWorkspaceSession").mockImplementation(() => ({ did: viewer, sequence: 0, requireSession: () => ({ getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: oauth } as OAuthSession) }));
   const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did: viewer }, signIn: async () => {} } as unknown as ReturnType<typeof Auth.useAuth>));
   restores.push(() => auth.mockRestore());
   const agent = spyOn(Atproto, "createOAuthAgent").mockReturnValue({ follow } as unknown as ReturnType<typeof Atproto.createOAuthAgent>);
@@ -86,7 +87,7 @@ it("renders scope recovery and preserves already-followed and self states", asyn
   const view = render(card(), { wrapper: Wrapper });
   fireEvent.click(screen.getByRole("button", { name: "Follow @other.test" }));
   await screen.findByText(SCOPE_RECOVERY_MESSAGE);
-  expect(screen.getByRole("button", { name: "Log In Again" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Allow Posting Permissions" })).toBeTruthy();
   view.unmount(); cache.clear();
   const followed = render(card({ ...actor, viewer: { following: `at://${alice}/app.bsky.graph.follow/existing` } }), { wrapper: Wrapper });
   expect(screen.getByRole("button", { name: "Following @other.test" }).hasAttribute("disabled")).toBe(true);

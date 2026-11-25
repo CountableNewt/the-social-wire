@@ -12,6 +12,8 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
   createAuthFetch,
   ensureFeatureScopes,
+  onOAuthSessionUpdated,
+  restoreUpdatedOAuthSession,
   clearStoredOAuthSessionHint,
   getSession,
   onOAuthSessionInvalidated,
@@ -22,7 +24,8 @@ import {
 } from "@/lib/auth";
 
 import { observeOAuthScopeErrors, onOAuthScopeRecovery, rememberOAuthReturnPath } from "@/lib/oauthScopeRecovery";
-import { oauthFeatureForPath } from "@/lib/progressiveOAuthScopes";
+import { oauthSessionRevision } from "@/lib/oauthSessionUpdates";
+import { oauthFeatureForPath, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 import { OAuthFeatureBoundary } from "@/components/Auth/OAuthFeatureBoundary";
 import { OAuthScopeRecoveryDialog } from "@/components/Auth/OAuthScopeRecoveryDialog";
 
@@ -83,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [oauthSessionReloadSeq, setOAuthSessionReloadSeq] = useState(0);
   const [scopeRecoveryDid, setScopeRecoveryDid] = useState<string | null>(null);
+  const [scopeRecoveryFeature, setScopeRecoveryFeature] = useState<OAuthFeature | null>(null);
   const [isLoading, setIsLoading] = useState(
     () =>
       typeof window !== "undefined" &&
@@ -95,9 +99,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // (including DPoP key rotation and token refresh) and doesn't need to be
   // tracked as React state.
   const oauthSessionRef = useRef<OAuthSession | null>(null);
+  const [oauthHandle, setOAuthHandle] = useState<OAuthSession | null>(null);
 
-  useEffect(() => onOAuthScopeRecovery((did) => {
-    if (oauthSessionRef.current?.did === did) setScopeRecoveryDid(did);
+  useEffect(() => onOAuthScopeRecovery((did, feature) => {
+    if (oauthSessionRef.current?.did === did) { setScopeRecoveryDid(did); setScopeRecoveryFeature(feature ?? null); }
   }), []);
 
   const bumpOAuthReloadSeq = useCallback(() => {
@@ -106,12 +111,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const reconcileOAuthSession = useCallback(async (): Promise<boolean> => {
     oauthSessionRef.current = null;
+    setOAuthHandle(null);
     bumpOAuthReloadSeq();
 
     try {
       const oauthSession = await getSession();
       if (oauthSession) {
         oauthSessionRef.current = observeOAuthScopeErrors(oauthSession);
+        setOAuthHandle(oauthSessionRef.current);
         setSession({ did: oauthSession.did });
         bumpOAuthReloadSeq();
         return true;
@@ -127,11 +134,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [bumpOAuthReloadSeq]);
 
+  useEffect(() => {
+    let disposed = false;
+    let request = 0;
+    const remove = onOAuthSessionUpdated((did) => {
+      if (oauthSessionRef.current?.did !== did) return;
+      const pending = ++request;
+      const revision = oauthSessionRevision(did);
+      bumpOAuthReloadSeq();
+      // The SDK invokes onUpdate under its storage lock. Restore on the next
+      // microtask, preserving the reader and routing hint on transient failure.
+      void Promise.resolve().then(() => restoreUpdatedOAuthSession(did)).then((fresh) => {
+        if (disposed || request !== pending || oauthSessionRevision(did) !== revision || oauthSessionRef.current?.did !== did) return;
+        oauthSessionRef.current = observeOAuthScopeErrors(fresh);
+        setOAuthHandle(oauthSessionRef.current);
+        bumpOAuthReloadSeq();
+      }).catch(() => { /* Keep the reader mounted; stale handles remain fenced. */ });
+    });
+    return () => { disposed = true; request++; remove(); };
+  }, [bumpOAuthReloadSeq]);
+
   useEffect(
     () =>
       onOAuthSessionInvalidated((did) => {
         if (oauthSessionRef.current?.did !== did && session?.did !== did) return;
         oauthSessionRef.current = null;
+    setOAuthHandle(null);
         setSession(null);
         setIsLoading(false);
         bumpOAuthReloadSeq();
@@ -158,6 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const oauthSession = await getSession();
       if (!cancelled && oauthSession) {
         oauthSessionRef.current = observeOAuthScopeErrors(oauthSession);
+        setOAuthHandle(oauthSessionRef.current);
         setSession({ did: oauthSession.did });
         setOAuthSessionReloadSeq((n) => n + 1);
       } else if (!cancelled) {
@@ -190,6 +219,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Drop the in-memory session first so hooks abort in-flight OAuth work
     // before we revoke credentials at the authorization server.
     oauthSessionRef.current = null;
+    setOAuthHandle(null);
     setSession(null);
     bumpOAuthReloadSeq();
 
@@ -202,6 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const applyOAuthSession = useCallback((oauthSession: OAuthSession) => {
     oauthSessionRef.current = observeOAuthScopeErrors(oauthSession);
+        setOAuthHandle(oauthSessionRef.current);
     setSession({ did: oauthSession.did });
     setScopeRecoveryDid(null);
     setIsLoading(false);
@@ -232,15 +263,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOut: handleSignOut,
       }}
     >
-      <OAuthFeatureBoundary session={oauthSessionRef.current} revision={oauthSessionReloadSeq}>{children}</OAuthFeatureBoundary>
+      <OAuthFeatureBoundary session={oauthHandle} revision={oauthSessionReloadSeq}>{children}</OAuthFeatureBoundary>
       {scopeRecoveryDid !== null && scopeRecoveryDid === session?.did && <OAuthScopeRecoveryDialog
         open={scopeRecoveryDid !== null && scopeRecoveryDid === session?.did}
-        onOpenChange={(open) => { if (!open) setScopeRecoveryDid(null); }}
+        onOpenChange={(open) => { if (!open) {setScopeRecoveryDid(null);setScopeRecoveryFeature(null);} }}
         onSignIn={async () => {
           if (!scopeRecoveryDid || scopeRecoveryDid !== oauthSessionRef.current?.did) return;
           rememberOAuthReturnPath();
           const current = oauthSessionRef.current;
-          if (current) await ensureFeatureScopes(current, oauthFeatureForPath(window.location.pathname) ?? "reader");
+          if (current) {
+            const feature = scopeRecoveryFeature ?? oauthFeatureForPath(window.location.pathname);
+            if (!feature) throw new Error("This Feature’s Permission Could Not Be Identified.");
+            await ensureFeatureScopes(current, feature);
+            setScopeRecoveryDid(null);
+            setScopeRecoveryFeature(null);
+          }
         }}
       />}
     </AuthContext.Provider>

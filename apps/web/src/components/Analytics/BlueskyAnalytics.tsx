@@ -1,3 +1,4 @@
+import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import Link from "next/link";
 import type { BlueskyAnalyticsSummary } from "@/lib/analytics/blueskyAnalyticsClient";
 import { metricLabel, safeAnalyticsUrl } from "@/lib/analytics/creatorAnalyticsClient";
@@ -13,7 +14,7 @@ export function BlueskyAnalytics({ data, isPending, error, retry }: { data?: Blu
   return <section aria-label="Bluesky Analytics" className="space-y-5">
     <div><h2 className="font-semibold">Bluesky Overview</h2><p className="mt-1 text-xs text-muted-foreground">Public Bluesky Activity · {data ? `Updated ${new Date(data.sampledAt).toLocaleString()}` : "Current Counts"}</p></div>
     {isPending ? <p role="status" className="text-sm text-muted-foreground">Loading Bluesky Analytics…</p> : null}
-    {message ? <div role="alert" className="rounded-xl border border-destructive/40 p-4 text-sm"><p>{message}</p>{/log in again/i.test(message) ? <SocialPermissionRecovery /> : <Button size="sm" variant="outline" className="mt-2" onClick={retry}>Retry Bluesky Analytics</Button>}</div> : null}
+    {message ? <div role="alert" className="rounded-xl border border-destructive/40 p-4 text-sm"><p>{message}</p>{(message === SCOPE_RECOVERY_MESSAGE || /log in again/i.test(message)) ? <SocialPermissionRecovery feature="socialRead" /> : <Button size="sm" variant="outline" className="mt-2" onClick={retry}>Retry Bluesky Analytics</Button>}</div> : null}
     {data ? <>
       {metrics.length ? <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">{metrics.map(([label, value]) => <div key={label} className="rounded-2xl border bg-card p-4"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-2 text-2xl font-semibold tabular-nums">{metricLabel(value)}</dd></div>)}</dl> : null}
       {data.activity ? <p className="text-xs text-muted-foreground">Last {data.days} Days · {metricLabel(data.activity.replies)} Replies · {data.activity.postsPerDay.toLocaleString(undefined, { maximumFractionDigits: 1 })} Posts per Day · Reposts Excluded{!data.coverage.feedComplete ? " · Latest Posts Only; Period May Be Incomplete" : ""}</p> : null}

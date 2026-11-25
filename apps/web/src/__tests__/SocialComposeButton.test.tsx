@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import * as cloudDrafts from "@/lib/blueskyDraftClient";
 import * as draftStorage from "@/lib/composerDraftStorage";
@@ -24,7 +25,7 @@ import { SocialComposeButton } from "@/components/Social/SocialComposeButton";
 
 const restores: (() => void)[] = [];
 let cache: QueryClient;
-const oauth = { did: "did:plc:viewer" } as unknown as OAuthSession;
+const oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:viewer" } as unknown as OAuthSession;
 let linkedAvailable = true;
 let remoteDrafts: Map<string, AppBskyDraftDefs.DraftView>;
 let localDrafts: Map<string, draftStorage.ComposerDraft>;
@@ -329,7 +330,7 @@ it("prevents duplicate submission and closing while a post is pending", async ()
 
 it.each(["true", "false"])("publishes and resolves mentions as the selected brand without replacing personal auth (scheduling: %s)", async flag => {
   process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = flag;
-  const brand = { did: "did:plc:brand" } as unknown as OAuthSession;
+  const brand = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:brand" } as unknown as OAuthSession;
   const linked = spyOn(brands, "useBrandAccounts").mockReturnValue([brand.did]); restores.push(() => linked.mockRestore());
   let allowed = true;
   const connection = spyOn(brands, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, generation: 0, retry: () => {}, assertCurrentActor: () => { if (!allowed) throw new Error("Account Changed"); } }); restores.push(() => connection.mockRestore());
@@ -359,9 +360,9 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
   expect(personal).not.toHaveBeenCalled();
   expect(auth.useAuth().getOAuthSession()).toBe(oauth);
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
-  expect((screen.getByRole("combobox", { name: "Post As" }) as HTMLSelectElement).value).toBe(oauth.did);
+  expect(((await screen.findByRole("combobox", { name: "Post As" })) as HTMLSelectElement).value).toBe(oauth.did);
   const schedule = mockSchedule();
-  fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
+  fireEvent.change(await screen.findByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   fireEvent.change(await screen.findByRole("textbox", { name: "Delegated Post Text" }), { target: { value: "Brand Scheduled" } });
   if (flag === "false") {
     expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
@@ -388,7 +389,7 @@ it("isolates personal drafts and pending guards when the owner changes", async (
   fireEvent.change(await loadedField(), { target: { value: "Private Old Draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
   await waitFor(() => expect(captured).toBeDefined());
-  const next = { did: "did:plc:next" } as unknown as OAuthSession;
+  const next = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:next" } as unknown as OAuthSession;
   spyOn(auth, "useAuth").mockReturnValue({ session: { did: next.did }, getOAuthSession: () => next } as ReturnType<typeof auth.useAuth>);
   view.rerender(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
   expect(() => captured!.assertCurrentAccount!()).toThrow("account changed");
@@ -421,7 +422,7 @@ it("queues personal posts in Skej rather than publishing immediately", async () 
 });
 
 it("drops a selected brand composer after unlink without publishing its draft", async () => {
-  const brand = { did: "did:plc:brand" } as unknown as OAuthSession;
+  const brand = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:brand" } as unknown as OAuthSession;
   const linked = spyOn(brands, "useBrandAccounts").mockImplementation(() => linkedAvailable ? [brand.did] : []); restores.push(() => linked.mockRestore());
   const connection = spyOn(brands, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, generation: 0, retry: () => {}, assertCurrentActor: () => {} }); restores.push(() => connection.mockRestore());
   const catalog = spyOn(social, "getBlueskySocialCatalog").mockResolvedValue({ moderation: { userDid: brand.did, prefs: { adultContentEnabled: false, labels: {}, labelers: [], mutedWords: [], hiddenPosts: [] } }, feeds: [] } as Awaited<ReturnType<typeof social.getBlueskySocialCatalog>>); restores.push(() => catalog.mockRestore());
@@ -430,12 +431,12 @@ it("drops a selected brand composer after unlink without publishing its draft", 
   const personalPublish = spyOn(compose, "createBlueskyPost"); restores.push(() => personalPublish.mockRestore());
   const view = render(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
-  fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
+  fireEvent.change(await screen.findByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   fireEvent.change(await screen.findByRole("textbox", { name: "Delegated Post Text" }), { target: { value: "Private Brand Draft" } });
   linkedAvailable = false;
   view.rerender(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
   expect(screen.queryByRole("textbox", { name: "Delegated Post Text" })).toBeNull();
-  expect((screen.getByRole("combobox", { name: "Post As" }) as HTMLSelectElement).value).toBe(oauth.did);
+  expect(((await screen.findByRole("combobox", { name: "Post As" })) as HTMLSelectElement).value).toBe(oauth.did);
   expect((screen.getByRole("textbox", { name: "Post Text" }) as HTMLTextAreaElement).value).toBe("");
   expect(screen.getByRole("button", { name: "Schedule" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Post" }));

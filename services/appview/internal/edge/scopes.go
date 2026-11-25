@@ -1,7 +1,7 @@
 package edge
 
-// webScopes mirrors apps/web/src/lib/atprotoOAuthScopes.ts and the published
-// apps/web/public/client-metadata.json; TestScopesMatchPublishedMetadata guards drift.
+// webRequestScopes mirrors the current feature catalog in atprotoOAuthScopes.ts.
+// Published metadata additionally retains the previous literal connection grant.
 const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=update " +
 	"repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete " +
 	"atproto " +
@@ -94,5 +94,11 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"rpc:com.atproto.repo.uploadBlob?aud=* " +
 	"rpc:app.bsky.video.getUploadLimits?aud=*"
 
-// Keep the previous literal Web grant declared for cached clients.
-const webScopes = webRequestScopes + " repo:network.cosmik.connection?action=create&action=update"
+// Retain previous published Web grants for existing-session upgrades.
+const webScopes = webRequestScopes + " " +
+	"repo:network.cosmik.connection?action=create&action=update " +
+	"rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler " +
+	"rpc:at.skej.schedule.create?aud=did:web:api.skej.at%23skej_scheduler " +
+	"rpc:at.skej.schedule.list?aud=did:web:api.skej.at%23skej_scheduler " +
+	"rpc:at.skej.schedule.update?aud=did:web:api.skej.at%23skej_scheduler " +
+	"rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler"

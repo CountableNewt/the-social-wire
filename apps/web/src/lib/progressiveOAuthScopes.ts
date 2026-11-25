@@ -33,6 +33,10 @@ export function coversOAuthScope(granted: string, required: string): boolean {
     ? granted + " repo:site.standard.graph.subscription repo:site.standard.graph.recommend"
     : granted;
   const permissions = new ScopePermissionsTransition(expanded);
+  if (required === STANDARD_SITE_SOCIAL_PERMISSION_SCOPE) {
+    return ["site.standard.graph.subscription", "site.standard.graph.recommend"].every(collection =>
+      (["create", "update", "delete"] as const).every(action => permissions.allowsRepo({ collection, action })));
+  }
   const repo = RepoPermission.fromString(required);
   if (repo)
     return repo.collection.every(collection => repo.action.every(action => permissions.allowsRepo({ collection, action })));
@@ -70,7 +74,7 @@ export class MissingFeaturePermissions extends Error {
   constructor(readonly feature: OAuthFeature) { super(`Allow ${OAUTH_FEATURE_LABELS[feature]} Permissions To Continue.`); this.name = "MissingFeaturePermissions"; }
 }
 /** A central safety net only: background requests must never open consent. */
-export async function assertOAuthRequestPermissions(session: OAuthSession, pathname: string, init?: RequestInit): Promise<void> {
+export function featuresForOAuthRequest(pathname: string, init?: RequestInit): OAuthFeature[] {
   const method = pathname.split("?")[0].split("/xrpc/").pop() ?? "";
   let collections: string[] = [];
   if (/^com\.atproto\.repo\.(createRecord|putRecord|deleteRecord|applyWrites)$/.test(method) && typeof init?.body === "string") {
@@ -81,13 +85,35 @@ export async function assertOAuthRequestPermissions(session: OAuthSession, pathn
       }) => write.collection).filter(Boolean) : [body.collection].filter(Boolean);
     }
     catch {
-      return;
+      return [];
     }
   }
-  const feature = Object.entries(OAUTH_FEATURE_SCOPES).find(([, scopes]) => scopes.some(scope => scope.startsWith(`rpc:${method}?`) || collections.some(collection => scope.startsWith(`repo:${collection}?`))))?.[0] as OAuthFeature | undefined;
-  if (!feature)
-    return;
+  if (collections.length) {
+    return [...new Set(collections.flatMap(collection => {
+      const feature = Object.entries(OAUTH_FEATURE_SCOPES).find(([, scopes]) => scopes.some(scope => scope.startsWith(`repo:${collection}?`)))?.[0] as OAuthFeature | undefined;
+      return feature ? [feature] : [];
+    }))];
+  }
+  const feature = Object.entries(OAUTH_FEATURE_SCOPES).find(([, scopes]) => scopes.some(scope => scope.startsWith(`rpc:${method}?`)))?.[0] as OAuthFeature | undefined;
+  return feature ? [feature] : [];
+}
+export function featureForOAuthRequest(pathname: string, init?: RequestInit): OAuthFeature | undefined {
+  return featuresForOAuthRequest(pathname, init)[0];
+}
+
+export async function assertOAuthRequestPermissions(session: OAuthSession, pathname: string, init?: RequestInit): Promise<void> {
+  const method = pathname.split("?")[0].split("/xrpc/").pop();
+  if (method === "com.atproto.repo.uploadBlob") {
+    const contentType = new Headers(init?.headers).get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+    const mime = contentType || (init?.body instanceof Blob ? init.body.type : "");
+    const info = await session.getTokenInfo();
+    if (mime && coversOAuthScope(info.scope, `blob:${mime}`)) return;
+    throw new MissingFeaturePermissions("posting");
+  }
+  const features = featuresForOAuthRequest(pathname, init);
+  if (!features.length) return;
   const info = await session.getTokenInfo();
-  if (!hasFeatureScopes(info.scope, feature))
-    throw new MissingFeaturePermissions(feature);
+  for (const feature of features) {
+    if (!hasFeatureScopes(info.scope, feature)) throw new MissingFeaturePermissions(feature);
+  }
 }

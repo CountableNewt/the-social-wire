@@ -1,3 +1,5 @@
+import * as OAuthAuth from "@/lib/auth";
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { focusManager, onlineManager, QueryClient, QueryClientProvider, dehydrate } from "@tanstack/react-query";
@@ -47,7 +49,7 @@ beforeEach(() => {
   params = new URLSearchParams();
   signIn.mockClear();
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  const oauth = { did } as unknown as OAuthSession;
+  const oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as unknown as OAuthSession;
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => oauth, oauthSessionReloadSeq: 0, signIn } as unknown as ReturnType<typeof Auth.useAuth>);
   const search = spyOn(Navigation, "useSearchParams").mockImplementation(() => params as ReturnType<typeof Navigation.useSearchParams>);
   const router = spyOn(Navigation, "useRouter").mockReturnValue({ push: mock(() => {}), replace: mock(() => {}) } as unknown as ReturnType<typeof Navigation.useRouter>);
@@ -229,7 +231,7 @@ describe("Social timeline page", () => {
 
   for (const context of ["account", "feed", "moderation", "feed round trip"] as const) {
     it(`ignores a refresh failure from a replaced ${context} context`, async () => {
-      let oauth = { did } as unknown as OAuthSession;
+      let oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as unknown as OAuthSession;
       const auth = Auth.useAuth();
       spyOn(Auth, "useAuth").mockImplementation(() => ({ ...auth, session: { did: oauth.did }, getOAuthSession: () => oauth }));
       const posts = servePage({ feed: [item("account", "Original account post")] });
@@ -246,7 +248,7 @@ describe("Social timeline page", () => {
       act(() => { refresh = hook.result.current.refreshFirstPage(); });
       await waitFor(() => expect(posts).toHaveBeenCalledTimes(2));
       posts.mockReturnValue(deferred<Client.BlueskySocialPage>().promise);
-      if (context === "account") oauth = { did: "did:plc:successor" } as unknown as OAuthSession;
+      if (context === "account") oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:successor" } as unknown as OAuthSession;
       else if (context === "feed" || context === "feed round trip") feed = { kind: "list", name: "Other Feed", pinned: false, uri: "at://did:plc:other/app.bsky.graph.list/team" };
       else moderation = { ...safety, prefs: { ...safety.prefs, labelers: [{ did: "did:plc:labeler", labels: {} }] } };
       hook.rerender();
@@ -332,7 +334,7 @@ describe("Social timeline page", () => {
   for (const context of ["account", "feed", "moderation", "same-membership policy", "session"] as const) {
     for (const phase of ["catalog", "page"] as const) {
       it(`ignores obsolete ${context} round trips while awaiting ${phase}`, async () => {
-        let oauth = { did } as unknown as OAuthSession;
+        let oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as unknown as OAuthSession;
         let seq = 0;
         const originalOAuth = oauth;
         const auth = Auth.useAuth();
@@ -350,7 +352,7 @@ describe("Social timeline page", () => {
         act(() => { refresh = hook.result.current.refreshFirstPage(phase === "catalog" ? () => settings.promise : undefined); });
         if (phase === "page") await waitFor(() => expect(posts).toHaveBeenCalledTimes(2));
         await act(async () => {
-          if (context === "account") oauth = { did: "did:plc:other-viewer" } as unknown as OAuthSession;
+          if (context === "account") oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:other-viewer" } as unknown as OAuthSession;
           else if (context === "session") seq++;
           else if (context === "feed") feed = { kind: "list", name: "Other", pinned: false, uri: "at://did:plc:other/app.bsky.graph.list/team" };
           else moderation = { ...safety, prefs: { ...safety.prefs, ...(context === "moderation" ? { labelers: [{ did: "did:plc:new", labels: {} }] } : { hiddenPosts: [item("current", "").post.uri] }) } };
@@ -375,7 +377,7 @@ describe("Social timeline page", () => {
   for (const context of ["account", "feed", "moderation"] as const) {
     for (const phase of ["catalog", "page"] as const) {
       it(`keeps the rendered successor after a ${context} round trip during ${phase}`, async () => {
-        let oauth = { did } as unknown as OAuthSession;
+        let oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as unknown as OAuthSession;
         const originalOAuth = oauth;
         const auth = Auth.useAuth();
         const authSpy = spyOn(Auth, "useAuth").mockImplementation(() => ({ ...auth, session: { did: oauth.did }, getOAuthSession: () => oauth }));
@@ -393,7 +395,7 @@ describe("Social timeline page", () => {
         const tree = () => <QueryClientProvider client={queryClient}><SidebarProvider><SocialPage /></SidebarProvider></QueryClientProvider>;
         const catalogKey = ["blueskySocial", did, "catalog", "cache-v1"];
         await act(async () => {
-          if (context === "account") oauth = { did: "did:plc:successor" } as unknown as OAuthSession;
+          if (context === "account") oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:successor" } as unknown as OAuthSession;
           else if (context === "feed") params = new URLSearchParams("list=at://did:plc:other/app.bsky.graph.list/team");
           else queryClient.setQueryData(catalogKey, { feeds: [Client.SOCIAL_FOLLOWING_FEED], moderation: { ...safety, prefs: { ...safety.prefs, hiddenPosts: [item("visible", "").post.uri] } } });
           view.rerender(tree());
@@ -588,14 +590,19 @@ describe("Social timeline page", () => {
   });
 
   it("offers account reauthorization when the OAuth grant lacks scope", async () => {
+    const authorization = spyOn(OAuthAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
+    restores.push(() => authorization.mockRestore());
     const catalog = spyOn(Client, "getBlueskySocialCatalog").mockRejectedValue(new Error(SCOPE_RECOVERY_MESSAGE));
     restores.push(() => catalog.mockRestore());
     const posts = servePage();
     await show();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Log In Again" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
     expect(screen.getByRole("alert").textContent).toContain(SCOPE_RECOVERY_MESSAGE);
-    fireEvent.click(screen.getByRole("button", { name: "Log In Again" }));
-    expect(signIn).toHaveBeenCalledWith(did);
+    fireEvent.click(screen.getByRole("button", { name: "Allow Social Permissions" }));
+    await waitFor(() => expect(authorization).toHaveBeenCalled());
+    expect(authorization.mock.calls[0][0].did).toBe(did);
+    expect(authorization.mock.calls[0][1]).toBe("socialRead");
+    expect(signIn).not.toHaveBeenCalled();
     expect(posts).not.toHaveBeenCalled();
   });
 });

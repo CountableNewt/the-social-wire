@@ -1,9 +1,11 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Auth from "@/hooks/useAuth";
+import * as OAuth from "@/lib/auth";
 import * as Navigation from "next/navigation";
 import * as Catalog from "@/hooks/useBlueskySocialCatalog";
 import * as Client from "@/lib/blueskyBookmarksClient";
@@ -20,7 +22,7 @@ beforeEach(() => {
  Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
  restores.push(() => { if (desc) Object.defineProperty(window, "matchMedia", desc); else Reflect.deleteProperty(window, "matchMedia"); });
  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
- const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => ({ did }) as unknown as OAuthSession, oauthSessionReloadSeq: 0, signIn: async () => {} } as unknown as ReturnType<typeof Auth.useAuth>);
+ const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => ({ getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did }) as unknown as OAuthSession, oauthSessionReloadSeq: 0, signIn: async () => {} } as unknown as ReturnType<typeof Auth.useAuth>);
  const catalog = spyOn(Catalog, "useBlueskySocialCatalog").mockReturnValue({ data: { moderation }, isPending: false, isError: false } as unknown as ReturnType<typeof Catalog.useBlueskySocialCatalog>);
  const router = spyOn(Navigation, "useRouter").mockReturnValue({ push: () => {}, replace: () => {} } as unknown as ReturnType<typeof Navigation.useRouter>);
  const path = spyOn(Navigation, "usePathname").mockReturnValue("/social/bookmarks");
@@ -48,7 +50,7 @@ describe("Social Bookmarks Workspace", () => {
   await show();
   await waitFor(() => expect(screen.getByText("My Saved Social Post")).toBeTruthy());
   fireEvent.click(screen.getByRole("button", { name: "Remove Bookmark" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Log In Again" })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
   expect(screen.getByRole("button", { name: "Remove Bookmark" }).getAttribute("aria-pressed")).toBe("true");
   expect(read).toHaveBeenCalledTimes(1);
  });
@@ -64,9 +66,13 @@ describe("Social Bookmarks Workspace", () => {
  });
  it("offers permission renewal rather than presenting failed private reads as an empty list", async () => {
   const read = spyOn(Client, "getBlueskyBookmarks").mockRejectedValue(new Error(SCOPE_RECOVERY_MESSAGE));
+  const renew = spyOn(OAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
+  restores.push(() => renew.mockRestore());
   restores.push(() => read.mockRestore());
   await show();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Log In Again" })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Allow Social Permissions" }));
+  await waitFor(() => expect(renew).toHaveBeenCalledWith(expect.objectContaining({ did }), "socialRead"));
   expect(screen.queryByText(/No bookmarks yet/)).toBeNull();
  });
 });

@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -38,7 +39,7 @@ beforeEach(() => {
   const mobile = spyOn(Mobile, "useIsMobile").mockReturnValue(false); restores.push(() => mobile.mockRestore());
   const publicProfile = spyOn(PublicProfile, "getBrandAccountPublicProfile").mockResolvedValue({ did: brand, handle: "brand.test", displayName: "Brand" }); restores.push(() => publicProfile.mockRestore());
   const list = spyOn(Accounts, "useBrandAccounts").mockReturnValue([brand]); restores.push(() => list.mockRestore());
-  state = { connection: { session: { did: brand } as unknown as OAuthSession, assertCurrentActor: () => {}, retry: mock(() => {}) }, moderation: { userDid: brand, prefs: { adultContentEnabled: false, labels: {}, labelers: [], mutedWords: [], hiddenPosts: [] } }, profile: { data: { did: brand, handle: "brand.test", displayName: "Brand" } }, catalog: {}, posts: { data: { pages: [{ feed: [{ post }] }] }, isPending: false }, notifications: { data: { pages: [{ notifications: [{ uri: "at://did:plc:customer/app.bsky.feed.post/reply", cid, reason: "reply", isRead: false, indexedAt: "2026-10-11T12:01:00Z", author: { did: "did:plc:customer", handle: "customer.test", labels: [] }, record: { $type: "app.bsky.feed.post", text: "Customer Reply", createdAt: "2026-10-11T12:01:00Z", reply: { parent: { uri: post.uri, cid }, root: { uri: post.uri, cid } } } }], posts: [post, { ...post, uri: "at://did:plc:customer/app.bsky.feed.post/reply", author: { did: "did:plc:customer", handle: "customer.test" }, record: { $type: "app.bsky.feed.post", text: "Customer Reply", createdAt: "2026-10-11T12:01:00Z", reply: { parent: { uri: post.uri, cid }, root: { uri: post.uri, cid } } } }] }] }, isPending: false }, unread: { data: 1 }, thread: {}, mutation: { isPending: false, mutateAsync: mock(async () => {}) }, interactions: {}, refresh: mock(async () => {}) } as unknown as ReturnType<typeof Social.useBrandAccountSocial>;
+  state = { connection: { session: { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: brand } as unknown as OAuthSession, assertCurrentActor: () => {}, retry: mock(() => {}) }, moderation: { userDid: brand, prefs: { adultContentEnabled: false, labels: {}, labelers: [], mutedWords: [], hiddenPosts: [] } }, profile: { data: { did: brand, handle: "brand.test", displayName: "Brand" } }, catalog: {}, posts: { data: { pages: [{ feed: [{ post }] }] }, isPending: false }, notifications: { data: { pages: [{ notifications: [{ uri: "at://did:plc:customer/app.bsky.feed.post/reply", cid, reason: "reply", isRead: false, indexedAt: "2026-10-11T12:01:00Z", author: { did: "did:plc:customer", handle: "customer.test", labels: [] }, record: { $type: "app.bsky.feed.post", text: "Customer Reply", createdAt: "2026-10-11T12:01:00Z", reply: { parent: { uri: post.uri, cid }, root: { uri: post.uri, cid } } } }], posts: [post, { ...post, uri: "at://did:plc:customer/app.bsky.feed.post/reply", author: { did: "did:plc:customer", handle: "customer.test" }, record: { $type: "app.bsky.feed.post", text: "Customer Reply", createdAt: "2026-10-11T12:01:00Z", reply: { parent: { uri: post.uri, cid }, root: { uri: post.uri, cid } } } }] }] }, isPending: false }, unread: { data: 1 }, thread: {}, mutation: { isPending: false, mutateAsync: mock(async () => {}) }, interactions: {}, refresh: mock(async () => {}) } as unknown as ReturnType<typeof Social.useBrandAccountSocial>;
   const social = spyOn(Social, "useBrandAccountSocial").mockImplementation(() => state); restores.push(() => social.mockRestore());
 });
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
@@ -58,12 +59,12 @@ test("reply defaults to the recipient and can publish from another linked or per
   const save = spyOn(Drafts, "saveComposerDraft").mockResolvedValue(undefined);
   restores.push(() => load.mockRestore(), () => save.mockRestore());
   const other = "did:plc:other";
-  const personal = { did: owner } as unknown as OAuthSession;
+  const personal = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: owner } as unknown as OAuthSession;
   const stored = spyOn(OAuth, "getStoredOAuthDid").mockReturnValue(owner);
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did: owner }, getOAuthSession: () => personal } as ReturnType<typeof Auth.useAuth>);
   const linked = spyOn(Accounts, "useBrandAccounts").mockReturnValue([brand, other]);
   const connection = spyOn(Accounts, "useBrandAccountSession").mockImplementation((_owner, did) => ({
-    session: { did } as OAuthSession, error: undefined, assertCurrentActor: () => {}, retry: () => {}, generation: 0,
+    session: { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as OAuthSession, error: undefined, assertCurrentActor: () => {}, retry: () => {}, generation: 0,
   }));
   const catalog = spyOn(Catalog, "getBlueskySocialCatalog").mockImplementation(async session => ({ feeds: [], moderation: { ...state.moderation!, userDid: session.did } }));
   const profiles = spyOn(PublicProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({
@@ -76,7 +77,7 @@ test("reply defaults to the recipient and can publish from another linked or per
 
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Reply as Delegated Account" }));
-  const picker = screen.getByRole("combobox", { name: "Reply As" }) as HTMLSelectElement;
+  const picker = await screen.findByRole("combobox", { name: "Reply As" }) as HTMLSelectElement;
   expect(picker.value).toBe(brand);
   await screen.findByRole("option", { name: /@brand.test/ });
   expect(screen.getByRole("dialog").textContent).not.toContain("did:plc:");

@@ -74,7 +74,7 @@ function SocialExploreViewer() {
           : actors.map(actor => <SocialExplorePersonCard key={actor.did} actor={actor} moderation={moderation} returnTo={`/social/explore${params?.toString() ? `?${params.toString()}` : ""}`} />)}
         {resultError ? <div role="alert" className="flex flex-col items-start gap-3 py-4">
           <p className="text-sm text-muted-foreground">{resultError}</p>
-          {resultError === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : <Button variant="outline" onClick={() => { void (results.isFetchNextPageError ? results.fetchNextPage() : results.refetch()); }}>Retry {title}</Button>}
+          {resultError === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => { void (results.isFetchNextPageError ? results.fetchNextPage() : results.refetch()); }}>Retry {title}</Button>}
         </div> : <>
           {!count ? <p className="py-8 text-center text-sm text-muted-foreground">{query ? `No matching ${kind} to show.` : "No suggestions to show right now."}</p> : null}
           {results.hasNextPage ? <Button variant="outline" disabled={results.isFetchingNextPage} onClick={() => { void results.fetchNextPage(); }}>{results.isFetchingNextPage ? "Loading…" : `Load More ${title}`}</Button> : null}
@@ -98,7 +98,7 @@ function SocialExploreViewer() {
         {error ? <section aria-label="Explore Unavailable" className={`${floatingGlassClasses} p-3 sm:p-4`}>
           <div role="alert" className="flex flex-col items-start gap-3 py-4">
             <h2 className="text-lg font-semibold">Explore Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
-            {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>}
+            {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>}
           </div>
         </section> : <>
           {renderResults("people")}

@@ -5,6 +5,7 @@ import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
 import {
   AT_PROTO_OAUTH_SCOPES,
   AT_PROTO_OAUTH_METADATA_SCOPES,
+  LEGACY_WEB_OAUTH_SCOPES,
   BLUESKY_DRAFT_RPC_SCOPES,
   BLUESKY_VIDEO_SCOPES,
   ARTICLE_PUBLISHING_SCOPES,
@@ -26,6 +27,14 @@ import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } fro
 import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 
 describe("atprotoOAuthScopes", () => {
+  it("retains previous Web grants for upgrades without requesting retired scheduling permissions by default", () => {
+    for (const scope of LEGACY_WEB_OAUTH_SCOPES) {
+      expect(AT_PROTO_OAUTH_METADATA_SCOPES.split(" ")).toContain(scope);
+      expect(AT_PROTO_OAUTH_SCOPES.split(" ")).not.toContain(scope);
+      expect(READER_OAUTH_SCOPES.split(" ")).not.toContain(scope);
+    }
+    expect(LEGACY_WEB_OAUTH_SCOPES.filter(scope => scope.startsWith("rpc:at.skej."))).toHaveLength(5);
+  });
   it("permits profile creation and editing without profile deletion", () => {
     const scopes = AT_PROTO_OAUTH_SCOPES.split(" ");
     expect(scopes.filter(scope => scope.startsWith("repo:app.bsky.actor.profile?"))).toEqual(["repo:app.bsky.actor.profile?action=create&action=update"]);

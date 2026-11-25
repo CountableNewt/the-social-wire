@@ -1,3 +1,4 @@
+import { grantedOAuthSessionFixture } from "./oauthSessionFixture";
 import { beforeEach, afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -31,7 +32,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); restore.splice(0).forEach(fn => fn()); });
 function show(item: AppBskyFeedDefs.FeedViewPost = { post }) {
- const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => ({ did }), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
+ const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => grantedOAuthSessionFixture(did), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
  restore.push(() => auth.mockRestore());
  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })}><InteractiveSocialPost item={item} moderation={moderation} /></QueryClientProvider>);
 }
@@ -46,7 +47,7 @@ describe("Social Post Interactions", () => {
   fireEvent.click(reply);
   expect(push).not.toHaveBeenCalled();
   expect(screen.getByRole("dialog", { name: "Reply" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   view.rerender(<QueryClientProvider client={new QueryClient()}><InteractiveSocialPost item={{ post: { ...post, replyCount: 999 } }} moderation={moderation} /></QueryClientProvider>);
   expect(screen.getByRole("button", { name: "Reply (999)" }).textContent).toBe("999");
@@ -64,7 +65,7 @@ describe("Social Post Interactions", () => {
  });
  it("renders parent and reply in one card and omits a later standalone parent", () => {
   const parent = { ...post, replyCount: 99, uri: `${post.uri}parent`, record: { $type: "app.bsky.feed.post", text: "Grouped Parent", createdAt: "2026-10-10T00:00:00Z" } };
-  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => ({ did }), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
+  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => grantedOAuthSessionFixture(did), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
   restore.push(() => auth.mockRestore());
   render(<QueryClientProvider client={new QueryClient()}><SocialFeedPosts items={[{ post, reply: { parent, root: parent } }, { post: parent }]} moderation={moderation} /></QueryClientProvider>);
   const group = screen.getByLabelText("Post Conversation");
@@ -82,7 +83,7 @@ describe("Social Post Interactions", () => {
  it("resolves a missing parent from loaded feed rows for both context displays", () => {
   const parent = { ...post, uri: `${post.uri}parent`, record: { $type: "app.bsky.feed.post", text: "Available Parent", createdAt: "2026-10-10T00:00:00Z" } };
   const root = { ...parent, uri: `${post.uri}root` };
-  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => ({ did }), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
+  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => grantedOAuthSessionFixture(did), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
   restore.push(() => auth.mockRestore());
   render(<QueryClientProvider client={new QueryClient()}><SocialFeedPosts items={[
    { post, reply: { parent: { $type: "app.bsky.feed.defs#notFoundPost", uri: parent.uri, notFound: true }, root } },

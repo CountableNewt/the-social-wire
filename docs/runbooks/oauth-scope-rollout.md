@@ -6,7 +6,9 @@ Publish compatibility metadata in Development before shipping clients that reque
 
 The native declaration must retain the exact 93 tokens requested by supported installed builds and include every token in the current 91-token feature catalog. The resulting declaration has 142 tokens. Publish their deduplicated union; the union is a declaration ceiling, not the authorization request sent by new clients. Preserve the native client ID, redirect URI, application type, DPoP requirement and refresh-token grant. Keep public static metadata and Go-served metadata identical. Test both the frozen installed-client request and the new request as subsets of the hosted declaration.
 
-Do not remove compatibility grants after an arbitrary release cycle. Retire them only when the supported older builds that request them have rolled off, with explicit acceptance evidence. Historical broad grants must remain confined to compatibility metadata; new authorization requests must use the current feature policy.
+Web metadata also retains the previous connection token and five historical main-client scheduling RPCs, allowing existing Web sessions to carry their grants through an upgrade. These are absent from initial and feature-default requests; scheduling continues to use its separate OAuth client.
+
+Do not remove compatibility grants after an arbitrary release cycle. Retire them only when supported older builds have rolled off and active clients can normalize carried legacy grants without losing supported feature access. Upgrades currently preserve the user's existing grant in addition to the selected feature; verify those requests before trimming metadata. Historical grants are never added to a new reader session by default.
 
 ## Reader First And Feature Consent
 

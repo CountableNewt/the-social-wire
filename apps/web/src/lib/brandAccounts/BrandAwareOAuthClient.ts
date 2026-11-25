@@ -22,9 +22,10 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
       const server = await this.serverFactory.fromIssuer(stored.iss, stored.authMethod, stored.dpopKey);
       let exchanged: Awaited<ReturnType<typeof server.exchangeCode>> | undefined;
       let persisted = false;
+      let previous: Awaited<ReturnType<BrandAwareOAuthClient["sessionGetter"]["getStored"]>>;
       try {
         const intent = validateProgressiveOAuthIntent(appState, this.primaryDid());
-        const previous = await this.sessionGetter.getStored(intent.did as Parameters<typeof this.sessionGetter.getStored>[0]);
+        previous = await this.sessionGetter.getStored(intent.did as Parameters<typeof this.sessionGetter.getStored>[0]);
         validateProgressiveOAuthIntent(appState, this.primaryDid());
         if (!previous) throw new Error("Your Existing Session Is Unavailable. Retry Permission Approval.");
         if (params.has("response")) throw new Error("JARM Is Not Supported.");
@@ -38,9 +39,20 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
         if (!intent.scope.split(/\s+/).every(scope => coversOAuthScope(exchanged!.scope, scope))) throw new Error("The Requested Permissions Were Not Granted.");
         // Persist the verified replacement before retiring only the old token.
         // SDK revoke deletes the account record and emits a sign-out event.
-        await this.sessionGetter.setStored(exchanged.sub, { dpopKey: stored.dpopKey, authMethod: server.authMethod, tokenSet: exchanged });
-        persisted = true;
-        validateProgressiveOAuthIntent(appState, this.primaryDid());
+        await this.runtime.usingLock(`social-wire-permission-replacement:${exchanged.sub}`, () => this.runtime.usingLock(`@atproto-oauth-client-${exchanged!.sub}`, async () => {
+          validateProgressiveOAuthIntent(appState, this.primaryDid());
+          const latest = await this.sessionGetter.getStored(exchanged!.sub);
+          if (!latest) throw new Error("Your Existing Session Is Unavailable. Retry Permission Approval.");
+          if (latest.tokenSet.sub !== exchanged!.sub || latest.tokenSet.iss !== exchanged!.iss) throw new Error("Your Account Changed. Start Permission Approval Again.");
+          if (!latest.tokenSet.scope.split(/\s+/).filter(Boolean).every(scope => coversOAuthScope(exchanged!.scope, scope))) throw new Error("Your Permissions Changed During Approval. Retry To Preserve All Permissions.");
+          previous = latest;
+          validateProgressiveOAuthIntent(appState, this.primaryDid());
+          await this.sessionGetter.setStored(exchanged!.sub, { dpopKey: stored.dpopKey, authMethod: server.authMethod, tokenSet: exchanged! });
+          const saved = await this.sessionGetter.getStored(exchanged!.sub);
+          if (saved?.tokenSet.access_token !== exchanged!.access_token || saved.tokenSet.refresh_token !== exchanged!.refresh_token) throw new Error("Permission Approval Could Not Be Saved. Your Existing Session Was Kept.");
+          persisted = true;
+          if (this.primaryDid() !== exchanged!.sub) throw new Error("Your Account Changed. Start Permission Approval Again.");
+        }));
         const oldToken = previous.tokenSet.refresh_token || previous.tokenSet.access_token;
         if (oldToken !== exchanged.refresh_token && oldToken !== exchanged.access_token) {
           try {
@@ -48,14 +60,38 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
             await oldServer.revoke(oldToken);
           } catch { /* Failed retirement must not invalidate the persisted new grant. */ }
         }
-        validateProgressiveOAuthIntent(appState, this.primaryDid());
+        if (this.primaryDid() !== exchanged.sub) throw new Error("Your Account Changed. Start Permission Approval Again.");
         return { session: this.createSession(server, exchanged.sub), state: appState };
       } catch (error) {
-        if (exchanged && !persisted) await server.revoke(exchanged.refresh_token || exchanged.access_token).catch(() => undefined);
+        let retireRejected = !persisted;
+        if (exchanged) {
+          try {
+            await this.runtime.usingLock(`social-wire-permission-replacement:${exchanged!.sub}`, () => this.runtime.usingLock(`@atproto-oauth-client-${exchanged!.sub}`, async () => {
+              const current = await this.sessionGetter.getStored(exchanged!.sub);
+              const ownRecord = current?.tokenSet.access_token === exchanged!.access_token && current.tokenSet.refresh_token === exchanged!.refresh_token;
+              if (ownRecord && this.primaryDid() === exchanged!.sub && previous) {
+                // A failed precommit readback must preserve the still-active
+                // account. Prove rollback before retiring its replacement.
+                await this.sessionGetter.setStored(exchanged!.sub, previous);
+                const restored = await this.sessionGetter.getStored(exchanged!.sub);
+                retireRejected = restored?.tokenSet.access_token === previous.tokenSet.access_token
+                  && restored.tokenSet.refresh_token === previous.tokenSet.refresh_token;
+              } else if (ownRecord && this.primaryDid() !== exchanged!.sub) {
+                // Explicit logout/account switch: remove only our own record.
+                await this.sessionGetter.store.del(exchanged!.sub);
+                retireRejected = true;
+              } else if (persisted) retireRejected = false;
+            }));
+          } catch { retireRejected = false; /* Unknown persistence outcome: retain rather than revoke a potentially active grant. */ }
+          if (retireRejected) await server.revoke(exchanged.refresh_token || exchanged.access_token).catch(() => undefined);
+        }
         throw OAuthCallbackError.from(error, params, appState);
       }
     }
-    if (!stored?.appState?.startsWith(BRAND_LINK_STATE_PREFIX)) return super.callback(params, options);
+    if (!stored?.appState?.startsWith(BRAND_LINK_STATE_PREFIX)) {
+      const primary = this.primaryDid();
+      return primary ? this.runtime.usingLock(`social-wire-permission-replacement:${primary}`, () => super.callback(params, options)) : super.callback(params, options);
+    }
     // Follow the SDK callback sequence using its protected stores and public
     // exchangeCode validator. The extra account guard must precede revoke/store:
     // the regular SDK callback replaces an existing session for the returned DID.

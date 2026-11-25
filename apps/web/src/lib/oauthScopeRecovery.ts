@@ -1,9 +1,10 @@
-import { assertOAuthRequestPermissions } from "@/lib/progressiveOAuthScopes";
+import { trackOAuthSession, assertCurrentOAuthSession } from "@/lib/oauthSessionUpdates";
+import { assertOAuthRequestPermissions, featureForOAuthRequest, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { getAppEnv, isNonProd } from "@/lib/appEnv";
 
 export const SCOPE_RECOVERY_MESSAGE = "Allow the permissions for this feature, then retry this action.";
-const listeners = new Set<(did: string) => void>();
+const listeners = new Set<(did: string, feature?: OAuthFeature) => void>();
 const wrappedSessions = new WeakSet<OAuthSession>();
 const RETURN_PATH_KEY = "the-social-wire.oauth-return-path.v1";
 
@@ -14,20 +15,25 @@ export function isMissingOAuthScope(error: unknown): boolean {
   return [value.message, value.error, value.code].some(value => typeof value === "string" && isMissingOAuthScope(value));
 }
 
-export function onOAuthScopeRecovery(listener: (did: string) => void): () => void {
+export function onOAuthScopeRecovery(listener: (did: string, feature?: OAuthFeature) => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
 /** Observe every consumer of this session, including direct Agent/PDS writes. Never retry a mutation. */
 export function observeOAuthScopeErrors(session: OAuthSession): OAuthSession {
+  trackOAuthSession(session);
   if (wrappedSessions.has(session)) return session;
   wrappedSessions.add(session);
   const fetchHandler = session.fetchHandler.bind(session);
   session.fetchHandler = async (url, init) => {
+    assertCurrentOAuthSession(session);
     try {
       await assertOAuthRequestPermissions(session, url, init);
+      assertCurrentOAuthSession(session);
       const response = await fetchHandler(url, init);
+      const mutation = !["GET", "HEAD"].includes((init?.method ?? "GET").toUpperCase());
+      if (!response.ok || !mutation) assertCurrentOAuthSession(session);
       if (response.status >= 400 && response.status < 500) {
         const challenge = response.headers.get("WWW-Authenticate");
         const text = await response.clone().text().catch(() => "");
@@ -35,7 +41,7 @@ export function observeOAuthScopeErrors(session: OAuthSession): OAuthSession {
         try { failure = JSON.parse(text); } catch { /* Some PDS responses are plain text. */ }
         if (isMissingOAuthScope(challenge) || isMissingOAuthScope(failure)) {
           if (!isNonProd(getAppEnv())) {
-            listeners.forEach(listener => listener(session.did));
+            listeners.forEach(listener => listener(session.did, featureForOAuthRequest(url, init)));
             throw new Error(SCOPE_RECOVERY_MESSAGE);
           }
         }
@@ -43,7 +49,7 @@ export function observeOAuthScopeErrors(session: OAuthSession): OAuthSession {
       return response;
     } catch (error) {
       if (!isNonProd(getAppEnv()) && isMissingOAuthScope(error)) {
-        listeners.forEach(listener => listener(session.did));
+        listeners.forEach(listener => listener(session.did, featureForOAuthRequest(url, init)));
         throw new Error(SCOPE_RECOVERY_MESSAGE);
       }
       throw error;

@@ -82,9 +82,9 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
   return <>
     <Dialog open={open} onOpenChange={changeOpen}>
       {trigger?.(() => { if (!disabled) changeOpen(true); }, !!disabled)}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" showCloseButton={!pending}><OAuthFeatureGate feature="posting">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" showCloseButton={!pending}>
         <DialogTitle>{quote ? "Quote Post" : "Reply"}</DialogTitle>
-        <DialogDescription>{quote ? "Quoting" : "Replying To"} {recipient}</DialogDescription>
+        <DialogDescription>{quote ? "Quoting" : "Replying To"} {recipient}</DialogDescription><OAuthFeatureGate feature="posting">
         {open && session ? <PostComposerAccounts ownerDid={session.did} initialActor={initialActor} post={post}
           moderation={moderation} mode={mode} pending={pending} setPending={setPending}
           finish={actorDid => finish(session.did, actorDid)} /> : null}
@@ -235,6 +235,8 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, ac
       }
     }
   }
+
+  if (!draft.loaded) return <p role="status">Loading Draft…</p>;
 
   return <>
     {!quote ? <SocialComposeAccountPicker label="Reply As" ownerDid={ownerDid} accounts={accounts} actorDid={actorDid} disabled={disabled} onChange={did => { setActorDid(did); setError(undefined); }} /> : null}

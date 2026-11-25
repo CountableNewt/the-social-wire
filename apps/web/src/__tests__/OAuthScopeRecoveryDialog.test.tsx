@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -18,7 +19,7 @@ it("offers an accessible dismissible login prompt without starting OAuth on open
   let starts = 0;
   let closed = false;
   render(<><input aria-label="Draft" defaultValue="Unpublished text" /><OAuthScopeRecoveryDialog open onOpenChange={open => {closed = !open;}} onSignIn={async () => {starts++;}} /></>);
-  expect(screen.getByRole("dialog",{name:"Log In Again"})).toBeTruthy();
+  expect(screen.getByRole("dialog",{name:"Allow Account Permissions"})).toBeTruthy();
   expect(starts).toBe(0);
   fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
   await waitFor(() => expect(closed).toBe(true));
@@ -28,11 +29,11 @@ it("offers an accessible dismissible login prompt without starting OAuth on open
 it("requires an explicit tap and never exposes authorization failure details", async () => {
   let starts = 0;
   render(<OAuthScopeRecoveryDialog open onOpenChange={() => {}} onSignIn={async () => { starts++; throw new Error('Missing required scope credentials-secret'); }} />);
-  fireEvent.click(screen.getByRole("button",{name:"Log In Again"}));
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Couldn’t Start Login. Please Try Again."));
+  fireEvent.click(screen.getByRole("button",{name:"Allow Account Permissions"}));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Couldn’t Open Permission Approval. Please Try Again."));
   expect(starts).toBe(1);
   expect(screen.queryByText(/credentials-secret/)).toBeNull();
-  expect((screen.getByRole("button",{name:"Log In Again"}) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole("button",{name:"Allow Account Permissions"}) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("keeps account and action state mounted when the shared provider prompts for a missing scope", async () => {
@@ -49,9 +50,9 @@ it("keeps account and action state mounted when the shared provider prompts for 
   }
   try {
     render(<AuthProvider><Probe /></AuthProvider>);
-    await act(async () => apply?.({did:"did:plc:scope-test",fetchHandler:async () => { throw new Error('Missing required scope "repo:app.thesocialwire.sports.selection?action=create"'); }} as unknown as OAuthSession));
+    await act(async () => apply?.({ getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }),did:"did:plc:scope-test",fetchHandler:async () => { throw new Error('Missing required scope "repo:app.thesocialwire.sports.selection?action=create"'); }} as unknown as OAuthSession));
     await act(async () => { try { await current!.fetchHandler("/xrpc/write"); } catch { /* The owning action retains its ordinary rollback path. */ } });
-    expect(screen.getByRole("dialog", {name:"Log In Again"})).toBeTruthy();
+    expect(screen.getByRole("dialog", {name:"Allow Account Permissions"})).toBeTruthy();
     expect(screen.getByText("did:plc:scope-test")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", {name:"Cancel"}));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

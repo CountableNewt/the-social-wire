@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import * as draftStorage from "@/lib/composerDraftStorage";
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -10,7 +11,7 @@ import * as compose from "@/lib/blueskyComposeClient";
 import { SocialRepostButton } from "@/components/Social/SocialRepostButton";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
 
-const oauth = { did: "did:plc:viewer" } as unknown as OAuthSession;
+const oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:viewer" } as unknown as OAuthSession;
 const moderation: ModerationOpts = { userDid: oauth.did, prefs: { adultContentEnabled: false, labels: {}, labelers: [{ did: "did:plc:labeler", labels: {} }], mutedWords: [], hiddenPosts: [] } };
 const post: AppBskyFeedDefs.PostView = {
   uri: "at://did:plc:author/app.bsky.feed.post/selected",

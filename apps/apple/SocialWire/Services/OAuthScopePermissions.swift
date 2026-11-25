@@ -20,7 +20,7 @@ enum OAuthScopePermissions {
             if !needed.isEmpty, needed.isSubset(of: mutationActions) {
                 if ["repo:site.standard.graph.subscription?", "repo:site.standard.graph.recommend?"].contains(prefix),
                    tokens.contains("include:site.standard.authSocial") { return true }
-                if ["repo:link.latr.saved.item?", "repo:link.latr.saved.external?"].contains(prefix),
+                if prefix == "repo:link.latr.bookmarks.metadata?",
                    tokens.contains("include:link.latr.authFull") { return true }
             }
             var allowed: Set<String> = []

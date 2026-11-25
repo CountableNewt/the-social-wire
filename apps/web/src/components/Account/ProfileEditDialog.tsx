@@ -94,12 +94,12 @@ function ProfileEditForm() {
       if (next) { setSaved(false); void load(); } else request.current?.abort();
     }}>
       <DialogTrigger render={<Button variant="outline" />} disabled={!session}>Edit Profile</DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" showCloseButton={!saving}><OAuthFeatureGate feature="profile">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" showCloseButton={!saving}>
         <DialogHeader><DialogTitle>Edit Profile</DialogTitle><DialogDescription>Update your public Bluesky profile.</DialogDescription></DialogHeader>
         {loading ? <p role="status">Loading Profile…</p> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         {!loading && !snapshot ? <Button variant="outline" onClick={() => void load()}>Retry Profile</Button> : null}
-        {snapshot ? <form onSubmit={event => void save(event)} className="min-w-0 space-y-4">
+        <OAuthFeatureGate feature="profile">{snapshot ? <form onSubmit={event => void save(event)} className="min-w-0 space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-1"><label htmlFor={nameId} className="block text-sm font-medium">Display Name</label><input id={nameId} value={displayName} onChange={event => setDisplayName(event.target.value)} className="w-full rounded-lg border bg-background px-3 py-2" /></div>
             <div className="space-y-1"><label htmlFor={bioId} className="block text-sm font-medium">Bio</label><textarea id={bioId} value={description} onChange={event => setDescription(event.target.value)} rows={4} className="w-full resize-y rounded-lg border bg-background px-3 py-2" /></div>

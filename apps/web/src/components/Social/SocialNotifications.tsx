@@ -158,10 +158,10 @@ function SocialNotificationsViewer() {
         </label> : null}
         {session ? activeBrands.map(did => <BrandAccountViewer key={did} ownerDid={session.did} brandDid={did} reportNotifications={reportNotifications} />) : null}
         {activeBrands.map(did => <div key={did} className="contents">{delegatedSources[did]?.status}</div>)}
-        {markSeen.isError || unread.isError ? <section role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-destructive">{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications")}</p>{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications") === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : <Button variant="outline" size="sm" onClick={() => { if (markSeen.isError) markSeen.mutate(new Date().toISOString()); else void unread.refetch(); }}>Retry Unread Status</Button>}</section> : null}
+        {markSeen.isError || unread.isError ? <section role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-destructive">{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications")}</p>{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications") === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" size="sm" onClick={() => { if (markSeen.isError) markSeen.mutate(new Date().toISOString()); else void unread.refetch(); }}>Retry Unread Status</Button>}</section> : null}
         {error ? <section role="alert" className="flex flex-col items-start gap-3 py-4">
           <h2 className="text-lg font-semibold">Notifications Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
-          {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>}
+          {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>}
         </section> : null}
         {combinedRows.map(({ group, content, recipient, key }) => (
           <section key={key} aria-label={`Notification: ${group.latest.reason}`} className="flex flex-col gap-3 rounded-2xl border bg-card p-4">

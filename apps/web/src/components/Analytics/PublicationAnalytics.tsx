@@ -1,3 +1,4 @@
+import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { SocialPermissionRecovery } from "@/components/Social/SocialPermissionRecovery";
 import { Button } from "@/components/ui/button";
 import { metricLabel, safeAnalyticsUrl } from "@/lib/analytics/creatorAnalyticsClient";
@@ -25,7 +26,7 @@ export function PublicationAnalytics({ data, isPending, error, retry }: {
     {isPending ? <p role="status" className="text-sm text-muted-foreground">Loading Publication Analytics…</p> : null}
     {message ? <div role="alert" className="rounded-xl border border-destructive/40 p-4 text-sm">
       <p>{message}</p>
-      {/log in again/i.test(message) ? <SocialPermissionRecovery /> : <Button size="sm" variant="outline" className="mt-2" onClick={retry}>Retry Publication Analytics</Button>}
+      {(message === SCOPE_RECOVERY_MESSAGE || /log in again/i.test(message)) ? <SocialPermissionRecovery feature="socialRead" /> : <Button size="sm" variant="outline" className="mt-2" onClick={retry}>Retry Publication Analytics</Button>}
     </div> : null}
     {data && !data.inventoryComplete ? <p className="text-sm text-muted-foreground">
       The publication inventory is incomplete. Some publications or documents may be missing.

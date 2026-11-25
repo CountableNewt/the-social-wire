@@ -91,12 +91,12 @@ function LivePostsViewer() {
         <aside aria-label="Live Events" className={`${floatingGlassClasses} min-w-0 p-3 lg:min-h-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:overflow-y-auto lg:overscroll-contain`}>
           <h2 className="mb-3 px-2 text-sm font-semibold">Your Events</h2>
           {live.loading || live.rsvpLoading ? <p role="status" className="p-2 text-sm">Loading Events…</p> : null}
-          {rsvpError ? <div role="alert" className="mb-3 space-y-2 px-2 text-xs"><p>{rsvpError}</p>{rsvpError === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : <Button variant="outline" size="sm" disabled={live.pending} onClick={() => { void live.refresh(); }}>Retry RSVP Events</Button>}</div> : null}
+          {rsvpError ? <div role="alert" className="mb-3 space-y-2 px-2 text-xs"><p>{rsvpError}</p>{rsvpError === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="livePosts" /> : <Button variant="outline" size="sm" disabled={live.pending} onClick={() => { void live.refresh(); }}>Retry RSVP Events</Button>}</div> : null}
           <LivePostEventSections rows={rows} pending={live.pending} />
         </aside>
         {/* The desktop editor owns the glass overlap when its mobile wrappers have no box. */}
         <section aria-label="Live Event Workspace" className="min-w-0 lg:px-4 lg:min-h-0 lg:col-start-1 lg:row-start-2 lg:mt-[calc(-1*var(--floating-glass-top-extent,0px))] lg:pt-[var(--floating-glass-top-extent,0px)] lg:overflow-y-auto lg:overscroll-contain">
-          {error ? <div role="alert" className="mb-4 space-y-2 rounded-xl border p-3 text-sm"><p>{error}</p>{error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : <Button size="sm" variant="outline" disabled={live.pending} onClick={() => { setFailure(undefined); void live.refresh(); }}>Retry Loading</Button>}</div> : null}
+          {error ? <div role="alert" className="mb-4 space-y-2 rounded-xl border p-3 text-sm"><p>{error}</p>{error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="livePosts" /> : <Button size="sm" variant="outline" disabled={live.pending} onClick={() => { setFailure(undefined); void live.refresh(); }}>Retry Loading</Button>}</div> : null}
           {!event ? <LivePostSchedule rows={rows} loading={live.loading || live.rsvpLoading} pending={live.pending} onNewEvent={() => openNew()} /> : <>
             <Button variant="ghost" size="sm" className="mb-3" disabled={live.pending} onClick={() => { setSelectedUri(undefined); setFailure(undefined); }}>View Schedule</Button>
             <header className="mb-4 space-y-2"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="break-words text-2xl font-semibold">{event.title}</h2>{!event.endedAt ? <Button variant="outline" disabled={live.pending} onClick={() => { setEndFailure(undefined); setConfirmEndUri(event.uri); }}>End Live Post</Button> : null}</div><p className="text-sm text-muted-foreground">{destinationLabels[event.destination]}</p>{event.tags.length ? <p className="break-words text-xs text-muted-foreground">{event.tags.map(tag => `#${tag}`).join(" ")}</p> : null}</header>
@@ -112,7 +112,7 @@ function LivePostsViewer() {
         <DialogTitle>End Live Post?</DialogTitle>
         <DialogDescription>This closes the live post session. Published updates stay available, and you cannot publish more updates to this session.</DialogDescription>
         {confirmEndUri && (drafts[confirmEndUri]?.trim() || Object.keys(attachments[confirmEndUri] ?? {}).length) ? <p className="text-sm">You have an unpublished draft. It will not be published when you end this live post.</p> : null}
-        {endFailure ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{endFailure}</p>{endFailure === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : null}</div> : null}
+        {endFailure ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{endFailure}</p>{endFailure === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="livePosts" /> : null}</div> : null}
         <DialogFooter><DialogClose disabled={live.pending} className="rounded-xl border px-3 py-2">Cancel</DialogClose><Button disabled={live.pending} onClick={() => { void end(); }}>{live.pending ? "Ending…" : "Confirm End Live Post"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>

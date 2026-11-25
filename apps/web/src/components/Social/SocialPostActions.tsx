@@ -31,6 +31,6 @@ export function SocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.
     {error ? <p role="alert" className="mt-2 text-xs text-destructive">{socialErrorMessage(error)}</p> : null}
     {error && socialErrorMessage(error) === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : null}
     {bookmark.error ? <p role="alert" className="mt-2 text-xs text-destructive">{socialErrorMessage(bookmark.error)}</p> : null}
-    {bookmark.error && socialErrorMessage(bookmark.error) === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : null}
+    {bookmark.error && socialErrorMessage(bookmark.error) === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : null}
   </div>;
 }

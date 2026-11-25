@@ -1,9 +1,11 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import * as auth from "@/hooks/useAuth";
+import * as OAuth from "@/lib/auth";
 import * as client from "@/lib/blueskyDraftClient";
 import * as composer from "@/components/Social/SocialComposeButton";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -13,8 +15,8 @@ import { shouldPersistSocialQuery } from "@/lib/socialQueryPersist";
 import * as attachments from "@/lib/socialDraftAttachmentClient";
 import * as deletionStorage from "@/lib/socialDraftDeletionStorage";
 
-const a = { did: "did:plc:alice" } as unknown as OAuthSession;
-const b = { did: "did:plc:bob" } as unknown as OAuthSession;
+const a = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:alice" } as unknown as OAuthSession;
+const b = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:bob" } as unknown as OAuthSession;
 let oauth = a;
 let cache: QueryClient;
 let opened: React.ComponentProps<typeof composer.SocialComposeButton> | undefined;
@@ -178,8 +180,11 @@ it("clears editor on account changes and rejects late list results", async () =>
 
 it("shows permission recovery without exposing transport payloads", async () => {
   spyOn(client, "listSocialDrafts").mockRejectedValue(new Error("missing required scope: sensitive payload"));
+  const renew = spyOn(OAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
+  restores.push(() => renew.mockRestore());
   render(view());
-  await screen.findByRole("button", { name: "Log In Again" });
+  fireEvent.click(await screen.findByRole("button", { name: "Allow Posting Permissions" }));
+  await waitFor(() => expect(renew).toHaveBeenCalledWith(a, "posting"));
   expect(screen.queryByText(/sensitive payload/)).toBeNull();
 });
 

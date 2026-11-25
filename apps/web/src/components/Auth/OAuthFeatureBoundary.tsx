@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -22,17 +22,19 @@ export function OAuthFeatureBoundary({ children, session, revision, requiredFeat
     revision: number;
     allowed: boolean;
   } | null>(null);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<{session:OAuthSession;feature:OAuthFeature;revision:number;pending:boolean;error:string|null}|null>(null);
+  const generation = useRef(0);
+  const currentStatus = status?.session===session && status.feature===feature && status.revision===revision ? status : null;
+  const pending=currentStatus?.pending??false;
+  const error=currentStatus?.error;
   useEffect(() => {
+    generation.current += 1;
     let current = true;
-    setPending(false);
-    setError(null);
     if (session && feature)
       void Promise.resolve().then(() => session.getTokenInfo()).then(info => { if (current)
         setChecked({ session, feature, revision, allowed: hasFeatureScopes(info.scope, feature) }); }).catch(() => { if (current)
         setChecked({ session, feature, revision, allowed: false }); });
-    return () => { current = false; };
+    return () => { current = false; generation.current += 1; };
   }, [session, feature, revision]);
   if (!session || !feature)
     return children;
@@ -40,13 +42,21 @@ export function OAuthFeatureBoundary({ children, session, revision, requiredFeat
     return <div role="status" className="p-6">Checking Permissions…</div>;
   if (checked.allowed)
     return children;
-  const authorize = async () => { setPending(true); setError(null); try {
-    await ensureFeatureScopes(session, feature);
-  }
-  catch (error) {
-    setPending(false);
-    setError(error instanceof Error ? error.message : "Couldn’t Open Permission Approval. Please Try Again.");
-  } };
+  const authorize = async () => {
+    const startedGeneration = generation.current;
+    setStatus({session,feature,revision,pending:true,error:null});
+    try {
+      await ensureFeatureScopes(session, feature);
+      const info = await session.getTokenInfo();
+      if (generation.current !== startedGeneration) return;
+      const allowed = hasFeatureScopes(info.scope, feature);
+      setChecked({ session, feature, revision, allowed });
+      setStatus({ session, feature, revision, pending: false, error: allowed ? null : "The Requested Permissions Were Not Granted." });
+    } catch {
+      if (generation.current !== startedGeneration) return;
+      setStatus({ session, feature, revision, pending: false, error: "Couldn’t Open Permission Approval. Please Try Again." });
+    }
+  };
   return <section className="mx-auto flex max-w-lg flex-col gap-4 p-8"><h1 className="text-xl font-semibold">Allow {OAUTH_FEATURE_LABELS[feature]}</h1><p>Your reader stays signed in. Continue to your account provider to allow this feature. Your current permissions are preserved.</p>{error && <p role="alert">{error}</p>}<Button disabled={pending} onClick={() => void authorize()}>{pending ? "Opening Permission Approval…" : "Continue To Permission Approval"}</Button><Link href="/read" className="underline">Back To Reader</Link></section>;
 }
 /** Mount inside user-opened dialogs before their editing controls. */
@@ -54,6 +64,7 @@ export function OAuthFeatureGate({ feature, children }: {
   feature: OAuthFeature;
   children: ReactNode;
 }) {
-  const { getOAuthSession, oauthSessionReloadSeq } = useAuth();
-  return <OAuthFeatureBoundary session={getOAuthSession()} revision={oauthSessionReloadSeq} requiredFeature={feature}>{children}</OAuthFeatureBoundary>;
+  const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
+  const oauth = session?.did ? getOAuthSession() : null;
+  return <OAuthFeatureBoundary session={oauth} revision={oauthSessionReloadSeq} requiredFeature={feature}>{children}</OAuthFeatureBoundary>;
 }

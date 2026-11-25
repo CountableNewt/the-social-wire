@@ -12,7 +12,8 @@ import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useBlueskySocialTimeline } from "@/hooks/useBlueskySocialTimeline";
 import { useSocialFeedScroll } from "@/hooks/useSocialFeedScroll";
 import { flattenSocialPages, SOCIAL_FOLLOWING_FEED, socialErrorMessage, socialFeedFromSearchParams } from "@/lib/blueskySocialClient";
-import { rememberOAuthReturnPath, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
+import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
+import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 import { SocialFeedPosts } from "./SocialFeedPosts";
 import { SocialTimelineSkeleton } from "./SocialTimelineSkeleton";
 import { moderateSocialPost } from "./socialModeration";
@@ -27,9 +28,7 @@ export function SocialTimeline() {
   let feed = SOCIAL_FOLLOWING_FEED;
   let routeError: string | undefined;
   try { feed = socialFeedFromSearchParams(params); } catch (error) { routeError = socialErrorMessage(error); }
-  const { session, signIn } = useAuth();
-  const [reauthorizing, setReauthorizing] = useState(false);
-  const [reauthorizeError, setReauthorizeError] = useState(false);
+  const { session } = useAuth();
   const [scrollReset, setScrollReset] = useState(0);
   const catalog = useBlueskySocialCatalog();
   const cachedModeration = catalog.data?.moderation;
@@ -43,14 +42,6 @@ export function SocialTimeline() {
   const refreshError = backgroundError ?? (timeline.refreshError ? socialErrorMessage(timeline.refreshError) : undefined);
   const loading = !error && (catalog.isPending || timeline.isPending);
   const scrollContainer = useSocialFeedScroll(session?.did, `${feed.kind}:${feed.uri ?? ""}`, !loading && !error && !!moderation);
-
-  async function reauthorize() {
-    if (!session) return;
-    setReauthorizing(true);
-    setReauthorizeError(false);
-    rememberOAuthReturnPath();
-    try { await signIn(session.did); } catch { setReauthorizing(false); setReauthorizeError(true); }
-  }
 
   const refetchSafety = catalog.refetchSafety;
   const refreshFirstPage = timeline.refreshFirstPage;
@@ -84,15 +75,13 @@ export function SocialTimeline() {
       </section> : null}
       {refreshError && !error ? <section role="alert" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6">
         <h2 className="text-lg font-semibold">Social Refresh Unavailable</h2><p className="text-sm text-muted-foreground">{refreshError}</p>
-        {refreshError === SCOPE_RECOVERY_MESSAGE ? <Button disabled={reauthorizing} onClick={() => { void reauthorize(); }}>{reauthorizing ? "Opening Login…" : "Log In Again"}</Button>
+        {refreshError === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" />
           : <Button variant="outline" disabled={timeline.isRefreshing} onClick={() => { void refresh(); }}>Retry</Button>}
-        {reauthorizeError ? <p className="text-sm text-destructive">Login could not be opened. Please try again.</p> : null}
       </section> : null}
       {error ? <section role="alert" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6">
         <h2 className="text-lg font-semibold">Social Feed Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
-        {error === SCOPE_RECOVERY_MESSAGE ? <Button disabled={reauthorizing} onClick={() => { void reauthorize(); }}>{reauthorizing ? "Opening Login…" : "Log In Again"}</Button>
+        {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" />
           : !routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
-        {reauthorizeError ? <p className="text-sm text-destructive">Login could not be opened. Please try again.</p> : null}
       </section> : loading ? <SocialTimelineSkeleton /> : moderation ? <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
         <SocialFeedViewportBoundary container={scrollContainer} scope={`${session?.did}:${feed.kind}:${feed.uri ?? ""}`} resetKey={scrollReset}>
           <SocialFeedPosts items={posts} moderation={moderation} />

@@ -4,7 +4,7 @@ import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { listBrandAccounts, onBrandAccountsChanged, restoreBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
-import { getStoredOAuthDid } from "@/lib/auth";
+import { getStoredOAuthDid, onOAuthSessionUpdated } from "@/lib/auth";
 
 export function useBrandAccounts(ownerDid: string, active = true) {
   const enabled = active && brandAccountsEnabled() && !!ownerDid;
@@ -36,6 +36,14 @@ export function useBrandAccountSession(ownerDid: string, brandDid: string, activ
     return () => { state.value++; };
   }, [ownerDid, brandDid, scope, enabled]);
   useEffect(() => { if (enabled) return onBrandAccountsChanged(() => setRetry(value => value + 1)); }, [enabled]);
+  useEffect(() => {
+    if (!enabled) return;
+    return onOAuthSessionUpdated((did) => {
+      if (did !== brandDid) return;
+      epoch.current.value++;
+      setRetry(value => value + 1);
+    });
+  }, [enabled, brandDid]);
   const session = enabled && connection.scope === scope ? connection.session : undefined;
   function assertCurrentActor() {
     if (!brandAccountsEnabled() || !access.current || !session || getStoredOAuthDid() !== ownerDid || current.current.ownerDid !== ownerDid || current.current.brandDid !== brandDid || !listBrandAccounts(ownerDid).includes(brandDid)) throw new Error("The Acting Account Changed. Reopen Delegated Accounts.");

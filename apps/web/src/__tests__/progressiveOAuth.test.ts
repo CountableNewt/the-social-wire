@@ -28,15 +28,18 @@ function fixture(sub = owner, scope = unionOAuthScopes(READER_OAUTH_SCOPES, OAUT
   const revoke = mock(async (_token: string) => { void _token; });
   const exchange = mock(async () => ({ sub, scope, iss: "https://pds.example.com", access_token: "new-access", refresh_token: "new-refresh" }));
   Object.defineProperty(client, "serverFactory", { value: { fromIssuer: async () => ({ issuer: "https://pds.example.com", serverMetadata: { authorization_response_iss_parameter_supported: true }, clientMetadata: client.clientMetadata, authMethod: "none", exchangeCode: exchange, revoke }) } });
-  const stored = mock(async (_did: string, _record: unknown) => { void _did; void _record; });
-  Object.defineProperty(client, "sessionGetter", { value: { getStored: async () => ({ dpopKey: {}, authMethod: "none", tokenSet: { iss: "https://pds.example.com", sub: owner, scope: READER_OAUTH_SCOPES, refresh_token: "old-refresh", access_token: "old-access" } }), setStored: stored } });
+  let record: unknown = { dpopKey: {}, authMethod: "none", tokenSet: { iss: "https://pds.example.com", sub: owner, scope: READER_OAUTH_SCOPES, refresh_token: "old-refresh", access_token: "old-access" } };
+  const deleted = mock(async () => { record = undefined; });
+  const stored = mock(async (_did: string, value: unknown) => { record = value; });
+  const readStored = mock(async () => record);
+  Object.defineProperty(client, "sessionGetter", { value: { getStored: readStored, setStored: stored, store: { del: deleted } } });
   const revokeAccount = spyOn(client, "revoke").mockResolvedValue(undefined);
   cleanups.push(() => revokeAccount.mockRestore());
   const create = spyOn(client as unknown as {
     createSession: () => OAuthSession;
   }, "createSession").mockReturnValue({ did: sub } as OAuthSession);
   cleanups.push(() => create.mockRestore());
-  return { client, stored, revoke, exchange, revokeAccount, intent, setActive: (did: string) => { active = did; }, params: new URLSearchParams({ state: "opaque-sdk-state", code: "code", iss: "https://pds.example.com" }) };
+  return { client, stored, deleted, readStored, getRecord: () => record, setRecord: (value: unknown) => { record = value; }, revoke, exchange, revokeAccount, intent, setActive: (did: string) => { active = did; }, params: new URLSearchParams({ state: "opaque-sdk-state", code: "code", iss: "https://pds.example.com" }) };
 }
 test("reader-only authorization and feature union never request unrelated posting powers", () => {
   expect(READER_OAUTH_SCOPES).not.toContain("app.bsky.feed.post");
@@ -67,10 +70,69 @@ test("published standard.site social bundle covers only subscription/recommend r
   expect(coversOAuthScope(grant, "repo:site.standard.graph.recommend?action=update")).toBe(true);
   expect(coversOAuthScope(grant, "repo:site.standard.document?action=create")).toBe(false);
   expect(coversOAuthScope(grant, "repo:app.bsky.feed.post?action=create")).toBe(false);
+  expect(coversOAuthScope("repo:site.standard.graph.subscription repo:site.standard.graph.recommend", "include:site.standard.authSocial")).toBe(true);
 });
-test("account switch during persistence never revokes the now-persisted replacement", async () => {
+test("account switch during persistence removes and revokes only this flow replacement", async () => {
   const f = fixture();
-  f.stored.mockImplementationOnce(async () => { f.setActive(other); });
+  f.stored.mockImplementationOnce(async (_did, value) => { f.setRecord(value); f.setActive(other); });
   await expect(f.client.callback(f.params)).rejects.toThrow("Account Changed");
-  expect(f.revoke).not.toHaveBeenCalled();
+  expect(f.deleted).toHaveBeenCalledTimes(1);
+  expect(f.revoke).toHaveBeenCalledWith("new-refresh");
+});
+
+test("silent storage failure preserves and never revokes the existing grant", async () => {
+ const f=fixture(); f.stored.mockImplementationOnce(async()=>{});
+ await expect(f.client.callback(f.params)).rejects.toThrow("Could Not Be Saved");
+ expect(f.revoke).not.toHaveBeenCalledWith("old-refresh");
+ expect(f.revoke).toHaveBeenCalledWith("new-refresh");
+});
+test("stale-flow cleanup never deletes a newer grant", async()=>{
+ const f=fixture(); f.stored.mockImplementationOnce(async()=>{f.setRecord({tokenSet:{access_token:"newer-access",refresh_token:"newer-refresh"}});f.setActive(other);});
+ await expect(f.client.callback(f.params)).rejects.toThrow();
+ expect(f.deleted).not.toHaveBeenCalled();
+ expect(f.revoke).not.toHaveBeenCalledWith("newer-refresh");
+});
+
+test("logout during deferred persistence cleans only the newly stored grant", async()=>{
+ const f=fixture(); let entered!:()=>void, release!:()=>void;
+ const started=new Promise<void>(resolve=>{entered=resolve;});const finish=new Promise<void>(resolve=>{release=resolve;});
+ f.stored.mockImplementationOnce(async(_did,value)=>{f.setRecord(value);entered();await finish;});
+ const result=f.client.callback(f.params);await started;clearProgressiveOAuthIntent();f.setActive("");release();
+ await expect(result).rejects.toThrow("Account Changed");
+ expect(f.deleted).toHaveBeenCalledTimes(1);expect(f.revoke).toHaveBeenCalledWith("new-refresh");expect(f.revoke).not.toHaveBeenCalledWith("old-refresh");
+});
+
+test("image-only feature grants upload images without requesting posting or video", async()=>{
+ const imageSession={did:owner,getTokenInfo:async()=>({scope:"atproto blob:image/*"})}as unknown as OAuthSession;
+ await assertOAuthRequestPermissions(imageSession,"/xrpc/com.atproto.repo.uploadBlob",{method:"POST",headers:{"Content-Type":"image/png"}});
+ await expect(assertOAuthRequestPermissions(imageSession,"/xrpc/com.atproto.repo.uploadBlob",{method:"POST",headers:{"Content-Type":"video/mp4"}})).rejects.toThrow("Allow Posting");
+});
+test("mixed applyWrites checks every affected feature", async()=>{
+ const grant=unionOAuthScopes(READER_OAUTH_SCOPES,OAUTH_FEATURE_SCOPES.profile);
+ const mixed={did:owner,getTokenInfo:async()=>({scope:grant})}as unknown as OAuthSession;
+ await expect(assertOAuthRequestPermissions(mixed,"/xrpc/com.atproto.repo.applyWrites",{method:"POST",body:JSON.stringify({writes:[{collection:"app.bsky.actor.profile"},{collection:"app.userinput.discussion"}]})})).rejects.toThrow("Allow Feedback");
+});
+
+test("a concurrent grant expansion cannot be overwritten by an older approval", async()=>{
+ const f=fixture();
+ const scope=unionOAuthScopes(READER_OAUTH_SCOPES,OAUTH_FEATURE_SCOPES.feedback);
+ f.exchange.mockImplementationOnce(async()=>{
+   f.setRecord({dpopKey:{},authMethod:"none",tokenSet:{sub:owner,iss:"https://pds.example.com",scope:unionOAuthScopes(scope,OAUTH_FEATURE_SCOPES.profile),access_token:"expanded-access",refresh_token:"expanded-refresh"}});
+   return {sub:owner,scope,iss:"https://pds.example.com",access_token:"new-access",refresh_token:"new-refresh"};
+ });
+ await expect(f.client.callback(f.params)).rejects.toThrow("Permissions Changed");
+ expect(f.stored).not.toHaveBeenCalled();expect(f.deleted).not.toHaveBeenCalled();expect(f.revoke).toHaveBeenCalledWith("new-refresh");expect(f.revoke).not.toHaveBeenCalledWith("expanded-refresh");
+});
+
+test("same-account intent expiration after durable persistence keeps the accepted grant", async()=>{
+ const f=fixture();f.stored.mockImplementationOnce(async(_did,value)=>{f.setRecord(value);clearProgressiveOAuthIntent();});
+ const result=await f.client.callback(f.params);expect(result.session.did).toBe(owner);expect(f.deleted).not.toHaveBeenCalled();expect(f.revoke).not.toHaveBeenCalledWith("new-refresh");
+});
+
+test("transient readback failure restores and proves the previous grant before retiring the replacement", async()=>{
+ const f=fixture();const previous=f.getRecord();
+ f.readStored.mockResolvedValueOnce(previous).mockResolvedValueOnce(previous).mockRejectedValueOnce(new Error("temporary read failure"));
+ await expect(f.client.callback(f.params)).rejects.toThrow("temporary read failure");
+ expect(f.stored).toHaveBeenCalledTimes(2);expect(f.getRecord()).toBe(previous);
+ expect(f.deleted).not.toHaveBeenCalled();expect(f.revoke).toHaveBeenCalledWith("new-refresh");expect(f.revoke).not.toHaveBeenCalledWith("old-refresh");
 });

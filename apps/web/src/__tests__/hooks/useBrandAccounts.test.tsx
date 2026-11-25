@@ -64,3 +64,28 @@ it("turning off the brand flag invalidates captured acting-account guards", asyn
   expect(() => previousGuard()).toThrow();
   rerender(); expect(result.current.session).toBeUndefined(); expect(() => result.current.assertCurrentActor()).toThrow();
 });
+
+it("reloads only the matching delegated DID after token updates and disposes the listener", async () => {
+  const first = { did: "did:plc:brand" } as unknown as OAuthSession;
+  const fresh = { did: "did:plc:brand" } as unknown as OAuthSession;
+  let finish!: (value: OAuthSession) => void;
+  const pending = new Promise<OAuthSession>(resolve => { finish = resolve; });
+  const restore = spyOn(Sessions, "restoreBrandAccount").mockResolvedValueOnce(first).mockReturnValueOnce(pending);
+  restores.push(() => restore.mockRestore());
+  const { result, unmount } = renderHook(() => useBrandAccountSession(owner, "did:plc:brand"));
+  await waitFor(() => expect(result.current.session).toBe(first));
+  const oldGuard = result.current.assertCurrentActor;
+  await act(async () => Auth.notifyOAuthSessionUpdated(owner));
+  expect(restore).toHaveBeenCalledTimes(1);
+  await act(async () => Auth.notifyOAuthSessionUpdated("did:plc:other"));
+  expect(restore).toHaveBeenCalledTimes(1);
+  act(() => Auth.notifyOAuthSessionUpdated("did:plc:brand"));
+  expect(() => oldGuard()).toThrow("Changed");
+  await waitFor(() => expect(restore).toHaveBeenCalledTimes(2));
+  await act(async () => finish(fresh));
+  await waitFor(() => expect(result.current.session).toBe(fresh));
+  expect(owner).toBe("did:plc:owner");
+  unmount();
+  await act(async () => Auth.notifyOAuthSessionUpdated("did:plc:brand"));
+  expect(restore).toHaveBeenCalledTimes(2);
+});

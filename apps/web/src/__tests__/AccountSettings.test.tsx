@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render as renderUI, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -155,7 +156,7 @@ test("logout failure remains visible and permits retry", async () => {
 });
 
 test("Edit Profile opens inside Settings and Cancel returns to the settings dialog", async () => {
-  const oauth = { did: "did:plc:settings-viewer" } as unknown as OAuthSession;
+  const oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:settings-viewer" } as unknown as OAuthSession;
   spyOn(Auth, "useAuth").mockReturnValue({ session: { did: oauth.did }, getOAuthSession: () => oauth } as ReturnType<typeof Auth.useAuth>);
   const load = spyOn(Editing, "loadEditableProfile").mockResolvedValue({ cid: "profile-cid", record: { displayName: "Reader Name", description: "Reader Bio" } });
   render(<AccountSettingsDialog />);

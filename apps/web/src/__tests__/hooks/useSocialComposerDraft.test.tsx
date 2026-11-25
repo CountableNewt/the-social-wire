@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { useRef, useState } from "react";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -35,7 +36,7 @@ function harness(initialDraft?: AppBskyDraftDefs.DraftView, onChanged?: () => vo
   }, { initialProps: { enabled: true, actor: session } });
 }
 beforeEach(() => {
-  did = `did:plc:autosave-${++count}`; session = { did } as OAuthSession; remote = [];
+  did = `did:plc:autosave-${++count}`; session = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as OAuthSession; remote = [];
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDB });
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: window.localStorage });
   manifests = new Map(); files = new Map();
@@ -262,7 +263,7 @@ it("ignores stale list payloads after acknowledging an update", async () => {
 });
 it("refuses another session DID and blocks cloud requests if the local write fails", async () => {
   const wrong = harness(); await waitFor(() => expect(wrong.result.current.loaded).toBe(true));
-  wrong.rerender({ enabled: true, actor: { did: "did:plc:other" } as unknown as OAuthSession });
+  wrong.rerender({ enabled: true, actor: { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:other" } as unknown as OAuthSession });
   await waitFor(() => expect(wrong.result.current.storageError).toContain("Account Changed"));
   expect(Transport.listSocialDrafts).not.toHaveBeenCalled(); wrong.unmount();
   const hook = harness(); await waitFor(() => expect(hook.result.current.loaded).toBe(true));
@@ -362,7 +363,7 @@ it("rejects late actor responses without assigning their cloud IDs to the new ac
   let error: unknown; let saving!: Promise<void>;
   act(() => { saving = hook.result.current.flush().catch(failure => { error = failure; }); });
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-  did = `${did}-other`; session = { did } as OAuthSession;
+  did = `${did}-other`; session = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as OAuthSession;
   hook.rerender({ enabled: true, actor: session });
   await waitFor(() => expect(hook.result.current.segments[0].text).toBe(""));
   await act(async () => { gate.resolve({ id: "stale-account-cloud-id" }); await saving; });
@@ -503,7 +504,7 @@ it("preserves a local draft and exposes permission recovery from structured scop
   act(() => hook.result.current.setSegments([{ id: "private", text: "Retain across renewed authorization" }]));
   const create = spyOn(Transport, "createSocialDraft").mockRejectedValue(Object.assign(new Error("Not allowed"), { error: "insufficient_scope" })); restores.push(() => create.mockRestore());
   await act(async () => { await expect(hook.result.current.flush()).rejects.toThrow("Not allowed"); });
-  expect(hook.result.current.syncError).toBe("Please log in again to update your account permissions, then retry this action.");
+  expect(hook.result.current.syncError).toBe("Allow the permissions for this feature, then retry this action.");
   expect((await Storage.loadComposerDraft(did, "new-post"))?.segments[0].text).toBe("Retain across renewed authorization");
   expect(Transport.deleteSocialDraft).not.toHaveBeenCalled();
   expect((await Storage.loadComposerDraft(did, "new-post"))?.cloud?.createIntent).toBeUndefined();

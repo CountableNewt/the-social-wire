@@ -1,3 +1,4 @@
+import { grantedOAuthSessionFixture } from "./oauthSessionFixture";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -45,7 +46,7 @@ beforeEach(() => {
   const router = spyOn(Navigation, "useRouter").mockReturnValue({ push, replace } as unknown as ReturnType<typeof Navigation.useRouter>);
   const path = spyOn(Navigation, "usePathname").mockReturnValue("/social/profile");
   const search = spyOn(Navigation, "useSearchParams").mockImplementation(() => params as ReturnType<typeof Navigation.useSearchParams>);
-  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => ({ did }), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
+  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => grantedOAuthSessionFixture(did), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
   const catalog = spyOn(Catalog, "useBlueskySocialCatalog").mockImplementation(() => ({ data: { feeds: [], moderation }, isError: !!catalogError, error: catalogError, refetch: mock(async () => undefined) } as unknown as ReturnType<typeof Catalog.useBlueskySocialCatalog>));
   const bio = spyOn(Bio, "resolveProfileBioFacets").mockResolvedValue([]);
   restores.push(() => bio.mockRestore());
@@ -138,7 +139,7 @@ describe("other-user profile page", () => {
     profileValue.description = "Secret @alice.test #Hidden";
     catalogError = new Error(SCOPE_RECOVERY_MESSAGE);
     show();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Log In Again" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
     expect(screen.queryByText("Other Person") === null).toBe(true);
     expect(screen.queryByText("he/they")).toBeNull();
     expect(Bio.resolveProfileBioFacets).not.toHaveBeenCalled();

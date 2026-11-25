@@ -6,6 +6,17 @@ import Testing
 @Suite("ATProtoOAuthService")
 @MainActor
 struct ATProtoOAuthServiceTests {
+    @Test("L@tr bundle grants canonical metadata only and legacy deletes remain explicit")
+    func latrBundleIsBoundedToMetadata() {
+        let bundle = "atproto include:link.latr.authFull"
+        #expect(ATProtoOAuthService.grants(bundle, contain: ["repo:link.latr.bookmarks.metadata?action=create&action=update&action=delete"]))
+        for collection in ["link.latr.saved.item", "link.latr.saved.external", "com.latr.saved.item", "com.latr.saved.external"] {
+            #expect(!ATProtoOAuthService.grants(bundle, contain: ["repo:\(collection)?action=update"]))
+            #expect(!ATProtoOAuthService.grants(bundle, contain: ["repo:\(collection)?action=delete"]))
+            #expect(ATProtoOAuthService.grants(bundle + " repo:\(collection)?action=delete", contain: ["repo:\(collection)?action=delete"]))
+        }
+    }
+
     @Test("Legacy standard.site social bundle authorizes only its published graph collections")
     func legacyStandardSiteBundle() {
         let legacy = "atproto include:site.standard.authSocial"

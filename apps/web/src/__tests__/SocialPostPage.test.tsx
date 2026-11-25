@@ -1,3 +1,4 @@
+import { grantedOAuthSessionFixture } from "./oauthSessionFixture";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -42,7 +43,7 @@ beforeEach(() => {
   const router = spyOn(Navigation, "useRouter").mockReturnValue({ push, replace } as unknown as ReturnType<typeof Navigation.useRouter>);
   const path = spyOn(Navigation, "usePathname").mockReturnValue("/social/post");
   const search = spyOn(Navigation, "useSearchParams").mockImplementation(() => params as ReturnType<typeof Navigation.useSearchParams>);
-  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => ({ did }), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
+  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => grantedOAuthSessionFixture(did), oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
   const catalog = spyOn(Catalog, "useBlueskySocialCatalog").mockImplementation(() => ({ data: { feeds: [], moderation }, isError: !!catalogError, error: catalogError, refetch: mock(async () => undefined) } as unknown as ReturnType<typeof Catalog.useBlueskySocialCatalog>));
   const threadNavigation = spyOn(ThreadNavigation, "useSocialThreadNavigation").mockImplementation(() => ({ openThread, back: threadBack, restore: restoreThread, focused }));
   restores.push(() => router.mockRestore(), () => path.mockRestore(), () => search.mockRestore(), () => auth.mockRestore(), () => catalog.mockRestore(), () => threadNavigation.mockRestore());
@@ -80,7 +81,7 @@ describe("on-page post viewer", () => {
       expect(within(card).getByRole("button", { name: "Bookmark Post" })).toBeTruthy();
       fireEvent.click(within(card).getByRole("button", { name: "Reply (0)" }));
       expect(screen.getByText(`Replying To @${handle}`)).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     }
     expect(push).not.toHaveBeenCalled();
@@ -174,7 +175,7 @@ describe("on-page post viewer", () => {
     fireEvent.click(replies.getByRole("button", { name: "Reply (3)" }));
     expect(push).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "Reply" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     fireEvent.click(replies.getByRole("button", { name: "More Post Actions" }));
     const url = "https://bsky.app/profile/did:plc:other/post/testreply";
     expect((await screen.findByRole("menuitem", { name: "Send Message" })).getAttribute("href")).toBe(`/social/messages?draft=${encodeURIComponent(url)}`);
@@ -243,7 +244,7 @@ describe("on-page post viewer", () => {
     const fetch = spyOn(Client, "getBlueskyPostThread").mockRejectedValue(new Error("Must not fetch"));
     restores.push(() => fetch.mockRestore());
     show();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Log In Again" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
     expect(fetch).not.toHaveBeenCalled();
     expect(screen.queryByText("Selected Post") === null).toBe(true);
   });

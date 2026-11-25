@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import * as draftStorage from "@/lib/composerDraftStorage";
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -9,7 +10,7 @@ import * as storedAuth from "@/lib/auth";
 import * as compose from "@/lib/blueskyComposeClient";
 import { SocialReplyButton } from "@/components/Social/SocialReplyButton";
 
-const oauth = { did: "did:plc:viewer" } as unknown as OAuthSession;
+const oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:viewer" } as unknown as OAuthSession;
 const moderation: ModerationOpts = { userDid: oauth.did, prefs: { adultContentEnabled: false, labels: {}, labelers: [{ did: "did:plc:labeler", labels: {} }], mutedWords: [], hiddenPosts: [] } };
 const post: AppBskyFeedDefs.PostView = {
   uri: "at://did:plc:author/app.bsky.feed.post/selected",
@@ -175,7 +176,7 @@ it("isolates drafts and pending success when the signed-in account changes", asy
   fireEvent.change(field, { target: { value: "Private Old Draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Post Reply" }));
   await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
-  const next = { did: "did:plc:next" } as unknown as OAuthSession;
+  const next = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:next" } as unknown as OAuthSession;
   const account = spyOn(auth, "useAuth").mockReturnValue({ session: { did: next.did }, getOAuthSession: () => next } as ReturnType<typeof auth.useAuth>);
   restores.push(() => account.mockRestore());
   view.rerender(<QueryClientProvider client={cache}><SocialReplyButton post={post} className="reply-action" moderation={{ ...moderation, userDid: next.did }} /></QueryClientProvider>);

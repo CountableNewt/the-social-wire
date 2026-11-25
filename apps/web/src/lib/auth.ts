@@ -20,6 +20,8 @@ import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { READER_OAUTH_SCOPES, OAUTH_FEATURE_SCOPES, hasFeatureScopes, unionOAuthScopes, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, saveProgressiveOAuthIntent, clearProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
+import { notifyOAuthSessionUpdated, oauthSessionRevision, isCurrentOAuthSession, assertCurrentOAuthSession, trackOAuthSession } from "@/lib/oauthSessionUpdates";
+export { onOAuthSessionUpdated, notifyOAuthSessionUpdated } from "@/lib/oauthSessionUpdates";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
 import { resolveHostedOAuthClientId } from "@/lib/oauthClientMetadata";
 import { createOAuthHandleResolverFetch } from "@/lib/oauthHandleResolverFetch";
@@ -266,8 +268,12 @@ export async function authenticatedOAuthFetch(
   url: string,
   init?: RequestInit
 ): Promise<Response> {
+  trackOAuthSession(session);
+  assertCurrentOAuthSession(session);
   try {
     const response = await session.fetchHandler(url, init);
+    const mutation = !["GET", "HEAD"].includes((init?.method ?? "GET").toUpperCase());
+    if (!response.ok || !mutation) assertCurrentOAuthSession(session);
     if (
       response.status === 401 &&
       !response.headers.get("DPoP-Nonce")?.trim()
@@ -279,7 +285,7 @@ export async function authenticatedOAuthFetch(
     }
     return response;
   } catch (error) {
-    if (isTerminalOAuthSessionError(error)) {
+    if (isTerminalOAuthSessionError(error) && isCurrentOAuthSession(session)) {
       invalidateOAuthSession(session.did, error);
     }
     throw error;
@@ -381,6 +387,7 @@ export async function getOAuthClient(): Promise<BrowserOAuthClient> {
       fetch: createFetchWithDeadline(OAUTH_FETCH_DEADLINE_MS),
       responseMode: resolveOAuthResponseMode(),
       onDelete: (did, cause) => invalidateOAuthSession(did, cause),
+      onUpdate: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
     }, getStoredOAuthDid);
     _clientPromise = raceWithTimeout(
       load,
@@ -405,6 +412,7 @@ export async function getOAuthClientForScopes(scopes: string): Promise<BrowserOA
       handleResolver: getAtprotoNetwork().handleResolver, plcDirectoryUrl: getAtprotoNetwork().plcDirectory,
       fetch: createFetchWithDeadline(OAUTH_FETCH_DEADLINE_MS), responseMode: resolveOAuthResponseMode(),
       onDelete: (did, cause) => invalidateOAuthSession(did, cause),
+      onUpdate: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
     }, getStoredOAuthDid).catch(error => { scopedClientPromises.delete(clientId); throw error; });
     scopedClientPromises.set(clientId, promise);
   }
@@ -572,7 +580,7 @@ export async function getSession(): Promise<OAuthSession | null> {
       const client = await getOAuthClient();
       const result = await client.initRestore();
       if (!result) return null;
-      return result.session ?? null;
+      return result.session ? trackOAuthSession(result.session) : null;
     } catch (err) {
       if (isTerminalOAuthSessionError(err)) {
         const did = getStoredOAuthDid();
@@ -591,6 +599,13 @@ export async function getSession(): Promise<OAuthSession | null> {
   ]);
 }
 
+/** Restore a new server/DPoP handle without changing routing or clearing hints on failure. */
+export async function restoreUpdatedOAuthSession(did: string): Promise<OAuthSession> {
+  const client = await getOAuthClient();
+  const revision = oauthSessionRevision(did);
+  return trackOAuthSession(await OAuthClient.prototype.restore.call(client, did, false), revision);
+}
+
 /**
  * Signs the user out and clears stored session data.
  *
@@ -598,6 +613,8 @@ export async function getSession(): Promise<OAuthSession | null> {
  * already-invalid token); local session data is always cleared.
  */
 export async function signOut(did: string): Promise<void> {
+  clearProgressiveOAuthIntent();
+  clearStoredOAuthSessionHint(did);
   try {
     const client = await getOAuthClient();
     await OAuthClient.prototype.revoke.call(client, did);

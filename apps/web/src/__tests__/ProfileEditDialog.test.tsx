@@ -1,3 +1,4 @@
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,7 +19,7 @@ function auth() { return { session: { did: oauth.did }, getOAuthSession: () => o
 function show() { return render(<QueryClientProvider client={cache}><ProfileEditDialog /></QueryClientProvider>); }
 async function open() { fireEvent.click(screen.getByRole("button", { name: "Edit Profile" })); return await screen.findByRole("textbox", { name: "Display Name" }); }
 beforeEach(() => {
-  oauth = { did: "did:plc:editor" } as unknown as OAuthSession;
+  oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:editor" } as unknown as OAuthSession;
   cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   spyOn(Auth, "useAuth").mockImplementation(auth);
   spyOn(Profiles, "useViewerProfile").mockReturnValue({ data: { did: oauth.did, displayName: "Stale AppView Name", avatar: "https://example.com/avatar.jpg", banner: "https://example.com/banner.jpg" } } as ReturnType<typeof Profiles.useViewerProfile>);
@@ -40,7 +41,7 @@ test("loads the canonical profile only when opened and exposes the supported fie
   show(); expect(load).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Edit Profile" }));
   expect(screen.getByRole("dialog", { name: "Edit Profile" })).toBeTruthy();
-  expect(screen.getByText("Loading Profile…")).toBeTruthy();
+  expect(await screen.findByText("Loading Profile…")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Save Profile" })).toBeNull();
   await act(async () => pending.resolve(snapshot));
   await waitFor(() => expect(screen.getByRole("dialog", { name: "Edit Profile" }).contains(document.activeElement)).toBe(true));
@@ -120,7 +121,7 @@ test("pending save disables edits and dismissal, then account handoff aborts sta
   fireEvent.click(cancel); fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
   expect(screen.getByRole("dialog", { name: "Edit Profile" })).toBeTruthy();
   const options = save.mock.calls[0]![0]; const oldDid = oauth.did;
-  oauth = { did: "did:plc:new-viewer" } as unknown as OAuthSession;
+  oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:new-viewer" } as unknown as OAuthSession;
   view.rerender(<QueryClientProvider client={cache}><ProfileEditDialog /></QueryClientProvider>);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
   expect(options.signal?.aborted).toBe(true); expect(() => options.assertCurrent?.()).toThrow();
@@ -132,7 +133,7 @@ test("pending save disables edits and dismissal, then account handoff aborts sta
 test("account handoff aborts a pending read and reopening loads the new account", async () => {
   const pending = deferred<Editing.EditableProfileSnapshot>(); load.mockReturnValueOnce(pending.promise);
   const view = show(); fireEvent.click(screen.getByRole("button", { name: "Edit Profile" }));
-  const signal = load.mock.calls[0]![1]; oauth = { did: "did:plc:new-viewer" } as unknown as OAuthSession;
+  const signal = load.mock.calls[0]![1]; oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:new-viewer" } as unknown as OAuthSession;
   view.rerender(<QueryClientProvider client={cache}><ProfileEditDialog /></QueryClientProvider>);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
   expect(signal?.aborted).toBe(true); await act(async () => pending.resolve(snapshot));

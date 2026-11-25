@@ -17,7 +17,7 @@ export function SocialProfilePreviewCard({ actor, returnTo = "/social" }: { acto
   const profile = useBlueskyProfile(actor, moderation);
   const error = catalog.isError ? socialErrorMessage(catalog.error) : profile.isError ? socialErrorMessage(profile.error) : undefined;
   if (!did) return <p className="p-4 text-sm">Sign In To Preview Profiles.</p>;
-  if (error) return <div className="flex flex-col items-start gap-3 p-4"><p role="alert" className="text-sm">{error}</p>{error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : <Button variant="outline" size="sm" onClick={() => { if (catalog.isError) void catalog.refetch(); else void profile.refetch(); }}>Retry</Button>}</div>;
+  if (error) return <div className="flex flex-col items-start gap-3 p-4"><p role="alert" className="text-sm">{error}</p>{error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" size="sm" onClick={() => { if (catalog.isError) void catalog.refetch(); else void profile.refetch(); }}>Retry</Button>}</div>;
   if (!moderation || profile.isPending) return <p role="status" className="p-4 text-sm text-muted-foreground">Loading profile…</p>;
   if (!profile.data) return <p className="p-4 text-sm">This profile is unavailable.</p>;
   const decision = moderateProfile(profile.data, moderation);
