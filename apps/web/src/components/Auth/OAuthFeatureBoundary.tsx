@@ -38,9 +38,13 @@ export function OAuthFeatureBoundary({ children, session, revision, requiredFeat
   }, [session, feature, revision]);
   if (!session || !feature)
     return children;
-  if (checked?.session !== session || checked.feature !== feature || checked.revision !== revision)
+  // A grant upgrade keeps the viewer and existing permissions. Preserve mounted
+  // editors while checking the replacement handle; wire requests still verify
+  // its actual grant. Another viewer or feature must pass its own check first.
+  const previouslyAllowed = checked?.allowed && checked.session.did === session.did && checked.feature === feature;
+  if (!previouslyAllowed && (checked?.session !== session || checked.feature !== feature || checked.revision !== revision))
     return <div role="status" className="p-6">Checking Permissions…</div>;
-  if (checked.allowed)
+  if (previouslyAllowed || checked?.allowed)
     return children;
   const authorize = async () => {
     const startedGeneration = generation.current;

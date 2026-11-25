@@ -7,6 +7,26 @@ import { OAuthFeatureBoundary } from "@/components/Auth/OAuthFeatureBoundary";
 
 afterEach(cleanup);
 
+it("keeps an authorized editor mounted while the same viewer receives an updated OAuth handle", async () => {
+  const handle = () => ({ did: "did:plc:viewer", getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }) }) as unknown as OAuthSession;
+  const view = render(<OAuthFeatureBoundary session={handle()} revision={1} requiredFeature="feedback"><input aria-label="Unsent Feedback" defaultValue="" /></OAuthFeatureBoundary>);
+  const input = await screen.findByLabelText("Unsent Feedback") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "Keep this unsent text" } });
+  view.rerender(<OAuthFeatureBoundary session={handle()} revision={2} requiredFeature="feedback"><input aria-label="Unsent Feedback" defaultValue="" /></OAuthFeatureBoundary>);
+  expect(screen.getByLabelText("Unsent Feedback")).toBe(input);
+  await waitFor(() => expect((screen.getByLabelText("Unsent Feedback") as HTMLInputElement).value).toBe("Keep this unsent text"));
+});
+
+it("does not preserve an editor across a viewer change", async () => {
+  const handle = (did: string) => ({ did, getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }) }) as unknown as OAuthSession;
+  const view = render(<OAuthFeatureBoundary session={handle("did:plc:first")} revision={1} requiredFeature="feedback"><input aria-label="Private Feedback" defaultValue="" /></OAuthFeatureBoundary>);
+  const input = await screen.findByLabelText("Private Feedback") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "First account only" } });
+  view.rerender(<OAuthFeatureBoundary session={handle("did:plc:second")} revision={2} requiredFeature="feedback"><input aria-label="Private Feedback" defaultValue="" /></OAuthFeatureBoundary>);
+  expect(screen.queryByLabelText("Private Feedback")).toBeNull();
+  expect((await screen.findByLabelText("Private Feedback") as HTMLInputElement).value).toBe("");
+});
+
 it("ignores a permission completion from the account that was replaced", async () => {
   let finish!: () => void;
   const approval = new Promise<void>(resolve => { finish = resolve; });
