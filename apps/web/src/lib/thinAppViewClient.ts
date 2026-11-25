@@ -294,6 +294,8 @@ export async function getEntryFromAppView(
 
 /** Encoded query budget per request; Safari rejects very long URLs as "bad URL". */
 const UNREAD_COUNTS_MAX_QUERY_LENGTH = 6_000;
+/** Chunk requests in flight at once for one unread-count refresh. */
+const UNREAD_COUNTS_MAX_CONCURRENCY = 2;
 
 /** Split publication IDs into requests whose encoded query stays under the URL budget. */
 export function chunkUnreadCountPublicationIds(
@@ -328,8 +330,17 @@ export async function fetchAppViewUnreadCounts(
   if (chunks.length === 1) {
     return fetchAppViewUnreadCountsChunk(oauthSession, chunks[0], signal);
   }
-  const snapshots = await Promise.all(
-    chunks.map((chunk) => fetchAppViewUnreadCountsChunk(oauthSession, chunk, signal))
+  // Each chunk holds a pooled AppView database connection; an unbounded burst
+  // starves every other request on the instance (mark-all, read ages, feeds).
+  const snapshots: AppViewUnreadCountsResponse[] = new Array(chunks.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(UNREAD_COUNTS_MAX_CONCURRENCY, chunks.length) }, async () => {
+      while (next < chunks.length) {
+        const index = next++;
+        snapshots[index] = await fetchAppViewUnreadCountsChunk(oauthSession, chunks[index], signal);
+      }
+    })
   );
   const generations = snapshots.flatMap((s) => (s.generation == null ? [] : [s.generation]));
   const countedAts = snapshots.flatMap((s) => (s.countedAt ? [s.countedAt] : []));
