@@ -214,3 +214,114 @@ func TestPrepareBoundariesPreservesFutureExpiryAndNanosecondOrdering(t *testing.
 		t.Fatal(err)
 	}
 }
+
+type boundaryQueryRecorder struct {
+	rowsQueryer
+	query string
+	args  []any
+	calls int
+}
+
+func (q *boundaryQueryRecorder) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	q.query, q.args = query, args
+	q.calls++
+	return q.rowsQueryer.QueryContext(ctx, query, args...)
+}
+
+func TestPrepareBoundariesSeeksSingleSiteWithReadHistory(t *testing.T) {
+	db := testReaderDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	var requested []thinstore.PublicationScope
+	err := db.Write(ctx, func(tx *sql.Tx) error {
+		content, err := tx.Prepare(`INSERT INTO content_items(uri,cid,author_did,collection,created_at,indexed_at,publication_site,render_json,expires_at,created_at_us,indexed_at_us) VALUES(?,'cid',?,'site.standard.document',?,?,?,'{}',?,?,?)`)
+		if err != nil {
+			return err
+		}
+		defer content.Close()
+		mark, err := tx.Prepare("INSERT INTO read_marks(viewer_did,subject_uri,created_at) VALUES(?,?,?)")
+		if err != nil {
+			return err
+		}
+		defer mark.Close()
+		for p := 0; p < 100; p++ {
+			site := fmt.Sprintf("https://boundary-history-%03d.example", p)
+			requested = append(requested, thinstore.PublicationScope{PublicationID: site, AuthorDID: testAuthor, ScopeKeys: []string{site}})
+			// Staggered publication activity makes an author-wide ordered scan walk
+			// thousands of other feeds' newer rows before finding a dormant feed.
+			newest := now.Add(-time.Hour - time.Duration(p)*12*time.Hour)
+			for i := 0; i < 550; i++ {
+				at := newest.Add(-time.Duration(i) * 6 * time.Hour)
+				uri := fmt.Sprintf("at://%s/site.standard.document/history-%03d-%04d", testAuthor, p, i)
+				stamp := thinstore.CursorTimestamp(at)
+				if _, err := content.Exec(uri, testAuthor, stamp, stamp, site, thinstore.CursorTimestamp(now.Add(time.Hour)), at.UnixMicro(), at.UnixMicro()); err != nil {
+					return err
+				}
+				if i >= 50 {
+					if _, err := mark.Exec(testViewer, uri, stamp); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after []readstate.Boundary
+	var beforeQueries int
+	start := time.Now()
+	err = db.Read(ctx, func(tx *sql.Tx) error {
+		counter := &readerQueryCounter{Tx: tx}
+		var err error
+		before, err = prepareBoundariesSequentialBaseline(ctx, counter, testViewer, slices.Clone(requested), now)
+		beforeQueries = counter.count
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeElapsed := time.Since(start)
+	var recorded *boundaryQueryRecorder
+	start = time.Now()
+	err = db.Read(ctx, func(tx *sql.Tx) error {
+		recorded = &boundaryQueryRecorder{rowsQueryer: tx}
+		var err error
+		after, err = prepareBoundaries(ctx, recorded, testViewer, requested, now)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	elapsed := time.Since(start)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("indexed single-site boundaries differ from the frozen authority/floor oracle")
+	}
+	if beforeQueries != 200 || recorded.calls != 1 {
+		t.Fatalf("before=%d queries after=%d, want200 and1", beforeQueries, recorded.calls)
+	}
+	rows, err := db.Reader().QueryContext(ctx, "EXPLAIN QUERY PLAN "+recorded.query, recorded.args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	siteSeek := false
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(detail, "SEARCH c USING INDEX idx_content_items_author_site_timestamp_uri (author_did=? AND publication_site=?)") {
+			siteSeek = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !siteSeek {
+		t.Fatal("single-key boundary selection no longer seeks the author/site index")
+	}
+	t.Logf("5000 unread +50000 historical,100 staggered publications: sequential%d queries %s; indexed%d query %s", beforeQueries, beforeElapsed, recorded.calls, elapsed)
+}

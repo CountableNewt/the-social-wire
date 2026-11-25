@@ -44,6 +44,8 @@ func prepareBoundaries(ctx context.Context, db rowsQueryer, viewer string, reque
 	if err != nil {
 		return nil, err
 	}
+	// A single site can seek directly; otherwise dormant feeds sharing an author
+	// would scan newer records from every other feed before finding their own.
 	rows, err := db.QueryContext(ctx, `WITH requested AS (
 		SELECT CAST(key AS INTEGER) AS ordinal, json_extract(value,'$.publication') AS publication,
 			json_extract(value,'$.author') AS author, json_extract(value,'$.keys') AS keys,
@@ -51,12 +53,16 @@ func prepareBoundaries(ctx context.Context, db rowsQueryer, viewer string, reque
 	)
 	SELECT r.ordinal, ci.uri, ci.created_at, f.read_floor_at, f.read_floor_uri
 	FROM requested r
-	LEFT JOIN content_items ci ON ci.uri=(
+	LEFT JOIN content_items ci ON ci.uri=CASE WHEN json_array_length(r.keys)=1 THEN (
+		SELECT c.uri FROM content_items c INDEXED BY idx_content_items_author_site_timestamp_uri
+		WHERE c.author_did=r.author AND c.publication_site=json_extract(r.keys,'$[0]') AND c.created_at_us<=?
+		ORDER BY `+thinstore.FeedTimestampSQL("c.created_at")+` DESC,c.uri DESC LIMIT 1)
+	ELSE (
 		SELECT c.uri FROM content_items c WHERE c.author_did=r.author AND c.created_at_us<=?
 			AND (r.all_sites OR EXISTS(SELECT 1 FROM json_each(r.keys) WHERE value=c.publication_site))
-		ORDER BY `+thinstore.FeedTimestampSQL("c.created_at")+` DESC,c.uri DESC LIMIT 1)
+		ORDER BY `+thinstore.FeedTimestampSQL("c.created_at")+` DESC,c.uri DESC LIMIT 1) END
 	LEFT JOIN appview_publication_read_floors f ON f.viewer_did=? AND f.publication_id=r.publication
-	ORDER BY r.ordinal`, string(payload), nowMicros, viewer)
+	ORDER BY r.ordinal`, string(payload), nowMicros, nowMicros, viewer)
 	if err != nil {
 		return nil, err
 	}
