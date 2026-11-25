@@ -75,7 +75,6 @@ func (s *service) readAgeOptions(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := time.Now().In(zone)
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, zone)
-	var offsets [8]int
 	stream := strings.Contains(r.Header.Get("Accept"), "application/x-ndjson")
 	emit := func(map[string]any) error { return nil }
 	if stream {
@@ -89,22 +88,10 @@ func (s *service) readAgeOptions(w http.ResponseWriter, r *http.Request) error {
 			return http.NewResponseController(w).Flush()
 		}
 	}
-	var seen int
+	var offsets [8]int
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		return forEachUnread(ctx, tx, auth.DID, requested, func(_ string, date time.Time) error {
-			for days := 7; days >= 1; days-- {
-				if date.Before(today.AddDate(0, 0, -(days - 1))) {
-					offsets[days]++
-					break
-				}
-			}
-			seen++
-			if stream && seen%1000 == 0 {
-				options := ageOptions(today, offsets)
-				return emit(map[string]any{"type": "options", "options": options.Options, "referenceDay": options.ReferenceDay})
-			}
-			return nil
-		})
+		offsets, err = unreadAgeHistogram(ctx, tx, auth.DID, requested, today)
+		return err
 	})
 	if err != nil {
 		if stream {
@@ -216,19 +203,11 @@ func forEachUnread(ctx context.Context, db rowsQueryer, viewer string, requested
 	if len(requested) == 0 {
 		return nil
 	}
-	migrated, err := readAuthority(ctx, db, viewer)
+	query, args, err := unreadCandidates(ctx, db, viewer, requested)
 	if err != nil {
 		return err
 	}
-	scopeJSON, err := matches(ctx, db, requested)
-	if err != nil {
-		return err
-	}
-	query := `SELECT DISTINCT uri,created_at,published_at FROM (SELECT ci.uri,ci.created_at,
-		CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at, ` +
-		readExpression + " AS is_read" + strings.Replace(readerJoins, "FROM scopes", "FROM "+readerScopeRows, 1) +
-		") candidates WHERE is_read=0 ORDER BY " + thinstore.FeedTimestampSQL("created_at") + " DESC, uri DESC"
-	rows, err := db.QueryContext(ctx, query, migrated, string(scopeJSON), viewer, viewer, viewer, thinstore.CursorTimestamp(time.Now()))
+	rows, err := db.QueryContext(ctx, query+" ORDER BY "+thinstore.FeedTimestampSQL("created_at")+" DESC, uri DESC", args...)
 	if err != nil {
 		return err
 	}
@@ -251,4 +230,62 @@ func forEachUnread(ctx context.Context, db rowsQueryer, viewer string, requested
 		}
 	}
 	return rows.Err()
+}
+
+// unreadCandidates returns the distinct unread (uri, created_at, published_at)
+// rows for the requested scopes as a subquery with its arguments.
+func unreadCandidates(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope) (string, []any, error) {
+	migrated, err := readAuthority(ctx, db, viewer)
+	if err != nil {
+		return "", nil, err
+	}
+	scopeJSON, err := matches(ctx, db, requested)
+	if err != nil {
+		return "", nil, err
+	}
+	query := `SELECT DISTINCT uri,created_at,published_at FROM (SELECT ci.uri,ci.created_at,
+		CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at, ` +
+		readExpression + " AS is_read" + strings.Replace(readerJoins, "FROM scopes", "FROM "+readerScopeRows, 1) +
+		") candidates WHERE is_read=0"
+	return query, []any{migrated, string(scopeJSON), viewer, viewer, viewer, thinstore.CursorTimestamp(time.Now())}, nil
+}
+
+// unreadAgeHistogram buckets unread entries by local-day age in the database,
+// so only one aggregate row crosses the (remote) connection. offsets[d] counts
+// entries older than day d's cutoff but not older than day d+1's.
+func unreadAgeHistogram(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, today time.Time) ([8]int, error) {
+	var offsets [8]int
+	if len(requested) == 0 {
+		return offsets, nil
+	}
+	query, args, err := unreadCandidates(ctx, db, viewer, requested)
+	if err != nil {
+		return offsets, err
+	}
+	// Normalize to UTC with nine fractional digits so cutoffs compare as strings;
+	// an unparseable publishedAt falls back to created_at like forEachUnread.
+	date := "COALESCE(" + thinstore.FeedTimestampSQL("published_at") + "," + thinstore.FeedTimestampSQL("created_at") + ")"
+	sums := make([]string, 0, 7)
+	cutoffs := make([]any, 0, 7)
+	for days := 7; days >= 1; days-- {
+		sums = append(sums, "COALESCE(SUM(t < ?),0)")
+		cutoffs = append(cutoffs, today.AddDate(0, 0, -(days-1)).UTC().Format("2006-01-02T15:04:05.000000000Z"))
+	}
+	var older [8]int
+	dest := make([]any, 0, 7)
+	for days := 7; days >= 1; days-- {
+		dest = append(dest, &older[days])
+	}
+	err = db.QueryRowContext(ctx, "SELECT "+strings.Join(sums, ",")+" FROM (SELECT "+date+" AS t FROM ("+query+"))",
+		append(cutoffs, args...)...).Scan(dest...)
+	if err != nil {
+		return offsets, err
+	}
+	for days := 7; days >= 1; days-- {
+		offsets[days] = older[days]
+		if days < 7 {
+			offsets[days] -= older[days+1]
+		}
+	}
+	return offsets, nil
 }
