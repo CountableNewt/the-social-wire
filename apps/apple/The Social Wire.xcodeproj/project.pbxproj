@@ -16,6 +16,7 @@
 		02F6756D231882EEA31B7888 /* PublicURLNormalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CFA973035118DF77F5775B6 /* PublicURLNormalizer.swift */; };
 		036CB5703808F90B128F0653 /* SembleCollectionItemsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9874B59F701D8A9821E565F2 /* SembleCollectionItemsPage.swift */; };
 		036E8A31A02B6DE9556C6562 /* AppAppearanceModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = B69060470325E2D11BCA260C /* AppAppearanceModifier.swift */; };
+		57E78089957BBABB669DA1C1 /* OAuthPermissionGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0009A41561FB52DF4A9F18 /* OAuthPermissionGate.swift */; };
 		03ACBD02994EC43E5BA45AFF /* LoginBackgroundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8899C1B2C03E59E6F29E1C0 /* LoginBackgroundView.swift */; };
 		03ECE502BD05CBE14B775E08 /* SembleNoteEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8BF1077AB0DE75E0E392FB /* SembleNoteEditorSheet.swift */; };
 		03EEFB03E5ABAEEA242054D8 /* LatrSaveMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43A11CFD36FFB701412084EC /* LatrSaveMetadata.swift */; };
@@ -53,6 +54,7 @@
 		0F404AB96D385F83708C0451 /* TokenResponse.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C847358F2843484448832B7 /* TokenResponse.swift */; };
 		0F6A412E77109F78FAA619D4 /* PDSReadStateSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92E5A0FDEC20301A2C459665 /* PDSReadStateSelection.swift */; };
 		0F8875B3FE36C619B54299CB /* ATProtoOAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E8388BAFC7193DCD7E5BCE /* ATProtoOAuthService.swift */; };
+		40B76286BF8E21DC74177F62 /* OAuthScopePermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7820C9475299454DE660030 /* OAuthScopePermissions.swift */; };
 		0F900E960520410DD388DD77 /* OAuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F1A7F0F29D4FA22532C802 /* OAuthTests.swift */; };
 		0FB53699FD57E1C76DE135FD /* PublicationSubscriptionMatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B1FAE3FEDFE1191035EA8A /* PublicationSubscriptionMatchTests.swift */; };
 		10A5844FB12B8A258A83C509 /* SidebarUnreadController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79945509BA2E3E40459570AE /* SidebarUnreadController.swift */; };
@@ -266,6 +268,7 @@
 		67B82082D50F1F7D113296C6 /* SidebarUnreadController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79945509BA2E3E40459570AE /* SidebarUnreadController.swift */; };
 		67D9024092CB9A357B2B947F /* NewsStoryImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42886B2EFB194BDC75F6ED6E /* NewsStoryImage.swift */; };
 		68209C85E92EA3DC4791D5C1 /* ATProtoOAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E8388BAFC7193DCD7E5BCE /* ATProtoOAuthService.swift */; };
+		96F0FD60C2BFB6AB87A6E07D /* OAuthScopePermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7820C9475299454DE660030 /* OAuthScopePermissions.swift */; };
 		687E6385D6E772401D987082 /* EntryDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A9B9BE874CE1FA64480824 /* EntryDetailView.swift */; };
 		68DA32B99BFD47A397D1418E /* AppAccentColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 863B1730E6EF4CDB75C0FB85 /* AppAccentColor.swift */; };
 		691AA12FEF4C6F2B40C10302 /* LatrGatewayClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B91339ED0D368673B958B241 /* LatrGatewayClientTests.swift */; };
@@ -289,6 +292,7 @@
 		70853BD1746E5FAB9BABB705 /* LatrGatewayEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63233251C051DD3812AE308 /* LatrGatewayEnvironment.swift */; };
 		708BFC9F92E2CFBAA8448899 /* SavedLinkSessionOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA398073C2BD8F2185AAB84B /* SavedLinkSessionOwnershipTests.swift */; };
 		7126C7E2650C17CFCACB1E9D /* AppAppearanceModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = B69060470325E2D11BCA260C /* AppAppearanceModifier.swift */; };
+		CC1EA8F0E580F576E6CA0AA9 /* OAuthPermissionGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0009A41561FB52DF4A9F18 /* OAuthPermissionGate.swift */; };
 		714DDBF13CB43A39553F64F1 /* SavedLinksRefreshCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57AA1A8D79F1874C7821237A /* SavedLinksRefreshCoordinator.swift */; };
 		7161A0A29C79B3C3125B84F3 /* SembleRecordCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29609A999344D09D857A26EE /* SembleRecordCollection.swift */; };
 		718AA0E8ED6065D6394D012C /* HTMLWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC554F6CFA765522BF8337A /* HTMLWebView.swift */; };
@@ -779,6 +783,7 @@
 		5551304459B14858B55E521F /* ATProtoBlob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ATProtoBlob.swift; sourceTree = "<group>"; };
 		56B2ADD5445DB87D5F2A96A3 /* ReaderSessionIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSessionIdentity.swift; sourceTree = "<group>"; };
 		56E8388BAFC7193DCD7E5BCE /* ATProtoOAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ATProtoOAuthService.swift; sourceTree = "<group>"; };
+		F7820C9475299454DE660030 /* OAuthScopePermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthScopePermissions.swift; sourceTree = "<group>"; };
 		57AA1A8D79F1874C7821237A /* SavedLinksRefreshCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedLinksRefreshCoordinator.swift; sourceTree = "<group>"; };
 		58D47548254809BE6CA4E294 /* PublicationPrefsRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicationPrefsRecord.swift; sourceTree = "<group>"; };
 		58E2B30DCA356277DB640739 /* StandardReaderListsWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandardReaderListsWorkspace.swift; sourceTree = "<group>"; };
@@ -897,6 +902,7 @@
 		B36BDA884176FAF0A0D2F3E0 /* NewsStartupSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsStartupSettingsSection.swift; sourceTree = "<group>"; };
 		B67BC8A15DF96FDDA47A8C63 /* LoginSuggestionList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginSuggestionList.swift; sourceTree = "<group>"; };
 		B69060470325E2D11BCA260C /* AppAppearanceModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearanceModifier.swift; sourceTree = "<group>"; };
+		AA0009A41561FB52DF4A9F18 /* OAuthPermissionGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthPermissionGate.swift; sourceTree = "<group>"; };
 		B699E8B39EAD663C323B0DBF /* NewsRootSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsRootSection.swift; sourceTree = "<group>"; };
 		B6AE7F7BE4066A879A9C4A03 /* SocialWireMacUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SocialWireMacUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B7C9B058E06D264214995A33 /* FeedRefreshStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedRefreshStatusBar.swift; sourceTree = "<group>"; };
@@ -1181,6 +1187,7 @@
 			isa = PBXGroup;
 			children = (
 				56E8388BAFC7193DCD7E5BCE /* ATProtoOAuthService.swift */,
+				F7820C9475299454DE660030 /* OAuthScopePermissions.swift */,
 				0FB9AEA3371D47E0E344B64B /* ATProtoResolver.swift */,
 				026C0C2F3E26CD3D93BD1810 /* DPoPService.swift */,
 				E97A3D3265C1F9D3C521F1BB /* ImageCacheService.swift */,
@@ -1594,6 +1601,7 @@
 			children = (
 				71270756ADC69991D5A7F584 /* AppAccentColorEnvironment.swift */,
 				B69060470325E2D11BCA260C /* AppAppearanceModifier.swift */,
+				AA0009A41561FB52DF4A9F18 /* OAuthPermissionGate.swift */,
 				CBCF488691421272ABE44ECD /* CachedRemoteImage.swift */,
 				B9BA78E740AD7463C08A03EC /* FeedMarkReadButton.swift */,
 				DFC554F6CFA765522BF8337A /* HTMLWebView.swift */,
@@ -1897,6 +1905,7 @@
 				7A9F480427462B0575C29341 /* ATProtoBlob.swift in Sources */,
 				13872B9DD6B5FB83C46186AA /* ATProtoOAuthConfig.swift in Sources */,
 				0F8875B3FE36C619B54299CB /* ATProtoOAuthService.swift in Sources */,
+				40B76286BF8E21DC74177F62 /* OAuthScopePermissions.swift in Sources */,
 				A7E0D94073795A3ED702BB5F /* ATProtoResolver.swift in Sources */,
 				48438483E2C3A480201CDDD3 /* ATProtoSessionDPoP.swift in Sources */,
 				6627DD6E41616B9EE7CBBFF1 /* ATURI.swift in Sources */,
@@ -1905,6 +1914,7 @@
 				E8E61F08DA5BF38B351F3503 /* AppAccentColor.swift in Sources */,
 				FECB7687563D7E8187E1D37A /* AppAccentColorEnvironment.swift in Sources */,
 				036E8A31A02B6DE9556C6562 /* AppAppearanceModifier.swift in Sources */,
+				57E78089957BBABB669DA1C1 /* OAuthPermissionGate.swift in Sources */,
 				CA211815B9700F5560FD2143 /* AppFontPreference.swift in Sources */,
 				4E1DF871F1717E500739B4B6 /* AppThemePreference.swift in Sources */,
 				73A34837B685FFCF6B7BED2C /* AppViewEnrollResponse.swift in Sources */,
@@ -2232,6 +2242,7 @@
 				868A6DDC9B182E72B6889BB3 /* ATProtoBlob.swift in Sources */,
 				4CE7098B11918CDACD5AA09C /* ATProtoOAuthConfig.swift in Sources */,
 				68209C85E92EA3DC4791D5C1 /* ATProtoOAuthService.swift in Sources */,
+				96F0FD60C2BFB6AB87A6E07D /* OAuthScopePermissions.swift in Sources */,
 				43CBDE242561A6B8968F3386 /* ATProtoResolver.swift in Sources */,
 				5F8B1C307170C3A4B2771DD2 /* ATProtoSessionDPoP.swift in Sources */,
 				F2EEE05BBBD6069C5BBDEDE6 /* ATURI.swift in Sources */,
@@ -2240,6 +2251,7 @@
 				68DA32B99BFD47A397D1418E /* AppAccentColor.swift in Sources */,
 				08D94837163F442ED524039A /* AppAccentColorEnvironment.swift in Sources */,
 				7126C7E2650C17CFCACB1E9D /* AppAppearanceModifier.swift in Sources */,
+				CC1EA8F0E580F576E6CA0AA9 /* OAuthPermissionGate.swift in Sources */,
 				76C41C770DF3FE3479A59A5D /* AppFontPreference.swift in Sources */,
 				C87A7D4EA8EAD97AC9B9353C /* AppThemePreference.swift in Sources */,
 				CE7DF9D781317E2E467FDF3B /* AppViewEnrollResponse.swift in Sources */,

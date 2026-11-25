@@ -1,3 +1,5 @@
+import { coversOAuthScope } from "@/lib/progressiveOAuthScopes";
+import { PROGRESSIVE_OAUTH_STATE_PREFIX, validateProgressiveOAuthIntent } from "@/lib/progressiveOAuthIntent";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { BrowserOAuthClient, OAuthClient, OAuthCallbackError, type BrowserOAuthClientLoadOptions, type BrowserOAuthClientOptions } from "@atproto/oauth-client-browser";
 import { assertOAuthDiscoverableClientId, atprotoLoopbackClientMetadata } from "@atproto/oauth-types";
@@ -14,6 +16,45 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
   override revoke(did: string): Promise<void> { return OAuthClient.prototype.revoke.call(this, did); }
   override async callback(params: URLSearchParams, options: Parameters<OAuthClient["callback"]>[1] = {}) {
     const stateKey = params.get("state"), stored = stateKey ? await this.stateStore.get(stateKey) : undefined;
+    if (stored?.appState?.startsWith(PROGRESSIVE_OAUTH_STATE_PREFIX)) {
+      await this.stateStore.del(stateKey!);
+      const appState = stored.appState;
+      const server = await this.serverFactory.fromIssuer(stored.iss, stored.authMethod, stored.dpopKey);
+      let exchanged: Awaited<ReturnType<typeof server.exchangeCode>> | undefined;
+      let persisted = false;
+      try {
+        const intent = validateProgressiveOAuthIntent(appState, this.primaryDid());
+        const previous = await this.sessionGetter.getStored(intent.did as Parameters<typeof this.sessionGetter.getStored>[0]);
+        validateProgressiveOAuthIntent(appState, this.primaryDid());
+        if (!previous) throw new Error("Your Existing Session Is Unavailable. Retry Permission Approval.");
+        if (params.has("response")) throw new Error("JARM Is Not Supported.");
+        if (params.has("error")) throw new OAuthCallbackError(params, undefined, appState);
+        const code = params.get("code"); if (!code) throw new Error("Missing OAuth Authorization Code.");
+        const issuer = params.get("iss");
+        if ((issuer !== null && (!server.issuer || issuer !== server.issuer)) || (issuer === null && server.serverMetadata.authorization_response_iss_parameter_supported)) throw new Error("OAuth Issuer Mismatch Or Missing Issuer.");
+        exchanged = await server.exchangeCode(code, stored.verifier, options.redirect_uri ?? server.clientMetadata.redirect_uris[0]);
+        validateProgressiveOAuthIntent(appState, this.primaryDid());
+        if (exchanged.sub !== intent.did) throw new Error("Permission Approval Returned A Different Account.");
+        if (!intent.scope.split(/\s+/).every(scope => coversOAuthScope(exchanged!.scope, scope))) throw new Error("The Requested Permissions Were Not Granted.");
+        // Persist the verified replacement before retiring only the old token.
+        // SDK revoke deletes the account record and emits a sign-out event.
+        await this.sessionGetter.setStored(exchanged.sub, { dpopKey: stored.dpopKey, authMethod: server.authMethod, tokenSet: exchanged });
+        persisted = true;
+        validateProgressiveOAuthIntent(appState, this.primaryDid());
+        const oldToken = previous.tokenSet.refresh_token || previous.tokenSet.access_token;
+        if (oldToken !== exchanged.refresh_token && oldToken !== exchanged.access_token) {
+          try {
+            const oldServer = await this.serverFactory.fromIssuer(previous.tokenSet.iss, previous.authMethod, previous.dpopKey);
+            await oldServer.revoke(oldToken);
+          } catch { /* Failed retirement must not invalidate the persisted new grant. */ }
+        }
+        validateProgressiveOAuthIntent(appState, this.primaryDid());
+        return { session: this.createSession(server, exchanged.sub), state: appState };
+      } catch (error) {
+        if (exchanged && !persisted) await server.revoke(exchanged.refresh_token || exchanged.access_token).catch(() => undefined);
+        throw OAuthCallbackError.from(error, params, appState);
+      }
+    }
     if (!stored?.appState?.startsWith(BRAND_LINK_STATE_PREFIX)) return super.callback(params, options);
     // Follow the SDK callback sequence using its protected stores and public
     // exchangeCode validator. The extra account guard must precede revoke/store:

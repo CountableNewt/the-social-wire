@@ -1,5 +1,6 @@
 "use client";
 
+import { OAuthFeatureGate } from "@/components/Auth/OAuthFeatureBoundary";
 import { AppBskyFeedDefs, moderateProfile, type ModerationOpts } from "@atproto/api";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -81,13 +82,13 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
   return <>
     <Dialog open={open} onOpenChange={changeOpen}>
       {trigger?.(() => { if (!disabled) changeOpen(true); }, !!disabled)}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" showCloseButton={!pending}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" showCloseButton={!pending}><OAuthFeatureGate feature="posting">
         <DialogTitle>{quote ? "Quote Post" : "Reply"}</DialogTitle>
         <DialogDescription>{quote ? "Quoting" : "Replying To"} {recipient}</DialogDescription>
         {open && session ? <PostComposerAccounts ownerDid={session.did} initialActor={initialActor} post={post}
           moderation={moderation} mode={mode} pending={pending} setPending={setPending}
           finish={actorDid => finish(session.did, actorDid)} /> : null}
-      </DialogContent>
+      </OAuthFeatureGate></DialogContent>
     </Dialog>
     {published ? <p role="status" className="mt-2 text-xs text-muted-foreground">{quote ? "Quote Post Published" : "Reply Published"}</p> : null}
   </>;

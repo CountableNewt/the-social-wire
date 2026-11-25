@@ -17,9 +17,9 @@ export function OAuthScopeRecoveryDialog({ open, onOpenChange, onSignIn }: Props
   };
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent>
-      <DialogHeader><DialogTitle>Log In Again</DialogTitle><DialogDescription>{SCOPE_RECOVERY_MESSAGE} Your current account remains signed in until you choose to continue.</DialogDescription></DialogHeader>
-      {failed && <p role="alert" className="text-sm text-destructive">Couldn’t Start Login. Please Try Again.</p>}
-      <DialogFooter><DialogClose render={<Button variant="outline" disabled={pending} />}>Cancel</DialogClose><Button disabled={pending} onClick={() => void signIn()}>{pending ? "Opening Login…" : "Log In Again"}</Button></DialogFooter>
+      <DialogHeader><DialogTitle>Allow Account Permissions</DialogTitle><DialogDescription>{SCOPE_RECOVERY_MESSAGE} Your current account remains signed in until you choose to continue.</DialogDescription></DialogHeader>
+      {failed && <p role="alert" className="text-sm text-destructive">Couldn’t Open Permission Approval. Please Try Again.</p>}
+      <DialogFooter><DialogClose render={<Button variant="outline" disabled={pending} />}>Cancel</DialogClose><Button disabled={pending} onClick={() => void signIn()}>{pending ? "Opening Permission Approval…" : "Allow Account Permissions"}</Button></DialogFooter>
     </DialogContent>
   </Dialog>;
 }

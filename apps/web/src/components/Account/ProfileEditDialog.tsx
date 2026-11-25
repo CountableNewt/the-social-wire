@@ -1,5 +1,6 @@
 "use client";
 
+import { OAuthFeatureGate } from "@/components/Auth/OAuthFeatureBoundary";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
@@ -93,7 +94,7 @@ function ProfileEditForm() {
       if (next) { setSaved(false); void load(); } else request.current?.abort();
     }}>
       <DialogTrigger render={<Button variant="outline" />} disabled={!session}>Edit Profile</DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" showCloseButton={!saving}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" showCloseButton={!saving}><OAuthFeatureGate feature="profile">
         <DialogHeader><DialogTitle>Edit Profile</DialogTitle><DialogDescription>Update your public Bluesky profile.</DialogDescription></DialogHeader>
         {loading ? <p role="status">Loading Profile…</p> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
@@ -108,7 +109,7 @@ function ProfileEditForm() {
           </fieldset>
           <DialogFooter><DialogClose render={<Button variant="outline" />} disabled={saving}>Cancel</DialogClose><Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save Profile"}</Button></DialogFooter>
         </form> : null}
-      </DialogContent>
+      </OAuthFeatureGate></DialogContent>
     </Dialog>
     {saved ? <p role="status" className="text-xs text-muted-foreground">Profile Saved.</p> : null}
   </div>;

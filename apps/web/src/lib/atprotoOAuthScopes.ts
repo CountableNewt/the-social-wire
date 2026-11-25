@@ -21,8 +21,8 @@ import {
  * L@tr uses community bookmarks plus `link.latr.bookmarks.metadata`; legacy
  * wrapper collections retain delete-only grants for one-time migration.
  *
- * **Re-login required after deploy:** widening scopes does not upgrade existing
- * access tokens; users must sign out and sign in again.
+ * This is the feature permission catalog, not the initial sign-in request.
+ * Additional grants require provider consent; token refresh cannot widen scopes.
  */
 export const SOCIAL_WIRE_REPO_SCOPES = [
   "repo:app.thesocialwire.folder?action=create&action=update&action=delete",
@@ -130,12 +130,15 @@ export const SKYREADER_REPO_SCOPES = [
   "repo:app.skyreader.feed.subscription?action=create&action=update&action=delete",
 ] as const;
 
+export const STANDARD_SITE_SUBSCRIPTION_SCOPE =
+  "repo:site.standard.graph.subscription?action=create&action=delete";
+
 /** Direct viewer-PDS writes used by the Semble Read Later provider. */
 export const SEMBLE_REPO_OAUTH_SCOPES = [
   "repo:network.cosmik.card?action=create&action=update",
   "repo:network.cosmik.collectionLink?action=create&action=delete",
   "repo:network.cosmik.collectionLinkRemoval?action=create",
-  "repo:network.cosmik.connection?action=create&action=update",
+  "repo:network.cosmik.connection?action=create&action=update&action=delete",
 ] as const;
 
 export const PDS_READ_STATE_REPO_SCOPES = [
@@ -167,10 +170,18 @@ export const AT_PROTO_OAUTH_SCOPES = [
   ...SEMBLE_REPO_OAUTH_SCOPES,
   STANDARD_SITE_SOCIAL_PERMISSION_SCOPE,
   ...SKYREADER_REPO_SCOPES,
+  STANDARD_SITE_SUBSCRIPTION_SCOPE,
   STANDARD_READER_LIST_SAVE_SCOPE,
   STANDARD_READER_LIST_WRITE_SCOPE,
   USER_INPUT_OAUTH_SCOPE,
   USER_INPUT_UPVOTE_OAUTH_SCOPE,
   USER_INPUT_BLOB_OAUTH_SCOPE,
   ...BLUESKY_VIDEO_SCOPES,
+].join(" ");
+
+// Cached Web clients still request the previous literal connection token.
+// Declare it during the transition without requesting it from new clients.
+export const AT_PROTO_OAUTH_METADATA_SCOPES = [
+  AT_PROTO_OAUTH_SCOPES,
+  "repo:network.cosmik.connection?action=create&action=update",
 ].join(" ");

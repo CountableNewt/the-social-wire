@@ -11,6 +11,7 @@ import React, {
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
   createAuthFetch,
+  ensureFeatureScopes,
   clearStoredOAuthSessionHint,
   getSession,
   onOAuthSessionInvalidated,
@@ -21,6 +22,8 @@ import {
 } from "@/lib/auth";
 
 import { observeOAuthScopeErrors, onOAuthScopeRecovery, rememberOAuthReturnPath } from "@/lib/oauthScopeRecovery";
+import { oauthFeatureForPath } from "@/lib/progressiveOAuthScopes";
+import { OAuthFeatureBoundary } from "@/components/Auth/OAuthFeatureBoundary";
 import { OAuthScopeRecoveryDialog } from "@/components/Auth/OAuthScopeRecoveryDialog";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -229,14 +232,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signOut: handleSignOut,
       }}
     >
-      {children}
+      <OAuthFeatureBoundary session={oauthSessionRef.current} revision={oauthSessionReloadSeq}>{children}</OAuthFeatureBoundary>
       {scopeRecoveryDid !== null && scopeRecoveryDid === session?.did && <OAuthScopeRecoveryDialog
         open={scopeRecoveryDid !== null && scopeRecoveryDid === session?.did}
         onOpenChange={(open) => { if (!open) setScopeRecoveryDid(null); }}
         onSignIn={async () => {
           if (!scopeRecoveryDid || scopeRecoveryDid !== oauthSessionRef.current?.did) return;
           rememberOAuthReturnPath();
-          await handleSignIn(scopeRecoveryDid);
+          const current = oauthSessionRef.current;
+          if (current) await ensureFeatureScopes(current, oauthFeatureForPath(window.location.pathname) ?? "reader");
         }}
       />}
     </AuthContext.Provider>

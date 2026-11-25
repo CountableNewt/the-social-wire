@@ -1,7 +1,8 @@
+import { assertOAuthRequestPermissions } from "@/lib/progressiveOAuthScopes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { getAppEnv, isNonProd } from "@/lib/appEnv";
 
-export const SCOPE_RECOVERY_MESSAGE = "Please log in again to update your account permissions, then retry this action.";
+export const SCOPE_RECOVERY_MESSAGE = "Allow the permissions for this feature, then retry this action.";
 const listeners = new Set<(did: string) => void>();
 const wrappedSessions = new WeakSet<OAuthSession>();
 const RETURN_PATH_KEY = "the-social-wire.oauth-return-path.v1";
@@ -25,6 +26,7 @@ export function observeOAuthScopeErrors(session: OAuthSession): OAuthSession {
   const fetchHandler = session.fetchHandler.bind(session);
   session.fetchHandler = async (url, init) => {
     try {
+      await assertOAuthRequestPermissions(session, url, init);
       const response = await fetchHandler(url, init);
       if (response.status >= 400 && response.status < 500) {
         const challenge = response.headers.get("WWW-Authenticate");

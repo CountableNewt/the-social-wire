@@ -67,6 +67,20 @@ final class XRPCClient {
                                    body: Data? = nil, contentType: String = "application/json",
                                    expectedViewer: String) async throws -> Data {
         try requireSocialViewer(expectedViewer)
+        if let body {
+            if method == "com.atproto.repo.uploadBlob" {
+                try auth.requireScopes(["blob:\(contentType)"])
+            } else if ["com.atproto.repo.createRecord", "com.atproto.repo.putRecord", "com.atproto.repo.deleteRecord"].contains(method),
+                      let envelope = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+                      let collection = envelope["collection"] as? String {
+                let actions = method == "com.atproto.repo.createRecord" ? "create" : method == "com.atproto.repo.deleteRecord" ? "delete" : "create&action=update"
+                if method == "com.atproto.repo.putRecord" { try requirePutRecordPermission(collection: collection) }
+                else { try auth.requireScopes(["repo:\(collection)?action=\(actions)"]) }
+            } else if let service {
+                let audience = service.replacingOccurrences(of: "#", with: "%23")
+                try auth.requireScopes(["rpc:\(method)?aud=\(audience)"])
+            }
+        }
         let session = try await auth.validSession()
         guard session.did == expectedViewer else { throw ReadStateSyncFailure.accountChanged }
         var request = URLRequest(url: try xrpcURL(base: session.pdsURL, method: method, query: query.mapValues(Optional.some)))
@@ -350,7 +364,14 @@ final class XRPCClient {
         }
     }
 
+    // putRecord may create or update; the PDS enforces the action for the actual key.
+    private func requirePutRecordPermission(collection: String) throws {
+        if ATProtoOAuthService.grants(auth.session?.scope, contain: ["repo:\(collection)?action=create"]) { return }
+        try auth.requireScopes(["repo:\(collection)?action=update"])
+    }
+
     func putRecord<Record: Encodable>(collection: String, rkey: String, record: Record, expectedViewer: String? = nil) async throws {
+        try requirePutRecordPermission(collection: collection)
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
         let body = PutRecordRequest(repo: session.did, collection: collection, rkey: rkey, record: AnyEncodable(record))
@@ -363,6 +384,7 @@ final class XRPCClient {
     }
 
     func createRecordReference<Record: Encodable>(collection: String, record: Record, expectedViewer: String? = nil) async throws -> StrongRef {
+        try auth.requireScopes(["repo:\(collection)?action=create"])
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
         let body = CreateRecordRequest(repo: session.did, collection: collection, record: AnyEncodable(record))
@@ -377,6 +399,7 @@ final class XRPCClient {
     /// A stable key makes retries safe even when the PDS committed but its response was lost.
     /// Never overwrite a record occupying the key; reconcile only an exact matching payload.
     func createRecordOnce(collection: String, rkey: String, record: [String: JSONValue], expectedViewer: String) async throws -> StrongRef {
+        try auth.requireScopes(["repo:\(collection)?action=create"])
         func readback() async throws -> StrongRef? {
             let existing: RepoRecord<[String: JSONValue]>? = try await authorizedRepoGetRecord(
                 collection: collection, rkey: rkey, expectedViewer: expectedViewer)
@@ -409,6 +432,7 @@ final class XRPCClient {
     }
 
     func uploadBlob(data: Data, mimeType: String, expectedViewer: String? = nil) async throws -> ATProtoBlob {
+        try auth.requireScopes(["blob:\(mimeType)"])
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
         let url = try xrpcURL(base: session.pdsURL, method: "com.atproto.repo.uploadBlob")
@@ -423,6 +447,7 @@ final class XRPCClient {
     }
 
     func deleteRecord(collection: String, rkey: String, expectedViewer: String? = nil) async throws {
+        try auth.requireScopes(["repo:\(collection)?action=delete"])
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
         let body = DeleteRecordRequest(repo: session.did, collection: collection, rkey: rkey)

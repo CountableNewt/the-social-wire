@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { handleCallback, consumeOAuthCallbackDestination, OAUTH_CALLBACK_TIMEOUT_MS } from "@/lib/auth";
+import { readProgressiveOAuthIntent, permissionCallbackErrorPath, clearProgressiveOAuthIntent } from "@/lib/progressiveOAuthIntent";
 import { consumeOAuthReturnPath } from "@/lib/oauthScopeRecovery";
 
 const WATCHDOG_MS = OAUTH_CALLBACK_TIMEOUT_MS + 15_000;
@@ -24,14 +25,10 @@ export default function CallbackPage() {
       .catch((err) => {
         flowFinished.current = true;
         console.error("OAuth callback failed.");
-        const message =
-          err instanceof Error ? err.message : "OAuth callback failed.";
-        const destination = consumeOAuthCallbackDestination() ?? "/login";
-        window.location.replace(
-          `${destination}?error=callback_failed&message=${encodeURIComponent(
-            message.slice(0, 280)
-          )}`
-        );
+        void err;
+        const destination = consumeOAuthCallbackDestination();
+        if (destination) window.location.replace(permissionCallbackErrorPath(destination));
+        else window.location.replace("/login?error=callback_failed");
       });
   }, []);
 
@@ -43,11 +40,11 @@ export default function CallbackPage() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (flowFinished.current) return;
-      window.location.replace(
-        `/login?error=callback_watchdog&message=${encodeURIComponent(
-          `No OAuth callback response after ${WATCHDOG_MS}ms. Try NEXT_PUBLIC_OAUTH_RESPONSE_MODE=query in apps/web/.env.local, then sign in again.`
-        )}`
-      );
+      const intent=readProgressiveOAuthIntent();
+      if(intent) {
+        clearProgressiveOAuthIntent();
+        window.location.replace(permissionCallbackErrorPath(intent.returnPath));
+      } else window.location.replace("/login?error=callback_watchdog");
     }, WATCHDOG_MS);
     return () => window.clearTimeout(timer);
   }, []);

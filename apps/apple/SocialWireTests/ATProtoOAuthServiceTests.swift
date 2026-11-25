@@ -6,6 +6,78 @@ import Testing
 @Suite("ATProtoOAuthService")
 @MainActor
 struct ATProtoOAuthServiceTests {
+    @Test("Legacy standard.site social bundle authorizes only its published graph collections")
+    func legacyStandardSiteBundle() {
+        let legacy = "atproto include:site.standard.authSocial"
+        for collection in ["subscription", "recommend"] {
+            #expect(ATProtoOAuthService.grants(legacy, contain: ["repo:site.standard.graph.\(collection)?action=create&action=update&action=delete"]))
+        }
+        #expect(!ATProtoOAuthService.grants(legacy, contain: ["repo:site.standard.document?action=delete"]))
+        #expect(!ATProtoOAuthService.grants(legacy, contain: ["repo:site.standard.graph.subscription?action=unknown"]))
+    }
+
+    @Test("Permission upgrades reject another account, partial grants and missing subjects before persistence")
+    func validatesUpgradeGrant() throws {
+        let scopes = ATProtoOAuthService.unionScopes(ATProtoOAuthService.scopes, required: ["repo:network.cosmik.connection?action=delete"])
+        try ATProtoOAuthService.validatePermissionGrant(subject: "did:plc:reader", expectedDID: "did:plc:reader", grantedScopes: scopes, requestedScopes: scopes)
+        #expect(throws: (any Error).self) { try ATProtoOAuthService.validatePermissionGrant(subject: "did:plc:other", expectedDID: "did:plc:reader", grantedScopes: scopes, requestedScopes: scopes) }
+        #expect(throws: (any Error).self) { try ATProtoOAuthService.validatePermissionGrant(subject: nil, expectedDID: "did:plc:reader", grantedScopes: scopes, requestedScopes: scopes) }
+        #expect(throws: (any Error).self) { try ATProtoOAuthService.validatePermissionGrant(subject: "did:plc:reader", expectedDID: "did:plc:reader", grantedScopes: ATProtoOAuthService.scopes, requestedScopes: scopes) }
+    }
+
+    @Test("Cancelled or failed feature consent preserves the signed-in reader and stored credentials")
+    func cancelledFeatureUpgradePreservesSession() async throws {
+        for cancelled in [true, false] {
+            let store = OAuthTestSessionStore()
+            var requested = ""
+            let auth = ATProtoOAuthService(keychain: store, permissionAuthorization: { did, scopes in
+                #expect(did == "did:plc:reader")
+                requested = scopes
+                if cancelled { throw CancellationError() }
+                throw SocialWireError.badResponse("Provider Unavailable")
+            })
+            let current = AuthSession(did: "did:plc:reader", pdsURL: URL(string: "https://pds.example.test")!,
+                tokenEndpoint: URL(string: "https://issuer.example/token")!, accessToken: "existing-access",
+                refreshToken: "existing-refresh", tokenType: "DPoP", scope: ATProtoOAuthService.scopes, expiresAt: .distantFuture)
+            let key = await auth.dpop.exportPrivateKey()
+            let sessionObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(current))
+            let encoded = try JSONSerialization.data(withJSONObject: ["session": sessionObject, "dpopPrivateKey": key, "clientID": ATProtoOAuthConfig.clientID])
+            store.set(encoded.base64EncodedString(), for: "oauth.session.v2")
+            await auth.restoreSession()
+            let persisted = store.string(for: "oauth.session.v2")
+            let identity = auth.loginIdentity
+            do { try await auth.ensureScopes(["repo:network.cosmik.connection?action=delete"]); Issue.record("Expected Consent Failure") }
+            catch { #expect(ATProtoOAuthService.isUserCancellation(error) == cancelled) }
+            #expect(auth.session == current)
+            #expect(auth.loginIdentity == identity)
+            #expect(!auth.reauthorizationRequired)
+            #expect(store.string(for: "oauth.session.v2") == persisted)
+            #expect(ATProtoOAuthService.grants(requested, contain: Set(ATProtoOAuthService.scopes.split(separator: " ").map(String.init))))
+            #expect(requested.contains("repo:network.cosmik.connection?action=delete"))
+            // Already granted reader work neither prompts nor changes credentials.
+            try await auth.ensureScopes(["atproto"])
+            #expect(auth.session == current)
+        }
+    }
+
+    @Test("Initial consent is reader-only and feature requests preserve existing grants")
+    func progressiveConsentPolicy() {
+        let initial = Set(ATProtoOAuthService.scopes.split(separator: " ").map(String.init))
+        #expect(initial.count == 8)
+        #expect(initial.contains("atproto"))
+        #expect(!initial.contains(where: { $0.contains("network.cosmik") || $0.contains("app.bsky") || $0.contains("link.latr") }))
+        let added: Set<String> = ["repo:network.cosmik.connection?action=delete"]
+        let union = ATProtoOAuthService.unionScopes(ATProtoOAuthService.scopes, required: added)
+        #expect(ATProtoOAuthService.grants(union, contain: initial.union(added)))
+        #expect(!ATProtoOAuthService.grants(ATProtoOAuthService.scopes, contain: added))
+        #expect(ATProtoOAuthService.grants("repo:network.cosmik.connection?action=delete&action=update&action=create", contain: added))
+        #expect(!ATProtoOAuthService.grants("repo:network.cosmik.connection?action=delete&other=restriction", contain: added))
+        let fields = ATProtoOAuthService.parRequestFields(codeChallenge: "ch", state: "st", loginHint: "did:plc:test")
+        #expect(fields["scope"] == ATProtoOAuthService.scopes)
+        let upgrade = ATProtoOAuthService.parRequestFields(codeChallenge: "ch", state: "st", loginHint: "did:plc:test", requestedScopes: union)
+        #expect(upgrade["scope"] == union)
+    }
+
     @Test("code verifier length within PKCE bounds")
     func codeVerifierLengthWithinPKCEBounds() {
         let verifier = ATProtoOAuthService.generateCodeVerifier()
@@ -30,7 +102,7 @@ struct ATProtoOAuthServiceTests {
             "repo:app.standard-reader.list?action=create&action=delete",
             "repo:app.standard-reader.listSave?action=create&action=update&action=delete",
         ]
-        let actual = Set(ATProtoOAuthService.scopes.split(separator: " ").map(String.init))
+        let actual = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
         #expect(listScopes.isSubset(of: actual))
         #expect(listScopes.isSubset(of: ATProtoOAuthService.requiredFeatureScopes))
         let previous = actual.subtracting(listScopes).joined(separator: " ")
@@ -47,22 +119,21 @@ struct ATProtoOAuthServiceTests {
             "app.bsky.graph.getListBlocks",
             "app.bsky.graph.getList",
         ].map { "rpc:\($0)\(audience)" }
-        let actual = Set(ATProtoOAuthService.scopes.split(separator: " ").map(String.init))
+        let actual = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
         #expect(expected.allSatisfy(actual.contains))
-        // Quill reads preferences from the selected App View, including custom providers.
-        #expect(actual.contains("rpc:app.bsky.actor.getPreferences?aud=*"))
+        #expect(actual.contains("rpc:app.bsky.actor.getPreferences\(audience)"))
     }
 
     @Test("Existing scopes restore normally while PDS writes require explicit reauthorization")
     func readStatePermissionsDoNotInvalidateOrdinarySessions() {
-        let oldScopes = ATProtoOAuthService.scopes.split(separator: " ")
+        let oldScopes = ATProtoOAuthService.featureScopeCatalog.split(separator: " ")
             .map(String.init).filter { !ATProtoOAuthService.pdsReadStateScopes.contains($0) }
             .joined(separator: " ")
         #expect(ATProtoOAuthService.hasRequiredFeatureScopes(oldScopes))
         #expect(!ATProtoOAuthService.hasPDSReadStateScopes(oldScopes))
-        #expect(ATProtoOAuthService.hasPDSReadStateScopes(ATProtoOAuthService.scopes))
+        #expect(ATProtoOAuthService.hasPDSReadStateScopes(ATProtoOAuthService.featureScopeCatalog))
         #expect(!ATProtoOAuthService.hasPDSReadStateScopes(nil))
-        let createOnlyChunk = ATProtoOAuthService.scopes.replacingOccurrences(
+        let createOnlyChunk = ATProtoOAuthService.featureScopeCatalog.replacingOccurrences(
             of: "repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete",
             with: "repo:app.thesocialwire.readStateChunk?action=create")
         #expect(!ATProtoOAuthService.hasPDSReadStateScopes(createOnlyChunk))
@@ -74,8 +145,8 @@ struct ATProtoOAuthServiceTests {
         let writeOnly = "repo:app.thesocialwire.readState?action=create&action=update repo:app.thesocialwire.readStateChunk?action=create&action=update"
         #expect(ATProtoOAuthService.hasPDSReadStateScopes(writeOnly))
         #expect(!ATProtoOAuthService.hasPDSReadStateCleanupScopes(writeOnly))
-        #expect(ATProtoOAuthService.hasPDSReadStateScopes(ATProtoOAuthService.scopes))
-        #expect(ATProtoOAuthService.hasPDSReadStateCleanupScopes(ATProtoOAuthService.scopes))
+        #expect(ATProtoOAuthService.hasPDSReadStateScopes(ATProtoOAuthService.featureScopeCatalog))
+        #expect(ATProtoOAuthService.hasPDSReadStateCleanupScopes(ATProtoOAuthService.featureScopeCatalog))
         #expect(!ATProtoOAuthService.hasPDSReadStateCleanupScopes(nil))
         let reordered = "repo:app.thesocialwire.readState?action=update&action=create repo:app.thesocialwire.readStateChunk?action=delete&action=update&action=create"
         #expect(ATProtoOAuthService.hasPDSReadStateScopes(reordered))
@@ -85,9 +156,9 @@ struct ATProtoOAuthServiceTests {
 
     @Test("universal Apple scopes declare parity action permissions")
     func universalParityScopes() {
-        let actual = Set(ATProtoOAuthService.scopes.split(separator: " ").map(String.init))
+        let actual = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
         #expect(ATProtoOAuthService.requiredFeatureScopes.isSubset(of: actual))
-        #expect(ATProtoOAuthService.hasRequiredFeatureScopes(ATProtoOAuthService.scopes))
+        #expect(ATProtoOAuthService.hasRequiredFeatureScopes(ATProtoOAuthService.featureScopeCatalog))
         #expect(!ATProtoOAuthService.hasRequiredFeatureScopes("atproto"))
         #expect(!ATProtoOAuthService.hasRequiredFeatureScopes(nil))
     }

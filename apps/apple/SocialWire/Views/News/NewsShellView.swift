@@ -196,23 +196,36 @@ struct NewsShellView: View {
         usesSidebarNavigation: Bool = false
     ) -> some View {
         let selection = sectionSelectionBinding(for: section)
-        return NewsSectionPager(items: items, selection: selection) { slot in
-            destinationContent(
-                for: slot,
-                navigationItems: items,
-                selection: selection,
-                usesSidebarNavigation: usesSidebarNavigation
-            )
-        } emptyContent: {
-            NavigationStack {
-                ContentUnavailableView(
-                    section.emptyTitle,
-                    systemImage: section.systemImage,
-                    description: Text(section.emptyDescription)
+        let prefixes: [String] = section == .lists
+            ? ["repo:app.standard-reader."]
+            : section == .readLater
+                ? (appModel.isSembleReadLaterEnabled ? ["repo:network.cosmik."] : ["include:link.latr.authFull", "repo:link.latr.saved.", "repo:com.latr.saved."])
+                : []
+        return OAuthPermissionGate(auth: appModel.authService,
+                                   requiredScopes: ATProtoOAuthService.featureScopes(prefixes: prefixes),
+                                   featureTitle: section == .lists ? "Lists" : "Read Later",
+                                   onGranted: {
+                                       if section == .lists { await appModel.standardReaderLists.load(refresh: true) }
+                                       else if section == .readLater { await appModel.refreshSavedLinks() }
+                                   }) {
+            NewsSectionPager(items: items, selection: selection) { slot in
+                destinationContent(
+                    for: slot,
+                    navigationItems: items,
+                    selection: selection,
+                    usesSidebarNavigation: usesSidebarNavigation
                 )
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Profile", systemImage: "person.crop.circle") { isProfilePresented = true }
+            } emptyContent: {
+                NavigationStack {
+                    ContentUnavailableView(
+                        section.emptyTitle,
+                        systemImage: section.systemImage,
+                        description: Text(section.emptyDescription)
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Profile", systemImage: "person.crop.circle") { isProfilePresented = true }
+                        }
                     }
                 }
             }

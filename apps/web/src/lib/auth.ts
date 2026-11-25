@@ -17,7 +17,9 @@ import {
   TokenRevokedError,
 } from "@atproto/oauth-client-browser";
 import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
-import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { READER_OAUTH_SCOPES, OAUTH_FEATURE_SCOPES, hasFeatureScopes, unionOAuthScopes, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
+import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, saveProgressiveOAuthIntent, clearProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
 import { resolveHostedOAuthClientId } from "@/lib/oauthClientMetadata";
 import { createOAuthHandleResolverFetch } from "@/lib/oauthHandleResolverFetch";
@@ -430,6 +432,7 @@ export async function redirectToCanonicalLocalOAuthOrigin(): Promise<boolean> {
  * Redirects the browser to the user's PDS authorization endpoint.
  */
 export async function signIn(handle: string): Promise<void> {
+  clearProgressiveOAuthIntent();
   cancelBrandLinkIntent();
   if (typeof window !== "undefined") {
     const canonicalHref = localLoopbackCanonicalHref(window.location.href);
@@ -444,9 +447,31 @@ export async function signIn(handle: string): Promise<void> {
   const client = await getOAuthClient();
   await client.signInRedirect(handle, {
     // Provider scope validation compares literal strings with client metadata.
-    scope: authorizationScopesForClient(atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES), client.clientMetadata.client_id),
+    scope: authorizationScopesForClient(atprotoScopesForNetwork(READER_OAUTH_SCOPES), client.clientMetadata.client_id),
   });
   // Browser is redirected — execution stops here.
+}
+
+/** Explicit user action: fresh authorization adds a feature without signing out. */
+export async function ensureFeatureScopes(session: OAuthSession, feature: OAuthFeature): Promise<void> {
+ const { scope } = await session.getTokenInfo();
+ if (hasFeatureScopes(scope, feature)) return;
+ if (getStoredOAuthDid() !== session.did) throw new Error("Your Account Changed. Retry This Action.");
+ if (readProgressiveOAuthIntent()) throw new Error("Permission Approval Is Already In Progress.");
+ const declared = new Set(atprotoScopesForNetwork(AT_PROTO_OAUTH_METADATA_SCOPES).split(/\s+/));
+ const previous = scope.split(/\s+/).filter(Boolean);
+ if (previous.some(value => !coversOAuthScope([...declared].join(" "), value))) throw new Error("This Account Has An Older Permission Grant. Its Existing Permissions Cannot Be Preserved By This Client Configuration.");
+ const prior = previous.join(" ");
+ const requested = unionOAuthScopes(prior, atprotoScopesForNetwork(OAUTH_FEATURE_SCOPES[feature].join(" ")).split(/\s+/));
+ const client = await getOAuthClient();
+ const wireScope = authorizationScopesForClient(requested, client.clientMetadata.client_id);
+ const intent = { nonce: crypto.randomUUID(), did: session.did, scope: wireScope,
+  returnPath: safePermissionReturnPath(window.location.pathname + window.location.search + window.location.hash), createdAt: Date.now() };
+ cancelBrandLinkIntent();
+ saveProgressiveOAuthIntent(intent);
+ try { await client.signInRedirect(session.did, { state: PROGRESSIVE_OAUTH_STATE_PREFIX + intent.nonce,
+  scope: wireScope }); }
+ catch(error) {clearProgressiveOAuthIntent(intent.nonce);throw error;}
 }
 
 /**
@@ -477,6 +502,8 @@ export async function handleCallback(): Promise<OAuthSession> {
       _clientPromise = null;
       if (!brandAccountsEnabled()) cancelBrandLinkIntent();
       const pendingLink = brandAccountsEnabled() ? readBrandLinkIntent() : null;
+      const permissionIntent = readProgressiveOAuthIntent();
+      if (permissionIntent) callbackDestination = safePermissionReturnPath(permissionIntent.returnPath);
       if (pendingLink) callbackDestination = BRAND_ACCOUNTS_PATH;
       const client = pendingLink ? await getOAuthClientForScopes(BRAND_ACCOUNT_OAUTH_SCOPES) : await getOAuthClient();
       if (pendingLink && pendingLink.clientId !== client.clientMetadata.client_id) throw new Error("Your Account Link Configuration Changed. Start Linking Again.");
@@ -491,7 +518,12 @@ export async function handleCallback(): Promise<OAuthSession> {
         const { session, state } = await client.callback(params, {
           redirect_uri: redirectUri as Parameters<BrowserOAuthClient["initCallback"]>[1],
         });
-        if (state?.startsWith(BRAND_LINK_STATE_PREFIX)) {
+        if (state?.startsWith(PROGRESSIVE_OAUTH_STATE_PREFIX)) {
+          if (!permissionIntent || session.did !== permissionIntent.did) throw new Error("Permission Approval Returned A Different Account.");
+          callbackDestination = safePermissionReturnPath(permissionIntent.returnPath);
+          localStorage.setItem(ATPRO_BROWSER_OAUTH_SUB_STORAGE_KEY, session.did);
+          clearProgressiveOAuthIntent(permissionIntent.nonce);
+        } else if (state?.startsWith(BRAND_LINK_STATE_PREFIX)) {
           if (!brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available In This Environment.");
           callbackDestination = BRAND_ACCOUNTS_PATH;
           completeBrandLinkIntent(state, session.did, getStoredOAuthDid());
@@ -503,6 +535,7 @@ export async function handleCallback(): Promise<OAuthSession> {
       } catch (error) {
         // SDK errors carry the validated appState, never trust callback query
         // parameters to decide whether this was an additive account link.
+        if (permissionIntent) { callbackDestination = safePermissionReturnPath(permissionIntent.returnPath); clearProgressiveOAuthIntent(permissionIntent.nonce); }
         const state = error && typeof error === "object" && "state" in error ? error.state : null;
         if (typeof state === "string" && state.startsWith(BRAND_LINK_STATE_PREFIX)) {
           callbackDestination = brandAccountsEnabled() ? BRAND_ACCOUNTS_PATH : null; cancelBrandLinkIntent();

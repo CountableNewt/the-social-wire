@@ -189,7 +189,7 @@ struct StandardReaderListWritesTests {
         let store = OAuthTestSessionStore()
         let session = AuthSession(did: viewer, pdsURL: URL(string: "https://pds.example.test")!,
             tokenEndpoint: URL(string: "https://issuer.example/token")!, accessToken: "access",
-            refreshToken: "refresh", tokenType: "DPoP", scope: ATProtoOAuthService.scopes, expiresAt: .distantFuture)
+            refreshToken: "refresh", tokenType: "DPoP", scope: ATProtoOAuthService.featureScopeCatalog, expiresAt: .distantFuture)
         let record: [String: Any] = [
             "session": try JSONSerialization.jsonObject(with: JSONEncoder().encode(session)),
             "dpopPrivateKey": Data(repeating: 1, count: 32).base64EncodedString(),

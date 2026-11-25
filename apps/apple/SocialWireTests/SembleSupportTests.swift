@@ -8,14 +8,13 @@ struct SembleSupportTests {
     @MainActor
     func oauthScopes() {
         let expected = [
-            "repo:network.cosmik.card?action=create&action=update&action=delete",
-            "repo:network.cosmik.collection?action=create&action=update&action=delete",
-            "repo:network.cosmik.collectionLink?action=create&action=update&action=delete",
-            "repo:network.cosmik.collectionLinkRemoval?action=create&action=update&action=delete",
+            "repo:network.cosmik.card?action=create&action=update",
+            "repo:network.cosmik.collectionLink?action=create&action=delete",
+            "repo:network.cosmik.collectionLinkRemoval?action=create",
             "repo:network.cosmik.connection?action=create&action=update&action=delete",
         ]
         for scope in expected {
-            #expect(ATProtoOAuthService.scopes.split(separator: " ").contains(Substring(scope)))
+            #expect(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").contains(Substring(scope)))
             #expect(ATProtoOAuthService.requiredFeatureScopes.contains(scope))
         }
     }

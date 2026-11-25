@@ -6,6 +6,7 @@ struct TokenResponse: Decodable, Sendable {
     let tokenType: String
     let expiresIn: TimeInterval?
     let scope: String?
+    let subject: String?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
@@ -13,5 +14,6 @@ struct TokenResponse: Decodable, Sendable {
         case tokenType = "token_type"
         case expiresIn = "expires_in"
         case scope
+        case subject = "sub"
     }
 }

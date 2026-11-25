@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
 import {
   AT_PROTO_OAUTH_SCOPES,
+  AT_PROTO_OAUTH_METADATA_SCOPES,
   BLUESKY_DRAFT_RPC_SCOPES,
   BLUESKY_VIDEO_SCOPES,
   ARTICLE_PUBLISHING_SCOPES,
@@ -22,6 +23,7 @@ import {
   USER_INPUT_OAUTH_SCOPE,
 } from "@/lib/userInputFeedback";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
+import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 
 describe("atprotoOAuthScopes", () => {
   it("permits profile creation and editing without profile deletion", () => {
@@ -94,7 +96,7 @@ describe("atprotoOAuthScopes", () => {
     const metadata = JSON.parse(readFileSync(metadataPath, "utf8")) as {
       scope: string;
     };
-    expect(AT_PROTO_OAUTH_SCOPES).toBe(metadata.scope);
+    expect(AT_PROTO_OAUTH_METADATA_SCOPES).toBe(metadata.scope);
   });
 
   it("includes required repo collections", () => {
@@ -160,7 +162,9 @@ describe("atprotoOAuthScopes", () => {
     expect(STANDARD_SITE_SOCIAL_PERMISSION_SCOPE).toBe(
       "include:site.standard.authSocial"
     );
-    expect(AT_PROTO_OAUTH_SCOPES).not.toContain("repo:site.standard.graph.");
+    expect(AT_PROTO_OAUTH_SCOPES.split(" ").filter(scope => scope.startsWith("repo:site.standard.graph."))).toEqual([
+      "repo:site.standard.graph.subscription?action=create&action=delete",
+    ]);
     expect(SKYREADER_REPO_SCOPES).toEqual([
       "repo:app.skyreader.feed.subscription?action=create&action=update&action=delete",
     ]);
@@ -182,20 +186,34 @@ describe("atprotoOAuthScopes", () => {
       "repo:network.cosmik.card?action=create&action=update",
       "repo:network.cosmik.collectionLink?action=create&action=delete",
       "repo:network.cosmik.collectionLinkRemoval?action=create",
-      "repo:network.cosmik.connection?action=create&action=update",
+      "repo:network.cosmik.connection?action=create&action=update&action=delete",
     ]);
     for (const scope of SEMBLE_REPO_OAUTH_SCOPES) expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain(scope);
     expect(AT_PROTO_OAUTH_SCOPES).not.toContain("repo:network.cosmik.collection?");
   });
 });
 
-it("keeps published native OAuth scopes exactly aligned with the native authorization request", () => {
+it("declares both installed and new native clients during the scope transition", () => {
   const metadata = JSON.parse(readFileSync(join(import.meta.dir, "../../public/ios-client-metadata.json"), "utf8")) as { scope: string };
   const native = readFileSync(join(import.meta.dir, "../../../apple/SocialWire/Services/ATProtoOAuthService.swift"), "utf8");
-  const scopeArray = native.split("static let scopes = [")[1]?.split("].joined(separator:")[0];
+  const scopeArray = native.split("static let featureScopeCatalog = [")[1]?.split("].joined(separator:")[0];
   expect(scopeArray).toBeDefined();
   const nativeScopes = [...scopeArray!.matchAll(/^\s*"([^"\n]+)"/gm)].map(match => match[1]);
-  expect(metadata.scope).toBe(nativeScopes.join(" "));
+  expect(nativeScopes.join(" ")).toBe(AT_PROTO_OAUTH_SCOPES);
+  const initialScope = native.match(/static let scopes = "([^"\n]+)"/)?.[1];
+  expect(initialScope).toBeDefined();
+  expect(initialScope!.split(" ").sort()).toEqual(READER_OAUTH_SCOPES.split(" ").sort());
+  const legacyScopes = readFileSync(join(import.meta.dir, "../../../../services/appview/internal/edge/legacy_ios_scopes.txt"), "utf8").trim().split(/\s+/);
+  expect(legacyScopes).toHaveLength(93);
+  expect(legacyScopes).toContain("blob:*/*");
+  expect(legacyScopes).toContain("include:app.userinput.authFull");
+  expect(metadata.scope.split(" ")).toEqual([...new Set([...nativeScopes, ...legacyScopes])]);
+  for (const scope of [...nativeScopes, ...legacyScopes]) expect(metadata.scope.split(" ")).toContain(scope);
+  expect(nativeScopes).not.toContain("blob:*/*");
+  expect(nativeScopes).not.toContain("include:app.userinput.authFull");
+  const permissions = new ScopePermissions(nativeScopes.filter(isAtprotoOauthScope));
+  expect(permissions.allowsRepo({ collection: "network.cosmik.connection", action: "delete" })).toBe(true);
+  expect(permissions.allowsRepo({ collection: "network.cosmik.card", action: "delete" })).toBe(false);
   expect(nativeScopes).toContain("repo:app.thesocialwire.readState?action=create&action=update");
   expect(nativeScopes).toContain("repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete");
 });

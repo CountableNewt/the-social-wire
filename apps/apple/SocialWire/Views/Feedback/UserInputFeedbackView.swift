@@ -216,6 +216,7 @@ struct UserInputFeedbackView: View {
             }
         }
         do {
+            try await appModel.authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:app.userinput.", "blob:image/"]))
             let submissionBoard: UserInputBoardReference
             if let board {
                 submissionBoard = board
@@ -236,7 +237,7 @@ struct UserInputFeedbackView: View {
             }
             submissionProgress = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if !ATProtoOAuthService.isUserCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 

@@ -17,70 +17,50 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         let clientID: String?
     }
 
-    static let scopes = [
-        "atproto",
+    static let featureScopeCatalog = [
         "repo:app.thesocialwire.readState?action=create&action=update",
         "repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete",
+        "atproto",
         "repo:app.thesocialwire.folder?action=create&action=update&action=delete",
         "repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
-        "repo:app.thesocialwire.preferences?action=create&action=update&action=delete",
-        "repo:com.thesocialwire.folder?action=create&action=update&action=delete",
-        "repo:com.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
-        "repo:com.thesocialwire.preferences?action=create&action=update&action=delete",
-        "include:app.bsky.authCreatePosts?aud=did:web:api.bsky.app%23bsky_appview",
-        "include:app.bsky.authDeleteContent?aud=did:web:api.bsky.app%23bsky_appview",
-        // Custom App Views need flexible audiences; every permitted RPC remains an exact NSID.
-        "rpc:app.bsky.actor.getPreferences?aud=*",
-        "rpc:app.bsky.actor.putPreferences?aud=*",
-        "rpc:app.bsky.graph.getFollows?aud=*",
-        "rpc:app.bsky.feed.getFeedGenerator?aud=*",
-        "repo:blue.flashes.story.post?action=create&action=delete",
-        "rpc:app.bsky.feed.getActorLikes?aud=*",
-        "rpc:app.bsky.feed.getPosts?aud=*",
-        "rpc:app.bsky.feed.getLikes?aud=*",
-        "rpc:app.bsky.feed.getQuotes?aud=*",
-        "rpc:app.bsky.feed.getRepostedBy?aud=*",
-        "rpc:app.bsky.feed.searchFeedGenerators?aud=*",
-        "rpc:app.bsky.unspecced.getTrends?aud=*",
-        "rpc:app.bsky.graph.getActorStarterPacks?aud=*",
-        "rpc:app.bsky.graph.getFollowers?aud=*",
-        "rpc:app.bsky.labeler.getServices?aud=*",
-        "rpc:chat.bsky.convo.getConvo?aud=did:web:api.bsky.chat%23bsky_chat",
-        "repo:community.lexicon.calendar.rsvp?action=create&action=update&action=delete",
-        "repo:app.bsky.graph.follow?action=delete",
-        "repo:site.standard.graph.recommend?action=create&action=delete",
-        "rpc:app.bsky.graph.getBlocks?aud=did:web:api.bsky.app%23bsky_appview",
-        "rpc:app.bsky.graph.getMutes?aud=did:web:api.bsky.app%23bsky_appview",
-        "rpc:app.bsky.graph.getListMutes?aud=did:web:api.bsky.app%23bsky_appview",
-        "rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview",
-        "rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview",
-        "repo:app.bsky.feed.like?action=create",
-        "repo:app.bsky.feed.repost?action=create",
-        "repo:app.bsky.feed.post?action=create",
-        "repo:app.bsky.feed.like?action=delete",
-        "repo:app.bsky.feed.repost?action=delete",
-        "repo:app.bsky.graph.follow?action=create",
-        "repo:app.bsky.graph.block?action=create&action=delete",
-        "repo:app.bsky.graph.list?action=create&action=update&action=delete",
-        "repo:app.bsky.graph.listitem?action=create&action=delete",
-        "rpc:app.bsky.actor.getProfile?aud=*",
-        "rpc:app.bsky.actor.searchActors?aud=*",
-        "rpc:app.bsky.feed.searchPosts?aud=*",
-        "rpc:app.bsky.feed.getTimeline?aud=*",
-        "rpc:app.bsky.feed.getFeed?aud=*",
-        "rpc:app.bsky.feed.getFeedSkeleton?aud=did:web:api.bsky.app%23bsky_appview",
-        "rpc:app.bsky.feed.getListFeed?aud=*",
-        "rpc:app.bsky.feed.getAuthorFeed?aud=*",
-        "rpc:app.bsky.feed.getPostThread?aud=*",
-        "rpc:app.bsky.feed.getSuggestedFeeds?aud=*",
-        "rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
-        "rpc:app.bsky.graph.getLists?aud=*",
-        "rpc:app.bsky.bookmark.getBookmarks?aud=*",
+        "repo:app.thesocialwire.preferences?action=create&action=update",
+        "repo:app.thesocialwire.liveEvent?action=create&action=update",
+        "repo:site.standard.document?action=create&action=update&action=delete",
+        "repo:app.offprint.document.article?action=create&action=update&action=delete",
+        "repo:blog.pckt.document?action=create&action=update",
+        "blob:text/markdown",
+        "blob:application/json",
+        "repo:place.stream.key?action=create",
+        "repo:place.stream.livestream?action=create&action=update",
+        "repo:place.stream.chat.message?action=create",
+        "rpc:app.bsky.actor.getProfile?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.bookmark.getBookmarks?aud=did:web:api.bsky.app%23bsky_appview",
         "rpc:app.bsky.bookmark.createBookmark?aud=did:web:api.bsky.app%23bsky_appview",
         "rpc:app.bsky.bookmark.deleteBookmark?aud=did:web:api.bsky.app%23bsky_appview",
-        "rpc:app.bsky.notification.listNotifications?aud=*",
-        "rpc:app.bsky.notification.getUnreadCount?aud=*",
-        "rpc:app.bsky.notification.updateSeen?aud=*",
+        "rpc:app.bsky.feed.searchPosts?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.actor.searchActors?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.actor.getSuggestions?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.notification.listNotifications?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.notification.getUnreadCount?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.notification.updateSeen?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getPosts?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.graph.getLists?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.actor.putPreferences?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getSuggestedFeeds?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getPostThread?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getAuthorFeed?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getFeed?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getFeedSkeleton?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.feed.getListFeed?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.labeler.getServices?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.draft.createDraft?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.draft.getDrafts?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.draft.updateDraft?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.draft.deleteDraft?aud=did:web:api.bsky.app%23bsky_appview",
         "rpc:chat.bsky.convo.listConvos?aud=did:web:api.bsky.chat%23bsky_chat",
         "rpc:chat.bsky.convo.getMessages?aud=did:web:api.bsky.chat%23bsky_chat",
         "rpc:chat.bsky.convo.getConvoForMembers?aud=did:web:api.bsky.chat%23bsky_chat",
@@ -93,29 +73,93 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "rpc:chat.bsky.convo.unmuteConvo?aud=did:web:api.bsky.chat%23bsky_chat",
         "rpc:chat.bsky.convo.acceptConvo?aud=did:web:api.bsky.chat%23bsky_chat",
         "rpc:chat.bsky.convo.leaveConvo?aud=did:web:api.bsky.chat%23bsky_chat",
+        "rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler",
+        "rpc:app.bsky.actor.getPreferences?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.graph.getBlocks?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.graph.getMutes?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.graph.getListMutes?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview",
+        "rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview",
+        "repo:app.bsky.actor.profile?action=create&action=update",
+        "repo:app.bsky.feed.post?action=create",
+        "repo:app.bsky.graph.list?action=create&action=update&action=delete",
+        "repo:app.bsky.graph.listitem?action=create&action=delete",
+        "repo:app.bsky.feed.like?action=create&action=delete",
+        "repo:app.bsky.feed.repost?action=create&action=delete",
+        "repo:app.bsky.graph.block?action=create&action=delete",
+        "repo:app.bsky.graph.follow?action=create",
         "repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete",
         "include:link.latr.authFull",
         "repo:link.latr.saved.external?action=delete",
         "repo:link.latr.saved.item?action=delete",
         "repo:com.latr.saved.external?action=delete",
         "repo:com.latr.saved.item?action=delete",
-        "repo:network.cosmik.card?action=create&action=update&action=delete",
-        "repo:network.cosmik.collection?action=create&action=update&action=delete",
-        "repo:network.cosmik.collectionLink?action=create&action=update&action=delete",
-        "repo:network.cosmik.collectionLinkRemoval?action=create&action=update&action=delete",
+        "repo:network.cosmik.card?action=create&action=update",
+        "repo:network.cosmik.collectionLink?action=create&action=delete",
+        "repo:network.cosmik.collectionLinkRemoval?action=create",
         "repo:network.cosmik.connection?action=create&action=update&action=delete",
-        "repo:app.standard-reader.list?action=create&action=delete",
-        "repo:app.standard-reader.listSave?action=create&action=update&action=delete",
         "include:site.standard.authSocial",
         "repo:app.skyreader.feed.subscription?action=create&action=update&action=delete",
-        "include:app.userinput.authFull",
-        "blob:*/*",
-        "repo:site.standard.graph.subscription?action=create&action=update&action=delete",
-        // Quote/reply edits use putRecord; create/delete are covered by the Bluesky permission sets.
-        // NOTE: the published client metadata at `/ios-client-metadata.json` must list these same
-        // scopes or the authorization server will reject the broadened request (returns 403 on write).
-        "repo:app.bsky.feed.post?action=update"
+        "repo:site.standard.graph.subscription?action=create&action=delete",
+        "repo:app.standard-reader.listSave?action=create&action=update&action=delete",
+        "repo:app.standard-reader.list?action=create&action=delete",
+        "repo:app.userinput.discussion?action=create",
+        "repo:app.userinput.upvote?action=create&action=update",
+        "blob:image/*",
+        "blob:video/mp4",
+        "rpc:com.atproto.repo.uploadBlob?aud=*",
+        "rpc:app.bsky.video.getUploadLimits?aud=*"
     ].joined(separator: " ")
+
+    // Reader configuration and history can sync without prompting during background work.
+    static let scopes = "atproto repo:app.thesocialwire.folder?action=create&action=update&action=delete repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete repo:app.thesocialwire.preferences?action=create&action=update repo:app.thesocialwire.readState?action=create&action=update repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete repo:app.skyreader.feed.subscription?action=create&action=update&action=delete repo:site.standard.graph.subscription?action=create&action=delete"
+
+    /// Only explicit feature actions call this. Background work must never open consent.
+    func ensureScopes(_ required: Set<String>) async throws {
+        guard let current = session else { throw SocialWireError.notAuthenticated }
+        if Self.grants(current.scope, contain: required) { return }
+        guard !permissionRequestInProgress, webAuthenticationSession == nil, pendingOAuthState == nil else {
+            throw SocialWireError.badResponse("Another Permission Request Is In Progress.")
+        }
+        permissionRequestInProgress = true
+        defer { permissionRequestInProgress = false }
+        let requested = Self.unionScopes(current.scope, required: required)
+        if let permissionAuthorization { try await permissionAuthorization(current.did, requested) }
+        else { try await authorize(handle: current.did, requestedScopes: requested, expectedDID: current.did) }
+        guard session?.did == current.did, Self.grants(session?.scope, contain: required) else {
+            throw SocialWireError.badResponse("The Requested Permission Was Not Granted.")
+        }
+    }
+
+    /// Network/background callers can fail without launching an unexpected browser.
+    func requireScopes(_ required: Set<String>) throws {
+        guard let current = session else { throw SocialWireError.notAuthenticated }
+        guard Self.grants(current.scope, contain: required) else {
+            throw SocialWireError.badResponse("Allow This Feature's Permissions Before Continuing.")
+        }
+    }
+
+    static func featureScopes(prefixes: [String]) -> Set<String> {
+        Set(featureScopeCatalog.split(separator: " ").map(String.init).filter { token in
+            prefixes.contains(where: { token.hasPrefix($0) })
+        })
+    }
+
+    static func validatePermissionGrant(subject: String?, expectedDID: String, grantedScopes: String?, requestedScopes: String) throws {
+        guard subject == expectedDID,
+              grants(grantedScopes, contain: Set(requestedScopes.split(separator: " ").map(String.init))) else {
+            throw SocialWireError.badResponse("The Requested Permissions Were Not Granted To This Account.")
+        }
+    }
+
+    static func unionScopes(_ existing: String?, required: Set<String>) -> String {
+        Set((existing ?? scopes).split(whereSeparator: \.isWhitespace).map(String.init))
+            .union(required).union(["atproto"]).sorted().joined(separator: " ")
+    }
+
+    static func grants(_ raw: String?, contain required: Set<String>) -> Bool {
+        OAuthScopePermissions.grants(raw, contain: required)
+    }
 
     private(set) var session: AuthSession? {
         didSet {
@@ -135,12 +179,12 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "repo:app.standard-reader.list?action=create&action=delete",
         "repo:app.standard-reader.listSave?action=create&action=update&action=delete",
         "include:site.standard.authSocial",
-        "include:app.userinput.authFull",
-        "blob:*/*",
-        "repo:network.cosmik.card?action=create&action=update&action=delete",
-        "repo:network.cosmik.collection?action=create&action=update&action=delete",
-        "repo:network.cosmik.collectionLink?action=create&action=update&action=delete",
-        "repo:network.cosmik.collectionLinkRemoval?action=create&action=update&action=delete",
+        "repo:app.userinput.discussion?action=create",
+        "repo:app.userinput.upvote?action=create&action=update",
+        "blob:image/*",
+        "repo:network.cosmik.card?action=create&action=update",
+        "repo:network.cosmik.collectionLink?action=create&action=delete",
+        "repo:network.cosmik.collectionLinkRemoval?action=create",
         "repo:network.cosmik.connection?action=create&action=update&action=delete",
     ]
 
@@ -159,15 +203,22 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     private var pendingTokenEndpoint: URL?
     private var pendingAuthorizationIssuer: String?
     private var pendingOAuthState: String?
+    private var pendingRequestedScopes: String?
+    private var pendingExpectedDID: String?
+    private var pendingSessionRevision: UUID?
+    private var permissionRequestInProgress = false
+    @ObservationIgnored private let permissionAuthorization: (@MainActor (String, String) async throws -> Void)?
     private var webAuthenticationSession: ASWebAuthenticationSession?
 
     init(
         keychain: any OAuthSessionStoring = KeychainStore(),
+        permissionAuthorization: (@MainActor (String, String) async throws -> Void)? = nil,
         tokenTransport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
             try await URLSession.shared.data(for: $0)
         }
     ) {
         self.keychain = keychain
+        self.permissionAuthorization = permissionAuthorization
         self.tokenTransport = tokenTransport
         super.init()
     }
@@ -257,17 +308,25 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     }
 
     func signIn(handle: String) async throws {
-        Self.logger.debug("OAuth sign-in started")
         sessionRevision = UUID()
         refreshTask?.cancel()
         refreshTask = nil
         reauthorizationRequired = false
+        try await authorize(handle: handle, requestedScopes: Self.scopes, expectedDID: nil)
+    }
+
+    private func authorize(handle: String, requestedScopes: String, expectedDID: String?) async throws {
+        let revision = sessionRevision
+        defer { resetPendingOAuthState() }
         let did = try await resolver.resolveDID(handleOrDID: handle)
+        if let expectedDID, did != expectedDID { throw CancellationError() }
+        guard sessionRevision == revision else { throw CancellationError() }
         let pdsURL = try await resolver.resolvePDSURL(did: did)
         Self.logger.debug("OAuth identity resolved; PDS origin is \(pdsURL.scheme ?? "unknown", privacy: .public)://\(pdsURL.host ?? "unknown", privacy: .public)")
         let asMetadata = try await Self.fetchAuthorizationServerMetadata(pdsURL: pdsURL)
         Self.logger.debug("OAuth authorization metadata loaded from issuer \(asMetadata.issuer, privacy: .public)")
 
+        guard sessionRevision == revision else { throw CancellationError() }
         let verifier = Self.generateCodeVerifier()
         let challenge = Self.codeChallenge(from: verifier)
         let state = UUID().uuidString
@@ -278,13 +337,17 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         pendingTokenEndpoint = asMetadata.tokenEndpoint
         pendingAuthorizationIssuer = asMetadata.issuer
         pendingOAuthState = state
+        pendingRequestedScopes = requestedScopes
+        pendingExpectedDID = expectedDID
+        pendingSessionRevision = revision
 
         let requestURI = try await pushedAuthorizationRequest(
             metadata: asMetadata,
             codeChallenge: challenge,
             state: state,
-            loginHint: did
+            loginHint: did, requestedScopes: requestedScopes
         )
+        guard sessionRevision == revision else { throw CancellationError() }
         let authURL = try Self.authorizationRedirectURL(
             authorizationEndpoint: asMetadata.authorizationEndpoint,
             requestURI: requestURI
@@ -378,11 +441,19 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
             throw SocialWireError.badResponse("OAuth session state was lost.")
         }
 
-        let revision = sessionRevision
+        guard let revision = pendingSessionRevision, sessionRevision == revision else { throw CancellationError() }
+        let requestedScopes = pendingRequestedScopes ?? Self.scopes
+        let expectedDID = pendingExpectedDID
         let tokens = try await exchangeCode(code: code, verifier: verifier, tokenEndpoint: tokenEndpoint)
         guard sessionRevision == revision else { throw CancellationError() }
+        guard tokens.subject == did else { throw SocialWireError.badResponse("OAuth Account Did Not Match The Requested Account.") }
+        if let expectedDID {
+            guard session?.did == expectedDID, did == expectedDID else { throw CancellationError() }
+            try Self.validatePermissionGrant(subject: tokens.subject, expectedDID: expectedDID,
+                                             grantedScopes: tokens.scope, requestedScopes: requestedScopes)
+        }
         await persist(did: did, pdsURL: pdsURL, tokenEndpoint: tokenEndpoint,
-            tokens: tokens, expectedRevision: revision)
+            tokens: tokens, expectedRevision: revision, fallbackScope: requestedScopes)
         guard sessionRevision == revision else { throw CancellationError() }
         resetPendingOAuthState()
     }
@@ -446,6 +517,11 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
                 let tokens = try await self.refreshTokens(
                     refreshToken: current.refreshToken, tokenEndpoint: current.tokenEndpoint)
                 guard self.sessionRevision == revision else { throw CancellationError() }
+                // A consent upgrade can replace tokens without changing the reader login identity.
+                guard self.session?.accessToken == current.accessToken else {
+                    guard let upgraded = self.session, upgraded.did == current.did else { throw CancellationError() }
+                    return upgraded
+                }
                 await self.persist(did: current.did, pdsURL: current.pdsURL,
                     tokenEndpoint: current.tokenEndpoint, tokens: tokens, expectedRevision: revision)
                 guard self.sessionRevision == revision, let session = self.session else {
@@ -453,7 +529,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
                 }
                 return session
             } catch {
-                if self.sessionRevision == revision, error is OAuthCredentialsRejected {
+                if self.sessionRevision == revision, self.session?.accessToken == current.accessToken, error is OAuthCredentialsRejected {
                     self.requireReauthorization()
                     throw SocialWireError.notAuthenticated
                 }
@@ -495,14 +571,14 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     }
 
     /// Field map for the pushed-authorization-request body (for tests).
-    static func parRequestFields(codeChallenge: String, state: String, loginHint: String) -> [String: String] {
+    static func parRequestFields(codeChallenge: String, state: String, loginHint: String, requestedScopes: String = scopes) -> [String: String] {
         [
             "response_type": "code",
             "client_id": ATProtoOAuthConfig.clientID,
             "code_challenge": codeChallenge,
             "code_challenge_method": "S256",
             "redirect_uri": ATProtoOAuthConfig.redirectURI,
-            "scope": scopes,
+            "scope": requestedScopes,
             "state": state,
             "login_hint": loginHint
         ]
@@ -512,10 +588,10 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         metadata: AuthorizationServerMetadata,
         codeChallenge: String,
         state: String,
-        loginHint: String
+        loginHint: String, requestedScopes: String
     ) async throws -> String {
         let parURL = metadata.pushedAuthorizationRequestEndpoint
-        let fields = Self.parRequestFields(codeChallenge: codeChallenge, state: state, loginHint: loginHint)
+        let fields = Self.parRequestFields(codeChallenge: codeChallenge, state: state, loginHint: loginHint, requestedScopes: requestedScopes)
         let body = fields
             .map { key, value in "\(Self.formEncode(key))=\(Self.formEncode(value))" }
             .joined(separator: "&")
@@ -659,7 +735,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     }
 
     private func persist(did: String, pdsURL: URL, tokenEndpoint: URL, tokens: TokenResponse,
-                         expectedRevision: UUID) async {
+                         expectedRevision: UUID, fallbackScope: String? = nil) async {
         let next = AuthSession(
             did: did,
             pdsURL: pdsURL,
@@ -667,7 +743,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
             accessToken: tokens.accessToken,
             refreshToken: tokens.refreshToken,
             tokenType: tokens.tokenType,
-            scope: tokens.scope ?? keychain.string(for: "oauth.scope") ?? Self.scopes,
+            scope: tokens.scope ?? fallbackScope ?? keychain.string(for: "oauth.scope") ?? Self.scopes,
             expiresAt: Date().addingTimeInterval(tokens.expiresIn ?? 3600)
         )
         let rawKey = await dpop.exportPrivateKey()
@@ -745,7 +821,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     static func hasRequiredFeatureScopes(_ rawScope: String?) -> Bool {
         guard let rawScope else { return false }
         let granted = Set(rawScope.split(whereSeparator: { $0.isWhitespace }).map(String.init))
-        return requiredFeatureScopes.isSubset(of: granted)
+        return grants(granted.joined(separator: " "), contain: requiredFeatureScopes)
     }
 
     private func resetPendingOAuthState() {
@@ -755,6 +831,9 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         pendingTokenEndpoint = nil
         pendingAuthorizationIssuer = nil
         pendingOAuthState = nil
+        pendingRequestedScopes = nil
+        pendingExpectedDID = nil
+        pendingSessionRevision = nil
     }
 
     static func generateCodeVerifier() -> String {
