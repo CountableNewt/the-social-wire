@@ -207,16 +207,19 @@ type markAllResponse struct {
 	UnreadCounts map[string]int                    `json:"unreadCounts"`
 }
 
+// markAll moves each scope's read floor to its newest entry. On Turso every
+// statement is an HTTP round trip and a write transaction holds the database
+// write lock plus a pooled connection, so the expensive scope reads run in a
+// read snapshot first and the write transaction issues a fixed number of
+// set-based statements regardless of how many publications are in scope.
 func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thinstore.PublicationScope) (markAllResponse, error) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	result := markAllResponse{
 		ConfirmedAt: isotime.Time{Time: now}, Boundaries: []thinstore.ReadWatermarkBoundary{},
 		UnreadCounts: map[string]int{},
 	}
-	err := db.Write(ctx, func(tx *sql.Tx) error {
-		if err := requireLegacyWrite(ctx, tx, viewer); err != nil {
-			return err
-		}
+	var floors []scopeFloor
+	err := db.Read(ctx, func(tx *sql.Tx) error {
 		before, err := counts(ctx, tx, viewer, scopes)
 		if err != nil {
 			return err
@@ -224,100 +227,187 @@ func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thins
 		for _, count := range before {
 			result.Marked += count
 		}
-		rawMatches, err := matches(ctx, tx, scopes)
+		floors, err = newestScopeFloors(ctx, tx, scopes, now)
+		return err
+	})
+	if err != nil {
+		return result, err
+	}
+	err = db.Write(ctx, func(tx *sql.Tx) error {
+		if err := requireLegacyWrite(ctx, tx, viewer); err != nil {
+			return err
+		}
+		boundaries, err := applyReadFloors(ctx, tx, viewer, floors, now, now.UnixMilli())
 		if err != nil {
 			return err
 		}
-		var matched []feedMatch
-		if err := json.Unmarshal(rawMatches, &matched); err != nil {
-			return err
-		}
-		byID := make(map[string]feedMatch, len(matched))
-		for _, match := range matched {
-			byID[match.PublicationID] = match
-		}
-		generation := now.UnixMilli()
-		for _, scope := range scopes {
-			boundary, err := setReadFloor(ctx, tx, viewer, scope, byID[scope.PublicationID], now, generation)
-			if err != nil {
-				return err
-			}
-			result.Boundaries = append(result.Boundaries, boundary)
-		}
-		result.UnreadCounts, err = counts(ctx, tx, viewer, scopes)
-		if err != nil {
-			return err
-		}
-		for id, count := range result.UnreadCounts {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO appview_unread_counters(viewer_did,publication_id,unread_count,generation,accuracy,dirty,counted_at)
-				VALUES(?,?,?,?,'exact',0,?)
-				ON CONFLICT(viewer_did,publication_id) DO UPDATE SET unread_count=excluded.unread_count,
-					generation=excluded.generation,accuracy=excluded.accuracy,dirty=0,counted_at=excluded.counted_at`,
-				viewer, id, count, generation, thinstore.CursorTimestamp(now)); err != nil {
-				return err
-			}
-		}
+		result.Boundaries = boundaries
 		return invalidateCaches(ctx, tx, viewer)
+	})
+	if err != nil {
+		return result, err
+	}
+	err = db.Read(ctx, func(tx *sql.Tx) error {
+		result.UnreadCounts, err = counts(ctx, tx, viewer, scopes)
+		return err
 	})
 	return result, err
 }
 
-func setReadFloor(ctx context.Context, tx *sql.Tx, viewer string, scope thinstore.PublicationScope,
-	match feedMatch, now time.Time, generation int64) (thinstore.ReadWatermarkBoundary, error) {
-	boundary := thinstore.ReadWatermarkBoundary{PublicationID: scope.PublicationID, CreatedAt: now}
-	var rawAt, uri string
-	sites, _ := json.Marshal(match.Sites)
-	scopePredicate := `ci.author_did = ? AND (? = 'null' OR ci.publication_site IN (SELECT value FROM json_each(?)))`
-	scopeArgs := []any{match.AuthorDID, string(sites), string(sites)}
-	err := tx.QueryRowContext(ctx, `SELECT ci.created_at, ci.uri FROM content_items ci WHERE `+scopePredicate+
-		` AND ci.expires_at > ? ORDER BY `+thinstore.FeedTimestampSQL("ci.created_at")+` DESC, ci.uri DESC LIMIT 1`,
-		append(scopeArgs, thinstore.CursorTimestamp(now))...).Scan(&rawAt, &uri)
-	if err == nil {
-		boundary.CreatedAt, err = time.Parse(time.RFC3339Nano, rawAt)
-		boundary.EntryID = &uri
+// scopeFloor is one publication's candidate read floor. AuthorDID and Sites
+// are the matched content predicate (Sites nil means every site of the author).
+type scopeFloor struct {
+	PublicationID string   `json:"pub"`
+	AuthorDID     string   `json:"author"`
+	Sites         []string `json:"sites"`
+	At            string   `json:"at"`
+	Micros        int64    `json:"us"`
+	EntryID       *string  `json:"uri"`
+	createdAt     time.Time
+}
+
+// newestScopeFloors finds every scope's newest unexpired entry in one query.
+// Scopes without content (or without matched sites) keep a floor at now.
+func newestScopeFloors(ctx context.Context, db rowsQueryer, scopes []thinstore.PublicationScope, now time.Time) ([]scopeFloor, error) {
+	rawMatches, err := matches(ctx, db, scopes)
+	if err != nil {
+		return nil, err
 	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return boundary, err
+	var matched []feedMatch
+	if err := json.Unmarshal(rawMatches, &matched); err != nil {
+		return nil, err
 	}
-	var existingAt string
-	var existingURI *string
-	err = tx.QueryRowContext(ctx, `SELECT read_floor_at, read_floor_uri FROM appview_publication_read_floors
-		WHERE viewer_did=? AND publication_id=?`, viewer, scope.PublicationID).Scan(&existingAt, &existingURI)
-	if err == nil {
-		existingTime, err := time.Parse(time.RFC3339Nano, existingAt)
+	byID := make(map[string]feedMatch, len(matched))
+	for _, match := range matched {
+		byID[match.PublicationID] = match
+	}
+	floors := make([]scopeFloor, 0, len(scopes))
+	index := make(map[string]int, len(scopes))
+	for _, scope := range scopes {
+		if _, seen := index[scope.PublicationID]; seen {
+			continue
+		}
+		match := byID[scope.PublicationID]
+		index[scope.PublicationID] = len(floors)
+		floors = append(floors, scopeFloor{PublicationID: scope.PublicationID, AuthorDID: match.AuthorDID, Sites: match.Sites, createdAt: now})
+	}
+	if len(floors) == 0 {
+		return floors, nil
+	}
+	payload, err := json.Marshal(floors)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `WITH s AS (SELECT json_extract(value,'$.pub') AS pub,
+			json_extract(value,'$.author') AS author, json_extract(value,'$.sites') AS sites FROM json_each(?))
+		SELECT s.pub, ci.uri, ci.created_at FROM s JOIN content_items ci ON ci.uri = (
+			SELECT c.uri FROM content_items c WHERE c.author_did = s.author
+				AND (s.sites IS NULL OR c.publication_site IN (SELECT value FROM json_each(s.sites)))
+				AND c.expires_at > ?
+			ORDER BY `+thinstore.FeedTimestampSQL("c.created_at")+` DESC, c.uri DESC LIMIT 1)`,
+		string(payload), thinstore.CursorTimestamp(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pub, uri, rawAt string
+		if err := rows.Scan(&pub, &uri, &rawAt); err != nil {
+			return nil, err
+		}
+		at, err := time.Parse(time.RFC3339Nano, rawAt)
 		if err != nil {
-			return boundary, err
+			return nil, err
 		}
-		existing := thinstore.ReadWatermarkBoundary{PublicationID: scope.PublicationID, CreatedAt: existingTime, EntryID: existingURI}
-		if existing.IsAfter(boundary) {
-			boundary = existing
+		if i, ok := index[pub]; ok {
+			floors[i].createdAt, floors[i].EntryID = at, &uri
 		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return boundary, err
 	}
-	floor := thinstore.CursorTimestamp(boundary.CreatedAt)
-	floorMicros, err := sqlitedb.TimestampMicroseconds(floor)
+	return floors, rows.Err()
+}
+
+// applyReadFloors keeps any newer existing floor, upserts every floor and
+// drops older unread overrides with a fixed number of statements.
+func applyReadFloors(ctx context.Context, tx *sql.Tx, viewer string, floors []scopeFloor, now time.Time, generation int64) ([]thinstore.ReadWatermarkBoundary, error) {
+	boundaries := make([]thinstore.ReadWatermarkBoundary, 0, len(floors))
+	if len(floors) == 0 {
+		return boundaries, nil
+	}
+	ids := make([]string, len(floors))
+	for i, floor := range floors {
+		ids[i] = floor.PublicationID
+	}
+	idJSON, err := json.Marshal(ids)
 	if err != nil {
-		return boundary, err
+		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, `
+	rows, err := tx.QueryContext(ctx, `SELECT publication_id, read_floor_at, read_floor_uri FROM appview_publication_read_floors
+		WHERE viewer_did=? AND publication_id IN (SELECT value FROM json_each(?))`, viewer, string(idJSON))
+	if err != nil {
+		return nil, err
+	}
+	existing := map[string]thinstore.ReadWatermarkBoundary{}
+	for rows.Next() {
+		var pub, rawAt string
+		var uri *string
+		if err := rows.Scan(&pub, &rawAt, &uri); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		at, err := time.Parse(time.RFC3339Nano, rawAt)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		existing[pub] = thinstore.ReadWatermarkBoundary{PublicationID: pub, CreatedAt: at, EntryID: uri}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range floors {
+		boundary := thinstore.ReadWatermarkBoundary{PublicationID: floors[i].PublicationID, CreatedAt: floors[i].createdAt, EntryID: floors[i].EntryID}
+		if prior, ok := existing[boundary.PublicationID]; ok && prior.IsAfter(boundary) {
+			boundary = prior
+		}
+		floors[i].At = thinstore.CursorTimestamp(boundary.CreatedAt)
+		floors[i].EntryID = boundary.EntryID
+		if floors[i].Micros, err = sqlitedb.TimestampMicroseconds(floors[i].At); err != nil {
+			return nil, err
+		}
+		boundaries = append(boundaries, boundary)
+	}
+	payload, err := json.Marshal(floors)
+	if err != nil {
+		return nil, err
+	}
+	updatedAt := thinstore.CursorTimestamp(now)
+	nowMicros, err := sqlitedb.TimestampMicroseconds(updatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO appview_publication_read_floors(viewer_did,publication_id,read_floor_at,read_floor_uri,generation,updated_at,read_floor_at_us)
-		VALUES(?,?,?,?,?,?,?) ON CONFLICT(viewer_did,publication_id) DO UPDATE SET read_floor_at=excluded.read_floor_at,
+		SELECT ?, json_extract(value,'$.pub'), json_extract(value,'$.at'), json_extract(value,'$.uri'), ?, ?, json_extract(value,'$.us')
+		FROM json_each(?) WHERE true
+		ON CONFLICT(viewer_did,publication_id) DO UPDATE SET read_floor_at=excluded.read_floor_at,
 			read_floor_uri=excluded.read_floor_uri,generation=excluded.generation,updated_at=excluded.updated_at,read_floor_at_us=excluded.read_floor_at_us`,
-		viewer, scope.PublicationID, floor, boundary.EntryID, generation, thinstore.CursorTimestamp(now), floorMicros)
-	if err != nil {
-		return boundary, err
+		viewer, generation, updatedAt, string(payload)); err != nil {
+		return nil, err
 	}
-	nowMicros, err := sqlitedb.TimestampMicroseconds(thinstore.CursorTimestamp(now))
-	if err != nil {
-		return boundary, err
+	// Walk the viewer's (few) overrides by primary key rather than scanning scope content.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM appview_unread_overrides WHERE viewer_did = ? AND created_at_us <= ?
+		AND EXISTS (SELECT 1 FROM content_items ci JOIN json_each(?) f
+			ON ci.author_did = json_extract(f.value,'$.author')
+			AND (json_extract(f.value,'$.sites') IS NULL
+				OR ci.publication_site IN (SELECT value FROM json_each(json_extract(f.value,'$.sites'))))
+			WHERE ci.uri = appview_unread_overrides.subject_uri
+			AND (ci.created_at_us < json_extract(f.value,'$.us') OR (ci.created_at_us = json_extract(f.value,'$.us')
+				AND (json_extract(f.value,'$.uri') IS NULL OR ci.uri <= json_extract(f.value,'$.uri')))))`,
+		viewer, nowMicros, string(payload)); err != nil {
+		return nil, err
 	}
-	args := append([]any{viewer, nowMicros}, scopeArgs...)
-	args = append(args, floorMicros, floorMicros, boundary.EntryID, boundary.EntryID)
-	_, err = tx.ExecContext(ctx, `DELETE FROM appview_unread_overrides WHERE viewer_did = ?
-		AND created_at_us <= ? AND subject_uri IN
-		(SELECT ci.uri FROM content_items ci WHERE `+scopePredicate+` AND (ci.created_at_us < ?
-			OR (ci.created_at_us = ? AND (? IS NULL OR ci.uri <= ?))))`, args...)
-	return boundary, err
+	// Counts are recomputed after commit; mark materialized counters stale like other read mutations.
+	_, err = tx.ExecContext(ctx, `UPDATE appview_unread_counters SET dirty=1
+		WHERE viewer_did=? AND publication_id IN (SELECT value FROM json_each(?))`, viewer, string(idJSON))
+	return boundaries, err
 }

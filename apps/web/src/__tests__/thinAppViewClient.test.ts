@@ -261,6 +261,32 @@ describe("thinAppViewClient", () => {
     expect(snapshot.accuracy).toBe("estimated");
     expect(snapshot.countedAt).toBe("2026-01-01T00:00:00.000Z");
   });
+
+  it("fetchAppViewUnreadCounts keeps at most two chunk requests in flight", async () => {
+    const publicationIds = Array.from(
+      { length: 400 },
+      (_, index) => `rss:${"https://publisher.example/feeds/".repeat(3)}${index}.xml`
+    );
+    let inFlight = 0;
+    let peak = 0;
+    let requests = 0;
+    const fetchHandler = mock(async (url: string) => {
+      requests++;
+      peak = Math.max(peak, ++inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      const ids = new URL(url).searchParams.getAll("publicationIds");
+      return Response.json({ counts: Object.fromEntries(ids.map((id) => [id, 1])) });
+    });
+    const oauthSession = gatewayOAuthSession(fetchHandler);
+
+    const { fetchAppViewUnreadCounts } = await import("@/lib/thinAppViewClient");
+    const snapshot = await fetchAppViewUnreadCounts(oauthSession, publicationIds);
+
+    expect(requests).toBeGreaterThan(3);
+    expect(peak).toBe(2);
+    expect(Object.keys(snapshot.counts).length).toBe(publicationIds.length);
+  });
 });
 
 function gatewayOAuthSession(

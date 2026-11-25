@@ -9,14 +9,11 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
-	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
-	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
 
 func pdsStatus(ctx context.Context, db rowsQueryer, viewer string) (readstate.Status, error) {
@@ -286,59 +283,6 @@ func sameOptionalString(a, b *string) bool {
 		return a == b
 	}
 	return *a == *b
-}
-
-func prepareBoundaries(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, now time.Time) ([]readstate.Boundary, error) {
-	slices.SortFunc(requested, func(a, b thinstore.PublicationScope) int { return strings.Compare(a.PublicationID, b.PublicationID) })
-	result := make([]readstate.Boundary, 0, len(requested))
-	for _, scope := range requested {
-		if len(scope.ScopeKeys) == 0 && (scope.PublicationAtURI != nil || len(scope.PublicationScopeAtURIs)+len(scope.PublicationSiteURLs) > 0) {
-			return nil, migrationError("legacyScopeUnavailable")
-		}
-		keys, err := json.Marshal(scope.ScopeKeys)
-		if err != nil {
-			return nil, err
-		}
-		nowMicros, err := sqlitedb.TimestampMicroseconds(thinstore.CursorTimestamp(now))
-		if err != nil {
-			return nil, err
-		}
-		boundary := thinstore.ReadWatermarkBoundary{PublicationID: scope.PublicationID, CreatedAt: now}
-		var at, entry string
-		err = db.QueryRowContext(ctx, `SELECT uri,created_at FROM content_items
-			WHERE author_did=? AND created_at_us<=? AND
-				(? OR EXISTS(SELECT 1 FROM json_each(?) WHERE value=publication_site))
-			ORDER BY `+thinstore.FeedTimestampSQL("created_at")+` DESC,uri DESC LIMIT 1`,
-			scope.AuthorDID, nowMicros, len(scope.ScopeKeys) == 0, string(keys)).Scan(&entry, &at)
-		if err == nil {
-			boundary.CreatedAt, err = readstate.ParseDate(at)
-			boundary.EntryID = &entry
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		var priorAt string
-		var priorEntry *string
-		err = db.QueryRowContext(ctx, "SELECT read_floor_at,read_floor_uri FROM appview_publication_read_floors WHERE viewer_did=? AND publication_id=?",
-			viewer, scope.PublicationID).Scan(&priorAt, &priorEntry)
-		if err == nil {
-			date, err := readstate.ParseDate(priorAt)
-			if err != nil {
-				return nil, err
-			}
-			prior := thinstore.ReadWatermarkBoundary{PublicationID: scope.PublicationID, CreatedAt: date, EntryID: priorEntry}
-			if prior.IsAfter(boundary) {
-				boundary = prior
-			}
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		result = append(result, readstate.Boundary{
-			Scope:     readstate.Scope{PublicationID: scope.PublicationID, AuthorDID: scope.AuthorDID, PublicationSiteKeys: scope.ScopeKeys},
-			CreatedAt: thinstore.CursorTimestamp(boundary.CreatedAt), EntryID: boundary.EntryID,
-		})
-	}
-	return result, nil
 }
 
 func previewBoundaries(ctx context.Context, db rowsQueryer, boundaries []readstate.Boundary, subjectURIs []string) ([]string, error) {

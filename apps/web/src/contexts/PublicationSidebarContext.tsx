@@ -50,6 +50,7 @@ import { refreshReaderUnreadCounts } from "@/lib/refreshReaderUnreadCounts";
 import { refreshReaderFeeds } from "@/lib/refreshReaderFeeds";
 import { readerRefreshRows, readerRefreshSelectors, readerRefreshSourcesKey, refreshPublicationSources } from "@/lib/refreshPublicationSources";
 import { fetchAppViewUnreadCounts } from "@/lib/thinAppViewClient";
+import type { OAuthSession } from "@atproto/oauth-client-browser";
 
 export type SidebarBootstrapState = {
   streamSelectedPublicationId: string | null;
@@ -128,9 +129,8 @@ function PublicationSidebarProviderInner({
   const manualRefreshRef = useRef<{ controller: AbortController; task: Promise<void> } | null>(null);
   useEffect(() => () => manualRefreshRef.current?.controller.abort(), [did, oauthSessionReloadSeq]);
 
-  const unreadRefreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
-  );
+  const unreadRefreshRef = useRef<{ oauth: OAuthSession; revision: number; controller: AbortController;
+    task: Promise<void>; timer: ReturnType<typeof setTimeout> | null; start: () => void } | null>(null);
 
   const cachedProjection = useQuery({
     queryKey: PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(did),
@@ -599,10 +599,8 @@ function PublicationSidebarProviderInner({
     },
   });
 
-  const refreshUnreadCountsFromAppViewImpl = useCallback(async () => {
-
-    const oauth = getOAuthSession();
-    if (!oauth || !did) return;
+  const refreshUnreadCountsFromAppViewImpl = useCallback(async (oauth: OAuthSession, signal: AbortSignal, revision: number) => {
+    if (getOAuthSession() !== oauth || oauth.did !== did || signal.aborted) return;
 
     const completed = bootstrapCompletedAtRef.current;
     if (
@@ -623,11 +621,12 @@ function PublicationSidebarProviderInner({
     if (publicationIds.length === 0) return;
 
     try {
-      const countSnapshot = await fetchAppViewUnreadCounts(oauth, publicationIds);
+      const countSnapshot = await fetchAppViewUnreadCounts(oauth, publicationIds, signal);
+      if (signal.aborted || getOAuthSession() !== oauth || readFeedRefreshRevision(qc, oauth) !== revision) return;
       qc.setQueryData<PublicationSidebarProjection>(
         PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(did),
         (current) =>
-          current
+          current && readFeedRefreshRevision(qc, oauth) === revision
             ? applyUnreadCountsEvent(current, countSnapshot.counts, {
                 replacePublicationIds: publicationIds,
                 generation: countSnapshot.generation,
@@ -641,25 +640,48 @@ function PublicationSidebarProviderInner({
     }
   }, [did, getOAuthSession, qc]);
 
-  const refreshUnreadCountsFromAppView = useCallback(async () => {
-    if (unreadRefreshDebounceRef.current != null) {
-      clearTimeout(unreadRefreshDebounceRef.current);
+  const refreshUnreadCountsFromAppView = useCallback(() => {
+    const oauth = getOAuthSession();
+    if (!oauth || oauth.did !== did) return Promise.resolve();
+    const revision = readFeedRefreshRevision(qc, oauth);
+    const existing = unreadRefreshRef.current;
+    if (existing?.oauth === oauth && existing.revision === revision) {
+      if (existing.timer != null) {
+        clearTimeout(existing.timer);
+        existing.timer = setTimeout(existing.start, 300);
+      }
+      return existing.task;
     }
-    return new Promise<void>((resolve) => {
-      unreadRefreshDebounceRef.current = setTimeout(() => {
-        unreadRefreshDebounceRef.current = null;
-        void refreshUnreadCountsFromAppViewImpl().finally(resolve);
-      }, 300);
-    });
-  }, [refreshUnreadCountsFromAppViewImpl]);
+    existing?.controller.abort();
+    const controller = new AbortController();
+    let resolve!: () => void;
+    const task = new Promise<void>(done => { resolve = done; });
+    const pending = { oauth, revision, controller, task, timer: null as ReturnType<typeof setTimeout> | null, start: () => {} };
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      if (pending.timer != null) clearTimeout(pending.timer);
+      controller.signal.removeEventListener("abort", settle);
+      if (unreadRefreshRef.current === pending) unreadRefreshRef.current = null;
+      resolve();
+    };
+    pending.start = () => {
+      pending.timer = null;
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
+      void refreshUnreadCountsFromAppViewImpl(oauth, signal, revision).finally(settle);
+    };
+    unreadRefreshRef.current = pending;
+    controller.signal.addEventListener("abort", settle, { once: true });
+    pending.timer = setTimeout(pending.start, 300);
+    return task;
+  }, [did, getOAuthSession, qc, refreshUnreadCountsFromAppViewImpl]);
 
   useEffect(() => {
     return () => {
-      if (unreadRefreshDebounceRef.current != null) {
-        clearTimeout(unreadRefreshDebounceRef.current);
-      }
+      unreadRefreshRef.current?.controller.abort();
     };
-  }, []);
+  }, [did, getOAuthSession, oauthSessionReloadSeq]);
 
   const bootstrap: SidebarBootstrapState = useMemo(
     () => ({

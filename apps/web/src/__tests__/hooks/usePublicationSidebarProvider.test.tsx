@@ -93,6 +93,36 @@ function cacheActiveSources(mounted: ReturnType<typeof mountProvider>, rows = [s
 
 afterEach(() => { while (observers.length) observers.pop()!(); cleanup(); mock.restore(); });
 
+it("cancels pending focus work on unmount and never starts its request", async () => {
+  const mounted = mountProvider();
+  await waitFor(() => expect(mounted.result.current.bootstrapStreamComplete).toBe(true));
+  cacheActiveSources(mounted);
+  const now = Date.now(); spyOn(Date, "now").mockReturnValue(now + 6000);
+  const counts = spyOn(appview, "fetchAppViewUnreadCounts").mockResolvedValue({ counts: {} });
+  let task!: Promise<void>;
+  act(() => { task = mounted.result.current.refreshUnreadCountsFromAppView(); });
+  mounted.unmount(); await task;
+  expect(counts).not.toHaveBeenCalled();
+});
+
+it("joins pending and running focus refreshes and rejects a result superseded by a read revision", async () => {
+  const mounted = mountProvider();
+  await waitFor(() => expect(mounted.result.current.bootstrapStreamComplete).toBe(true));
+  cacheActiveSources(mounted);
+  const now = Date.now(); spyOn(Date, "now").mockReturnValue(now + 6000);
+  const gate = deferred();
+  const counts = spyOn(appview, "fetchAppViewUnreadCounts").mockImplementation(async () => { await gate.promise; return { counts: { "did:plc:source": 99 } }; });
+  let first!: Promise<void>, second!: Promise<void>;
+  act(() => { first = mounted.result.current.refreshUnreadCountsFromAppView(); second = mounted.result.current.refreshUnreadCountsFromAppView(); });
+  expect(first).toBe(second);
+  await waitFor(() => expect(counts).toHaveBeenCalledTimes(1));
+  expect(mounted.result.current.refreshUnreadCountsFromAppView()).toBe(first);
+  recordReadEntryMutations(mounted.queryClient, mounted.oauthSession, ["entry"]);
+  await act(async () => { gate.resolve(); await first; });
+  const projection = mounted.queryClient.getQueryData<projectionClient.PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(mounted.did));
+  expect(projection?.allPublicationRows[0]?.unreadCount).not.toBe(99);
+});
+
 describe("PublicationSidebarProvider", () => {
   for (const isRead of [true, false]) {
     it(`keeps a ${isRead ? "read" : "unread"} choice made during the real manual feed refresh`, async () => {

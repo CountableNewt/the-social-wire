@@ -155,7 +155,11 @@ func TestMarkAllReadKeepsNewerUnreadOverride(t *testing.T) {
 		}
 	}
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := setReadFloor(context.Background(), tx, testViewer, thinstore.PublicationScope{PublicationID: testPub, AuthorDID: testAuthor}, feedMatch{AuthorDID: testAuthor}, now, 1)
+		floors, err := newestScopeFloors(context.Background(), tx, []thinstore.PublicationScope{{PublicationID: testPub, AuthorDID: testAuthor}}, now)
+		if err != nil {
+			return err
+		}
+		_, err = applyReadFloors(context.Background(), tx, testViewer, floors, now, 1)
 		return err
 	}); err != nil {
 		t.Fatal(err)
