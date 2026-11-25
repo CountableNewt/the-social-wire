@@ -1,4 +1,5 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { invalidateUnreadCountRequests } from "@/lib/appViewUnreadCountRequests";
 
 type MutationQueue = { active: boolean; generation: number; tail: Promise<void> };
 const queues = new WeakMap<OAuthSession, MutationQueue>();
@@ -16,12 +17,18 @@ export function queueReadStateMutation<T>(oauth: OAuthSession, operation: (asser
     if (!queue.active || generation !== queue.generation) throw new DOMException("Read-state session stopped", "AbortError");
   };
   try { assertCurrent(); } catch (error) { return Promise.reject(error); }
-  const result = queue.tail.then(async () => { assertCurrent(); const value = await operation(assertCurrent); assertCurrent(); return value; });
+  const result = queue.tail.then(async () => {
+    assertCurrent();
+    invalidateUnreadCountRequests(oauth);
+    try { const value = await operation(assertCurrent); assertCurrent(); return value; }
+    finally { invalidateUnreadCountRequests(oauth); }
+  });
   queue.tail = result.then(() => {}, () => {});
   return result;
 }
 export function stopReadStateMutations(oauth: OAuthSession): void {
   const queue = queueFor(oauth);
+  invalidateUnreadCountRequests(oauth);
   queue.active = false; queue.generation++; queue.tail = Promise.resolve();
 }
 export function resumeReadStateMutations(oauth: OAuthSession): void { queueFor(oauth).active = true; }

@@ -6,6 +6,7 @@ import { IndexedDBReadStateGarbageCollectionStore, OAuthReadStateGarbageCollecti
 import { OAuthReadStateRepository } from "./pdsReadStateRepository";
 import { PDSReadStateGateway } from "./pdsReadStateGateway";
 import type { GatewayMarkAllReadScope } from "./publicationProjectionClient";
+import { invalidateUnreadCountRequests } from "./appViewUnreadCountRequests";
 
 import { PDS_READ_STATE_SYNC_EVENT, pdsReadStateEnabled } from "./pdsReadStateRuntime";
 
@@ -38,11 +39,16 @@ export class PDSReadStateSync {
   }
   private makeOutbox(store: OutboxStore): V2ReadStateOutbox {
     return new V2ReadStateOutbox(store, this.repository, async reference => {
-      const status = await this.gateway.confirm(reference);
+      const status = await this.confirm(reference);
       if (status.authority !== "pds" || status.migrationState !== "verified") throw new ReadStateError("incomplete_generation");
       this.statusValue = status;
       await this.rememberAuthority(status);
     }, browserReadStateLock);
+  }
+  private async confirm(reference: Parameters<PDSReadStateGateway["confirm"]>[0]): Promise<ReadStateStatus> {
+    invalidateUnreadCountRequests(this.oauth);
+    try { return await this.gateway.confirm(reference); }
+    finally { invalidateUnreadCountRequests(this.oauth); }
   }
   private queueIntent<T>(operation: (assertCurrent: () => void) => Promise<T>): Promise<T> {
     const generation = this.intentGeneration;
@@ -84,7 +90,7 @@ export class PDSReadStateSync {
       if ((current.value as { version?: number }).version === 2) validateV2Manifest(current.value, this.oauth.did);
       else validateManifest(current.value, this.oauth.did);
       if (current.cid !== await recordCID(current.value)) throw new ReadStateError("invalid_cid");
-      if (current.cid !== status.manifestCid) this.statusValue = await this.gateway.confirm(current);
+      if (current.cid !== status.manifestCid) this.statusValue = await this.confirm(current);
       this.changed("confirmed");
     }
     await this.flush();
@@ -124,7 +130,7 @@ export class PDSReadStateSync {
       }, proof.verify, proof.assertSigningKeyCurrent);
       const pending = await this.outbox.snapshot();
       await collectReadStateGarbage(repository, new IndexedDBReadStateGarbageCollectionStore(this.store), async reference => {
-        const status = await this.gateway.confirm(reference);
+        const status = await this.confirm(reference);
         if (status.projectionReady === false) throw new ReadStateError("projection_not_ready");
         if (status.authority !== "pds" || status.migrationState !== "verified") throw new ReadStateError("incomplete_generation");
         this.statusValue = status; await this.rememberAuthority(status);

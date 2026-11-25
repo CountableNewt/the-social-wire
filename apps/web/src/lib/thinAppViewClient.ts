@@ -14,6 +14,7 @@ import { normalizeHttpUrlToHttps } from "@/lib/publicResourceUrl";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { socialWireXrpc } from "@/lib/socialWireXrpc";
 import { sourceRefreshErrorFromResponse } from "@/lib/publicationSourceRefreshError";
+import { requestUnreadCountChunk } from "@/lib/appViewUnreadCountRequests";
 
 export type AppViewEntriesPage = {
   entries: EntryListItem[];
@@ -294,7 +295,7 @@ export async function getEntryFromAppView(
 
 /** Encoded query budget per request; Safari rejects very long URLs as "bad URL". */
 const UNREAD_COUNTS_MAX_QUERY_LENGTH = 6_000;
-/** Chunk requests in flight at once for one unread-count refresh. */
+/** Bound queued work per refresh; the session lane also caps all callers at two. */
 const UNREAD_COUNTS_MAX_CONCURRENCY = 2;
 
 /** Split publication IDs into requests whose encoded query stays under the URL budget. */
@@ -327,21 +328,26 @@ export async function fetchAppViewUnreadCounts(
 ): Promise<AppViewUnreadCountsResponse> {
   const chunks = chunkUnreadCountPublicationIds(publicationIds);
   if (chunks.length === 0) return { counts: {} };
+  const readChunk = (chunk: string[], signal?: AbortSignal) => requestUnreadCountChunk(oauthSession, chunk,
+    requestSignal => fetchAppViewUnreadCountsChunk(oauthSession, chunk, requestSignal), signal);
   if (chunks.length === 1) {
-    return fetchAppViewUnreadCountsChunk(oauthSession, chunks[0], signal);
+    return readChunk(chunks[0], signal);
   }
   // Each chunk holds a pooled AppView database connection; an unbounded burst
   // starves every other request on the instance (mark-all, read ages, feeds).
   const snapshots: AppViewUnreadCountsResponse[] = new Array(chunks.length);
+  const lifetime = new AbortController();
+  const requestSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
   let next = 0;
-  await Promise.all(
+  try { await Promise.all(
     Array.from({ length: Math.min(UNREAD_COUNTS_MAX_CONCURRENCY, chunks.length) }, async () => {
       while (next < chunks.length) {
+        requestSignal.throwIfAborted();
         const index = next++;
-        snapshots[index] = await fetchAppViewUnreadCountsChunk(oauthSession, chunks[index], signal);
+        snapshots[index] = await readChunk(chunks[index], requestSignal);
       }
     })
-  );
+  ); } catch (error) { lifetime.abort(error); throw error; }
   const generations = snapshots.flatMap((s) => (s.generation == null ? [] : [s.generation]));
   const countedAts = snapshots.flatMap((s) => (s.countedAt ? [s.countedAt] : []));
   return {
