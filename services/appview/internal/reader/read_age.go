@@ -235,19 +235,53 @@ func forEachUnread(ctx context.Context, db rowsQueryer, viewer string, requested
 // unreadCandidates returns the distinct unread (uri, created_at, published_at)
 // rows for the requested scopes as a subquery with its arguments.
 func unreadCandidates(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope) (string, []any, error) {
-	migrated, err := readAuthority(ctx, db, viewer)
+	matched, migrated, err := readerScopeSnapshot(ctx, db, viewer, requested)
 	if err != nil {
 		return "", nil, err
 	}
-	scopeJSON, err := matches(ctx, db, requested)
-	if err != nil {
+	var singleSite, general []feedMatch
+	for _, scope := range matched {
+		if len(scope.Sites) == 1 {
+			singleSite = append(singleSite, scope)
+		} else {
+			general = append(general, scope)
+		}
+	}
+	var branches []string
+	var args []any
+	now := thinstore.CursorTimestamp(time.Now())
+	appendBranch := func(scopes []feedMatch, index, predicate string) error {
+		if len(scopes) == 0 {
+			return nil
+		}
+		scopeJSON, err := json.Marshal(scopes)
+		if err != nil {
+			return err
+		}
+		// Resolve the publication floor once before walking its content. A
+		// single-site scope seeks the author/site index instead of filtering
+		// every feed belonging to a shared RSS author through json_each.
+		branches = append(branches, `SELECT ci.uri,ci.created_at,
+			CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at, `+
+			readExpression+` AS is_read FROM `+readerScopeRows+`
+			LEFT JOIN appview_publication_read_floors floor ON floor.viewer_did=? AND floor.publication_id=scopes.pub
+			CROSS JOIN content_items ci `+index+` ON ci.author_did=scopes.author AND `+predicate+`
+			LEFT JOIN read_marks rm ON rm.viewer_did=? AND rm.subject_uri=ci.uri
+			LEFT JOIN appview_unread_overrides uo ON uo.viewer_did=? AND uo.subject_uri=ci.uri
+			WHERE ci.expires_at>?`)
+		args = append(args, migrated, string(scopeJSON), viewer, viewer, viewer, now)
+		return nil
+	}
+	if err := appendBranch(singleSite, "INDEXED BY idx_content_items_author_site_timestamp_uri", "ci.publication_site=json_extract(scopes.sites,'$[0]')"); err != nil {
 		return "", nil, err
 	}
-	query := `SELECT DISTINCT uri,created_at,published_at FROM (SELECT ci.uri,ci.created_at,
-		CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at, ` +
-		readExpression + " AS is_read" + strings.Replace(readerJoins, "FROM scopes", "FROM "+readerScopeRows, 1) +
-		") candidates WHERE is_read=0"
-	return query, []any{migrated, string(scopeJSON), viewer, viewer, viewer, thinstore.CursorTimestamp(time.Now())}, nil
+	if err := appendBranch(general, "", "(scopes.sites IS NULL OR ci.publication_site IN (SELECT value FROM json_each(scopes.sites)))"); err != nil {
+		return "", nil, err
+	}
+	if len(branches) == 0 {
+		return "SELECT uri,created_at,NULL AS published_at FROM content_items WHERE 0", nil, nil
+	}
+	return "SELECT DISTINCT uri,created_at,published_at FROM (" + strings.Join(branches, " UNION ALL ") + ") candidates WHERE is_read=0", args, nil
 }
 
 // unreadAgeHistogram buckets unread entries by local-day age in the database,
