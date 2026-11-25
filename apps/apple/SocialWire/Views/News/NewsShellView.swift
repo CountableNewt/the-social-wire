@@ -202,7 +202,9 @@ struct NewsShellView: View {
                 ? (appModel.isSembleReadLaterEnabled ? ["repo:network.cosmik."] : ["include:link.latr.authFull", "repo:link.latr.saved.", "repo:com.latr.saved."])
                 : []
         return OAuthPermissionGate(auth: appModel.authService,
-                                   requiredScopes: ATProtoOAuthService.featureScopes(prefixes: prefixes),
+                                   requiredScopes: section == .readLater && !appModel.isSembleReadLaterEnabled
+                                       ? SocialWireAppModel.readLaterOAuthScopes
+                                       : ATProtoOAuthService.featureScopes(prefixes: prefixes),
                                    featureTitle: section == .lists ? "Lists" : "Read Later",
                                    onGranted: {
                                        if section == .lists { await appModel.standardReaderLists.load(refresh: true) }

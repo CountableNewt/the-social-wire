@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
+import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useAuth } from "@/hooks/useAuth";
 import { setBlueskyPostEngagement, type SocialEngagementKind, type SocialPostEngagement } from "@/lib/blueskyPostClient";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
@@ -23,6 +24,7 @@ type Action = { kind: SocialEngagementKind; did: string; key: readonly unknown[]
 export function useBlueskyPostEngagement(post: AppBskyFeedDefs.PostView, moderation: ModerationOpts | undefined) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const client = useQueryClient();
+  const requirePermissions = useForegroundFeaturePermissions();
   const busy = useRef<string | null>(null);
   const viewerDid = useRef(session?.did);
   useEffect(() => { viewerDid.current = session?.did; }, [session?.did]);
@@ -56,7 +58,11 @@ export function useBlueskyPostEngagement(post: AppBskyFeedDefs.PostView, moderat
     return oauth;
   };
   const mutation = useMutation({
-    mutationFn: (action: Action) => setBlueskyPostEngagement({ ...action, session: requireSession(action) }),
+    mutationFn: async (action: Action) => {
+      const oauth = requireSession(action);
+      await requirePermissions("posting", [`repo:app.bsky.feed.${action.kind}?action=${action.existingUri ? "delete" : "create"}`], oauth);
+      return setBlueskyPostEngagement({ ...action, session: requireSession(action) });
+    },
     onMutate: action => {
       requireSession(action);
       const previous = client.getQueryData<EngagementOverrides>(action.key) ?? NO_OVERRIDES;

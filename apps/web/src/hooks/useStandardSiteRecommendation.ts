@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
+import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
 import { usePDSClient } from "@/hooks/usePDSClient";
 import {
   standardSiteRecommendDocumentUri,
@@ -17,6 +19,8 @@ export function useStandardSiteRecommendation(
   entryId: string | null | undefined
 ) {
   const client = usePDSClient();
+  const oauth = useAuth().getOAuthSession();
+  const requirePermissions = useForegroundFeaturePermissions();
   const queryClient = useQueryClient();
   const documentUri = standardSiteRecommendDocumentUri(entryId);
 
@@ -43,6 +47,7 @@ export function useStandardSiteRecommendation(
       if (!client || !documentUri) {
         throw new Error("This article cannot be recommended.");
       }
+      await requirePermissions("posting", [`repo:site.standard.graph.recommend?action=${matchingRecommendations.length > 0 ? "delete" : "create"}`], oauth ?? undefined);
       if (matchingRecommendations.length > 0) {
         await Promise.all(
           matchingRecommendations.map((record) =>

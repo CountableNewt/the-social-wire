@@ -9,6 +9,15 @@ struct ATProtoOAuthServiceTests {
     @Test("L@tr bundle grants canonical metadata only and legacy deletes remain explicit")
     func latrBundleIsBoundedToMetadata() {
         let bundle = "atproto include:link.latr.authFull"
+        let canonical = "repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete"
+        #expect(!ATProtoOAuthService.grants(bundle, contain: [canonical]))
+        let foreground = SocialWireAppModel.readLaterOAuthScopes
+        #expect(foreground.contains(canonical))
+        for collection in ["link.latr.saved.item", "link.latr.saved.external", "com.latr.saved.item", "com.latr.saved.external"] {
+            #expect(foreground.contains("repo:\(collection)?action=delete"))
+            #expect(!foreground.contains(where: { $0.hasPrefix("repo:\(collection)?") && ($0.contains("action=create") || $0.contains("action=update")) }))
+        }
+        #expect(ATProtoOAuthService.grants(ATProtoOAuthService.unionScopes(ATProtoOAuthService.scopes, required: foreground), contain: [canonical]))
         #expect(ATProtoOAuthService.grants(bundle, contain: ["repo:link.latr.bookmarks.metadata?action=create&action=update&action=delete"]))
         for collection in ["link.latr.saved.item", "link.latr.saved.external", "com.latr.saved.item", "com.latr.saved.external"] {
             #expect(!ATProtoOAuthService.grants(bundle, contain: ["repo:\(collection)?action=update"]))

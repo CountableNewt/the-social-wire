@@ -1,9 +1,10 @@
+import { RepoPermission } from "@atproto/oauth-scopes";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { type OAuthSession } from "@atproto/oauth-client-browser";
 import { atprotoLoopbackClientMetadata, buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { indexedDB } from "fake-indexeddb";
 import { BrandAwareOAuthClient } from "@/lib/brandAccounts/BrandAwareOAuthClient";
-import { READER_OAUTH_SCOPES, OAUTH_FEATURE_SCOPES, hasFeatureScopes, coversOAuthScope, unionOAuthScopes, assertOAuthRequestPermissions } from "@/lib/progressiveOAuthScopes";
+import { READER_OAUTH_SCOPES, OAUTH_FEATURE_SCOPES, hasFeatureScopes, coversOAuthScope, unionOAuthScopes, assertOAuthRequestPermissions, featureForOAuthRequest, oauthFeatureForPath } from "@/lib/progressiveOAuthScopes";
 import { saveProgressiveOAuthIntent, readProgressiveOAuthIntent, clearProgressiveOAuthIntent, PROGRESSIVE_OAUTH_STATE_PREFIX, permissionCallbackErrorPath } from "@/lib/progressiveOAuthIntent";
 const owner = "did:plc:owner", other = "did:plc:other";
 const clients: BrandAwareOAuthClient[] = [];
@@ -110,7 +111,7 @@ test("image-only feature grants upload images without requesting posting or vide
 test("mixed applyWrites checks every affected feature", async()=>{
  const grant=unionOAuthScopes(READER_OAUTH_SCOPES,OAUTH_FEATURE_SCOPES.profile);
  const mixed={did:owner,getTokenInfo:async()=>({scope:grant})}as unknown as OAuthSession;
- await expect(assertOAuthRequestPermissions(mixed,"/xrpc/com.atproto.repo.applyWrites",{method:"POST",body:JSON.stringify({writes:[{collection:"app.bsky.actor.profile"},{collection:"app.userinput.discussion"}]})})).rejects.toThrow("Allow Feedback");
+ await expect(assertOAuthRequestPermissions(mixed,"/xrpc/com.atproto.repo.applyWrites",{method:"POST",body:JSON.stringify({writes:[{$type:"com.atproto.repo.applyWrites#update",collection:"app.bsky.actor.profile"},{$type:"com.atproto.repo.applyWrites#create",collection:"app.userinput.discussion"}]})})).rejects.toThrow("Allow Feedback");
 });
 
 test("a concurrent grant expansion cannot be overwritten by an older approval", async()=>{
@@ -135,4 +136,95 @@ test("transient readback failure restores and proves the previous grant before r
  await expect(f.client.callback(f.params)).rejects.toThrow("temporary read failure");
  expect(f.stored).toHaveBeenCalledTimes(2);expect(f.getRecord()).toBe(previous);
  expect(f.deleted).not.toHaveBeenCalled();expect(f.revoke).toHaveBeenCalledWith("new-refresh");expect(f.revoke).not.toHaveBeenCalledWith("old-refresh");
+});
+
+function wireSession(scope: string): OAuthSession {
+  return { did: owner, getTokenInfo: async () => ({ scope }) } as unknown as OAuthSession;
+}
+function recordOperation(_method: string, collection: string): RequestInit {
+  void _method;
+  return { method: "POST", body: JSON.stringify({ collection }) };
+}
+
+test("a delegated post-create grant does not require article publishing or unrelated feature permissions", async () => {
+  const delegated = wireSession("atproto repo:app.bsky.feed.post?action=create");
+  await assertOAuthRequestPermissions(delegated, "/xrpc/com.atproto.repo.createRecord", recordOperation("createRecord", "app.bsky.feed.post"));
+  expect(hasFeatureScopes("atproto repo:app.bsky.feed.post?action=create", "posting")).toBe(false);
+  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.createRecord", recordOperation("createRecord", "app.bsky.feed.post"))).rejects.toThrow("Allow Posting");
+});
+
+test("standard.site recommendations use their actual bundle grant and recover the Posting feature", async () => {
+  const request = recordOperation("createRecord", "site.standard.graph.recommend");
+  expect(featureForOAuthRequest("/xrpc/com.atproto.repo.createRecord", request)).toBe("posting");
+  await assertOAuthRequestPermissions(wireSession("atproto include:site.standard.authSocial"), "/xrpc/com.atproto.repo.createRecord", request);
+  await assertOAuthRequestPermissions(wireSession("atproto repo:site.standard.graph.recommend?action=create"), "/xrpc/com.atproto.repo.createRecord", request);
+  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.createRecord", request)).rejects.toThrow("Allow Posting");
+});
+
+test("putRecord accepts either create or update while exact CRUD operations keep their action boundary", async () => {
+  const collection = "network.cosmik.connection";
+  for (const action of ["create", "update"]) {
+    await assertOAuthRequestPermissions(wireSession(`atproto repo:${collection}?action=${action}`), "/xrpc/com.atproto.repo.putRecord", recordOperation("putRecord", collection));
+  }
+  const createOnly = wireSession(`atproto repo:${collection}?action=create`);
+  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.deleteRecord", recordOperation("deleteRecord", collection))).rejects.toThrow("Allow Semble");
+  await expect(assertOAuthRequestPermissions(wireSession(`atproto repo:${collection}?action=delete`), "/xrpc/com.atproto.repo.createRecord", recordOperation("createRecord", collection))).rejects.toThrow("Allow Semble");
+});
+
+test("applyWrites checks each collection and exact action without requiring feature bundles", async () => {
+  const request = { method: "POST", body: JSON.stringify({ writes: [
+    { $type: "com.atproto.repo.applyWrites#create", collection: "app.bsky.feed.post" },
+    { $type: "com.atproto.repo.applyWrites#delete", collection: "network.cosmik.connection" },
+  ] }) };
+  const allowed = "atproto repo:app.bsky.feed.post?action=create repo:network.cosmik.connection?action=delete";
+  await assertOAuthRequestPermissions(wireSession(allowed), "/xrpc/com.atproto.repo.applyWrites", request);
+  await expect(assertOAuthRequestPermissions(wireSession(allowed.replace("connection?action=delete", "connection?action=update")), "/xrpc/com.atproto.repo.applyWrites", request)).rejects.toThrow("Allow Semble");
+});
+
+test("every explicitly declared write collection maps to an actual-operation grant", async () => {
+  let checked = 0;
+  for (const scopes of Object.values(OAUTH_FEATURE_SCOPES)) {
+    for (const scope of scopes) {
+      const repo = RepoPermission.fromString(scope);
+      if (!repo) continue;
+      for (const collection of repo.collection) {
+        for (const action of repo.action) {
+          const method = action === "create" ? "createRecord" : action === "update" ? "putRecord" : "deleteRecord";
+          const request = recordOperation(method, collection);
+          expect(featureForOAuthRequest(`/xrpc/com.atproto.repo.${method}`, request)).toBeDefined();
+          await assertOAuthRequestPermissions(wireSession(`atproto repo:${collection}?action=${action}`), `/xrpc/com.atproto.repo.${method}`, request);
+          checked++;
+        }
+      }
+    }
+  }
+  expect(checked).toBeGreaterThan(40);
+});
+
+test("RPC preflight requires only its catalog permission and the correct service audience", async () => {
+  const method = "app.bsky.notification.listNotifications";
+  const scope = OAUTH_FEATURE_SCOPES.socialRead.find(value => value.startsWith(`rpc:${method}?`))!;
+  await assertOAuthRequestPermissions(wireSession(`atproto ${scope}`), `/xrpc/${method}`);
+  await expect(assertOAuthRequestPermissions(wireSession(`atproto rpc:${method}?aud=did:web:wrong.example%23service`), `/xrpc/${method}`)).rejects.toThrow("Allow Social");
+});
+
+test("draft routes require Posting while the dedicated scheduling calendar remains reader-accessible", () => {
+  expect(oauthFeatureForPath("/social/drafts")).toBe("posting");
+  expect(oauthFeatureForPath("/social/drafts/one")).toBe("posting");
+  expect(oauthFeatureForPath("/social/messages")).toBe("chat");
+  expect(oauthFeatureForPath("/social")).toBe("socialRead");
+  expect(oauthFeatureForPath("/content-calendar")).toBeNull();
+});
+
+test("the published LATR bundle grants only bookmark metadata CRUD and recovers Read Later", async () => {
+  const grant = "atproto include:link.latr.authFull";
+  for (const action of ["create", "update", "delete"]) {
+    expect(coversOAuthScope(grant, `repo:link.latr.bookmarks.metadata?action=${action}`)).toBe(true);
+  }
+  expect(coversOAuthScope(grant, "repo:community.lexicon.bookmarks.bookmark?action=create")).toBe(false);
+  expect(coversOAuthScope(grant, "repo:app.bsky.feed.post?action=create")).toBe(false);
+  const request = recordOperation("deleteRecord", "link.latr.bookmarks.metadata");
+  expect(featureForOAuthRequest("/xrpc/com.atproto.repo.deleteRecord", request)).toBe("readLater");
+  await assertOAuthRequestPermissions(wireSession(grant), "/xrpc/com.atproto.repo.deleteRecord", request);
+  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.deleteRecord", request)).rejects.toThrow("Allow Read Later");
 });

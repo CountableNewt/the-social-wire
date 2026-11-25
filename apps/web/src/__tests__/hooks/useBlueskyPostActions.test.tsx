@@ -20,7 +20,12 @@ function Wrapper({ children }: { children: ReactNode }) { return <QueryClientPro
 beforeEach(() => {
   viewer = alice; oauth = alice;
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
-  const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did: viewer }, getOAuthSession: () => ({ did: oauth } as OAuthSession), oauthSessionReloadSeq: 0 } as ReturnType<typeof Auth.useAuth>));
+  const actors = new Map<string, OAuthSession>();
+  const getActor = () => {
+    if (!actors.has(oauth)) actors.set(oauth, { did: oauth, getTokenInfo: async () => ({ scope: "atproto repo:app.bsky.feed.like?action=create&action=delete repo:app.bsky.feed.repost?action=create&action=delete" }) } as unknown as OAuthSession);
+    return actors.get(oauth)!;
+  };
+  const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did: viewer }, getOAuthSession: getActor, oauthSessionReloadSeq: 0 } as ReturnType<typeof Auth.useAuth>));
   restores.push(() => auth.mockRestore());
 });
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).forEach(restore => restore()); });

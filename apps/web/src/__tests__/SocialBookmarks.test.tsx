@@ -22,7 +22,8 @@ beforeEach(() => {
  Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
  restores.push(() => { if (desc) Object.defineProperty(window, "matchMedia", desc); else Reflect.deleteProperty(window, "matchMedia"); });
  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
- const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => ({ getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did }) as unknown as OAuthSession, oauthSessionReloadSeq: 0, signIn: async () => {} } as unknown as ReturnType<typeof Auth.useAuth>);
+ const oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as unknown as OAuthSession;
+ const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => oauth, oauthSessionReloadSeq: 0, signIn: async () => {} } as unknown as ReturnType<typeof Auth.useAuth>);
  const catalog = spyOn(Catalog, "useBlueskySocialCatalog").mockReturnValue({ data: { moderation }, isPending: false, isError: false } as unknown as ReturnType<typeof Catalog.useBlueskySocialCatalog>);
  const router = spyOn(Navigation, "useRouter").mockReturnValue({ push: () => {}, replace: () => {} } as unknown as ReturnType<typeof Navigation.useRouter>);
  const path = spyOn(Navigation, "usePathname").mockReturnValue("/social/bookmarks");

@@ -1,5 +1,6 @@
 "use client";
 
+import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useRef } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
@@ -28,6 +29,7 @@ export function useBlueskyBookmarks(moderation?: ModerationOpts) {
 export function useBlueskyBookmark(post: AppBskyFeedDefs.PostView, moderation: ModerationOpts) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const client = useQueryClient();
+  const requirePermissions = useForegroundFeaturePermissions();
   const busy = useRef(false);
   const key = ["blueskySocial", session?.did ?? "", "bookmarkState", oauthSessionReloadSeq, post.uri] as const;
   const state = useQuery({ queryKey: key, queryFn: () => !!post.viewer?.bookmarked, initialData: !!post.viewer?.bookmarked, enabled: false });
@@ -36,6 +38,8 @@ export function useBlueskyBookmark(post: AppBskyFeedDefs.PostView, moderation: M
       const oauth = getOAuthSession();
       if (!oauth) throw new Error(SCOPE_RECOVERY_MESSAGE);
       if (oauth.did !== did || moderation.userDid !== did) throw new Error("Your account changed. Please reload this post.");
+      await requirePermissions("socialRead", [`rpc:app.bsky.bookmark.${saved ? "createBookmark" : "deleteBookmark"}?aud=did:web:api.bsky.app%23bsky_appview`], oauth);
+      if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Retry This Action.");
       await setBlueskyBookmark({ session: oauth, moderation, uri: post.uri, cid: post.cid, saved });
     },
     onSuccess: (_data, action) => {

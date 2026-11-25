@@ -37,7 +37,7 @@ beforeEach(() => {
   reads = 0;
   fail = false;
   complete = false;
-  oauth = { did: "did:plc:alice" } as unknown as OAuthSession;
+  oauth = { did: "did:plc:alice", getTokenInfo: async () => ({ scope: "atproto repo:app.standard-reader.list?action=create&action=delete repo:app.standard-reader.listSave?action=create&action=update&action=delete" }) } as unknown as OAuthSession;
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });

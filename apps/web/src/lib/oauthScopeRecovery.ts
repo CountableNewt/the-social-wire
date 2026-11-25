@@ -1,5 +1,5 @@
 import { trackOAuthSession, assertCurrentOAuthSession } from "@/lib/oauthSessionUpdates";
-import { assertOAuthRequestPermissions, featureForOAuthRequest, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
+import { assertOAuthRequestPermissions, featureForOAuthRequest, MissingFeaturePermissions, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { getAppEnv, isNonProd } from "@/lib/appEnv";
 
@@ -9,10 +9,16 @@ const wrappedSessions = new WeakSet<OAuthSession>();
 const RETURN_PATH_KEY = "the-social-wire.oauth-return-path.v1";
 
 export function isMissingOAuthScope(error: unknown): boolean {
+  return missingScopeCause(error, 0);
+}
+
+function missingScopeCause(error: unknown, depth: number): boolean {
+  if (error instanceof MissingFeaturePermissions) return true;
   if (typeof error === "string") return /missing required scope|insufficient_scope|invalid_scope/i.test(error);
   if (!error || typeof error !== "object") return false;
-  const value = error as { message?: unknown; error?: unknown; code?: unknown };
-  return [value.message, value.error, value.code].some(value => typeof value === "string" && isMissingOAuthScope(value));
+  const value = error as { message?: unknown; error?: unknown; code?: unknown; cause?: unknown };
+  return [value.message, value.error, value.code].some(value => typeof value === "string" && missingScopeCause(value, depth))
+    || (depth < 4 && missingScopeCause(value.cause, depth + 1));
 }
 
 export function onOAuthScopeRecovery(listener: (did: string, feature?: OAuthFeature) => void): () => void {
@@ -48,6 +54,9 @@ export function observeOAuthScopeErrors(session: OAuthSession): OAuthSession {
       }
       return response;
     } catch (error) {
+      // Components may offer feature-specific recovery, but a background
+      // preflight rejection must not open the global permission dialog.
+      if (error instanceof MissingFeaturePermissions) throw error;
       if (!isNonProd(getAppEnv()) && isMissingOAuthScope(error)) {
         listeners.forEach(listener => listener(session.did, featureForOAuthRequest(url, init)));
         throw new Error(SCOPE_RECOVERY_MESSAGE);

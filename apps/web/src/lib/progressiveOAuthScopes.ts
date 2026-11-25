@@ -29,10 +29,17 @@ export function coversOAuthScope(granted: string, required: string): boolean {
     return true;
   // The publisher documents this exact bundle as CRUD on these two records:
   // https://standard.site/docs/permissions/ . It does not grant document writes.
-  const expanded = tokens.has(STANDARD_SITE_SOCIAL_PERMISSION_SCOPE)
+  let expanded = tokens.has(STANDARD_SITE_SOCIAL_PERMISSION_SCOPE)
     ? granted + " repo:site.standard.graph.subscription repo:site.standard.graph.recommend"
     : granted;
+  // Frozen dependency lexicon: latr-packages/packages/lexicons/link.latr.authFull.json.
+  // The bundle grants only CRUD on bookmark metadata, not bookmark records.
+  if (tokens.has("include:link.latr.authFull")) expanded += " repo:link.latr.bookmarks.metadata";
   const permissions = new ScopePermissionsTransition(expanded);
+  if (required === "include:link.latr.authFull") {
+    return (["create", "update", "delete"] as const).every(action =>
+      permissions.allowsRepo({ collection: "link.latr.bookmarks.metadata", action }));
+  }
   if (required === STANDARD_SITE_SOCIAL_PERMISSION_SCOPE) {
     return ["site.standard.graph.subscription", "site.standard.graph.recommend"].every(collection =>
       (["create", "update", "delete"] as const).every(action => permissions.allowsRepo({ collection, action })));
@@ -52,11 +59,13 @@ export function hasFeatureScopes(granted: string, feature: OAuthFeature): boolea
   return atprotoScopesForNetwork(OAUTH_FEATURE_SCOPES[feature].join(" ")).split(/\s+/).filter(Boolean).every(scope => coversOAuthScope(granted, scope));
 }
 export function oauthFeatureForPath(path: string): OAuthFeature | null {
+  if (/^\/social\/drafts(?:\/|$)/.test(path))
+    return "posting";
   if (/^\/social\/messages(?:\/|$)/.test(path))
     return "chat";
   if (/^\/social(?:\/|$)/.test(path))
     return "socialRead";
-  if (/^\/(articles|compose|content-calendar)(?:\/|$)/.test(path))
+  if (/^\/(articles|compose)(?:\/|$)/.test(path))
     return "posting";
   if (/^\/(saved|archive)(?:\/|$)/.test(path))
     return "readLater";
@@ -73,34 +82,76 @@ export function oauthFeatureForPath(path: string): OAuthFeature | null {
 export class MissingFeaturePermissions extends Error {
   constructor(readonly feature: OAuthFeature) { super(`Allow ${OAUTH_FEATURE_LABELS[feature]} Permissions To Continue.`); this.name = "MissingFeaturePermissions"; }
 }
-/** A central safety net only: background requests must never open consent. */
-export function featuresForOAuthRequest(pathname: string, init?: RequestInit): OAuthFeature[] {
-  const method = pathname.split("?")[0].split("/xrpc/").pop() ?? "";
-  let collections: string[] = [];
-  if (/^com\.atproto\.repo\.(createRecord|putRecord|deleteRecord|applyWrites)$/.test(method) && typeof init?.body === "string") {
-    try {
-      const body = JSON.parse(init.body);
-      collections = method.endsWith("applyWrites") ? (body.writes ?? []).map((write: {
-        collection?: string;
-      }) => write.collection).filter(Boolean) : [body.collection].filter(Boolean);
-    }
-    catch {
-      return [];
+type OAuthRequestPermission = {
+  feature: OAuthFeature;
+  scopes: string[];
+};
+
+type RepoAction = "create" | "update" | "delete";
+
+function collectionFeature(collection: string): OAuthFeature | undefined {
+  // authSocial is a published bundle rather than an explicit repo token in the
+  // posting catalog. Keep its two collections bounded to their actual owners.
+  if (collection === "site.standard.graph.recommend") return "posting";
+  if (collection === "site.standard.graph.subscription") return "reader";
+  if (collection === "link.latr.bookmarks.metadata") return "readLater";
+  for (const [feature, scopes] of Object.entries(OAUTH_FEATURE_SCOPES)) {
+    if (scopes.some(scope => RepoPermission.fromString(scope)?.collection.some(value => value === collection))) {
+      return feature as OAuthFeature;
     }
   }
-  if (collections.length) {
-    return [...new Set(collections.flatMap(collection => {
-      const feature = Object.entries(OAUTH_FEATURE_SCOPES).find(([, scopes]) => scopes.some(scope => scope.startsWith(`repo:${collection}?`)))?.[0] as OAuthFeature | undefined;
-      return feature ? [feature] : [];
-    }))];
-  }
-  const feature = Object.entries(OAUTH_FEATURE_SCOPES).find(([, scopes]) => scopes.some(scope => scope.startsWith(`rpc:${method}?`)))?.[0] as OAuthFeature | undefined;
-  return feature ? [feature] : [];
 }
+
+function repoRequestPermission(collection: unknown, actions: RepoAction[]): OAuthRequestPermission[] {
+  if (typeof collection !== "string") return [];
+  const feature = collectionFeature(collection);
+  return feature ? [{ feature, scopes: actions.map(action => `repo:${collection}?action=${action}`) }] : [];
+}
+
+/** Alternatives describe the actual wire operation, never the entire feature. */
+function oauthRequestPermissions(pathname: string, init?: RequestInit): OAuthRequestPermission[] {
+  const method = pathname.split("?")[0].split("/xrpc/").pop() ?? "";
+  if (/^com\.atproto\.repo\.(createRecord|putRecord|deleteRecord|applyWrites)$/.test(method)) {
+    if (typeof init?.body !== "string") return [];
+    let body: { collection?: unknown; writes?: unknown };
+    try { body = JSON.parse(init.body); } catch { return []; }
+    if (!body || typeof body !== "object") return [];
+    if (method.endsWith("applyWrites")) {
+      if (!Array.isArray(body.writes)) return [];
+      return body.writes.flatMap((value: unknown) => {
+        if (!value || typeof value !== "object") return [];
+        const write = value as { collection?: unknown; $type?: unknown };
+        const action = typeof write.$type === "string" ? write.$type.split("#")[1] : undefined;
+        return action === "create" || action === "update" || action === "delete"
+          ? repoRequestPermission(write.collection, [action]) : [];
+      });
+    }
+    // putRecord is an upsert. The PDS decides whether this rkey creates or
+    // updates a record; accepting either grant avoids an extra preflight read.
+    const actions: RepoAction[] = method.endsWith("createRecord") ? ["create"]
+      : method.endsWith("deleteRecord") ? ["delete"] : ["create", "update"];
+    return repoRequestPermission(body.collection, actions);
+  }
+  for (const [feature, scopes] of Object.entries(OAUTH_FEATURE_SCOPES)) {
+    const required = atprotoScopesForNetwork(scopes.join(" ")).split(/\s+/).filter(scope => {
+      const rpc = RpcPermission.fromString(scope);
+      return rpc?.lxm.some(value => value === method);
+    });
+    if (required.length) return [{ feature: feature as OAuthFeature, scopes: required }];
+  }
+  return [];
+}
+
+/** Identify recovery ownership without opening consent from background work. */
+export function featuresForOAuthRequest(pathname: string, init?: RequestInit): OAuthFeature[] {
+  return [...new Set(oauthRequestPermissions(pathname, init).map(permission => permission.feature))];
+}
+
 export function featureForOAuthRequest(pathname: string, init?: RequestInit): OAuthFeature | undefined {
   return featuresForOAuthRequest(pathname, init)[0];
 }
 
+/** A central safety net only: background requests must never open consent. */
 export async function assertOAuthRequestPermissions(session: OAuthSession, pathname: string, init?: RequestInit): Promise<void> {
   const method = pathname.split("?")[0].split("/xrpc/").pop();
   if (method === "com.atproto.repo.uploadBlob") {
@@ -110,10 +161,12 @@ export async function assertOAuthRequestPermissions(session: OAuthSession, pathn
     if (mime && coversOAuthScope(info.scope, `blob:${mime}`)) return;
     throw new MissingFeaturePermissions("posting");
   }
-  const features = featuresForOAuthRequest(pathname, init);
-  if (!features.length) return;
+  const permissions = oauthRequestPermissions(pathname, init);
+  if (!permissions.length) return;
   const info = await session.getTokenInfo();
-  for (const feature of features) {
-    if (!hasFeatureScopes(info.scope, feature)) throw new MissingFeaturePermissions(feature);
+  for (const permission of permissions) {
+    if (!permission.scopes.some(scope => coversOAuthScope(info.scope, scope))) {
+      throw new MissingFeaturePermissions(permission.feature);
+    }
   }
 }

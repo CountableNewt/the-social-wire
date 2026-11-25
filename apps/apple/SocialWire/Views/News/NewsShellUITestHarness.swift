@@ -92,6 +92,7 @@ struct NewsShellUITestHarness: View {
             } else {
                 ProgressView()
                     .task {
+                        fixtureModel.authService.configureNewsShellFixtureSession()
                         fixtureModel.feedPreferences = ReaderFeedPreferences(
                             visibleFeeds: [.readLater, .archive, .subscribed, .following],
                             feedsWithUnreadCounts: [])

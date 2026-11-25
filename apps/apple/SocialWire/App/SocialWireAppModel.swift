@@ -7,6 +7,9 @@ import SwiftData
 @Observable
 @MainActor
 final class SocialWireAppModel {
+    static var readLaterOAuthScopes: Set<String> {
+        ATProtoOAuthService.featureScopes(prefixes: ["repo:community.lexicon.bookmarks.bookmark", "include:link.latr.authFull", "repo:link.latr.saved.", "repo:com.latr.saved."])
+    }
     let authService: ATProtoOAuthService
     let resolver: ATProtoResolver
     let xrpc: XRPCClient
@@ -3367,6 +3370,7 @@ final class SocialWireAppModel {
                 do {
                     let migrationStart = ProcessInfo.processInfo.systemUptime
                     defer { LoadingDiagnostics.log("saved-migration ms=\(LoadingDiagnostics.milliseconds(since: migrationStart))") }
+                    try authService.requireScopes(Self.readLaterOAuthScopes)
                     let conflicts = try await latrGateway.migrateLegacyIfNeeded(viewerDID: viewerDID)
                     guard ownsSavedLinkRequest(identity) else { return false }
                     if conflicts > 0 {
@@ -3537,7 +3541,7 @@ final class SocialWireAppModel {
             let subject = url?.absoluteString
                 ?? linkedWebURL?.trimmingCharacters(in: .whitespacesAndNewlines)
                 ?? entryId
-            try await authService.ensureScopes(["include:link.latr.authFull"])
+            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             try await latrGateway.save(subject: subject, tags: tags)
             await refreshSavedLinks()
         } catch {
@@ -3886,7 +3890,7 @@ final class SocialWireAppModel {
             selectedSavedLink = nil
         }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["include:link.latr.authFull", "repo:link.latr.saved.", "repo:com.latr.saved."]))
+            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             try await latrGateway.archive(bookmarkURI: save.itemRkey)
             await refreshSavedLinks()
         } catch {
@@ -3911,7 +3915,7 @@ final class SocialWireAppModel {
             selectedSavedLink = nil
         }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["include:link.latr.authFull", "repo:link.latr.saved.", "repo:com.latr.saved."]))
+            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             try await latrGateway.unarchive(bookmarkURI: save.itemRkey)
             await refreshSavedLinks()
         } catch {
@@ -3936,7 +3940,7 @@ final class SocialWireAppModel {
             selectedSavedLink = nil
         }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["include:link.latr.authFull", "repo:link.latr.saved.", "repo:com.latr.saved."]))
+            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             try await latrGateway.delete(bookmarkURI: save.itemRkey)
             await refreshSavedLinks()
         } catch {
@@ -3959,7 +3963,7 @@ final class SocialWireAppModel {
         let snapshotSelected = selectedSavedLink
         replaceSavedLink(save.withTags(tags))
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["include:link.latr.authFull"]))
+            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             let updated = try await latrGateway.setTags(
                 bookmarkURI: save.itemRkey,
                 tags: tags

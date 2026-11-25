@@ -6,6 +6,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
+import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useAuth } from "@/hooks/useAuth";
 import { usePDSClient } from "@/hooks/usePDSClient";
 import { useSidebarBootstrap } from "@/contexts/PublicationSidebarContext";
@@ -36,6 +37,7 @@ function listWriteError(error: unknown): never {
 }
 
 export function useStandardReaderLists() {
+  const requirePermissions = useForegroundFeaturePermissions();
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const pds = usePDSClient();
   const bootstrap = useSidebarBootstrap();
@@ -117,6 +119,7 @@ export function useStandardReaderLists() {
         throw new Error("Your account changed. Try again.");
       if (!pds) throw new Error("Sign in to save Lists.");
       try {
+        await requirePermissions("readLater", [`repo:app.standard-reader.listSave?action=${remove ? "delete" : "create"}`], oauth ?? undefined);
         if (remove) await pds.removeStandardReaderList(uri);
         else await pds.saveStandardReaderList(uri);
       } catch (error) {
@@ -178,6 +181,7 @@ export function useStandardReaderLists() {
       const record = standardReaderListRecord(input);
       let created: { uri: string; cid: string };
       try {
+        await requirePermissions("readLater", ["repo:app.standard-reader.list?action=create"], oauth);
         created = await pds.createStandardReaderList(input);
       } catch (error) {
         listWriteError(error);
@@ -212,6 +216,7 @@ export function useStandardReaderLists() {
       if (current.current !== captured || getOAuthSession() !== oauth)
         throw new Error("Your account changed. Try again.");
       try {
+        await requirePermissions("readLater", ["repo:app.standard-reader.list?action=delete"], oauth);
         await pds.deleteOwnedStandardReaderList(uri);
       } catch (error) {
         listWriteError(error);

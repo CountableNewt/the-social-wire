@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useAuth } from "@/hooks/useAuth";
 import {
   SEMBLE_PROVIDER_ID,
@@ -25,6 +26,7 @@ function useSembleClients() {
     if (!session || !oauthSession) return null;
     return {
       viewerDid: session.did,
+      oauthSession,
       reader: new SembleReadClient(oauthSession),
       writer: new SemblePDSClient(oauthSession, session.did),
     };
@@ -130,12 +132,14 @@ function useInvalidateSembleCollection(collectionUri: string) {
 }
 
 export function useSaveToSembleMutation(collectionUri: string) {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useSembleClients();
   const invalidate = useInvalidateSembleCollection(collectionUri);
   return useMutation({
     mutationKey: ["saveToSemble", clients?.viewerDid, collectionUri],
     mutationFn: async (input: { url: string; note?: string }) => {
       if (!clients) throw new Error("Semble requires sign-in.");
+      await requirePermissions("semble", ["repo:network.cosmik.card?action=create", "repo:network.cosmik.collectionLink?action=create"], clients.oauthSession);
       return clients.writer.saveUrl({ collectionUri, ...input });
     },
     onSuccess: invalidate,
@@ -143,12 +147,14 @@ export function useSaveToSembleMutation(collectionUri: string) {
 }
 
 export function useRetrySembleLinkMutation(collectionUri: string) {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useSembleClients();
   const invalidate = useInvalidateSembleCollection(collectionUri);
   return useMutation({
     mutationKey: ["retrySembleLink", clients?.viewerDid, collectionUri],
     mutationFn: async (card: SembleStrongRef) => {
       if (!clients) throw new Error("Semble requires sign-in.");
+      await requirePermissions("semble", ["repo:network.cosmik.collectionLink?action=create"], clients.oauthSession);
       return clients.writer.linkCardToCollection(collectionUri, card);
     },
     onSuccess: invalidate,
@@ -156,6 +162,7 @@ export function useRetrySembleLinkMutation(collectionUri: string) {
 }
 
 export function useRemoveSembleMembershipMutation(collectionUri: string) {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useSembleClients();
   const invalidate = useInvalidateSembleCollection(collectionUri);
   return useMutation({
@@ -165,6 +172,7 @@ export function useRemoveSembleMembershipMutation(collectionUri: string) {
       if (!item.unlinkAvailable || !item.membership?.linkUri) {
         throw new Error("This collection membership is still syncing and cannot be removed yet.");
       }
+      await requirePermissions("semble", ["repo:network.cosmik.collectionLink?action=delete", "repo:network.cosmik.collectionLinkRemoval?action=create"], clients.oauthSession);
       return clients.writer.removeMembership({
         collectionUri,
         linkUri: item.membership.linkUri,
@@ -176,12 +184,14 @@ export function useRemoveSembleMembershipMutation(collectionUri: string) {
 }
 
 export function useUpdateSembleNoteMutation(collectionUri: string) {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useSembleClients();
   const invalidate = useInvalidateSembleCollection(collectionUri);
   return useMutation({
     mutationKey: ["updateSembleNote", clients?.viewerDid, collectionUri],
     mutationFn: async (input: { noteUri: string; text: string }) => {
       if (!clients) throw new Error("Semble requires sign-in.");
+      await requirePermissions("semble", ["repo:network.cosmik.card?action=update"], clients.oauthSession);
       await clients.writer.updateOwnedNote(input.noteUri, input.text);
     },
     onSuccess: invalidate,
@@ -189,12 +199,14 @@ export function useUpdateSembleNoteMutation(collectionUri: string) {
 }
 
 export function useCreateSembleNoteMutation(collectionUri: string) {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useSembleClients();
   const invalidate = useInvalidateSembleCollection(collectionUri);
   return useMutation({
     mutationKey: ["createSembleNote", clients?.viewerDid, collectionUri],
     mutationFn: async (input: { card: SembleStrongRef; text: string }) => {
       if (!clients) throw new Error("Semble requires sign-in.");
+      await requirePermissions("semble", ["repo:network.cosmik.card?action=create"], clients.oauthSession);
       return clients.writer.createNote(input.card, input.text);
     },
     onSuccess: invalidate,
@@ -250,6 +262,7 @@ export function useCreateSembleConnectionMutation(
   collectionUri: string,
   sourceUrl: string,
 ) {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useSembleClients();
   const invalidate = useInvalidateSembleConnections(collectionUri, sourceUrl);
   return useMutation({
@@ -260,6 +273,7 @@ export function useCreateSembleConnectionMutation(
       note?: string;
     }) => {
       if (!clients) throw new Error("Semble requires sign-in.");
+      await requirePermissions("semble", ["repo:network.cosmik.connection?action=create"], clients.oauthSession);
       return clients.writer.createConnection({ source: sourceUrl, ...input });
     },
     onSuccess: invalidate,
@@ -270,6 +284,7 @@ export function useUpdateSembleConnectionMutation(
   collectionUri: string,
   sourceUrl: string,
 ) {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useSembleClients();
   const invalidate = useInvalidateSembleConnections(collectionUri, sourceUrl);
   return useMutation({
@@ -281,6 +296,7 @@ export function useUpdateSembleConnectionMutation(
       note?: string;
     }) => {
       if (!clients) throw new Error("Semble requires sign-in.");
+      await requirePermissions("semble", ["repo:network.cosmik.connection?action=update"], clients.oauthSession);
       await clients.writer.updateOwnedConnection(input);
     },
     onSuccess: invalidate,

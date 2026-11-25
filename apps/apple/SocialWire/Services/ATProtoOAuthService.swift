@@ -223,6 +223,16 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         super.init()
     }
 
+#if DEBUG
+    func configureNewsShellFixtureSession() {
+        session = AuthSession(
+            did: "did:plc:fixture", pdsURL: URL(string: "https://pds.example.test")!,
+            tokenEndpoint: URL(string: "https://pds.example.test/oauth/token")!,
+            accessToken: "fixture", refreshToken: "fixture", tokenType: "DPoP",
+            scope: Self.featureScopeCatalog, expiresAt: .distantFuture)
+    }
+#endif
+
     func setSessionChangeHandler(_ handler: @escaping (AuthSession?) -> Void) {
         sessionChangeHandler = handler
         handler(session)

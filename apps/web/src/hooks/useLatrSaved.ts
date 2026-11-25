@@ -1,5 +1,8 @@
 "use client";
 
+import { coversOAuthScope, MissingFeaturePermissions } from "@/lib/progressiveOAuthScopes";
+import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
+import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -48,6 +51,12 @@ function migrationStorageKey(did: string): string {
   return `the-social-wire.latr-migration.${LATR_BOOKMARK_CONTRACT_VERSION}.${did}`;
 }
 
+/** Reading the saved list can resume legacy migration after a mutation. */
+function latrMutationPermissions(did: string, operation: readonly string[]): readonly string[] {
+  if (typeof window === "undefined" || window.localStorage.getItem(migrationStorageKey(did)) !== "complete") return LATR_REPO_OAUTH_SCOPES;
+  return operation;
+}
+
 function useReadLaterClients() {
   const pdsClient = usePDSClient();
   const { session, getOAuthSession } = useAuth();
@@ -57,6 +66,7 @@ function useReadLaterClients() {
     if (!oauthSession) return null;
     return {
       did: session.did,
+      oauthSession,
       bookmarks: new LatrBookmarksClient(oauthSession),
       provider: createReadLaterProvider(oauthSession, pdsClient, session.did),
       saveKeys: scopedLatrSaveQueryKeys(session.did),
@@ -85,6 +95,8 @@ export function useLatrMergedHttpsSaves(
       if (!clients || typeof window === "undefined") return null;
       const key = migrationStorageKey(clients.did);
       if (window.localStorage.getItem(key) === "complete") return null;
+      const { scope } = await clients.oauthSession.getTokenInfo();
+      if (!LATR_REPO_OAUTH_SCOPES.every(permission => coversOAuthScope(scope, permission))) throw new MissingFeaturePermissions("readLater");
       const summary = await migrateLegacyBookmarks(clients.bookmarks);
       if (!summary.hasConflicts) window.localStorage.setItem(key, "complete");
       return summary;
@@ -143,11 +155,13 @@ export function useLatrTags() {
 }
 
 export function useSaveHttpsReadLaterMutation() {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useReadLaterClients();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (params: { url: string; title?: string; excerpt?: string; tags?: string[] }) => {
       if (!clients) throw new Error("No read-later provider — not signed in");
+      await requirePermissions("readLater", latrMutationPermissions(clients.did, ["repo:community.lexicon.bookmarks.bookmark?action=create&action=update", "repo:link.latr.bookmarks.metadata?action=create&action=update"]), clients.oauthSession);
       await clients.provider.saveSubject(params.url.trim(), normalizeLatrTags(params.tags ?? []));
     },
     onMutate: async (params) => {
@@ -166,11 +180,13 @@ export function useSaveHttpsReadLaterMutation() {
 }
 
 export function useSetLatrSaveTagsMutation() {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useReadLaterClients();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (params: { bookmarkUri: string; tags: string[] }) => {
       if (!clients) throw new Error("No read-later provider — not signed in");
+      await requirePermissions("readLater", latrMutationPermissions(clients.did, ["repo:community.lexicon.bookmarks.bookmark?action=update"]), clients.oauthSession);
       const tags = normalizeLatrTags(params.tags);
       await clients.provider.setSaveItemTags(params.bookmarkUri, tags);
       return { ...params, tags };
@@ -197,11 +213,13 @@ type LatrTagPageInput = {
 };
 
 function useLatrTagPageMutation(action: "rename" | "delete") {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useReadLaterClients();
   const qc = useQueryClient();
   return useMutation<LatrTagMutationResult, Error, LatrTagPageInput>({
     mutationFn: async ({ tag, replacement, cursor }) => {
       if (!clients) throw new Error("No read-later provider — not signed in");
+      await requirePermissions("readLater", latrMutationPermissions(clients.did, ["repo:community.lexicon.bookmarks.bookmark?action=update"]), clients.oauthSession);
       if (action === "rename") {
         const next = replacement?.trim();
         if (!next) throw new Error("Enter a replacement tag.");
@@ -236,11 +254,13 @@ export function useDeleteLatrTagPageMutation() {
 }
 
 function useBookmarkMutation(action: "delete" | "archive" | "unarchive") {
+  const requirePermissions = useForegroundFeaturePermissions();
   const clients = useReadLaterClients();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (bookmarkUri: string) => {
       if (!clients) throw new Error("No read-later provider — not signed in");
+      await requirePermissions("readLater", latrMutationPermissions(clients.did, action === "delete" ? ["repo:community.lexicon.bookmarks.bookmark?action=delete", "repo:link.latr.bookmarks.metadata?action=delete"] : ["repo:link.latr.bookmarks.metadata?action=update"]), clients.oauthSession);
       if (action === "delete") return clients.provider.deleteSaveItem(bookmarkUri);
       if (action === "archive") return clients.provider.archiveSaveItem(bookmarkUri);
       return clients.provider.unarchiveSaveItem(bookmarkUri);
@@ -314,6 +334,9 @@ export function useArchiveHttpsReadLaterMutation() {
 
 export function useSaveReadLaterEntryMutation() {
   const clients = useReadLaterClients();
+  const requirePermissions = useForegroundFeaturePermissions();
+  const { getOAuthSession } = useAuth();
+  const capturedActor = getOAuthSession();
   const sembleWriter = useSembleWriter();
   const configured = useConfiguredReadLaterService();
   const sembleCollectionUri =
@@ -337,10 +360,12 @@ export function useSaveReadLaterEntryMutation() {
         if (!url) {
           throw new Error("This item has no public URL that Semble can save.");
         }
+        await requirePermissions("semble", ["repo:network.cosmik.card?action=create", "repo:network.cosmik.collectionLink?action=create"], capturedActor ?? undefined);
         await sembleWriter.saveUrl({ collectionUri: sembleCollectionUri, url });
         return;
       }
       if (!clients) throw new Error("No read-later provider — not signed in");
+      await requirePermissions("readLater", latrMutationPermissions(clients.did, ["repo:community.lexicon.bookmarks.bookmark?action=create&action=update", "repo:link.latr.bookmarks.metadata?action=create&action=update"]), clients.oauthSession);
       await clients.provider.saveSubject(target.subject, normalizeLatrTags(params.tags ?? []));
     },
     onMutate: async (params) => {

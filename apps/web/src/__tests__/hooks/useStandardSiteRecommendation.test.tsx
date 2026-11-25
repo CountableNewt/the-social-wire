@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import * as Auth from "@/hooks/useAuth";
+import * as OAuth from "@/lib/auth";
+import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
+import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import {
   QueryClient,
   QueryClientProvider,
@@ -6,6 +10,7 @@ import {
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+let oauthScope: string;
 const listRecommendations = mock(async () => [] as Array<{
   uri: string;
   cid: string;
@@ -42,11 +47,31 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 describe("useStandardSiteRecommendation", () => {
+  let restoreAuth: (() => void) | undefined;
+  afterEach(() => { restoreAuth?.(); });
   beforeEach(() => {
+    oauthScope = "atproto repo:site.standard.graph.recommend?action=create&action=delete";
+    const oauth = { did: "did:plc:viewer", getTokenInfo: async () => ({ scope: oauthScope }) } as unknown as OAuthSession;
+    const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did: oauth.did }, getOAuthSession: () => oauth } as unknown as ReturnType<typeof Auth.useAuth>);
+    restoreAuth = () => auth.mockRestore();
     listRecommendations.mockClear();
     createRecommendation.mockClear();
     deleteRecommendation.mockClear();
     listRecommendations.mockResolvedValue([]);
+  });
+
+  it("asks for permission only after Recommend and never writes using the reader-only grant", async () => {
+    oauthScope = READER_OAUTH_SCOPES;
+    const approve = spyOn(OAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
+    try {
+      const { useStandardSiteRecommendation } = await import("@/hooks/useStandardSiteRecommendation");
+      const { result } = renderHook(() => useStandardSiteRecommendation("at://did:plc:author/site.standard.document/article"), { wrapper });
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(approve).not.toHaveBeenCalled();
+      await act(async () => { await expect(result.current.toggleMutation.mutateAsync()).rejects.toThrow(); });
+      expect(approve).toHaveBeenCalledWith(expect.objectContaining({ did: "did:plc:viewer" }), "posting");
+      expect(createRecommendation).not.toHaveBeenCalled();
+    } finally { approve.mockRestore(); }
   });
 
   it("creates a recommendation for a standard.site document", async () => {

@@ -1,11 +1,33 @@
 import { afterEach, expect, it } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { XRPCError } from "@atproto/api";
+import { MissingFeaturePermissions, READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 import { consumeOAuthReturnPath, isMissingOAuthScope, observeOAuthScopeErrors, onOAuthScopeRecovery, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 
 const originalEnv = process.env.NEXT_PUBLIC_APP_ENV;
 afterEach(() => { if (originalEnv === undefined) delete process.env.NEXT_PUBLIC_APP_ENV; else process.env.NEXT_PUBLIC_APP_ENV = originalEnv; window.sessionStorage.clear(); });
 const missing = 'Missing required scope "repo:app.thesocialwire.sports.selection?action=create"';
 function fakeSession(fetchHandler: (url: string, init?: RequestInit) => Promise<Response>) { return { did: "did:plc:test", fetchHandler } as unknown as OAuthSession; }
+
+it("recognizes feature preflight errors through the XRPC wrapper without opening a background dialog", async () => {
+  process.env.NEXT_PUBLIC_APP_ENV = "prod";
+  let prompts = 0;
+  let requests = 0;
+  const remove = onOAuthScopeRecovery(() => { prompts++; });
+  const session = fakeSession(async () => { requests++; return new Response("{}"); });
+  Object.assign(session, { getTokenInfo: async () => ({ scope: READER_OAUTH_SCOPES }) });
+  try {
+    const observed = observeOAuthScopeErrors(session);
+    const failure = await observed.fetchHandler("/xrpc/app.bsky.draft.getDrafts").catch(error => error);
+    expect(failure).toBeInstanceOf(MissingFeaturePermissions);
+    expect(isMissingOAuthScope(XRPCError.from(failure))).toBe(true);
+    expect(prompts).toBe(0);
+    expect(requests).toBe(0);
+    const cyclic: { cause?: unknown } = {};
+    cyclic.cause = cyclic;
+    expect(isMissingOAuthScope(cyclic)).toBe(false);
+  } finally { remove(); }
+});
 
 it("recognizes scope failures without treating ordinary auth or network errors as scope failures", () => {
   expect(isMissingOAuthScope(new Error(missing))).toBe(true);
