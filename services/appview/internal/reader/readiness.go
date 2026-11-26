@@ -49,7 +49,7 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 		if auth == nil || !readsProjection(r.URL.Path) {
 			return next(w, r)
 		}
-		status, err := pdsStatus(r.Context(), s.db.Reader(), auth.DID)
+		status, err := pdsStatusFromPool(r.Context(), s.db.Reader(), auth.DID)
 		if err == nil {
 			s.reconcileForRequest(r.Context(), auth.DID, status)
 		} else {

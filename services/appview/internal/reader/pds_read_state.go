@@ -44,7 +44,7 @@ func pdsStatus(ctx context.Context, db rowsQueryer, viewer string) (readstate.St
 
 func (s *service) readStateStatus(w http.ResponseWriter, r *http.Request) error {
 	viewer := reqctx.ViewerDID(r.Context())
-	status, err := pdsStatus(r.Context(), s.db.Reader(), viewer)
+	status, err := pdsStatusFromPool(r.Context(), s.db.Reader(), viewer)
 	if err != nil {
 		return err
 	}
