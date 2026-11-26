@@ -196,6 +196,7 @@ export const AT_PROTO_OAUTH_SCOPES = [
 // Preserve scopes from the previous published Web request for existing sessions.
 // These are declarations only; initial sign-in and feature defaults omit them.
 export const LEGACY_WEB_OAUTH_SCOPES = [
+  "repo:app.bsky.graph.follow?action=create",
   "repo:network.cosmik.connection?action=create&action=update",
   "rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler",
   "rpc:at.skej.schedule.create?aud=did:web:api.skej.at%23skej_scheduler",

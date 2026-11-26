@@ -24,9 +24,21 @@ import {
   USER_INPUT_OAUTH_SCOPE,
 } from "@/lib/userInputFeedback";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
-import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
+import { fullOAuthPermissionUpgradeScope, READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 
 describe("atprotoOAuthScopes", () => {
+  it("keeps the published create-only follow literal while new requests use create-and-delete", () => {
+    const oldFollow = "repo:app.bsky.graph.follow?action=create";
+    const currentFollow = `${oldFollow}&action=delete`;
+    expect(AT_PROTO_OAUTH_METADATA_SCOPES.split(" ")).toContain(oldFollow);
+    expect(AT_PROTO_OAUTH_METADATA_SCOPES.split(" ")).toContain(currentFollow);
+    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).not.toContain(oldFollow);
+    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain(currentFollow);
+    const upgraded = fullOAuthPermissionUpgradeScope(`atproto ${oldFollow}`).split(" ");
+    expect(upgraded).toContain(oldFollow);
+    expect(upgraded).toContain(currentFollow);
+  });
+
   it("retains previous Web grants for upgrades without requesting retired scheduling permissions by default", () => {
     for (const scope of LEGACY_WEB_OAUTH_SCOPES) {
       expect(AT_PROTO_OAUTH_METADATA_SCOPES.split(" ")).toContain(scope);

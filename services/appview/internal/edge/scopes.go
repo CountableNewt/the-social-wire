@@ -103,6 +103,7 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 
 // Retain previous published Web grants for existing-session upgrades.
 const webScopes = webRequestScopes + " " +
+	"repo:app.bsky.graph.follow?action=create " +
 	"repo:network.cosmik.connection?action=create&action=update " +
 	"rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler " +
 	"rpc:at.skej.schedule.create?aud=did:web:api.skej.at%23skej_scheduler " +

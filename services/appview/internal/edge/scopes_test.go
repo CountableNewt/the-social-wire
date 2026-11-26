@@ -53,3 +53,24 @@ func TestNativeDeclarationPreservesInstalledClients(t *testing.T) {
 		t.Fatal("native compatibility grants leaked into current requested scopes")
 	}
 }
+
+func TestFollowPermissionLiteralCompatibility(t *testing.T) {
+	old := "repo:app.bsky.graph.follow?action=create"
+	current := old + "&action=delete"
+	contains := func(scopes, wanted string) bool {
+		for _, scope := range strings.Fields(scopes) {
+			if scope == wanted {
+				return true
+			}
+		}
+		return false
+	}
+	for name, declaration := range map[string]string{"web": webScopes, "native": nativeScopes} {
+		if !contains(declaration, old) || !contains(declaration, current) {
+			t.Errorf("%s lost published follow permission literal", name)
+		}
+	}
+	if contains(webRequestScopes, old) || !contains(webRequestScopes, current) {
+		t.Fatal("new requests must use the complete current follow permission")
+	}
+}
