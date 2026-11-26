@@ -56,7 +56,12 @@ export const BLUESKY_SOCIAL_REPO_SCOPES = [
   "repo:app.bsky.feed.like?action=create&action=delete",
   "repo:app.bsky.feed.repost?action=create&action=delete",
   "repo:app.bsky.graph.block?action=create&action=delete",
-  "repo:app.bsky.graph.follow?action=create",
+  "repo:app.bsky.graph.follow?action=create&action=delete",
+] as const;
+
+/** Atmo event RSVPs written from post embeds; one record per event, replaced or removed. */
+export const CALENDAR_RSVP_REPO_SCOPES = [
+  "repo:community.lexicon.calendar.rsvp?action=create&action=update&action=delete",
 ] as const;
 
 /** Native Bluesky drafts live in private AppView stash, never public repo records. */
@@ -95,6 +100,13 @@ export const BLUESKY_SOCIAL_RPC_SCOPES = [
   "rpc:app.bsky.feed.getFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
   "rpc:app.bsky.feed.getListFeed?aud=did:web:api.bsky.app%23bsky_appview",
   "rpc:app.bsky.labeler.getServices?aud=did:web:api.bsky.app%23bsky_appview",
+  // Native Social (Quill views): pinned-feed metadata, feed search, follows for event
+  // attendee context, profile starter packs, and Explore trends.
+  "rpc:app.bsky.feed.getFeedGenerator?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.feed.searchFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.graph.getFollows?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.graph.getActorStarterPacks?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.unspecced.getTrends?aud=did:web:api.bsky.app%23bsky_appview",
 ] as const;
 
 export const BLUESKY_CHAT_RPC_SCOPES = [
@@ -110,6 +122,7 @@ export const BLUESKY_CHAT_RPC_SCOPES = [
   "rpc:chat.bsky.convo.unmuteConvo?aud=did:web:api.bsky.chat%23bsky_chat",
   "rpc:chat.bsky.convo.acceptConvo?aud=did:web:api.bsky.chat%23bsky_chat",
   "rpc:chat.bsky.convo.leaveConvo?aud=did:web:api.bsky.chat%23bsky_chat",
+  "rpc:chat.bsky.convo.getConvo?aud=did:web:api.bsky.chat%23bsky_chat",
   "rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler",
 ] as const;
 
@@ -166,6 +179,7 @@ export const AT_PROTO_OAUTH_SCOPES = [
   ...BLUESKY_CHAT_RPC_SCOPES,
   ...BLUESKY_MODERATION_RPC_SCOPES,
   ...BLUESKY_SOCIAL_REPO_SCOPES,
+  ...CALENDAR_RSVP_REPO_SCOPES,
   ...LATR_REPO_OAUTH_SCOPES,
   ...SEMBLE_REPO_OAUTH_SCOPES,
   STANDARD_SITE_SOCIAL_PERMISSION_SCOPE,
