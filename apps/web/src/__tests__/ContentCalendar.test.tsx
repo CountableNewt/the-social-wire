@@ -95,14 +95,15 @@ test("shows personal and delegated schedules together and uses the owning accoun
   await waitFor(() => expect(delegated.cancel).toHaveBeenCalledWith(earlier));
   expect(state.cancel).not.toHaveBeenCalled();
 
-  fireEvent.click(within(cards[0]).getByRole("button", { name: "Reschedule" }));
+  fireEvent.click(await within(cards[0]).findByRole("button", { name: "Reschedule" }));
   const future = new Date(Math.ceil((Date.now() + 86_400_000) / 900_000) * 900_000);
   fireEvent.change(screen.getByLabelText("Publish At"), { target: { value: localDateTimeValue(future) } });
   fireEvent.click(screen.getByRole("button", { name: "Save Time" }));
   await waitFor(() => expect(delegated.reschedule).toHaveBeenCalledWith(earlier, new Date(localDateTimeValue(future)).toISOString()));
   expect(state.reschedule).not.toHaveBeenCalled();
 
-  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  // The mutation promise can settle before Base UI restores background access.
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
   expect(state.schedules.refetch).toHaveBeenCalled();
   expect(delegated.schedules.refetch).toHaveBeenCalled();
 });
