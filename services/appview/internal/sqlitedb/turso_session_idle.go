@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
-const retainedSessionMaxIdle = 15 * time.Second
+// Upstream Hrana expires idle streams after 10 seconds; stay below that default.
+// Hosted providers may configure a different TTL, so this is not a guarantee.
+// https://github.com/tursodatabase/libsql/blob/main/libsql-server/src/hrana/http/stream.rs#L302-L305
+const retainedSessionMaxIdle = 5 * time.Second
 
 var _ driver.SessionResetter = (*tursoConnection)(nil)
 

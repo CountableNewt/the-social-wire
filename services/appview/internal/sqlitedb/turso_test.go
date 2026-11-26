@@ -236,71 +236,84 @@ func TestTursoEndpointAndTransportFailClosed(t *testing.T) {
 }
 
 func TestExpiredRetainedSessionIsReplacedBeforeMutation(t *testing.T) {
-	var opened, staleSQL, mutations int
-	expiredSession := ""
-	client := &http.Client{Transport: tursoRoundTrip(func(r *http.Request) (*http.Response, error) {
-		var request struct {
-			Baton    *string `json:"baton"`
-			Requests []struct {
-				Type string `json:"type"`
-			} `json:"requests"`
-			Batch struct {
-				Steps []struct {
-					Stmt struct {
-						SQL string `json:"sql"`
-					} `json:"stmt"`
-				} `json:"steps"`
-			} `json:"batch"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Fatal(err)
-		}
-		baton := ""
-		if request.Baton == nil {
-			opened++
-			baton = fmt.Sprintf("session-%d", opened)
-		} else {
-			baton = *request.Baton
-		}
-		closing := len(request.Requests) > 0 && request.Requests[0].Type == "close"
-		if !closing && baton == expiredSession {
-			staleSQL++
-			return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"expired synthetic session"}`))}, nil
-		}
-		var body string
-		if r.URL.Path == "/v3/pipeline" {
-			results := []map[string]any{}
-			for _, q := range request.Requests {
-				response := map[string]any{"type": q.Type}
-				if q.Type == "get_autocommit" {
-					response["is_autocommit"] = true
+	for _, freshFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fresh_failure_%t", freshFails), func(t *testing.T) {
+			var opened, staleSQL, mutations int
+			clock := time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)
+			lastActivity := map[string]time.Time{}
+			client := &http.Client{Transport: tursoRoundTrip(func(r *http.Request) (*http.Response, error) {
+				var request struct {
+					Baton    *string `json:"baton"`
+					Requests []struct {
+						Type string `json:"type"`
+					} `json:"requests"`
+					Batch struct {
+						Steps []struct {
+							Stmt struct {
+								SQL string `json:"sql"`
+							} `json:"stmt"`
+						} `json:"steps"`
+					} `json:"batch"`
 				}
-				results = append(results, map[string]any{"type": "ok", "response": response})
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+					t.Fatal(err)
+				}
+				baton := ""
+				if request.Baton == nil {
+					opened++
+					baton = fmt.Sprintf("session-%d", opened)
+				} else {
+					baton = *request.Baton
+				}
+				closing := len(request.Requests) > 0 && request.Requests[0].Type == "close"
+				if !closing && !lastActivity[baton].IsZero() && clock.Sub(lastActivity[baton]) > 10*time.Second {
+					staleSQL++
+					return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"expired synthetic session"}`))}, nil
+				}
+				if !closing && freshFails && opened > 1 {
+					return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"error":"synthetic fresh failure"}`))}, nil
+				}
+				lastActivity[baton] = clock
+				var body string
+				if r.URL.Path == "/v3/pipeline" {
+					results := []map[string]any{}
+					for _, q := range request.Requests {
+						response := map[string]any{"type": q.Type}
+						if q.Type == "get_autocommit" {
+							response["is_autocommit"] = true
+						}
+						results = append(results, map[string]any{"type": "ok", "response": response})
+					}
+					encoded, _ := json.Marshal(map[string]any{"baton": baton, "results": results})
+					body = string(encoded)
+				} else {
+					if strings.HasPrefix(request.Batch.Steps[0].Stmt.SQL, "INSERT") {
+						mutations++
+					}
+					body = fmt.Sprintf(`{"baton":%q}`, baton) + "\n" + `{"type":"step_begin","step":0,"cols":[{"name":"value","decltype":"INTEGER"}]}` + "\n" + `{"type":"row","row":[{"type":"integer","value":"1"}]}` + "\n" + `{"type":"step_end","affected_row_count":1}` + "\n" + `{"type":"step_begin","step":1,"cols":[]}` + "\n" + `{"type":"step_end","affected_row_count":0}` + "\n"
+				}
+				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			db, err := openTursoWithIdlePolicy(t.Context(), "https://database.turso.io", "private-token", client, retainedSessionMaxIdle, func() time.Time { return clock })
+			if err != nil {
+				t.Fatal(err)
 			}
-			encoded, _ := json.Marshal(map[string]any{"baton": baton, "results": results})
-			body = string(encoded)
-		} else {
-			if strings.HasPrefix(request.Batch.Steps[0].Stmt.SQL, "INSERT") {
-				mutations++
+			defer db.Close()
+			// Advance only the fake clock beyond the server TTL; checkout must replace
+			// the session without waiting for the real-time pool idle cleaner.
+			clock = clock.Add(11 * time.Second)
+			_, err = db.Writer().ExecContext(t.Context(), "INSERT INTO synthetic VALUES(1)")
+			if freshFails && err == nil || !freshFails && err != nil {
+				t.Fatalf("unexpected fresh connection result: %v", err)
 			}
-			body = fmt.Sprintf(`{"baton":%q}`, baton) + "\n" + `{"type":"step_begin","step":0,"cols":[{"name":"value","decltype":"INTEGER"}]}` + "\n" + `{"type":"row","row":[{"type":"integer","value":"1"}]}` + "\n" + `{"type":"step_end","affected_row_count":1}` + "\n" + `{"type":"step_begin","step":1,"cols":[]}` + "\n" + `{"type":"step_end","affected_row_count":0}` + "\n"
-		}
-		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
-	})}
-	clock := time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)
-	db, err := openTursoWithIdlePolicy(t.Context(), "https://database.turso.io", "private-token", client, 15*time.Second, func() time.Time { return clock })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	// Less than the idle-cleaner minimum tick: replacement must happen on checkout.
-	clock = clock.Add(16 * time.Second)
-	expiredSession = fmt.Sprintf("session-%d", opened)
-	if _, err := db.Writer().ExecContext(t.Context(), "INSERT INTO synthetic VALUES(1)"); err != nil {
-		t.Fatal(err)
-	}
-	if staleSQL != 0 || mutations != 1 || opened < 2 || db.Writer().Stats().MaxLifetimeClosed != 0 {
-		t.Fatalf("stale session reached SQL or mutation replayed: stale=%d mutations=%d opened=%d", staleSQL, mutations, opened)
+			expectedMutations := 1
+			if freshFails {
+				expectedMutations = 0
+			}
+			if staleSQL != 0 || mutations != expectedMutations || opened != 2 || db.Writer().Stats().MaxLifetimeClosed != 0 {
+				t.Fatalf("stale session reached SQL or mutation replayed: stale=%d mutations=%d opened=%d", staleSQL, mutations, opened)
+			}
+		})
 	}
 }
 
