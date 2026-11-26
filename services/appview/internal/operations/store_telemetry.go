@@ -15,9 +15,29 @@ func (s *Store) RecordTelemetryBatch(ctx context.Context, signals []Signal) erro
 	if len(signals) == 0 {
 		return nil
 	}
+	groups := make([]telemetryInsert, 3)
+	for _, signal := range signals {
+		statement, err := s.telemetryStatement(signal)
+		if err != nil {
+			return err
+		}
+		if statement.query == "" {
+			continue
+		}
+		group := &groups[statement.kind]
+		if group.query == "" {
+			*group = statement
+		} else {
+			group.values = append(group.values, statement.values...)
+			group.args = append(group.args, statement.args...)
+		}
+	}
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, signal := range signals {
-			if err := s.insertTelemetry(ctx, tx, signal); err != nil {
+		for _, group := range groups {
+			if group.query == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, group.query+strings.Join(group.values, ",")+group.suffix, group.args...); err != nil {
 				return err
 			}
 		}
@@ -40,12 +60,22 @@ func (s *Store) RecordTraceSpan(ctx context.Context, span TraceSpan) error {
 	return s.RecordTelemetryBatch(ctx, []Signal{SpanSignal(span)})
 }
 
-func (s *Store) insertTelemetry(ctx context.Context, tx *sql.Tx, signal Signal) error {
+// Each kind retains its original row order and conflict policy. Grouping avoids
+// one remote round trip per signal while the transaction still owns atomicity.
+type telemetryInsert struct {
+	kind   int
+	query  string
+	values []string
+	suffix string
+	args   []any
+}
+
+func (s *Store) telemetryStatement(signal Signal) (telemetryInsert, error) {
 	switch {
 	case signal.Metric != nil:
 		sample := *signal.Metric
 		if environment, ok := sample.Dimensions["environment"]; ok && environment != s.environment {
-			return &EnvironmentMismatchError{Expected: s.environment, Actual: environment}
+			return telemetryInsert{}, &EnvironmentMismatchError{Expected: s.environment, Actual: environment}
 		}
 		recordedAt := sample.RecordedAt
 		if recordedAt.IsZero() {
@@ -53,22 +83,21 @@ func (s *Store) insertTelemetry(ctx context.Context, tx *sql.Tx, signal Signal) 
 		}
 		dimensions := BoundedAttributes(sample.Dimensions)
 		bucket := metricBucket(recordedAt)
-		_, err := tx.ExecContext(ctx, `
+		return telemetryInsert{kind: 0, query: `
 INSERT INTO operations_metric_rollups
   (environment, bucket_start, metric_name, dimensions_hash, dimensions, sample_count,
    value_sum, value_min, value_max, histogram_buckets, expires_at)
-VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, '{}', ?)
+VALUES `, values: []string{"(?, ?, ?, ?, ?, 1, ?, ?, ?, '{}', ?)"}, suffix: `
 ON CONFLICT (environment, bucket_start, metric_name, dimensions_hash) DO UPDATE SET
   sample_count = sample_count + 1, value_sum = value_sum + excluded.value_sum,
-  value_min = MIN(value_min, excluded.value_min), value_max = MAX(value_max, excluded.value_max)`,
+  value_min = MIN(value_min, excluded.value_min), value_max = MAX(value_max, excluded.value_max)`, args: []any{
 			s.environment, storeTime(bucket), prefixRunes(sample.Name, 160), dimensionsHash(dimensions),
 			swiftJSON(dimensions), sample.Value, sample.Value, sample.Value,
-			storeTime(bucket.Add(90*24*time.Hour)))
-		return err
+			storeTime(bucket.Add(90 * 24 * time.Hour))}}, nil
 	case signal.Event != nil:
 		event := *signal.Event
 		if event.Environment != s.environment {
-			return &EnvironmentMismatchError{Expected: s.environment, Actual: event.Environment}
+			return telemetryInsert{}, &EnvironmentMismatchError{Expected: s.environment, Actual: event.Environment}
 		}
 		if event.ID == "" {
 			event.ID = newUUID()
@@ -76,35 +105,33 @@ ON CONFLICT (environment, bucket_start, metric_name, dimensions_hash) DO UPDATE 
 		if event.OccurredAt.IsZero() {
 			event.OccurredAt = time.Now()
 		}
-		_, err := tx.ExecContext(ctx, `
+		return telemetryInsert{kind: 1, query: `
 INSERT OR IGNORE INTO operations_events
   (id, service, environment, instance_id, event_name, occurred_at, request_id,
    trace_id, attributes, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES `, values: []string{"(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"}, args: []any{
 			event.ID, event.Service, event.Environment, event.InstanceID,
 			prefixRunes(event.Name, 160), storeTime(event.OccurredAt), event.RequestID, event.TraceID,
 			swiftJSON(BoundedAttributes(event.Attributes)),
-			storeTime(event.OccurredAt.Add(30*24*time.Hour)))
-		return err
+			storeTime(event.OccurredAt.Add(30 * 24 * time.Hour))}}, nil
 	case signal.Span != nil:
 		span := *signal.Span
 		if span.Environment != s.environment {
-			return &EnvironmentMismatchError{Expected: s.environment, Actual: span.Environment}
+			return telemetryInsert{}, &EnvironmentMismatchError{Expected: s.environment, Actual: span.Environment}
 		}
 		if span.ID == "" {
 			span.ID = newUUID()
 		}
-		_, err := tx.ExecContext(ctx, `
+		return telemetryInsert{kind: 2, query: `
 INSERT OR IGNORE INTO operations_trace_spans
   (environment, id, trace_id, parent_span_id, service, name, started_at, duration_ms,
    status, attributes, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES `, values: []string{"(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"}, args: []any{
 			s.environment, span.ID, span.TraceID, span.ParentSpanID, span.Service, span.Name,
 			storeTime(span.StartedAt), span.DurationMs, span.Status,
-			swiftJSON(BoundedAttributes(span.Attributes)), storeTime(span.ExpiresAt))
-		return err
+			swiftJSON(BoundedAttributes(span.Attributes)), storeTime(span.ExpiresAt)}}, nil
 	}
-	return nil
+	return telemetryInsert{}, nil
 }
 
 // metricBucket floors t to its minute.
