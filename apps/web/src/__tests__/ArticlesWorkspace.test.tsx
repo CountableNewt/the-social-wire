@@ -142,7 +142,8 @@ describe("article publishing workspace", () => {
   it("shows the selected cover above the title and in details without a stray description field", async () => {
     seed.assets = [{ id: "cover", name: "Cover.png", mimeType: "image/png", width: 1200, height: 600, alt: "A mountain lake" }];
     seed.coverAssetId = "cover";
-    const blob = spyOn(Storage, "getArticleDraftAsset").mockResolvedValue(new Blob(["cover"], { type: "image/png" })); restores.push(() => blob.mockRestore());
+    const coverBlob = new Blob(["cover"], { type: "image/png" });
+    const blob = spyOn(Storage, "getArticleDraftAsset").mockResolvedValue(coverBlob); restores.push(() => blob.mockRestore());
     const create = spyOn(URL, "createObjectURL").mockReturnValue("blob:cover"); restores.push(() => create.mockRestore());
     const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(() => {}); restores.push(() => revoke.mockRestore());
     await show();
@@ -152,13 +153,17 @@ describe("article publishing workspace", () => {
     expect(within(details).getByRole("img", { name: "A mountain lake" }).getAttribute("src")).toBe("blob:cover");
     expect(within(editor).getByRole("img").compareDocumentPosition(screen.getByLabelText("Article Title")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByLabelText(/^Image Description:/)).toBeNull();
-    const createsBeforeSync = create.mock.calls.length;
-    const revokesBeforeSync = revoke.mock.calls.length;
+    // Other tests can finish delayed download cleanup while this test runs.
+    // Only this cover's URL and source blob belong to the sync regression.
+    const coverCreates = () => create.mock.calls.filter(([value]) => value === coverBlob).length;
+    const coverRevokes = () => revoke.mock.calls.filter(([url]) => url === "blob:cover").length;
+    const createsBeforeSync = coverCreates();
+    const revokesBeforeSync = coverRevokes();
     fireEvent.click(screen.getByRole("button", { name: "Sync Drafts" }));
     expect(within(editor).getByRole("img", { name: "A mountain lake" }).getAttribute("src")).toBe("blob:cover");
     await waitFor(() => expect(screen.getByRole("button", { name: "Sync Drafts" }).hasAttribute("disabled")).toBe(false));
-    expect(create.mock.calls.length).toBe(createsBeforeSync);
-    expect(revoke.mock.calls.length).toBe(revokesBeforeSync);
+    expect(coverCreates()).toBe(createsBeforeSync);
+    expect(coverRevokes()).toBe(revokesBeforeSync);
     fireEvent.click(screen.getByRole("button", { name: "Remove Cover" }));
     expect(within(editor).queryByRole("img")).toBeNull();
     expect(within(details).queryByRole("img")).toBeNull();
