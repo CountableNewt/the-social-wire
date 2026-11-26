@@ -219,7 +219,9 @@ func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thins
 		UnreadCounts: map[string]int{},
 	}
 	var floors []scopeFloor
+	snapshotPhase := "begin"
 	err := db.Read(ctx, func(tx *sql.Tx) error {
+		snapshotPhase = "counts"
 		before, err := counts(ctx, tx, viewer, scopes)
 		if err != nil {
 			return err
@@ -227,11 +229,16 @@ func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thins
 		for _, count := range before {
 			result.Marked += count
 		}
+		snapshotPhase = "newest-floors"
 		floors, err = newestScopeFloors(ctx, tx, scopes, now)
-		return err
+		if err != nil {
+			return err
+		}
+		snapshotPhase = "commit"
+		return nil
 	})
 	if err != nil {
-		logMutationFailure(ctx, "markAllRead", "snapshot", "not_attempted", err)
+		logMutationFailure(ctx, "markAllRead", "snapshot", "not_attempted", err, snapshotPhase)
 		return result, err
 	}
 	err = db.Write(ctx, func(tx *sql.Tx) error {
@@ -303,14 +310,8 @@ func newestScopeFloors(ctx context.Context, db rowsQueryer, scopes []thinstore.P
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `WITH s AS (SELECT json_extract(value,'$.pub') AS pub,
-			json_extract(value,'$.author') AS author, json_extract(value,'$.sites') AS sites FROM json_each(?))
-		SELECT s.pub, ci.uri, ci.created_at FROM s JOIN content_items ci ON ci.uri = (
-			SELECT c.uri FROM content_items c WHERE c.author_did = s.author
-				AND (s.sites IS NULL OR c.publication_site IN (SELECT value FROM json_each(s.sites)))
-				AND c.expires_at > ?
-			ORDER BY `+thinstore.FeedTimestampSQL("c.created_at")+` DESC, c.uri DESC LIMIT 1)`,
-		string(payload), thinstore.CursorTimestamp(now))
+	rows, err := db.QueryContext(ctx, newestScopeFloorsQuery(),
+		string(payload), thinstore.CursorTimestamp(now), thinstore.CursorTimestamp(now))
 	if err != nil {
 		return nil, err
 	}

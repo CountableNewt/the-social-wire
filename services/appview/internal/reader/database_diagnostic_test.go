@@ -12,6 +12,7 @@ import (
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 	turso "turso.tech/database/tursogo-serverless"
 )
 
@@ -85,8 +86,40 @@ func TestMarkAllSnapshotFailureLogsBeforeAnyWrite(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &record); err != nil {
 		t.Fatal(err)
 	}
-	if record["phase"] != "snapshot" || record["write_outcome"] != "not_attempted" {
+	if record["phase"] != "snapshot" || record["subphase"] != "begin" || record["write_outcome"] != "not_attempted" {
 		t.Fatal("snapshot failure did not preserve its pre-write boundary")
+	}
+}
+
+func TestMarkAllSnapshotDiagnosticsDistinguishCountsFromFloors(t *testing.T) {
+	for _, tc := range []struct {
+		phase  string
+		scopes []thinstore.PublicationScope
+	}{
+		{"counts", []thinstore.PublicationScope{{PublicationID: testPub, AuthorDID: testAuthor}}},
+		// Empty counts short-circuit, but candidate-site discovery still queries.
+		{"newest-floors", nil},
+	} {
+		t.Run(tc.phase, func(t *testing.T) {
+			db := testReaderDB(t)
+			if _, err := db.Writer().Exec("DROP TABLE content_items"); err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+			if _, err := markAll(t.Context(), db, testViewer, tc.scopes); err == nil {
+				t.Fatal("missing content table unexpectedly succeeded")
+			}
+			var record map[string]any
+			if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record["phase"] != "snapshot" || record["subphase"] != tc.phase || record["write_outcome"] != "not_attempted" {
+				t.Fatal("snapshot subphase did not identify the failing read")
+			}
+		})
 	}
 }
 
