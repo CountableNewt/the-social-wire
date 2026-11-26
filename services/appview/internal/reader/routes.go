@@ -474,6 +474,7 @@ func (s *service) markAllRead(w http.ResponseWriter, r *http.Request) error {
 	auth := reqctx.AuthFrom(ctx)
 	requested, err := s.bulkScopes(ctx, auth, *body.Scope)
 	if err != nil {
+		logMutationFailure(ctx, "markAllRead", "scope-resolution", "not_attempted", err)
 		return err
 	}
 	result, err := markAll(ctx, s.db, auth.DID, requested)

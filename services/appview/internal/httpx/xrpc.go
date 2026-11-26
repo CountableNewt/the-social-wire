@@ -34,6 +34,8 @@ func XRPCErrors() Middleware {
 			}
 			if status < 500 {
 				message = err.Error()
+			} else {
+				logXRPCFailure(r, status, err)
 			}
 			return JSON(w, status, map[string]string{"error": name, "message": message})
 		}

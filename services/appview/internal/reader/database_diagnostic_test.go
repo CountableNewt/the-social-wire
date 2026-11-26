@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 	turso "turso.tech/database/tursogo-serverless"
 )
@@ -34,6 +35,58 @@ func TestReaderDatabaseDiagnosticsNeverLogPrivateProviderDetails(t *testing.T) {
 	logDatabaseFailure(context.Background(), "read-state-status", &turso.Error{Code: "SELECT private_secret", Message: "private URL"})
 	if strings.Contains(output.String(), "private") || !strings.Contains(output.String(), "UNKNOWN") {
 		t.Fatal("invalid machine code leaked")
+	}
+}
+
+func TestMutationDiagnosticsPreserveSafePhaseAndWriteOutcome(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	for _, tc := range []struct{ phase, outcome string }{
+		{"scope-resolution", "not_attempted"}, {"snapshot", "not_attempted"},
+		{"write", "unknown"}, {"count-confirmation", "committed"},
+	} {
+		output.Reset()
+		logMutationFailure(context.Background(), "markAllRead", tc.phase, tc.outcome,
+			&turso.HTTPError{StatusCode: 404, Message: "private SQL secret-key provider body"})
+		var record map[string]any
+		if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record["operation"] != "markAllRead" || record["phase"] != tc.phase || record["write_outcome"] != tc.outcome || record["error_kind"] != "http" || record["error_code"] != "404" {
+			t.Fatal("mutation phase or safe cause missing")
+		}
+		if strings.Contains(output.String(), "private") || strings.Contains(output.String(), "secret-key") || strings.Contains(output.String(), "SQL") {
+			t.Fatal("mutation diagnostic leaked provider details")
+		}
+	}
+	output.Reset()
+	logMutationFailure(context.Background(), "markAllRead", "write", "unknown", httpx.ErrForbidden)
+	logMutationFailure(context.Background(), "markAllRead", "write", "committed", nil)
+	if output.Len() != 0 {
+		t.Fatal("successful or client-rejected mutation logged as server failure")
+	}
+}
+
+func TestMarkAllSnapshotFailureLogsBeforeAnyWrite(t *testing.T) {
+	db := testReaderDB(t)
+	if err := db.Reader().Close(); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	if _, err := markAll(context.Background(), db, testViewer, nil); err == nil {
+		t.Fatal("closed snapshot database unexpectedly succeeded")
+	}
+	var record map[string]any
+	if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record["phase"] != "snapshot" || record["write_outcome"] != "not_attempted" {
+		t.Fatal("snapshot failure did not preserve its pre-write boundary")
 	}
 }
 

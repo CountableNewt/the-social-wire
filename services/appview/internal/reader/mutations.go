@@ -231,6 +231,7 @@ func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thins
 		return err
 	})
 	if err != nil {
+		logMutationFailure(ctx, "markAllRead", "snapshot", "not_attempted", err)
 		return result, err
 	}
 	err = db.Write(ctx, func(tx *sql.Tx) error {
@@ -245,12 +246,16 @@ func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thins
 		return invalidateCaches(ctx, tx, viewer)
 	})
 	if err != nil {
+		logMutationFailure(ctx, "markAllRead", "write", "unknown", err)
 		return result, err
 	}
 	err = db.Read(ctx, func(tx *sql.Tx) error {
 		result.UnreadCounts, err = counts(ctx, tx, viewer, scopes)
 		return err
 	})
+	if err != nil {
+		logMutationFailure(ctx, "markAllRead", "count-confirmation", "committed", err)
+	}
 	return result, err
 }
 
