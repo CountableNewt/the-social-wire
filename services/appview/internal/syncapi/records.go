@@ -162,7 +162,26 @@ func (s service) get(r *http.Request, collection, rkey string, force bool, ttl, 
 		}
 		return result, err
 	}
-	_, err = s.db.ExecContext(ctx, `
+	cacheCanonicalSnapshot(ctx, s.db.Writer(), did, scope, result, now, retention)
+	return result, nil
+}
+
+const recordCacheWriteBudget = 500 * time.Millisecond
+
+type recordCacheExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// The PDS result is authoritative. Cache persistence is optional and must not
+// hold a successful read behind remote write admission. Never retry an uncertain
+// cache write; the timestamp condition still prevents older replacement.
+// Use the pool directly: this one UPSERT is atomic in autocommit mode and needs
+// no explicit transaction or rollback cleanup. A failed retained connection
+// still uses the driver's separate stream-close cleanup (up to three seconds).
+func cacheCanonicalSnapshot(ctx context.Context, db recordCacheExecutor, did, scope string, result snapshot, now time.Time, retention time.Duration) {
+	cacheCtx, cancel := context.WithTimeout(ctx, recordCacheWriteBudget)
+	defer cancel()
+	_, err := db.ExecContext(cacheCtx, `
 		INSERT INTO pds_repo_record_cache(owner_did,scope_key,cid,json_body,cached_at,expires_at)
 		VALUES(?,?,?,?,?,?) ON CONFLICT(owner_did,scope_key) DO UPDATE SET cid=excluded.cid,
 		json_body=excluded.json_body,cached_at=excluded.cached_at,expires_at=excluded.expires_at
@@ -171,7 +190,6 @@ func (s service) get(r *http.Request, collection, rkey string, force bool, ttl, 
 	if err != nil {
 		logRecordFailure(ctx, "cache-upsert", err)
 	}
-	return result, err
 }
 
 func publicReader(resolver *atproto.Resolver, dns *atproto.DNSAddressValidator) recordReader {

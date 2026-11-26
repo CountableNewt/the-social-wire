@@ -82,11 +82,18 @@ func TestRecordFailurePhasesPreserveStatusAndDoNotLogCacheMisses(t *testing.T) {
 				}
 				return
 			}
+			if phase == "cache-upsert" {
+				if err != nil {
+					t.Fatal("optional persistence failed the canonical read")
+				}
+			} else if err == nil {
+				t.Fatal("required failure was swallowed")
+			}
 			want := http.StatusInternalServerError
 			if phase == "public-read" {
 				want = http.StatusBadGateway
 			}
-			if err == nil || httpx.StatusOf(err) != want {
+			if phase != "cache-upsert" && httpx.StatusOf(err) != want {
 				t.Fatal("diagnostic changed response status")
 			}
 			var record map[string]any
