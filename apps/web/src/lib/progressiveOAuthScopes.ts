@@ -1,7 +1,7 @@
 import { ScopePermissionsTransition, RepoPermission, RpcPermission, BlobPermission } from "@atproto/oauth-scopes";
 import { atprotoScopesForNetwork } from "@/lib/atprotoNetwork";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
+import { AT_PROTO_OAUTH_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { USER_INPUT_OAUTH_SCOPE, USER_INPUT_UPVOTE_OAUTH_SCOPE, USER_INPUT_BLOB_OAUTH_SCOPE } from "@/lib/userInputFeedback";
@@ -22,6 +22,10 @@ export type OAuthFeature = keyof typeof OAUTH_FEATURE_SCOPES;
 export const OAUTH_FEATURE_LABELS: Record<OAuthFeature, string> = { reader: "Reader", profile: "Profile", socialRead: "Social", posting: "Posting", readLater: "Read Later", semble: "Semble", feedback: "Feedback", livestream: "Livestream", livePosts: "Live Posts", chat: "Messages" };
 export function unionOAuthScopes(granted: string, required: readonly string[]): string {
   return [...new Set([...granted.split(/\s+/), ...required].filter(Boolean))].join(" ");
+}
+/** Existing limited sessions approve the full catalog once, preserving prior grants. */
+export function fullOAuthPermissionUpgradeScope(granted: string): string {
+  return unionOAuthScopes(granted, atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES).split(/\s+/));
 }
 export function coversOAuthScope(granted: string, required: string): boolean {
   const tokens = new Set(granted.split(/\s+/));

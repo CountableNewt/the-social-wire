@@ -42,7 +42,7 @@ struct ATProtoOAuthServiceTests {
         try ATProtoOAuthService.validatePermissionGrant(subject: "did:plc:reader", expectedDID: "did:plc:reader", grantedScopes: scopes, requestedScopes: scopes)
         #expect(throws: (any Error).self) { try ATProtoOAuthService.validatePermissionGrant(subject: "did:plc:other", expectedDID: "did:plc:reader", grantedScopes: scopes, requestedScopes: scopes) }
         #expect(throws: (any Error).self) { try ATProtoOAuthService.validatePermissionGrant(subject: nil, expectedDID: "did:plc:reader", grantedScopes: scopes, requestedScopes: scopes) }
-        #expect(throws: (any Error).self) { try ATProtoOAuthService.validatePermissionGrant(subject: "did:plc:reader", expectedDID: "did:plc:reader", grantedScopes: ATProtoOAuthService.scopes, requestedScopes: scopes) }
+        #expect(throws: (any Error).self) { try ATProtoOAuthService.validatePermissionGrant(subject: "did:plc:reader", expectedDID: "did:plc:reader", grantedScopes: "atproto", requestedScopes: scopes) }
     }
 
     @Test("Cancelled or failed feature consent preserves the signed-in reader and stored credentials")
@@ -58,7 +58,7 @@ struct ATProtoOAuthServiceTests {
             })
             let current = AuthSession(did: "did:plc:reader", pdsURL: URL(string: "https://pds.example.test")!,
                 tokenEndpoint: URL(string: "https://issuer.example/token")!, accessToken: "existing-access",
-                refreshToken: "existing-refresh", tokenType: "DPoP", scope: ATProtoOAuthService.scopes, expiresAt: .distantFuture)
+                refreshToken: "existing-refresh", tokenType: "DPoP", scope: "atproto", expiresAt: .distantFuture)
             let key = await auth.dpop.exportPrivateKey()
             let sessionObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(current))
             let encoded = try JSONSerialization.data(withJSONObject: ["session": sessionObject, "dpopPrivateKey": key, "clientID": ATProtoOAuthConfig.clientID])
@@ -80,16 +80,39 @@ struct ATProtoOAuthServiceTests {
         }
     }
 
-    @Test("Initial consent is reader-only and feature requests preserve existing grants")
-    func progressiveConsentPolicy() {
+    @Test("Refreshing old sessions without a returned scope never infers the new full catalog")
+    func missingRefreshScopePreservesActualGrant() async throws {
+        for existingScope: String? in ["atproto", nil] {
+            let store = OAuthTestSessionStore()
+            let auth = ATProtoOAuthService(keychain: store, tokenTransport: { request in
+                let data = Data(#"{"access_token":"fresh-access","refresh_token":"fresh-refresh","token_type":"DPoP","expires_in":3600}"#.utf8)
+                return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            })
+            let current = AuthSession(did: "did:plc:reader", pdsURL: URL(string: "https://pds.example.test")!,
+                tokenEndpoint: URL(string: "https://issuer.example/token")!, accessToken: "existing-access",
+                refreshToken: "existing-refresh", tokenType: "DPoP", scope: existingScope, expiresAt: .distantPast)
+            let key = await auth.dpop.exportPrivateKey()
+            let sessionObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(current))
+            let encoded = try JSONSerialization.data(withJSONObject: ["session": sessionObject, "dpopPrivateKey": key, "clientID": ATProtoOAuthConfig.clientID])
+            store.set(encoded.base64EncodedString(), for: "oauth.session.v2")
+            await auth.restoreSession()
+            #expect(auth.session?.scope == "atproto")
+            #expect(!ATProtoOAuthService.grants(auth.session?.scope, contain: ["repo:network.cosmik.connection?action=delete"]))
+        }
+    }
+
+    @Test("Initial consent requests the complete catalog and upgrades preserve existing grants")
+    func fullConsentPolicy() {
         let initial = Set(ATProtoOAuthService.scopes.split(separator: " ").map(String.init))
-        #expect(initial.count == 8)
+        #expect(initial == Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init)))
         #expect(initial.contains("atproto"))
-        #expect(!initial.contains(where: { $0.contains("network.cosmik") || $0.contains("app.bsky") || $0.contains("link.latr") }))
+        #expect(initial.contains("repo:network.cosmik.connection?action=create&action=update&action=delete"))
+        #expect(!initial.contains("blob:*/*"))
+        #expect(!initial.contains("include:app.userinput.authFull"))
         let added: Set<String> = ["repo:network.cosmik.connection?action=delete"]
-        let union = ATProtoOAuthService.unionScopes(ATProtoOAuthService.scopes, required: added)
+        let union = ATProtoOAuthService.unionScopes("atproto rpc:app.bsky.actor.getProfile?aud=*", required: initial.union(added))
         #expect(ATProtoOAuthService.grants(union, contain: initial.union(added)))
-        #expect(!ATProtoOAuthService.grants(ATProtoOAuthService.scopes, contain: added))
+        #expect(union.contains("rpc:app.bsky.actor.getProfile?aud=*"))
         #expect(ATProtoOAuthService.grants("repo:network.cosmik.connection?action=delete&action=update&action=create", contain: added))
         #expect(!ATProtoOAuthService.grants("repo:network.cosmik.connection?action=delete&other=restriction", contain: added))
         let fields = ATProtoOAuthService.parRequestFields(codeChallenge: "ch", state: "st", loginHint: "did:plc:test")

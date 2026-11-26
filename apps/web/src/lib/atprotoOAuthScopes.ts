@@ -21,7 +21,7 @@ import {
  * L@tr uses community bookmarks plus `link.latr.bookmarks.metadata`; legacy
  * wrapper collections retain delete-only grants for one-time migration.
  *
- * This is the feature permission catalog, not the initial sign-in request.
+ * New sign-ins request this complete supported permission catalog upfront.
  * Additional grants require provider consent; token refresh cannot widen scopes.
  */
 export const SOCIAL_WIRE_REPO_SCOPES = [

@@ -209,9 +209,7 @@ it("declares both installed and new native clients during the scope transition",
   expect(scopeArray).toBeDefined();
   const nativeScopes = [...scopeArray!.matchAll(/^\s*"([^"\n]+)"/gm)].map(match => match[1]);
   expect(nativeScopes.join(" ")).toBe(AT_PROTO_OAUTH_SCOPES);
-  const initialScope = native.match(/static let scopes = "([^"\n]+)"/)?.[1];
-  expect(initialScope).toBeDefined();
-  expect(initialScope!.split(" ").sort()).toEqual(READER_OAUTH_SCOPES.split(" ").sort());
+  expect(native).toContain("static let scopes = featureScopeCatalog");
   const legacyScopes = readFileSync(join(import.meta.dir, "../../../../services/appview/internal/edge/legacy_ios_scopes.txt"), "utf8").trim().split(/\s+/);
   expect(legacyScopes).toHaveLength(93);
   expect(legacyScopes).toContain("blob:*/*");

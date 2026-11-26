@@ -26,7 +26,7 @@ struct OAuthPermissionGate<Content: View>: View {
             ContentUnavailableView {
                 Label("Allow \(featureTitle) Permissions", systemImage: "hand.raised")
             } description: {
-                Text(failure ?? "Allow additional permissions to use \(featureTitle). Your reader session stays signed in.")
+                Text(failure ?? "Approve the app’s permissions once to use all features. Your account stays signed in.")
             } actions: {
                 Button(requesting ? "Requesting Permissions" : "Allow Permissions") {
                     guard !requesting else { return }

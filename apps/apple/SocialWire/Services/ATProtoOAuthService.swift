@@ -111,8 +111,8 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "rpc:app.bsky.video.getUploadLimits?aud=*"
     ].joined(separator: " ")
 
-    // Reader configuration and history can sync without prompting during background work.
-    static let scopes = "atproto repo:app.thesocialwire.folder?action=create&action=update&action=delete repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete repo:app.thesocialwire.preferences?action=create&action=update repo:app.thesocialwire.readState?action=create&action=update repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete repo:app.skyreader.feed.subscription?action=create&action=update&action=delete repo:site.standard.graph.subscription?action=create&action=delete"
+    // Ask for the complete supported catalog once, at initial sign-in.
+    static let scopes = featureScopeCatalog
 
     /// Only explicit feature actions call this. Background work must never open consent.
     func ensureScopes(_ required: Set<String>) async throws {
@@ -123,7 +123,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         }
         permissionRequestInProgress = true
         defer { permissionRequestInProgress = false }
-        let requested = Self.unionScopes(current.scope, required: required)
+        let requested = Self.unionScopes(current.scope, required: Set(Self.featureScopeCatalog.split(separator: " ").map(String.init)).union(required))
         if let permissionAuthorization { try await permissionAuthorization(current.did, requested) }
         else { try await authorize(handle: current.did, requestedScopes: requested, expectedDID: current.did) }
         guard session?.did == current.did, Self.grants(session?.scope, contain: required) else {
@@ -753,7 +753,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
             accessToken: tokens.accessToken,
             refreshToken: tokens.refreshToken,
             tokenType: tokens.tokenType,
-            scope: tokens.scope ?? fallbackScope ?? keychain.string(for: "oauth.scope") ?? Self.scopes,
+            scope: tokens.scope ?? fallbackScope ?? session?.scope ?? keychain.string(for: "oauth.scope") ?? "atproto",
             expiresAt: Date().addingTimeInterval(tokens.expiresIn ?? 3600)
         )
         let rawKey = await dpop.exportPrivateKey()
@@ -769,7 +769,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         // of forcing a token-refresh round-trip in restoreSession().
         keychain.set(next.accessToken, for: "oauth.accessToken")
         keychain.set(next.tokenType, for: "oauth.tokenType")
-        keychain.set(next.scope ?? Self.scopes, for: "oauth.scope")
+        keychain.set(next.scope ?? "atproto", for: "oauth.scope")
         keychain.set(String(next.expiresAt.timeIntervalSince1970), for: "oauth.expiresAt")
         session = next
         Self.logger.notice("OAuth session established; access token expires in \(Int(next.expiresAt.timeIntervalSinceNow)) seconds")

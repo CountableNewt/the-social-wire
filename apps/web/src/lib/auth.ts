@@ -18,7 +18,7 @@ import {
 } from "@atproto/oauth-client-browser";
 import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
-import { READER_OAUTH_SCOPES, OAUTH_FEATURE_SCOPES, hasFeatureScopes, unionOAuthScopes, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
+import { hasFeatureScopes, fullOAuthPermissionUpgradeScope, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, saveProgressiveOAuthIntent, clearProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
 import { notifyOAuthSessionUpdated, oauthSessionRevision, isCurrentOAuthSession, assertCurrentOAuthSession, trackOAuthSession } from "@/lib/oauthSessionUpdates";
 export { onOAuthSessionUpdated, notifyOAuthSessionUpdated } from "@/lib/oauthSessionUpdates";
@@ -455,12 +455,17 @@ export async function signIn(handle: string): Promise<void> {
   const client = await getOAuthClient();
   await client.signInRedirect(handle, {
     // Provider scope validation compares literal strings with client metadata.
-    scope: authorizationScopesForClient(atprotoScopesForNetwork(READER_OAUTH_SCOPES), client.clientMetadata.client_id),
+    scope: initialOAuthScopesForClient(client.clientMetadata.client_id),
   });
   // Browser is redirected — execution stops here.
 }
 
-/** Explicit user action: fresh authorization adds a feature without signing out. */
+/** New sign-ins ask for the complete supported catalog, not legacy declarations. */
+export function initialOAuthScopesForClient(clientId: string): string {
+ return authorizationScopesForClient(atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES), clientId);
+}
+
+/** Explicit user action: a limited session approves the full catalog without signing out. */
 export async function ensureFeatureScopes(session: OAuthSession, feature: OAuthFeature): Promise<void> {
  const { scope } = await session.getTokenInfo();
  if (hasFeatureScopes(scope, feature)) return;
@@ -470,7 +475,7 @@ export async function ensureFeatureScopes(session: OAuthSession, feature: OAuthF
  const previous = scope.split(/\s+/).filter(Boolean);
  if (previous.some(value => !coversOAuthScope([...declared].join(" "), value))) throw new Error("This Account Has An Older Permission Grant. Its Existing Permissions Cannot Be Preserved By This Client Configuration.");
  const prior = previous.join(" ");
- const requested = unionOAuthScopes(prior, atprotoScopesForNetwork(OAUTH_FEATURE_SCOPES[feature].join(" ")).split(/\s+/));
+ const requested = fullOAuthPermissionUpgradeScope(prior);
  const client = await getOAuthClient();
  const wireScope = authorizationScopesForClient(requested, client.clientMetadata.client_id);
  const intent = { nonce: crypto.randomUUID(), did: session.did, scope: wireScope,

@@ -61,7 +61,7 @@ export function OAuthFeatureBoundary({ children, session, revision, requiredFeat
       setStatus({ session, feature, revision, pending: false, error: "Couldn’t Open Permission Approval. Please Try Again." });
     }
   };
-  return <section className="mx-auto flex max-w-lg flex-col gap-4 p-8"><h1 className="text-xl font-semibold">Allow {OAUTH_FEATURE_LABELS[feature]}</h1><p>Your reader stays signed in. Continue to your account provider to allow this feature. Your current permissions are preserved.</p>{error && <p role="alert">{error}</p>}<Button disabled={pending} onClick={() => void authorize()}>{pending ? "Opening Permission Approval…" : "Continue To Permission Approval"}</Button><Link href="/read" className="underline">Back To Reader</Link></section>;
+  return <section className="mx-auto flex max-w-lg flex-col gap-4 p-8"><h1 className="text-xl font-semibold">Allow {OAUTH_FEATURE_LABELS[feature]}</h1><p>Approve the app’s permissions once to use all features. Your account stays signed in and your existing permissions are preserved.</p>{error && <p role="alert">{error}</p>}<Button disabled={pending} onClick={() => void authorize()}>{pending ? "Opening Permission Approval…" : "Continue To Permission Approval"}</Button><Link href="/read" className="underline">Back To Reader</Link></section>;
 }
 /** Mount inside user-opened dialogs before their editing controls. */
 export function OAuthFeatureGate({ feature, children }: {

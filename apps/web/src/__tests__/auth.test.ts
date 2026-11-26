@@ -5,6 +5,7 @@ import {
 } from "@atproto/oauth-client-browser";
 import {
   authenticatedOAuthFetch,
+  initialOAuthScopesForClient,
   getStoredOAuthDid,
   isTerminalOAuthSessionError,
   localLoopbackCanonicalHref,
@@ -14,11 +15,33 @@ import {
   ATPROTO_LOOPBACK_CALLBACK_PATH,
 } from "@/lib/auth";
 
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { fullOAuthPermissionUpgradeScope, coversOAuthScope } from "@/lib/progressiveOAuthScopes";
+
 afterEach(() => {
   window.localStorage.clear();
 });
 
 describe("auth", () => {
+  it("requests the full supported catalog upfront without metadata-only legacy permissions", () => {
+    const initial = initialOAuthScopesForClient("https://thesocialwire.app/client-metadata.json");
+    for (const scope of AT_PROTO_OAUTH_SCOPES.split(" ")) {
+      expect(initial.split(" ").some(grant => coversOAuthScope(grant, scope))).toBe(true);
+    }
+    expect(initial.split(" ")).not.toContain("blob:*/*");
+    expect(initial.split(" ")).not.toContain("include:app.userinput.authFull");
+  });
+
+  it("upgrades an existing limited session to the full catalog once while preserving its grants", () => {
+    const legacy = "rpc:app.bsky.actor.getProfile?aud=*";
+    const upgraded = fullOAuthPermissionUpgradeScope(`atproto ${legacy}`);
+    expect(upgraded.split(" ")).toContain(legacy);
+    for (const scope of AT_PROTO_OAUTH_SCOPES.split(" ")) {
+      expect(upgraded.split(" ").some(grant => coversOAuthScope(grant, scope))).toBe(true);
+    }
+    expect(fullOAuthPermissionUpgradeScope(upgraded)).toBe(upgraded);
+  });
+
   it("pathnameIsOAuthCallbackRoute matches configured callback path", () => {
     expect(pathnameIsOAuthCallbackRoute("/callback")).toBe(true);
     expect(pathnameIsOAuthCallbackRoute(ATPROTO_LOOPBACK_CALLBACK_PATH)).toBe(
