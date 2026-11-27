@@ -5,6 +5,7 @@ export const READ_STATE_SCOPE_CONFLICT_MESSAGE = "Overlapping publications have 
 
 export function readStateErrorMessage(error: unknown): string | undefined {
   const code = error instanceof ReadStateError ? error.code : error;
+  if (code === "invalid_cid" || code === "invalid_record" || code === "invalid_reference") return "Read history verification failed. Your existing history and pending changes remain protected. Refresh to retry; if this continues, the saved history needs investigation.";
   if (code === "migration_scope_conflict") return READ_STATE_SCOPE_CONFLICT_MESSAGE;
   if (code === "projection_not_ready") return READ_STATE_RESTORING_MESSAGE;
   if (code === "reauthorize") return "Sign in again to synchronize your public read history. Pending changes remain on this device.";
@@ -16,7 +17,11 @@ export function readStateErrorMessage(error: unknown): string | undefined {
 }
 
 export function readStateStatusMessage(status?: ReadStateStatus, outbox?: OutboxState): string | undefined {
-  return readStateErrorMessage(outbox?.lastError)
+  // Historical failures describe pending publication work, not server health.
+  // A retained checkpoint remains actionable even without queue entries.
+  const pendingFailure = outbox && (outbox.entries.length > 0 || outbox.publication)
+    ? readStateErrorMessage(outbox.lastError) : undefined;
+  return pendingFailure
     ?? (status?.projectionReady === false ? READ_STATE_RESTORING_MESSAGE : undefined)
     ?? (outbox?.garbageCollection?.lastError === "reauthorize"
       ? "Sign in again to allow cleanup of obsolete public history records. Ordinary reading and pending changes remain protected."

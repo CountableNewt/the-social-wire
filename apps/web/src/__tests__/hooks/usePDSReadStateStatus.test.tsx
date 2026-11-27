@@ -1,0 +1,143 @@
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
+import * as Auth from "@/hooks/useAuth";
+import * as Runtime from "@/lib/pdsReadStateRuntime";
+import type { PDSReadStateSync } from "@/lib/pdsReadStateSync";
+import { usePDSReadStateStatus } from "@/hooks/usePDSReadStateStatus";
+const restores: (() => void)[] = [];
+afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
+const ready: ReadStateStatus = { authority: "pds", migrationState: "verified", legacyRevision: 0, projectionReady: true };
+function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
+function fixture() {
+  let oauth = { did: "did:plc:alice" } as unknown as OAuthSession;
+  const getOAuthSession = () => oauth;
+  const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did: oauth.did }, getOAuthSession, oauthSessionReloadSeq: 0 } as ReturnType<typeof Auth.useAuth>));
+  const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  const bootstrap = mock(async () => { });
+  const status = mock(async (): Promise<ReadStateStatus> => ready);
+  const snapshot = mock(async (): Promise<OutboxState> => ({ viewerDid: oauth.did, entries: [] }));
+  const release = mock(() => { });
+  const runtime = { bootstrap, status, snapshot, retain: () => release } as unknown as PDSReadStateSync;
+  const load = spyOn(Runtime, "loadPDSReadStateSync").mockResolvedValue(runtime);
+  const enabled = spyOn(Runtime, "pdsReadStateEnabled").mockReturnValue(true);
+  const warning = spyOn(console, "warn").mockImplementation(() => { });
+  restores.push(() => auth.mockRestore(), () => load.mockRestore(), () => enabled.mockRestore(), () => warning.mockRestore(), () => { if (visibility)
+    Object.defineProperty(document, "visibilityState", visibility);
+  else
+    Reflect.deleteProperty(document, "visibilityState"); });
+  const timers: {
+    delay: number;
+    run: () => void;
+  }[] = [];
+  const original = globalThis.setTimeout;
+  globalThis.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+    if ([5000, 15000, 30000].includes(delay ?? 0) && typeof handler === "function") {
+      timers.push({ delay: delay!, run: () => handler(...args) });
+      return original(() => { }, 100000);
+    }
+    return original(handler, delay, ...args);
+  }) as typeof setTimeout;
+  restores.push(() => { globalThis.setTimeout = original; });
+  return { bootstrap, status, snapshot, release, timers, warning, runtime, load,
+    switchAccount() { oauth = { did: "did:plc:bob" } as unknown as OAuthSession; },
+    visibility(value: string) { Object.defineProperty(document, "visibilityState", { configurable: true, value }); act(() => document.dispatchEvent(new window.Event("visibilitychange"))); },
+    changed() { act(() => window.dispatchEvent(new window.CustomEvent(Runtime.PDS_READ_STATE_SYNC_EVENT, { detail: { viewerDid: oauth.did } }))); },
+  };
+}
+test("cached healthy status cannot clear bootstrap failure; authoritative retry can", async () => {
+  const env = fixture();
+  env.bootstrap.mockRejectedValueOnce(new PDSRequestError(503));
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(hook.result.current.error).toContain("unavailable"));
+  env.changed();
+  await waitFor(() => expect(env.status.mock.calls.length).toBeGreaterThan(1));
+  expect(hook.result.current.error).toContain("unavailable");
+  expect(env.timers.map(timer => timer.delay)).toEqual([5000]);
+  await act(async () => env.timers[0].run());
+  await waitFor(() => expect(hook.result.current.error).toBeUndefined());
+  expect(env.bootstrap).toHaveBeenCalledTimes(2);
+});
+for (const [code, message] of [["reauthorize", "Sign in again"], ["outbox_unavailable", "cannot be saved safely"], ["invalid_cid", "verification failed"], ["invalid_record", "verification failed"], ["invalid_reference", "verification failed"]] as const) {
+  test(`preserves ${code} despite healthy cached status without automatic retry`, async () => {
+    const env = fixture();
+    env.bootstrap.mockRejectedValue(new ReadStateError(code));
+    const hook = renderHook(usePDSReadStateStatus);
+    await waitFor(() => expect(hook.result.current.error).toContain(message));
+    expect(env.timers).toHaveLength(0);
+    expect(env.warning).toHaveBeenCalledWith("Read history bootstrap failed", { category: code });
+  });
+}
+test("transient retries are bounded and hidden pages wait for foreground", async () => {
+  const env = fixture();
+  env.bootstrap.mockRejectedValue(new PDSRequestError(503));
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(env.timers).toHaveLength(1));
+  for (let i = 0; i < 3; i++) {
+    await act(async () => env.timers[i].run());
+    await waitFor(() => expect(env.bootstrap).toHaveBeenCalledTimes(i + 2));
+  }
+  expect(env.timers.map(timer => timer.delay)).toEqual([5000, 15000, 30000]);
+  env.visibility("hidden");
+  act(() => window.dispatchEvent(new window.Event("online")));
+  expect(env.bootstrap).toHaveBeenCalledTimes(4);
+  env.bootstrap.mockResolvedValue(undefined);
+  env.visibility("visible");
+  await waitFor(() => expect(hook.result.current.error).toBeUndefined());
+});
+test("foreground events share bootstrap and old account failure cannot paint new session", async () => {
+  const env = fixture();
+  const old = deferred<void>();
+  env.bootstrap.mockReturnValueOnce(old.promise);
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(env.bootstrap).toHaveBeenCalledTimes(1));
+  act(() => { window.dispatchEvent(new window.Event("online")); document.dispatchEvent(new window.Event("visibilitychange")); });
+  expect(env.bootstrap).toHaveBeenCalledTimes(1);
+  env.switchAccount();
+  hook.rerender();
+  await waitFor(() => expect(env.bootstrap).toHaveBeenCalledTimes(2));
+  await act(async () => old.reject(new PDSRequestError(503)));
+  expect(hook.result.current.error).toBeUndefined();
+  expect(env.timers).toHaveLength(0);
+  expect(env.release).toHaveBeenCalledTimes(1);
+});
+test("late cached refresh error cannot replace successful recovery", async () => {
+  const env = fixture();
+  const old = deferred<ReadStateStatus>();
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(env.status).toHaveBeenCalledTimes(1));
+  env.status.mockReturnValueOnce(old.promise);
+  env.changed();
+  await waitFor(() => expect(env.status).toHaveBeenCalledTimes(2));
+  act(() => window.dispatchEvent(new window.Event("online")));
+  await waitFor(() => expect(env.status).toHaveBeenCalledTimes(3));
+  await act(async () => old.reject(new PDSRequestError(503)));
+  expect(hook.result.current.error).toBeUndefined();
+});
+test("successful bootstrap still reports durable outbox errors", async () => {
+  const env = fixture();
+  env.snapshot.mockResolvedValue({ viewerDid: "did:plc:alice", entries: [], publication: {} as OutboxState["publication"], lastError: "reauthorize" });
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(hook.result.current.error).toContain("Sign in again"));
+});
+test("unsaved local action failure outranks bootstrap failure", async () => {
+  const env = fixture();
+  env.runtime.localError = "Changes could not be saved on this device.";
+  env.bootstrap.mockRejectedValue(new PDSRequestError(503));
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(hook.result.current.error).toBe(env.runtime.localError));
+});
+test("PDS timeout retries authoritatively and cleanup cancels pending retries", async () => {
+  const env = fixture();
+  env.bootstrap.mockRejectedValueOnce(new DOMException("private endpoint", "TimeoutError"));
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(env.timers).toHaveLength(1));
+  expect(env.warning).toHaveBeenCalledWith("Read history bootstrap failed", { category: "TimeoutError" });
+  await act(async () => env.timers[0].run());
+  await waitFor(() => expect(hook.result.current.error).toBeUndefined());
+  hook.unmount();
+  await act(async () => env.timers[0].run());
+  expect(env.bootstrap).toHaveBeenCalledTimes(2);
+});
