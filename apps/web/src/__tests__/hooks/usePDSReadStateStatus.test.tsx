@@ -44,7 +44,7 @@ function fixture() {
   return { bootstrap, status, snapshot, release, timers, warning, runtime, load,
     switchAccount() { oauth = { did: "did:plc:bob" } as unknown as OAuthSession; },
     visibility(value: string) { Object.defineProperty(document, "visibilityState", { configurable: true, value }); act(() => document.dispatchEvent(new window.Event("visibilitychange"))); },
-    changed() { act(() => window.dispatchEvent(new window.CustomEvent(Runtime.PDS_READ_STATE_SYNC_EVENT, { detail: { viewerDid: oauth.did } }))); },
+    changed(kind?: string) { act(() => window.dispatchEvent(new window.CustomEvent(Runtime.PDS_READ_STATE_SYNC_EVENT, { detail: { viewerDid: oauth.did, kind } }))); },
   };
 }
 test("cached healthy status cannot clear bootstrap failure; authoritative retry can", async () => {
@@ -139,5 +139,29 @@ test("PDS timeout retries authoritatively and cleanup cancels pending retries", 
   await waitFor(() => expect(hook.result.current.error).toBeUndefined());
   hook.unmount();
   await act(async () => env.timers[0].run());
+  expect(env.bootstrap).toHaveBeenCalledTimes(2);
+});
+
+test("confirmed correction rechecks full bootstrap while queued and error events retain failure", async () => {
+  const env = fixture();
+  env.bootstrap.mockRejectedValueOnce(new ReadStateError("invalid_cid"));
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(hook.result.current.error).toContain("verification failed"));
+  env.changed("queued");
+  env.changed("error");
+  await waitFor(() => expect(env.status.mock.calls.length).toBeGreaterThan(1));
+  expect(env.bootstrap).toHaveBeenCalledTimes(1);
+  expect(env.timers).toHaveLength(0);
+  expect(hook.result.current.error).toContain("verification failed");
+  const correction = deferred<void>();
+  env.bootstrap.mockReturnValueOnce(correction.promise);
+  env.changed("confirmed");
+  await waitFor(() => expect(env.bootstrap).toHaveBeenCalledTimes(2));
+  expect(hook.result.current.error).toContain("verification failed");
+  // A confirmation emitted by bootstrap itself cannot recursively start another.
+  env.changed("confirmed");
+  expect(env.bootstrap).toHaveBeenCalledTimes(2);
+  await act(async () => correction.resolve());
+  await waitFor(() => expect(hook.result.current.error).toBeUndefined());
   expect(env.bootstrap).toHaveBeenCalledTimes(2);
 });

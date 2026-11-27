@@ -92,10 +92,15 @@ export function usePDSReadStateStatus() {
       return reconnecting;
     };
     const changed = (event: Event) => {
-      if ((event as CustomEvent<{
-        viewerDid: string;
-      }>).detail?.viewerDid === viewer)
+      const detail = (event as CustomEvent<{ viewerDid: string; kind?: string }>).detail;
+      if (detail?.viewerDid !== viewer) return;
+      // Migration/acknowledgement may repair the failed bootstrap prerequisite.
+      // Recheck the whole bootstrap; the event itself is never recovery proof.
+      if (bootstrapFailure && detail.kind === "confirmed" && !reconnecting) {
+        void reconnect();
+      } else {
         void refresh();
+      }
     };
     const foreground = () => { retryAttempt = 0; void reconnect(); };
     const visible = () => {
