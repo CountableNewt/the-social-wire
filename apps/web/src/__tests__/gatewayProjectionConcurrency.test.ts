@@ -38,6 +38,25 @@ const feed = "/xrpc/app.thesocialwire.appview.getFeed";
 const circle = "/xrpc/app.thesocialwire.discovery.getCircleEdition";
 const ok = (receipt?: string) => new Response("{}", { headers: receipt ? { [RECEIPT]: receipt } : {} });
 const expired = () => new Response("{}", { status: 428, headers: { [REQUIRED]: "true" } });
+it("fetches read-state status while projection preflight is blocked by recovery", async () => {
+  const { oauth } = session(); const paths: string[] = [];
+  const statusPath = "/xrpc/app.thesocialwire.appview.getReadStateStatus";
+  const status = { authority: "pds", migrationState: "verified", projectionReady: false };
+  globalThis.fetch = mock(async (input, init) => {
+    const path = new URL(String(input)).pathname; paths.push(path);
+    if (path.endsWith("listEntries")) return Response.json({ error: "ReadStateNotReady" }, { status: 503 });
+    expect(path).toBe(statusPath);
+    const headers = new Headers(init?.headers);
+    expect(headers.get("Authorization")).toBe("DPoP first-token");
+    expect(headers.get("DPoP")).toBeTruthy();
+    expect(headers.get("X-ATProto-Upstream-DPoP-Prepared")).toBeNull();
+    return Response.json(status);
+  }) as unknown as typeof fetch;
+  expect((await gatewayFetch(oauth, feed)).status).toBe(503);
+  const response = await gatewayFetch(oauth, statusPath);
+  expect(response.status).toBe(200); expect(await response.json()).toEqual(status);
+  expect(paths).toEqual(["/xrpc/app.thesocialwire.appview.listEntries", statusPath]);
+});
 it("shares cold attestation and lets feed and prepared bootstrap pass a held Circle response", async () => {
   const { oauth } = session(); const held = deferred<Response>(); let warms = 0; let circleStarted = false;
   globalThis.fetch = mock(async (input, init) => {

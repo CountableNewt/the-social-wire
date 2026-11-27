@@ -26,15 +26,16 @@ export function usePDSReadStateStatus() {
         const runtime = await loaded; if (!runtime) return;
         const [status, outbox] = await Promise.all([runtime.status(), runtime.snapshot()]);
         if (current) setSnapshot({ viewer, status, outbox, error: runtime.localError ?? readStateStatusMessage(status, outbox) });
-      } catch { if (current) setSnapshot(previous => ({ ...previous, viewer, error: "Read history sync is unavailable. Your saved pending changes will retry." })); }
+      } catch (error) { if (current) setSnapshot(previous => ({ ...previous, viewer,
+        error: readStateErrorMessage(error) ?? "Read history sync is unavailable. Your saved pending changes will retry." })); }
     };
     const changed = (event: Event) => {
       if ((event as CustomEvent<{ viewerDid: string }>).detail?.viewerDid === viewer) void refresh();
     };
-    const reconnect = () => { void loaded.then(runtime => runtime?.bootstrap()).then(refresh).catch(async () => {
+    const reconnect = () => { void loaded.then(runtime => runtime?.bootstrap()).then(refresh).catch(async error => {
       await refresh();
       if (current) setSnapshot(previous => ({ ...previous, viewer,
-        error: "Read history sync is unavailable. Saved pending changes remain on this device and will retry." }));
+        error: readStateErrorMessage(error) ?? "Read history sync is unavailable. Saved pending changes remain on this device and will retry." }));
     }); };
     reconnect();
     window.addEventListener(PDS_READ_STATE_SYNC_EVENT, changed);

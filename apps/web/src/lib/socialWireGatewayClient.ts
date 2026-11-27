@@ -74,6 +74,8 @@ const projectionReceipts = new WeakMap<OAuthSession, Map<string, ReceiptState>>(
 function isProjectionRead(path: string, init?: RequestInit): boolean {
   if ((init?.method ?? "GET").toUpperCase() !== "GET") return false;
   const route = path.split("?")[0];
+  // Status must remain reachable while projection reads are blocked by recovery.
+  if (route === "/xrpc/app.thesocialwire.appview.getReadStateStatus") return false;
   return /^\/xrpc\/app\.thesocialwire\.(appview|discovery)\.get[A-Z]/.test(route) ||
     route === "/xrpc/app.thesocialwire.sync.getPreferences";
 }
