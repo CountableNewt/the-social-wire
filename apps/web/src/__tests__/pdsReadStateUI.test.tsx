@@ -42,3 +42,17 @@ test("pending read-history notice fits its shared status stack above podcast pla
   expect(markup).not.toContain("fixed");
   expect(markup).toContain("Read History Settings");
 });
+
+test("historical errors without queued work do not reappear as an active warning", () => {
+ const outbox = { viewerDid: "did:plc:alice", entries: [], lastError: "unavailable" };
+ snapshot({ status: { authority: "pds", migrationState: "verified", legacyRevision: 1, projectionReady: true }, outbox });
+ expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toBe("");
+ expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).not.toContain("sync is unavailable");
+ expect(outbox.lastError).toBe("unavailable");
+});
+test("a retained publication checkpoint keeps failure visible with an empty queue", () => {
+ snapshot({ status: { authority: "pds", migrationState: "verified", legacyRevision: 1, projectionReady: true },
+ outbox: { viewerDid: "did:plc:alice", entries: [], lastError: "unavailable", publication: { baseCid: "checkpoint", revision: 2, uploaded: [] } } });
+ expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toContain("sync is unavailable");
+ expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).toContain("sync is unavailable");
+});

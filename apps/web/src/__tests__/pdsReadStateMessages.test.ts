@@ -30,10 +30,10 @@ test("projection readiness is distinguished from unrelated 503 and CAS conflicts
   restore?.();
   await expect(gateway(503, { error: "DifferentUnavailable" }).status()).rejects.toMatchObject({ status: 503 });
 });
-test("persisted denied access and readiness survive an empty queue/status refresh", () => {
+test("empty-queue historical errors do not override current projection readiness", () => {
   const status = { authority: "pds" as const, migrationState: "verified" as const, legacyRevision: 1, projectionReady: false };
   expect(readStateStatusMessage(status, { viewerDid: "did:plc:viewer", entries: [] })).toBe(READ_STATE_RESTORING_MESSAGE);
-  expect(readStateStatusMessage(status, { viewerDid: "did:plc:viewer", entries: [], lastError: "reauthorize" })).toContain("Sign in again");
+  expect(readStateStatusMessage(status, { viewerDid: "did:plc:viewer", entries: [], lastError: "reauthorize" })).toBe(READ_STATE_RESTORING_MESSAGE);
   expect(readStateStatusMessage({ ...status, projectionReady: true })).toBeUndefined();
   expect(readStateErrorMessage("unavailable")).toContain("pending changes");
 });
@@ -47,4 +47,13 @@ test("optional cleanup permission is surfaced without overriding canonical resto
   const outbox={viewerDid:"did:plc:alice",entries:[],garbageCollection:{viewerDid:"did:plc:alice",candidates:[],lastError:"reauthorize"}};
   expect(readStateStatusMessage(undefined,outbox)).toContain("allow cleanup");
   expect(readStateStatusMessage({authority:"pds",migrationState:"verified",legacyRevision:0,projectionReady:false},outbox)).toBe(READ_STATE_RESTORING_MESSAGE);
+});
+
+test("historical failures require queued work or a retained publication checkpoint", () => {
+ const status = { authority: "pds" as const, migrationState: "verified" as const, legacyRevision: 1, projectionReady: true };
+ const historical = { viewerDid: "did:plc:viewer", entries: [], lastError: "unavailable" };
+ expect(readStateStatusMessage(status, historical)).toBeUndefined();
+ expect(historical.lastError).toBe("unavailable");
+ expect(readStateStatusMessage(status, { ...historical, publication: { baseCid: "checkpoint", revision: 2, uploaded: [] } })).toContain("pending changes");
+ expect(readStateStatusMessage(status, { ...historical, garbageCollection: { viewerDid: historical.viewerDid, candidates: [], lastError: "reauthorize" } })).toContain("allow cleanup");
 });
