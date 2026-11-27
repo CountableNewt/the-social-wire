@@ -162,7 +162,7 @@ func (v *Verifier) Middleware(next httpx.Handler) httpx.Handler {
 			}
 			authority, err := v.authority(ctx, claims.Subject, issuer, now, false)
 			if errors.Is(err, dependency) {
-				return dependencyError()
+				return dependencyError(ctx, err)
 			}
 			if err != nil {
 				return rejected
@@ -171,7 +171,7 @@ func (v *Verifier) Middleware(next httpx.Handler) httpx.Handler {
 			if !verified && len(authority.keys.Keys) > 0 && now.Sub(authority.fetchedAt) >= 30*time.Second {
 				refreshed, err := v.authority(ctx, claims.Subject, issuer, now, true)
 				if errors.Is(err, dependency) {
-					return dependencyError()
+					return dependencyError(ctx, err)
 				}
 				if err != nil {
 					return rejected
@@ -194,7 +194,7 @@ func (v *Verifier) Middleware(next httpx.Handler) httpx.Handler {
 					w.Header().Set(RequiredHeader, "true")
 					return httpx.JSON(w, http.StatusPreconditionRequired, map[string]string{"error": "ATProtoSessionAttestationRequired"})
 				case errors.Is(err, dependency):
-					return dependencyError()
+					return dependencyError(ctx, err)
 				case err != nil && nonce != "":
 					w.Header().Set(SessionNonceHeader, nonce)
 					w.WriteHeader(http.StatusUnauthorized)
@@ -224,10 +224,6 @@ func (v *Verifier) Middleware(next httpx.Handler) httpx.Handler {
 			UpstreamDPoPProof: strings.TrimSpace(r.Header.Get(UpstreamHeader))}
 		return next(w, r.WithContext(reqctx.WithAuth(r.Context(), viewer)))
 	}
-}
-
-func dependencyError() error {
-	return httpx.Errorf(http.StatusServiceUnavailable, "Authentication service is temporarily unavailable.")
 }
 
 func (v *Verifier) attest(ctx context.Context, r *http.Request, authority authority, rawToken, authorization string, claims accessClaims, now time.Time) (string, string, error) {
@@ -261,12 +257,12 @@ func (v *Verifier) attest(ctx context.Context, r *http.Request, authority author
 	case v.session <- struct{}{}:
 		defer func() { <-v.session }()
 	default:
-		return "", "", dependency
+		return "", "", &dependencyFailure{stage: "pds-session", reason: "capacity"}
 	}
 	v.mu.Lock()
 	if v.sessionOrigins[authority.pds] >= 8 {
 		v.mu.Unlock()
-		return "", "", dependency
+		return "", "", &dependencyFailure{stage: "pds-session", reason: "origin-capacity"}
 	}
 	v.sessionOrigins[authority.pds]++
 	v.mu.Unlock()
@@ -287,7 +283,7 @@ func (v *Verifier) attest(ctx context.Context, r *http.Request, authority author
 	}
 	status, headers, err := v.fetch(ctx, target, headers, &response)
 	if err != nil {
-		return "", "", err
+		return "", "", dependencyAt(err, "pds-session")
 	}
 	nonce := strings.TrimSpace(headers.Get("DPoP-Nonce"))
 	if len(nonce) > 1024 || strings.ContainsAny(nonce, ",\r\n") {

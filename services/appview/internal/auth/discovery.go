@@ -29,7 +29,7 @@ func fetch(ctx context.Context, target string, headers http.Header, out any) (in
 		if errors.Is(err, atproto.ErrPublicTargetInvalid) {
 			return 0, nil, invalid
 		}
-		return 0, nil, dependency
+		return 0, nil, &dependencyFailure{reason: "dns"}
 	}
 	client := atproto.NewPinnedHTTPClient(address, 5*time.Second, 5*time.Second)
 	defer client.CloseIdleConnections()
@@ -43,17 +43,17 @@ func fetch(ctx context.Context, target string, headers http.Header, out any) (in
 	request.Header.Set("Accept", "application/json")
 	response, err := client.Do(request)
 	if err != nil {
-		return 0, nil, dependency
+		return 0, nil, &dependencyFailure{reason: "transport"}
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500 {
-		return 0, nil, dependency
+		return 0, nil, &dependencyFailure{reason: "upstream-status"}
 	}
 	if response.StatusCode == http.StatusOK {
 		const limit = 64 << 10
 		data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 		if err != nil {
-			return 0, nil, dependency
+			return 0, nil, &dependencyFailure{reason: "response-body"}
 		}
 		if len(data) > limit || json.Unmarshal(data, out) != nil {
 			return 0, nil, invalid
@@ -69,7 +69,7 @@ func (v *Verifier) discover(ctx context.Context, subject, issuer string, now tim
 		if errors.Is(err, atproto.ErrUnsafeServiceEndpoint) {
 			return result, invalid
 		}
-		return result, dependency
+		return result, &dependencyFailure{stage: "identity", reason: "resolution"}
 	}
 	if pds == "" {
 		return result, invalid
@@ -81,7 +81,7 @@ func (v *Verifier) discover(ctx context.Context, subject, issuer string, now tim
 	// The PDS can be its own authorization server. Active attestation still
 	// requires the PDS to name the authorization server explicitly.
 	if _, _, err = v.fetch(ctx, pds+"/.well-known/oauth-protected-resource", nil, &resource); err != nil {
-		return result, err
+		return result, dependencyAt(err, "protected-resource")
 	}
 	for _, raw := range resource.Servers {
 		server, ok := atproto.ValidatedPDSBase(raw, atproto.EndpointPublicHTTPS)
@@ -101,7 +101,7 @@ func (v *Verifier) discover(ctx context.Context, subject, issuer string, now tim
 		}
 		status, _, err := v.fetch(ctx, issuer+endpoint, nil, &metadata)
 		if err != nil {
-			return result, err
+			return result, dependencyAt(err, "authorization-metadata")
 		}
 		if status != http.StatusOK {
 			continue
@@ -123,7 +123,7 @@ func (v *Verifier) discover(ctx context.Context, subject, issuer string, now tim
 		var remote keySet
 		status, _, err = v.fetch(ctx, target.String(), nil, &remote)
 		if err != nil {
-			return result, err
+			return result, dependencyAt(err, "jwks")
 		}
 		if status != http.StatusOK && status != http.StatusNotFound {
 			return result, invalid
@@ -168,7 +168,7 @@ func (v *Verifier) authority(ctx context.Context, subject, issuer string, now ti
 		case v.discovery <- struct{}{}:
 			defer func() { <-v.discovery }()
 		default:
-			return authority{}, dependency
+			return authority{}, &dependencyFailure{stage: "discovery", reason: "capacity"}
 		}
 		// A disconnected first caller must not cancel verification shared by
 		// other requests. The per-flight timeout still bounds all upstream work.
@@ -196,6 +196,6 @@ func (v *Verifier) authority(ctx context.Context, subject, issuer string, now ti
 	case outcome := <-result:
 		return outcome.Val.(authority), outcome.Err
 	case <-ctx.Done():
-		return authority{}, dependency
+		return authority{}, &dependencyFailure{stage: "discovery", reason: "context"}
 	}
 }
