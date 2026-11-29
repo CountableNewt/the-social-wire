@@ -421,7 +421,7 @@ it("queues personal posts in Skej rather than publishing immediately", async () 
   expect(publish).not.toHaveBeenCalled();
 });
 
-it("drops a selected brand composer after unlink without publishing its draft", async () => {
+it("preserves account drafts across switches and drops an unlinked actor without publishing", async () => {
   const brand = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:brand" } as unknown as OAuthSession;
   const linked = spyOn(brands, "useBrandAccounts").mockImplementation(() => linkedAvailable ? [brand.did] : []); restores.push(() => linked.mockRestore());
   const connection = spyOn(brands, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, generation: 0, retry: () => {}, assertCurrentActor: () => {} }); restores.push(() => connection.mockRestore());
@@ -433,6 +433,15 @@ it("drops a selected brand composer after unlink without publishing its draft", 
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
   fireEvent.change(await screen.findByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   fireEvent.change(await screen.findByRole("textbox", { name: "Delegated Post Text" }), { target: { value: "Private Brand Draft" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: oauth.did } });
+  const personal = await loadedField();
+  fireEvent.change(personal, { target: { value: "Personal Draft" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
+  expect((await screen.findByRole("textbox", { name: "Delegated Post Text" }) as HTMLTextAreaElement).value).toBe("Private Brand Draft");
+  fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: oauth.did } });
+  expect((await loadedField()).value).toBe("Personal Draft");
+  fireEvent.change(await loadedField(), { target: { value: "" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   linkedAvailable = false;
   view.rerender(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
   expect(screen.queryByRole("textbox", { name: "Delegated Post Text" })).toBeNull();
