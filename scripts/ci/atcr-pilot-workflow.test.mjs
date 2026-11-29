@@ -9,6 +9,9 @@ test('required exact-commit checks and current remote tip gate publication', asy
   const execute = (tool, args, { env }) => { assert.equal(env.ATCR_APP_PASSWORD, undefined); return args[0] === 'remote' ? 'git@tangled.org:samclemente.me/the-social-wire' : `${sha}\trefs/heads/dev`; };
   await assert.rejects(pilotWorkflow({ environment, execute, wait: async () => { throw new Error('verification incomplete'); }, publish: async () => { published = true; } }), /incomplete/);
   assert.equal(published, false);
+  await assert.rejects(pilotWorkflow({ environment, execute: (tool, args) => args[0] === 'remote'
+    ? `https://knot1.tangled.sh/${repo}` : `${sha}\trefs/heads/dev`,
+    wait: async () => { throw new Error('verified hosted origin'); } }), /verified hosted origin/);
   await assert.rejects(pilotWorkflow({ environment, execute: () => 'fork', publish: async () => { published = true; } }), /canonical/);
   assert.equal(published, false);
   await assert.rejects(pilotWorkflow({ environment: { ...environment, TANGLED_REF_NAME: 'main' } }), /Development/);

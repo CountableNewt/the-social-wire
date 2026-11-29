@@ -16,7 +16,8 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   delete clean.DOCKER_CONFIG;
   const readGit = args => execute('git', args, { env: clean }).trim();
   const remote = readGit(['remote', 'get-url', 'origin']);
-  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire'].includes(remote)) throw new Error('Pilot requires canonical Tangled origin.');
+  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
+    'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n'].includes(remote)) throw new Error('Pilot requires canonical Tangled origin.');
   assertCurrentBranch(context, readGit);
   await wait(context, { attempts: 1, intervalMS: 0 });
   const receipt = await publish({ cwd, environment });
