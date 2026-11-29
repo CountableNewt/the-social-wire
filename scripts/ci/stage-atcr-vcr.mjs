@@ -12,15 +12,36 @@ const team = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const repository = 'social-wire-integrations';
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 
-function command(tool, args, { cwd, environment }) {
+function errorCategory(error) {
+  const output = `${error.stderr ?? ''}\n${error.stdout ?? ''}`;
+  if (/EAI_AGAIN|ENOTFOUND|getaddrinfo/.test(output)) return 'dns';
+  if (/HTTP[^\n]*403|Forbidden|insufficient_scope/i.test(output)) return 'authorization';
+  if (/HTTP[^\n]*401|Unauthorized|invalid_token|No credentials found/i.test(output)) return 'authentication';
+  if (/unknown (?:command|flag)|unrecognized (?:command|option)/i.test(output)) return 'cli-usage';
+  if (/Failed to load.*config|Cannot find module|ERR_MODULE_NOT_FOUND/i.test(output)) return 'configuration';
+  if (/certificate|CERT_/.test(output)) return 'tls';
+  if (['ENOENT', 'EACCES', 'ENOEXEC'].includes(error.code)) return 'tool';
+  if (['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED'].includes(error.code) || /UND_ERR_CONNECT_TIMEOUT/.test(output)) return 'network';
+  return 'undetermined';
+}
+
+export function registryCommand(tool, args, { cwd, environment }) {
   try {
     return execFileSync(tool, args, { cwd, env: environment, encoding: 'utf8', timeout: 600_000,
       maxBuffer: 2 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch { throw new Error('Registry staging command failed; no deployment attempted.'); }
+  } catch (error) {
+    const operation = tool === 'vercel' && args[0] === 'api'
+      ? (args[1].includes('/projects/') ? 'project-api' : 'team-api')
+      : args[0] === 'vcr' ? `vcr-${args[1]}` : args[0];
+    const label = /^[a-z-]+$/.test(operation ?? '') ? operation : 'command';
+    const status = Number.isInteger(error.status) ? error.status : 'unknown';
+    const code = /^[A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'unavailable';
+    throw new Error(`Registry staging ${label} failed (exit ${status}, code ${code}, category ${errorCategory(error)}); no deployment attempted.`);
+  }
 }
 
 // VCR is a platform staging copy. ATCR remains the canonical accepted artifact.
-export function stageRegistry(receipt, { cwd = process.cwd(), environment = process.env, execute = command } = {}) {
+export function stageRegistry(receipt, { cwd = process.cwd(), environment = process.env, execute = registryCommand } = {}) {
   if (receipt?.version !== 1 || receipt.environment !== 'development' || receipt.service !== 'integrations' ||
     receipt.repository !== 'did:plc:akmh2xiv3o33rhjl6v3iyn6n' ||
     !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || receipt.commit !== environment.TANGLED_SHA ||

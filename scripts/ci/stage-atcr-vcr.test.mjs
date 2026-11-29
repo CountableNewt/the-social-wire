@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { stageRegistry } from './stage-atcr-vcr.mjs';
+import { stageRegistry, registryCommand } from './stage-atcr-vcr.mjs';
 const commit = 'a'.repeat(40), imageID = `sha256:${'b'.repeat(64)}`;
 const manifest = JSON.stringify({ schemaVersion: 2, config: { digest: `sha256:${'c'.repeat(64)}` }, layers: [] });
 const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
 const receipt = { version: 1, environment: 'development', service: 'integrations', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', commit, image: `atcr.io/samclemente.me/social-wire-integrations@${digest}`, digest, imageID, deployment: 'not-deployed' };
 const environment = { PATH: '/bin', TANGLED_SHA: commit, TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', VERCEL_ORG_ID: 'team_bkhdFggoSZpUiLHe0aLuShOR', VERCEL_WEB_PROJECT_ID: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', VERCEL_WEB_TOKEN: 'private-token', ATCR_APP_PASSWORD: 'private-password' };
 const image = { Id: imageID, Config: { User: '65532:65532' }, RootFS: { Layers: ['layer'] }, Os: 'linux', Architecture: 'amd64' };
+
+test('command diagnostics identify failure without exposing captured secrets', () => {
+  assert.throws(() => registryCommand(process.execPath, ['-e', "console.error('private-secret HTTP 403 Forbidden'); process.exit(23)"], { environment: {} }),
+    error => error.message.includes('exit 23') && error.message.includes('category authorization') && !error.message.includes('private-secret'));
+});
 function fixture() {
   const calls = [];
   const execute = (tool, args, options) => {
