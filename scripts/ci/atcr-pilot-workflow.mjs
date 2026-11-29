@@ -10,6 +10,7 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   execute = (tool, args, options) => execFileSync(tool, args, { cwd, encoding: 'utf8', timeout: 600_000, stdio: ['ignore', 'pipe', 'pipe'], ...options }),
   wait = waitForVerification, publish = runPilot, verifyWrapper = verifyStagingWrapper,
   mirror = stageRegistry, stage = stagePilot,
+  record = () => {},
 } = {}) {
   pilotContext(environment);
   const context = deploymentContext(environment);
@@ -25,6 +26,7 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   assertCurrentBranch(context, readGit);
   await wait(context, { attempts: 1, intervalMS: 0 });
   const receipt = await publish({ cwd, environment });
+  record('atcr-accepted', receipt);
   assertCurrentBranch(context, readGit);
   const config = JSON.parse(execute('bun', ['scripts/render-vercel-config.ts'], { env: { ...clean, APP_ENV: 'dev', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'dev' } }));
   const input = pilotInput(config, receipt, context);
@@ -32,6 +34,7 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   if (environment.TANGLED_INPUT_STAGE_CONTAINER === 'true') {
     assertCurrentBranch(context, readGit);
     const mirrored = mirror(receipt, { cwd, environment });
+    record('vcr-staged', mirrored);
     return { ...await stage(mirrored, { cwd, environment }), staging };
   }
   return { ...receipt, staging, candidateConfiguration: input.config, candidateDockerfile: input.dockerfile,
@@ -39,6 +42,6 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  pilotWorkflow().then(receipt => console.log(`ATCR_PILOT_RECEIPT ${JSON.stringify(receipt)}`))
+  pilotWorkflow({ record: (step, receipt) => console.log(`ATCR_PILOT_CHECKPOINT ${JSON.stringify({ step, ...receipt })}`) }).then(receipt => console.log(`ATCR_PILOT_RECEIPT ${JSON.stringify(receipt)}`))
     .catch(error => { console.error(`ATCR pilot failed: ${error.message} No alias handover performed.`); process.exitCode = 1; });
 }

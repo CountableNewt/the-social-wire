@@ -41,4 +41,12 @@ test('accepted publication prepares source-free staging without deploying or han
   assert.ok(calls.indexOf('mirror') < calls.indexOf('stage'));
   assert.equal(staged.aliasesActivated, false);
   assert.equal(staged.rollout, 'staged-pending-service-acceptance');
+  const checkpoints = [];
+  await assert.rejects(pilotWorkflow({ environment: { ...environment, TANGLED_INPUT_STAGE_CONTAINER: 'true' }, execute,
+    wait: async () => {}, publish: async () => receipt, verifyWrapper: () => ({}),
+    mirror: accepted => ({ ...accepted, vcrRuntimeVerified: true }), stage: async () => { throw new Error('platform failure'); },
+    record: (step, value) => checkpoints.push({ step, image: value.image }),
+  }), /platform failure/);
+  assert.deepEqual(checkpoints.map(value => value.step), ['atcr-accepted', 'vcr-staged']);
+  assert.ok(checkpoints.every(value => value.image === receipt.image));
 });
