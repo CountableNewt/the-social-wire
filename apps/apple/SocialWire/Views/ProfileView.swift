@@ -56,6 +56,10 @@ struct ProfileView: View {
                 }
             }
 
+#if os(iOS)
+            ProfileToolsSection()
+#endif
+
             Section {
                 if let settingsRoute {
                     NavigationLink(value: settingsRoute) {

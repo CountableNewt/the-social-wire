@@ -3,14 +3,20 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
+#if os(iOS)
+    @Environment(SocialEnvironment.self) private var social: SocialEnvironment?
+#endif
 
     /// When pushed from **Profile**, use the navigation back button instead of **Done**.
     var showsDoneButton: Bool = true
     @AppStorage(AppAccentColor.storageKey) private var accentRaw = AppAccentColor.indigo.rawValue
     @AppStorage("the-social-wire.theme.v1") private var themeRaw = AppThemePreference.system.rawValue
-    @AppStorage("the-social-wire.font.v1") private var fontRaw = AppFontPreference.sans.rawValue
+    @AppStorage("the-social-wire.font.v1") private var fontRaw = AppFontPreference.rounded.rawValue
     @AppStorage("the-social-wire.bold-text.v1") private var boldText = false
     @State private var pendingReadLaterProvider = "latr-link"
+#if os(iOS)
+    @State private var showsSocialSettings = false
+#endif
 
     var body: some View {
         Form {
@@ -173,6 +179,27 @@ struct SettingsView: View {
             }
 
             Section("Account") {
+#if os(iOS)
+                if DelegatedAccountsModel.isEnabled, let social {
+                    NavigationLink {
+                        DelegatedAccountsView()
+                            .socialEnvironment(social)
+                    } label: {
+                        Label("Delegated Accounts", systemImage: "person.2")
+                    }
+                    .accessibilityIdentifier("settings-delegated-accounts")
+                }
+#endif
+#if os(iOS)
+                if social != nil {
+                    Button("Social Settings", systemImage: "hand.raised") { showsSocialSettings = true }
+                }
+#endif
+                NavigationLink {
+                    ProfileView()
+                } label: {
+                    Label("Account Details", systemImage: "person.crop.circle")
+                }
                 LabeledContent("DID", value: appModel.viewerDID ?? "")
             }
 
@@ -185,6 +212,13 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+#if os(iOS)
+        .sheet(isPresented: $showsSocialSettings) {
+            if let social {
+                ProfileSettingsView().socialEnvironment(social)
+            }
+        }
+#endif
         .task {
             appModel.loadPrimaryTabPreferences()
             pendingReadLaterProvider = appModel.isSembleReadLaterEnabled ? "semble" : "latr-link"

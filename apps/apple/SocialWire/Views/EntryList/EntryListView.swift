@@ -220,6 +220,7 @@ private struct EntryListStateView: View {
 
 private struct EntryListScrollContent: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     let notice: String?
     let entries: [EntryListItem]
@@ -266,7 +267,7 @@ private struct EntryListScrollContent: View {
         #if os(macOS)
         true
         #elseif os(iOS)
-        UIDevice.current.userInterfaceIdiom == .pad
+        horizontalSizeClass == .regular
         #else
         false
         #endif

@@ -20,7 +20,7 @@ final class ReaderNavigationReliabilityUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["A Short Headline"].waitForExistence(timeout: 5))
 
         let picker = app.buttons["news-feed-picker"].firstMatch
-        XCTAssertEqual(picker.value as? String, "Subscribed")
+        XCTAssertEqual(picker.label, "Subscribed")
         selectFeed("Subscribed", in: app)
         assertScope("All Subscribed", in: app)
     }
@@ -32,8 +32,8 @@ final class ReaderNavigationReliabilityUITests: XCTestCase {
         app.buttons["fixture-refresh-preferences"].tap()
         assertScope("One Publication", in: app)
         XCTAssertTrue(app.staticTexts["A Short Headline"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["Lists"].tap()
-        app.tabBars.buttons["News"].tap()
+        app.rootDestination("Lists").tap()
+        app.rootDestination("News").tap()
         assertScope("One Publication", in: app)
         XCTAssertTrue(app.staticTexts["A Short Headline"].waitForExistence(timeout: 5))
     }
@@ -42,7 +42,7 @@ final class ReaderNavigationReliabilityUITests: XCTestCase {
         let app = try launch(sidebarPublications: true)
         selectFeed("Following", in: app)
         assertScope("All Following", in: app)
-        XCTAssertTrue(app.tabBars.buttons["News"].isSelected)
+        XCTAssertTrue(app.rootDestination("News").isSelected)
     }
 
     private func selectFeed(_ title: String, in app: XCUIApplication) {
@@ -52,7 +52,7 @@ final class ReaderNavigationReliabilityUITests: XCTestCase {
         let option = app.buttons[title].firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 3))
         option.tap()
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", title), object: picker)
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", title), object: picker)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
     }
 

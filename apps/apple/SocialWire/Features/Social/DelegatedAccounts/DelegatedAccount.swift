@@ -1,0 +1,47 @@
+import Feeds
+import Foundation
+import Observation
+
+/// One linked delegated account with its own OAuth session and request client.
+@MainActor
+@Observable
+final class DelegatedAccount: Identifiable {
+    nonisolated let record: DelegatedAccountRecord
+    let auth: ATProtoOAuthService
+    let xrpc: XRPCClient
+    var profile: DelegatedAccountProfile?
+
+    nonisolated var id: String { record.did }
+    var did: String { record.did }
+    var isSignedIn: Bool { auth.session?.did == record.did }
+
+    init(record: DelegatedAccountRecord, keychain: any OAuthSessionStoring) {
+        self.record = record
+        auth = ATProtoOAuthService(keychain: NamespacedOAuthSessionStore(base: keychain, namespace: record.slot))
+        xrpc = XRPCClient(auth: auth, resolver: ATProtoResolver())
+    }
+
+    /// Publishes, replies, likes, and reposts as this account. Requests are pinned to its DID,
+    /// so a later re-link of a different account under the same slot is refused.
+    var postActionSource: any PostActionSource {
+        let xrpc = xrpc
+        let did = record.did
+        return ATProtoPostActionSource(
+            sessionDID: { did },
+            procedure: { method, body in try await xrpc.socialPDSPostData(method: method, body: body, expectedViewer: did) },
+            blobUpload: { data, mimeType in try await xrpc.socialUploadBlobData(data: data, mimeType: mimeType, expectedViewer: did) }
+        )
+    }
+
+    func loadProfile() async {
+        guard isSignedIn else { return }
+        do {
+            let data = try await xrpc.socialServiceGetData(
+                method: "app.bsky.actor.getProfile", service: SocialServicesFactory.appViewService,
+                query: ["actor": record.did], expectedViewer: record.did)
+            profile = try JSONDecoder().decode(DelegatedAccountProfile.self, from: data)
+        } catch {
+            // Rows fall back to the DID; a failed profile read must not hide the account.
+        }
+    }
+}

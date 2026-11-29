@@ -160,3 +160,13 @@ applies only to web metadata), then:
 With no plist override, the app uses **`SocialWireAPIEnvironment`**: Release uses **`https://api.thesocialwire.app/ios-client-metadata.json`**; Debug and the XcodeGen **Beta** configuration use **`https://api.testing.thesocialwire.app/...`** and scheme **`app.thesocialwire.testing.api`**. `project.yml` adds `SOCIALWIRE_TESTING_API` to Beta automatically.
 
 **Archives**: **SocialWire-TestFlight** and **SocialWire** both archive with **Release**, targeting production. Use an explicit **Beta** configuration only when testing against the Development API.
+
+## Shared Social Dependency
+
+Before opening or building the Xcode project, run from the repository root:
+
+```sh
+python3 scripts/ci/bootstrap-apple-dependencies.py
+```
+
+This fetches the immutable QuillKit package release from canonical Tangled, verifies its archive SHA-256, and materializes the package under the gitignored `apps/apple/Packages/QuillKit`. It does not require a sibling Quill checkout and never copies uncommitted Quill app changes. The script preserves locally edited snapshots by failing rather than replacing them. To update the dependency, review and publish the package change in Quill, then update the revision and checksum in the bootstrap script. Native CI runs the same bootstrap.

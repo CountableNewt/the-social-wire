@@ -21,6 +21,32 @@ public enum ReadStateRecordCID {
     }
   }
 
+  /// The CIDv1 (dag-cbor, sha2-256) of a JSON record, as `bafyrei…` base32. Used to build
+  /// strong references to records created in the same atomic `applyWrites` commit.
+  public static func cid(json: Data) throws -> String {
+    guard json.count <= ReadStateValidation.maximumRecordBytes else { throw ReadStateError.sizeLimit }
+    let value = try JSONSerialization.jsonObject(with: json)
+    guard value is [String: Any] else { throw ReadStateError.invalidRecord }
+    var bytes = Data()
+    try encode(value, into: &bytes, depth: 0)
+    let binary = Data([1, 0x71, 0x12, 0x20]) + Data(SHA256.hash(data: bytes))
+    let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
+    var result = "b"
+    var buffer: UInt32 = 0
+    var bits = 0
+    for byte in binary {
+      buffer = (buffer << 8) | UInt32(byte)
+      bits += 8
+      while bits >= 5 {
+        bits -= 5
+        result.append(alphabet[Int((buffer >> UInt32(bits)) & 31)])
+      }
+      buffer &= (1 << UInt32(bits)) - 1
+    }
+    if bits > 0 { result.append(alphabet[Int((buffer << UInt32(5 - bits)) & 31)]) }
+    return result
+  }
+
   private static func encode(_ value: Any, into bytes: inout Data, depth: Int) throws {
     guard depth <= 32 else { throw ReadStateError.sizeLimit }
     if let string = value as? String {

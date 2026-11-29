@@ -40,13 +40,7 @@ enum SocialWireAPIEnvironment {
     /// Enable deliberately when the native release is ready; no runtime preference can bypass this gate.
     static let toolsFeaturesReleased = false
 
-    /// Delegated Accounts remains independently disabled when other tools are released.
-    static var brandAccountsEnabled: Bool {
-        #if SOCIALWIRE_BRAND_ACCOUNTS_ENABLED
-        return true
-        #else
-        return false
-        #endif
-    }
+    /// Native delegated-account management is available from Profile Settings.
+    static let brandAccountsEnabled = true
 
 }
