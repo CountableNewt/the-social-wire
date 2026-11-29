@@ -81,4 +81,4 @@ xcodebuild test \
 
 Run the app's Swift Testing suite locally on an iOS Simulator. Native Apple CI/CD is deferred to Xcode Cloud and is not part of the Tangled Web/Go workflows. See the [Apple test plan](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/test-plans/apple.md).
 
-Related: [[Getting-started]], [[Reading-and-organizing]], [[Account-settings-and-privacy]], [[Service-API]].
+Related: [Getting started](../user-guide/Getting-started.md), [Reading and organizing](../user-guide/Reading-and-organizing.md), [Account settings and privacy](../user-guide/Account-settings-and-privacy.md), [[Service-API]].

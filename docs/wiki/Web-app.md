@@ -1,6 +1,6 @@
 # Web app
 
-The production web reader is [thesocialwire.app](https://thesocialwire.app). It supports desktop and mobile layouts with the same four lists described in [[Getting-started]].
+The production web reader is [thesocialwire.app](https://thesocialwire.app). It supports desktop and mobile layouts with the same four lists described in [Getting started](../user-guide/Getting-started.md).
 
 ## Web-only capabilities
 
@@ -87,4 +87,4 @@ bun run build
 
 See [[Testing]] and the [web test plan](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/test-plans/web.md).
 
-Related: [[Reading-and-organizing]], [[Read-Later-and-Archive]], [[Service-API]], [[Thin-AppView]].
+Related: [Reading and organizing](../user-guide/Reading-and-organizing.md), [Read Later and Archive](../user-guide/Read-Later-and-Archive.md), [[Service-API]], [[Thin-AppView]].
