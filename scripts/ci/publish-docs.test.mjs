@@ -19,13 +19,13 @@ const pin = { version: 1, repository: 'https://tangled.org/samclemente.me/lichen
   stateRemote: 'git@tangled.org:samclemente.me/lichen-publish', stateBranch: 'ci-state/social-wire',
   sshKnownHosts: 'tangled.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakePublicHostKey' };
 
-function setup({ alter, selectedPin = pin, selectedEnvironment = environment } = {}) {
+function setup({ alter, selectedPin = pin, selectedEnvironment = environment, selectedOrigin = 'git@tangled.org:samclemente.me/the-social-wire' } = {}) {
   const calls = [];
   let tipReads = 0;
   const execute = (command, args, options) => {
     const call = { command, args, options }; calls.push(call);
     if (alter) { const result = alter(call, calls); if (result !== undefined) return result; }
-    if (command === 'git' && args[0] === 'remote' && args[1] === 'get-url') return 'git@tangled.org:samclemente.me/the-social-wire\n';
+    if (command === 'git' && args[0] === 'remote' && args[1] === 'get-url') return `${selectedOrigin}\n`;
     if (command === 'git' && args[0] === 'ls-remote') { tipReads++; return `ref: refs/heads/main\tHEAD\n${sha}\tHEAD\n${sha}\trefs/heads/main\n`; }
     if (command === 'git' && args[0] === 'rev-parse') return `${release}\n`;
     if (command === 'git' && args[0] === 'archive') return archive;
@@ -78,8 +78,10 @@ test('protected main publishes only after integrity, clean build, parity and cur
   assert.ok(build.args.includes('GOFLAGS=-mod=readonly'));
   assert.ok(build.args.includes('GOTOOLCHAIN=local'));
   assert.ok(build.args.includes('CGO_ENABLED=0'));
-  assert.equal(build.args.at(-1), 'go test ./...\ngo vet ./...\ngo build -trimpath -o /out/lichen-publish .');
+  assert.equal(build.args.at(-1), 'go test ./...\ngo vet ./...\ngo build -buildvcs=false -trimpath -o /out/lichen-publish .');
   assert.ok(!build.args.some(arg => arg.includes('LICHEN_')), 'runtime secrets must not enter Docker');
+  assert.ok(build.args.includes('-euxc'), 'build-stage commands should be visible without runtime secrets');
+  assert.equal(setup({ selectedOrigin: 'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n' }).run().commit, sha);
 });
 
 test('untrusted, non-main and malformed contexts cannot run children', () => {
@@ -94,6 +96,7 @@ test('untrusted, non-main and malformed contexts cannot run children', () => {
     assert.throws(run); assert.equal(calls.length, 0);
   }
   assert.equal(publishingContext({ ...environment, TANGLED_PIPELINE_KIND: 'manual' }).sha, sha);
+  assert.throws(setup({ selectedOrigin: 'https://knot1.tangled.sh/did:plc:other' }).run, /canonical/);
 });
 
 test('integrity failure stops before checkout or building publisher code', () => {
