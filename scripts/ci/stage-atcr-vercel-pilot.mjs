@@ -22,6 +22,7 @@ export function prebuiltPilotConfiguration(configuration, receipt, context) {
   // The live native Development deployment keeps its dispatcher. An unaliased
   // staging candidate must never register a second set of maintenance schedules.
   config.schedules = {};
+  config.env.PORT = '8081';
   return config;
 }
 
@@ -93,7 +94,7 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
     const containerOutput = verifyContainerBuildOutput(join(archive, '.vercel/output'), receipt.vcrImage);
     assertCurrentBranch(context, readGit);
     verifyDomains(target, context, deployEnvironment, execute, archive);
-    const output = execute('vercel', [...deploymentArguments(context, target), '--prebuilt'], options);
+    const output = execute('vercel', [...deploymentArguments(context, target), '--env', 'PORT=8081', '--prebuilt'], options);
     const url = new URL(output.trim().split(/\s+/).at(-1));
     if (url.protocol !== 'https:' || url.username || url.password || !url.hostname.endsWith('.vercel.app') || url.pathname !== '/' || url.search || url.hash) throw new Error('Vercel returned an invalid staged deployment URL.');
     const candidate = { ...target, url: url.origin, archive, environment: deployEnvironment };

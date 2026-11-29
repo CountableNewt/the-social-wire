@@ -21,7 +21,8 @@ test('prebuilt override preserves native services, resources and routes while di
   assert.deepEqual(configuration.services.integrations, { root: 'services/appview', runtime: 'container', entrypoint: receipt.vcrImage, functions: { '**': { maxDuration: 300, regions: ['sfo1'] } } });
   configuration.services.integrations = native.services.integrations;
   assert.deepEqual(configuration.schedules, {});
-  assert.deepEqual(configuration, { ...native, schedules: {} });
+  assert.deepEqual(configuration, { ...native, env: { ...native.env, PORT: '8081' }, schedules: {} });
+  assert.equal(native.env.PORT, undefined);
   assert.deepEqual(native.schedules, { maintenance: { schedule: '0 * * * *' } });
   for (const patch of [{ vcrRuntimeVerified: false }, { vcrImage: 'vcr.vercel.com/team/project/image:latest' }, { vcrDigest: `sha256:${'d'.repeat(64)}` }]) assert.throws(() => prebuiltPilotConfiguration(native, { ...receipt, ...patch }, context));
   assert.throws(() => prebuiltPilotConfiguration(native, receipt, { ...context, branch: 'main' }));
@@ -74,6 +75,7 @@ test('stages only a protected verified Development revision and deploys inspecte
   assert.equal(domains.length, 3);
   assert.ok(calls.find(call => call[1] === 'pull').includes('--git-branch'));
   assert.ok(calls.find(call => call[1] === 'deploy').includes('--prebuilt'));
+  assert.ok(calls.find(call => call[1] === 'deploy').includes('PORT=8081'));
   assert.ok(!calls.some(call => call.includes('promote') || call.includes('alias') || call.includes('production')));
   assert.ok(calls.findIndex(call => call[0] === 'checks') < calls.findIndex(call => call[1] === 'build'));
 });
