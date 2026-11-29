@@ -1,8 +1,12 @@
 # Apple app
 
-The native SwiftUI client supports iPhone and iPad on iOS/iPadOS 17 or later. The repository does not currently publish an App Store or TestFlight download URL, so this page documents the source build and the implemented client behavior.
+The native SwiftUI client supports iPhone and iPad on iOS/iPadOS 27 or later, with a macOS reader target requiring macOS 15 or later. The repository does not currently publish an App Store or TestFlight download URL, so this page documents the source build and the implemented client behavior.
 
-## Navigation
+## Native Social Source
+
+The iOS source includes timelines, notifications, conversations, explore, bookmarks/lists, profile editing and delegated-account settings. These use the shared QuillKit ATProto, feed and navigation modules. Tool views such as analytics and scheduling are present in source but remain subject to the native release gates in `SocialWireAPIEnvironment`; committing the source does not bypass those gates or distribute an App Store build.
+
+## Reader Navigation
 
 - On iPhone, Subscribed and Following use **Lists → Publications → Articles → Reader**.
 - Read Later and Archive use **Lists → Saved Links → Reader** with no article-list pane or All/Unread filter.
@@ -21,13 +25,14 @@ Pull to refresh gives subtle impact feedback. Confirmed saves, deletes, and mark
 - Choose visible top-level lists and which list counts appear.
 - Purge the signed-in viewer's explicit AppView read marks and unread overrides after confirmation. Bulk-read floors and other projection rows currently remain.
 
-The web-only theme/font/RSS-reader controls, standard.site Recommend action, and UserInput feedback form are not currently exposed in the Apple UI.
+Appearance and accessibility controls live in native settings; use the current source and platform settings for the available options. The web app also provides a public UserInput feedback form.
 
 ## Developer setup
 
-The Xcode/XcodeGen project lives under `apps/apple`; it is not a root Swift package.
+The Xcode/XcodeGen project lives under `apps/apple`; it is not a root Swift package. The dependency bootstrap fetches the reviewed QuillKit commit from Tangled and verifies its package archive checksum into the ignored `Packages/QuillKit` directory. It never depends on a sibling checkout.
 
 ```bash
+python3 scripts/ci/bootstrap-apple-dependencies.py
 cd apps/apple
 xcodegen generate
 open "The Social Wire.xcodeproj"
@@ -68,6 +73,9 @@ Native sign-in follows protected-resource and authorization-server discovery, ma
 Generated Railway domains are diagnostics, not native OAuth identities. TestFlight is normally a Release-style archive unless the `SocialWire-TestFlight` Beta configuration supplies `SOCIALWIRE_TESTING_API`.
 
 ## Testing
+
+From the repository root, `bash scripts/ci/apple-test.sh` bootstraps dependencies and verifies the iOS Swift Testing result bundle. Native test acceptance checks the actual `xcresult` status, including failures not associated with a test; an `xcodebuild` exit code alone is insufficient.
+
 
 Swift Testing suites under `apps/apple/SocialWireTests` run with **Cmd+U** or:
 
