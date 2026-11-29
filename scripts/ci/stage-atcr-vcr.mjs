@@ -51,7 +51,8 @@ export function stageRegistry(receipt, { cwd = process.cwd(), environment = proc
     run('docker', ['tag', receipt.image, tag]);
     run('docker', ['push', tag]);
     const raw = run('docker', ['buildx', 'imagetools', 'inspect', '--raw', tag]);
-    const digest = run('docker', ['buildx', 'imagetools', 'inspect', '--format', '{{.Manifest.Digest}}', tag]).trim();
+    const descriptor = JSON.parse(run('docker', ['buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', tag]));
+    const digest = descriptor.digest;
     const manifest = JSON.parse(raw);
     if (!digestPattern.test(digest) || `sha256:${createHash('sha256').update(raw).digest('hex')}` !== digest ||
       manifest.schemaVersion !== 2 || !digestPattern.test(manifest.config?.digest ?? '') || !Array.isArray(manifest.layers)) throw new Error('VCR manifest digest could not be verified.');

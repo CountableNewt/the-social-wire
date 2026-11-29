@@ -17,7 +17,7 @@ function fixture(overrides = {}) {
     calls.push({ cmd, args, options });
     if (args[0] === 'image' && args[1] === 'inspect') return JSON.stringify([{ ...runtime, Id: args.at(-1).includes('@') ? pulledID : imageID }]);
     if (args.includes('--raw')) { assert.equal(options.trim, false); return manifest; }
-    if (args.includes('{{.Manifest.Digest}}')) return digest;
+    if (args.includes('{{json .Manifest}}')) return JSON.stringify({ digest });
     return '';
   };
   return { calls, removed, options: { cwd: '/workspace', environment, execute, checkout: () => ({ commit: sha, tree }),

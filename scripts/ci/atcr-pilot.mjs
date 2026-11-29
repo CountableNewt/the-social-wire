@@ -69,7 +69,8 @@ export async function runPilot({ cwd = process.cwd(), environment = process.env,
     const rawManifest = run(['buildx', 'imagetools', 'inspect', '--raw', context.image], { environment: registry, capture: true, trim: false });
     const published = JSON.parse(rawManifest);
     // Request Docker's registry descriptor rather than accepting a mutable tag in the receipt.
-    const digest = run(['buildx', 'imagetools', 'inspect', '--format', '{{.Manifest.Digest}}', context.image], { environment: registry, capture: true });
+    const descriptor = JSON.parse(run(['buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', context.image], { environment: registry, capture: true }));
+    const digest = descriptor.digest;
     if (!digestPattern.test(digest) || digest !== `sha256:${createHash('sha256').update(rawManifest).digest('hex')}` || published.schemaVersion !== 2 || !digestPattern.test(published.config?.digest ?? '') || !Array.isArray(published.layers)) throw new Error('Published manifest does not identify the accepted runtime image.');
     const reference = `${context.image.slice(0, context.image.lastIndexOf(':'))}@${digest}`;
     // Remove the local tag and image before pulling: smoke acceptance must use registry content.

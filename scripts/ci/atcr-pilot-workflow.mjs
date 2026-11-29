@@ -2,13 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { runPilot, pilotContext, pilotEnvironment } from './atcr-pilot.mjs';
 import { deploymentContext, assertCurrentBranch, waitForVerification } from './tangled-deploy.mjs';
-import { pilotInput, verifyStagingWrapper } from './prepare-atcr-vercel-pilot.mjs';
 import { stageRegistry } from './stage-atcr-vcr.mjs';
 import { stagePilot } from './stage-atcr-vercel-pilot.mjs';
 
 export async function pilotWorkflow({ environment = process.env, cwd = process.cwd(),
   execute = (tool, args, options) => execFileSync(tool, args, { cwd, encoding: 'utf8', timeout: 600_000, stdio: ['ignore', 'pipe', 'pipe'], ...options }),
-  wait = waitForVerification, publish = runPilot, verifyWrapper = verifyStagingWrapper,
+  wait = waitForVerification, publish = runPilot,
   mirror = stageRegistry, stage = stagePilot,
   record = () => {},
 } = {}) {
@@ -28,16 +27,13 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   const receipt = await publish({ cwd, environment });
   record('atcr-accepted', receipt);
   assertCurrentBranch(context, readGit);
-  const config = JSON.parse(execute('bun', ['scripts/render-vercel-config.ts'], { env: { ...clean, APP_ENV: 'dev', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'dev' } }));
-  const input = pilotInput(config, receipt, context);
-  const staging = verifyWrapper(receipt, input.dockerfile, { environment: clean });
   if (environment.TANGLED_INPUT_STAGE_CONTAINER === 'true') {
     assertCurrentBranch(context, readGit);
     const mirrored = mirror(receipt, { cwd, environment });
     record('vcr-staged', mirrored);
-    return { ...await stage(mirrored, { cwd, environment }), staging };
+    return await stage(mirrored, { cwd, environment });
   }
-  return { ...receipt, staging, candidateConfiguration: input.config, candidateDockerfile: input.dockerfile,
+  return { ...receipt, staging: { platformImportVerified: false },
     rollout: 'held-pending-platform-import-proof' };
 }
 

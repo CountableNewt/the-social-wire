@@ -16,7 +16,7 @@ function fixture() {
     if (args[0] === 'vcr' && args[1] === 'ls') return '{"repositories":[]}';
     if (args[0] === 'image' && args[1] === 'inspect') return JSON.stringify([image]);
     if (args.includes('--raw')) return manifest;
-    if (args.includes('{{.Manifest.Digest}}')) return digest;
+    if (args.includes('{{json .Manifest}}')) return JSON.stringify({ digest });
     return '';
   };
   return { calls, execute };

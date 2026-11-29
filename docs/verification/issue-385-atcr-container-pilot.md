@@ -53,7 +53,7 @@ Configure exactly one protected repository secret:
 
 The [device setup page](https://atcr.io/settings/devices) manages setup/revocation. The credential helper performs browser-approved issuance; the [pinned ATCR token-handler source](https://tangled.org/evan.jarrett.net/at-container-registry/blob/18993d82b8ba653d6507091fadce183f946ab965/pkg/auth/token/handler.go) confirms device credentials work through the same Docker Basic-auth exchange. Device credentials depend on ATCR retaining a usable OAuth session; an expired session requires interactive renewal. Do not put either secret in Git, commands, issue comments, receipts or build arguments. The helper is already installed locally and lists `samclemente.me`; this is not proof of current registry authentication or CI availability.
 
-`scripts/ci/atcr-pilot-workflow.mjs` emits an `ATCR_PILOT_RECEIPT` containing commit/tree, pipeline, registry manifest digest, runtime image ID and experimental candidate configuration. `prepare-atcr-vercel-pilot.mjs` changes only integrations packaging in that candidate, preserving routes, schedules, serverless settings, region and duration. It builds a source-free, digest-only FROM wrapper and compares the complete image config and filesystem layers against the acceptance receipt. Its receipt explicitly retains `platformImportVerified: false`; local Docker equivalence is not Vercel acceptance. This candidate is not connected to the release/alias activation flow.
+`scripts/ci/atcr-pilot-workflow.mjs` emits provenance checkpoints and an `ATCR_PILOT_RECEIPT` containing commit/tree, pipeline, registry manifest digest and runtime image IDs. Publication alone retains `platformImportVerified: false`; optional VCR staging is described below. The original local FROM-wrapper experiment is not a deployment prerequisite: ATCR requires authenticated pulls, so the selected delivery path uses an authenticated ATCR pull followed by a verified VCR copy.
 
 ## Local verification
 
@@ -77,3 +77,12 @@ Staged candidates deliberately have no maintenance schedules, so the live native
 Development rollback baseline captured before staging: both `testing.thesocialwire.app` and `api.testing.thesocialwire.app` point to `dpl_7HQeYNzduq24nCkVPbsHPaF6jqMT` in retained project `prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV`. This records the observed baseline, not a completed rollback rehearsal.
 
 The staged candidate explicitly sets deployment `PORT=8081` (including the generated candidate configuration), matching the nonroot image's listener. Vercel documents port 80 as its default and requires a `PORT` override for other listeners; image `EXPOSE` alone is not treated as hosted-routing evidence. Persistent project settings and native source configuration are unchanged.
+
+
+## First hosted publication result
+
+Protected Development verification `3n3i4vi4mtn22` passed all required checks for `ce138bfd`. Pilot `3n3i5fjo64w22` built and smoke-tested the image, authenticated with `ATCR_APP_PASSWORD`, and successfully pushed ATCR manifest `sha256:ef5d580e0482d14c570ea59c9578fbe71cc3b5a82c636fd39bb2fd0f43a09fb8`. It stopped at descriptor parsing before fresh-pull acceptance or Vercel staging; no aliases changed.
+
+The runner has Buildx 0.31.1, whose [formatter implementation](https://github.com/docker/buildx/blob/v0.31.1/util/imagetools/printers.go) special-cases templates beginning with `{{.Manifest` and prints a full report. The bare-digest assumption was incorrect. Both registry readers now parse `{{json .Manifest}}`, retaining exact raw-manifest hashing and runtime-content verification. A local read of the actual pushed artifact verified its raw hash matches that digest.
+
+An empty-credential Docker read also confirmed anonymous ATCR pull is rejected. The workflow therefore no longer runs the obsolete anonymous FROM-wrapper experiment. Registry authentication remains confined to ATCR publication/pull and VCR login; image builds and smoke tests receive no registry credentials. The VCR prebuilt path remains gated on fresh-pull content verification.
