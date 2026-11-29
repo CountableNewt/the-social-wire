@@ -109,7 +109,13 @@ func (p pds) schedules(ctx context.Context, did string) (map[string]storedRecord
 
 func (p pds) write(ctx context.Context, did, collection, rkey string, value scheduling.Record, previous *storedRecord) (recordRef, error) {
 	method := "com.atproto.repo.putRecord"
-	input := map[string]any{"repo": did, "collection": collection, "rkey": rkey, "record": value, "validate": true}
+	input := map[string]any{"repo": did, "collection": collection, "rkey": rkey, "record": value}
+	// Requiring validation rejects custom lexicons on PDSs that do not install
+	// them. The default still validates known schemas and accepts unknown ones.
+	// Schedule inputs are validated locally before this write.
+	if collection != scheduling.ScheduleCollection && collection != scheduling.CalendarCollection && collection != scheduling.DocumentCollection {
+		input["validate"] = true
+	}
 	if previous != nil {
 		input["swapRecord"] = previous.CID
 	} else {

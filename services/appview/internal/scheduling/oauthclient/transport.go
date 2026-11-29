@@ -52,7 +52,7 @@ func sanitizedCode(body []byte) string {
 	switch response.Code {
 	case "invalid_grant", "invalid_client", "invalid_client_metadata", "invalid_scope", "use_dpop_nonce",
 		"RecordNotFound", "InvalidRequest", "ExpiredToken", "AuthenticationRequired", "InvalidToken",
-		"RecordAlreadyExists", "InvalidSwap", "RateLimitExceeded":
+		"RecordAlreadyExists", "InvalidSwap", "RateLimitExceeded", "InvalidRecord", "InvalidRecordKey", "InvalidType", "LexiconNotFound":
 		return response.Code
 	}
 	return ""

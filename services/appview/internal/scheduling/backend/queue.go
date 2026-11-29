@@ -171,7 +171,13 @@ func (s *Service) proof(did, key, publishKey string) []byte {
 	return mac.Sum(nil)
 }
 
-func (s *Service) create(ctx context.Context, did string, value scheduling.Record) (summary, error) {
+func (s *Service) create(ctx context.Context, did string, value scheduling.Record) (result summary, err error) {
+	phase := "lease"
+	defer func() {
+		if err != nil {
+			err = &scheduleCreateError{phase: phase, cause: err}
+		}
+	}()
 	// The request deadline is shorter than the lease, so a timed-out owner
 	// cannot keep writing when another instance is permitted to take over.
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -197,6 +203,7 @@ func (s *Service) create(ctx context.Context, did string, value scheduling.Recor
 	}()
 	checkLease := func() error { return s.store.CheckActorLease(ctx, "create", did, owner, time.Now().UnixMicro()) }
 
+	phase = "validate"
 	now := time.Now()
 	scheduled, parseErr := time.Parse(time.RFC3339Nano, value.ScheduledAt())
 	if err := scheduling.ValidateRecord(value); err != nil {
@@ -206,6 +213,7 @@ func (s *Service) create(ctx context.Context, did string, value scheduling.Recor
 		return summary{}, httpx.Named(http.StatusBadRequest, "InvalidSchedule", "Choose a future quarter-hour schedule time (:00, :15, :30, or :45)")
 	}
 	publishKey := value.Text("publishRkey")
+	phase = "load"
 	schedules, err := s.loadSchedules(ctx, did)
 	if err != nil {
 		return summary{}, err
@@ -249,28 +257,36 @@ func (s *Service) create(ctx context.Context, did string, value scheduling.Recor
 		return summary{}, httpx.Named(http.StatusBadRequest, "InvalidSchedule", err.Error())
 	}
 	value["socialWireSubmissionProof"] = base64.StdEncoding.EncodeToString(s.proof(did, key, publishKey))
+	phase = "lease"
 	if err := checkLease(); err != nil {
 		return summary{}, err
 	}
+	phase = "remember"
 	if err := s.store.RememberScheduleSubmissionOwned(ctx, did, key, owner, stamp); err != nil {
 		return summary{}, err
 	}
+	phase = "lease"
 	if err := checkLease(); err != nil {
 		return summary{}, err
 	}
+	phase = "calendar"
 	if err := s.pds.writeCalendar(ctx, did, key, value); err != nil {
 		return summary{}, err
 	}
+	phase = "lease"
 	if err := checkLease(); err != nil {
 		return summary{}, err
 	}
+	phase = "schedule"
 	if _, err := s.pds.write(ctx, did, scheduling.ScheduleCollection, key, value, nil); err != nil {
 		return summary{}, err
 	}
 	job := jobFrom(did, key, value)
+	phase = "lease"
 	if err := checkLease(); err != nil {
 		return summary{}, err
 	}
+	phase = "queue"
 	if err := s.store.InsertScheduleJobIfMissingOwned(ctx, job, owner, stamp); err != nil {
 		return summary{}, err
 	}

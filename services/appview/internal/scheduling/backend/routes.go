@@ -226,6 +226,9 @@ func (s *Service) save(action string) httpx.Handler {
 			result, err = s.edit(ctx, did, input.RKey, nil)
 		}
 		if err != nil {
+			if action == "create" {
+				s.logCreateFailure(ctx, err)
+			}
 			return safeScheduleError(err)
 		}
 		return httpx.JSON(w, status, result)
@@ -297,7 +300,7 @@ func (s *Service) connected(ctx context.Context, did string) (*scheduledata.Mana
 func safeScheduleError(err error) error {
 	var apiError *httpx.Error
 	if errors.As(err, &apiError) {
-		return err
+		return apiError
 	}
 	var downstream *oauthclient.XRPCError
 	if errors.As(err, &downstream) {
