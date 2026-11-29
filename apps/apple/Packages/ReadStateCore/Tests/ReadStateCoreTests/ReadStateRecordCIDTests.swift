@@ -22,4 +22,18 @@ import Testing
   let json = #"{"$type":"app.thesocialwire.readStateChunk","version":1,"operations":[{"actionId":"test","sequence":24,"state":"unread","actedAt":"2026-09-08T00:00:00Z","selection":"exact","subjectUris":["x"]}],"extra":{"yes":true,"no":false,"missing":null,"negative":-32,"large":65536,"é":"unicode"}}"#
   try ReadStateRecordCID.verify(json: Data(json.utf8),
     cid: "bafyreiffzjj5lyxgn7rryry22fd7pcmmoyqimxdvyslo6egckwjq7l7ype")
+
+}
+
+@Test("Computed record CIDs match the reference encoder and verify")
+func computedCIDRoundTrips() throws {
+  // Same @atproto/lex-cbor reference vector as recordCIDMatchesATProtoReferenceVectors.
+  let reference = #"{"$type":"app.thesocialwire.readState","version":1,"generation":"test","lastSequence":0}"#
+  #expect(try ReadStateRecordCID.cid(json: Data(reference.utf8)) == "bafyreiacxfcvmwagzgq5ssvwbtxlkkdt2n3puksrhj6llnpnxus6sg5eiq")
+  let json = Data(#"{"$type":"app.bsky.feed.post","text":"Live update","createdAt":"2026-11-25T12:00:00.000Z"}"#.utf8)
+  let cid = try ReadStateRecordCID.cid(json: json)
+  #expect(cid.utf8.count == 59)
+  try ReadStateRecordCID.verify(json: json, cid: cid)
+  let other = Data(#"{"$type":"app.bsky.feed.post","text":"Different","createdAt":"2026-11-25T12:00:00.000Z"}"#.utf8)
+  #expect(try ReadStateRecordCID.cid(json: other) != cid)
 }

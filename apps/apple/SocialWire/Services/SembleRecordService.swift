@@ -152,12 +152,6 @@ final class SembleRecordService {
         )
     }
 
-    func deleteConnection(uri: String) async throws {
-        guard let atURI = ATURI(uri), atURI.repo == (try await xrpc.currentDID()) else {
-            throw SocialWireError.badResponse("Only your own Semble connections can be deleted.")
-        }
-        try await xrpc.deleteRecord(collection: SembleRecordCollection.connection, rkey: atURI.rkey)
-    }
 
     nonisolated static func normalizeURL(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)

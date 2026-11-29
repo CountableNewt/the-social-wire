@@ -63,6 +63,7 @@ final class NewsShellSmokeUITests: XCTestCase {
         selectDestination("Lists", in: app)
         XCTAssertTrue(content(for: "standardLists", in: app).waitForExistence(timeout: 5))
         let fixtureList = app.buttons["lists.row.at://did:plc:fixture/app.standard-reader.list/main"]
+        app.revealSplitViewSidebar(until: fixtureList)
         XCTAssertTrue(fixtureList.waitForExistence(timeout: 5))
         fixtureList.tap()
         XCTAssertTrue(app.buttons["lists.entry.ui-story-1"].waitForExistence(timeout: 5))
@@ -94,6 +95,11 @@ final class NewsShellSmokeUITests: XCTestCase {
             // The native iPad popover is outside the centered management sheet;
             // use the uncovered window corner to dismiss only the top popover.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.1)).tap()
+            // On the iPhone Duo inner display the corner sits under the popover's anchor area,
+            // so fall back to the sheet's title, outside the popover but inside the sheet.
+            if !app.buttons["Delete List"].waitForNonExistence(timeout: 1) {
+                app.navigationBars["Manage Lists"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
         }
         XCTAssertTrue(app.buttons["Delete List"].waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Delete Fixture List"].exists)
@@ -115,8 +121,9 @@ final class NewsShellSmokeUITests: XCTestCase {
 
         selectDestination("Lists", in: app)
         XCTAssertTrue(content(for: "standardLists", in: app).waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["No Lists Yet"].waitForExistence(timeout: 3))
         let manage = app.buttons["lists.manage"]
+        app.revealSplitViewSidebar(until: manage)
+        XCTAssertTrue(app.staticTexts["No Lists Yet"].waitForExistence(timeout: 3))
         XCTAssertTrue(manage.waitForExistence(timeout: 3))
         XCTAssertTrue(manage.isEnabled)
         XCTAssertTrue(manage.isHittable)
@@ -155,12 +162,12 @@ final class NewsShellSmokeUITests: XCTestCase {
 
     private func assertSelectedFeed(_ title: String, in app: XCUIApplication) {
         let picker = app.buttons["news-feed-picker"].firstMatch
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND value == %@", title), object: picker)
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", title), object: picker)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
     }
 
     private func selectRoot(_ title: String, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons[title].firstMatch
+        let tab = app.rootDestination(title)
         if tab.exists && tab.isHittable { tab.tap(); return }
         if let visible = app.buttons.matching(identifier: title).allElementsBoundByIndex.first(where: { $0.isHittable }) {
             visible.tap()

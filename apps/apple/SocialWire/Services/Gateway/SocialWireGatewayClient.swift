@@ -28,6 +28,32 @@ final class SocialWireGatewayClient {
         self.transport = transport
     }
 
+    func analyticsSummary(days: Int, refresh: Bool = false, expectedViewer: String) async throws -> CreatorAnalyticsSummary {
+        try await analyticsResponse(path: refresh ? "/v1/analytics/refresh" : "/v1/analytics/summary",
+                                    query: ["days": String(days), "limit": "50"],
+                                    method: refresh ? "POST" : "GET", expectedViewer: expectedViewer)
+    }
+
+    func blueskyAnalytics(days: Int, expectedViewer: String) async throws -> BlueskyAnalyticsSummary {
+        try await analyticsResponse(path: "/v1/analytics/bluesky", query: ["days": String(days)], expectedViewer: expectedViewer)
+    }
+
+    func publicationAnalytics(expectedViewer: String) async throws -> PublicationAnalyticsSummary {
+        try await analyticsResponse(path: "/v1/analytics/publications", query: [:], expectedViewer: expectedViewer)
+    }
+
+    private func analyticsResponse<Response: Decodable>(path: String, query: [String: String],
+                                                        method: String = "GET", expectedViewer: String) async throws -> Response {
+        let result = try await authorizedRequest(method: method, path: path, query: query,
+                                                 body: nil, contentType: nil, expectedViewer: expectedViewer)
+        guard (200..<300).contains(result.statusCode) else {
+            throw SocialWireError.badResponse([401, 403].contains(result.statusCode)
+                ? "Sign In Again To Access Analytics."
+                : "Analytics Could Not Be Loaded. Please Try Again.")
+        }
+        return try JSONDecoder().decode(Response.self, from: result.body)
+    }
+
     nonisolated static func preferencesSyncRequest(
         ifNoneMatch: String?,
         forceRefresh: Bool
@@ -311,6 +337,17 @@ final class SocialWireGatewayClient {
             throw SocialWireError.badResponse("Read history sync failed (\(result.statusCode)). Pending changes remain on this device.")
         }
         return try JSONDecoder().decode(T.self, from: result.body)
+    }
+
+    /// Skej scheduling methods (`at.skej.*`) proxied by the Gateway. Callers interpret the
+    /// status and body because Skej reports "connect this account" as a structured error.
+    func schedulingRequest(method: String, query: [String: String] = [:], body: Data? = nil,
+                           expectedViewer: String?) async throws -> GatewayHTTPResult {
+        guard method.hasPrefix("at.skej.") else { throw SocialWireError.unsupported }
+        return try await authorizedRequest(method: body == nil ? "GET" : "POST", path: "/xrpc/\(method)",
+                                           query: query, body: body,
+                                           contentType: body == nil ? nil : "application/json",
+                                           expectedViewer: expectedViewer)
     }
 
     func deleteReadMark(subjectUri: String, expectedViewer: String? = nil) async throws {

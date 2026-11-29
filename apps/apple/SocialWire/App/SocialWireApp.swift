@@ -13,6 +13,12 @@ struct SocialWireApp: App {
         }
     }()
 
+    init() {
+#if canImport(UIKit)
+        RoundedNavigationTitleAppearance.apply()
+#endif
+    }
+
     var body: some Scene {
 #if os(macOS)
         WindowGroup {

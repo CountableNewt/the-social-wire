@@ -77,3 +77,6 @@ apps/apple/*.xcodeproj/project.xcworkspace/xcuserdata/*/UserInterfaceState.xcuse
 /packages/swift/SportsCore/
 /packages/swift/ThinAppViewCore/
 /packages/swift/GatewayCore/
+
+# Verified QuillKit source snapshot; materialized by the Apple dependency bootstrap.
+/apps/apple/Packages/QuillKit/
