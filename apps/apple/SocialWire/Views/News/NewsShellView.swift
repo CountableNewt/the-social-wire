@@ -15,6 +15,11 @@ struct NewsShellView: View {
     @State private var slotFeeds: [NewsPrimaryFeed] = []
     @State private var isTabConfigurationLoaded = false
     @State private var isProfilePresented = false
+#if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// One viewer's Social state, shared by the Social and DMs tabs.
+    @State private var socialEnvironments = SocialEnvironmentCache()
+#endif
     private var availableTabs: [NewsTab] {
         NewsTab.available
     }
@@ -86,15 +91,28 @@ struct NewsShellView: View {
         .onChange(of: appModel.readerListSource, readerListSourceChanged)
         .onChange(of: appModel.selectedSidebar, sidebarSelectionChanged)
         .sheet(isPresented: $isProfilePresented) {
+#if os(iOS)
+            if let environment = currentSocialEnvironment() {
+                CurrentProfileView()
+                    .socialEnvironment(environment)
+            }
+#else
             NavigationStack {
                 ProfileView()
             }
+#endif
         }
     }
 
     private var feedTabs: some View {
         feedTabsContent
             .tabViewStyle(.sidebarAdaptable)
+#if os(iOS)
+            // iPhone can't morph between tab bar and sidebar, so pick the representation from
+            // the size class: a regular-width iPhone scene (the iPhone Duo inner display) gets
+            // the sidebar, compact keeps the tab bar. iPadOS ignores this and stays adaptable.
+            .defaultTabBarPlacement(horizontalSizeClass == .regular ? .sidebar : .tabBar)
+#endif
     }
 
     private var readLaterNavigationItems: [NewsNavigationItem] {
@@ -182,8 +200,53 @@ struct NewsShellView: View {
             Tab("Lists", systemImage: "list.bullet", value: NewsRootSection.lists) {
                 listsWorkspace
             }
+#if os(iOS)
+            Tab("Social", systemImage: NewsRootSection.social.systemImage, value: NewsRootSection.social) {
+                socialContent { environment in
+                    SocialTabView(isProfilePresented: $isProfilePresented)
+                        .socialEnvironment(environment)
+                }
+            }
+            .badge(socialEnvironments.existing(for: appModel.viewerDID)?.services.notificationBadge.unreadCount ?? 0)
+            Tab("DMs", systemImage: NewsRootSection.messages.systemImage, value: NewsRootSection.messages) {
+                socialContent { environment in
+                    MessagesTabView(isProfilePresented: $isProfilePresented)
+                        .socialEnvironment(environment)
+                }
+            }
+#endif
         }
     }
+
+#if os(iOS)
+    @ViewBuilder
+    private func socialContent<Content: View>(
+        @ViewBuilder content: (SocialEnvironment) -> Content
+    ) -> some View {
+        if let environment = currentSocialEnvironment() {
+            content(environment)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// Builds the Social environment lazily for the signed-in viewer and replaces it when the
+    /// account changes, so no Social state crosses accounts.
+    private func currentSocialEnvironment() -> SocialEnvironment? {
+        guard let viewerDID = appModel.viewerDID else { return nil }
+        return socialEnvironments.environment(for: viewerDID) {
+            SocialEnvironment(
+                viewerDID: viewerDID,
+                services: SocialServicesFactory.make(xrpc: appModel.xrpc, viewerDID: viewerDID),
+                gateway: appModel.gateway,
+                xrpc: appModel.xrpc,
+                auth: appModel.authService,
+                currentOwnerDID: { [weak appModel] in appModel?.viewerDID }
+            )
+        }
+    }
+#endif
 
     private var listsWorkspace: some View {
         StandardReaderListsWorkspace(isProfilePresented: $isProfilePresented)
@@ -196,38 +259,23 @@ struct NewsShellView: View {
         usesSidebarNavigation: Bool = false
     ) -> some View {
         let selection = sectionSelectionBinding(for: section)
-        let prefixes: [String] = section == .lists
-            ? ["repo:app.standard-reader."]
-            : section == .readLater
-                ? (appModel.isSembleReadLaterEnabled ? ["repo:network.cosmik."] : ["include:link.latr.authFull", "repo:link.latr.saved.", "repo:com.latr.saved."])
-                : []
-        return OAuthPermissionGate(auth: appModel.authService,
-                                   requiredScopes: section == .readLater && !appModel.isSembleReadLaterEnabled
-                                       ? SocialWireAppModel.readLaterOAuthScopes
-                                       : ATProtoOAuthService.featureScopes(prefixes: prefixes),
-                                   featureTitle: section == .lists ? "Lists" : "Read Later",
-                                   onGranted: {
-                                       if section == .lists { await appModel.standardReaderLists.load(refresh: true) }
-                                       else if section == .readLater { await appModel.refreshSavedLinks() }
-                                   }) {
-            NewsSectionPager(items: items, selection: selection) { slot in
-                destinationContent(
-                    for: slot,
-                    navigationItems: items,
-                    selection: selection,
-                    usesSidebarNavigation: usesSidebarNavigation
+        return NewsSectionPager(items: items, selection: selection) { slot in
+            destinationContent(
+                for: slot,
+                navigationItems: items,
+                selection: selection,
+                usesSidebarNavigation: usesSidebarNavigation
+            )
+        } emptyContent: {
+            NavigationStack {
+                ContentUnavailableView(
+                    section.emptyTitle,
+                    systemImage: section.systemImage,
+                    description: Text(section.emptyDescription)
                 )
-            } emptyContent: {
-                NavigationStack {
-                    ContentUnavailableView(
-                        section.emptyTitle,
-                        systemImage: section.systemImage,
-                        description: Text(section.emptyDescription)
-                    )
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button("Profile", systemImage: "person.crop.circle") { isProfilePresented = true }
-                        }
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Profile", systemImage: "person.crop.circle") { isProfilePresented = true }
                     }
                 }
             }
@@ -267,12 +315,14 @@ struct NewsShellView: View {
             feedDestinations.map(NewsNavigationItem.init(feed:))
         case .lists:
             standardListNavigationItems
+        case .social, .messages:
+            []
         }
     }
 
     private func selectedSectionChanged(_ oldValue: NewsRootSection, _ section: NewsRootSection) {
         defer { rememberDestination() }
-        guard section != .lists else { return }
+        guard section != .lists, section.isReaderSection else { return }
         reconcileSectionSelection(section)
     }
 
@@ -338,7 +388,7 @@ struct NewsShellView: View {
     }
 
     private func rememberDestination() {
-        guard isTabConfigurationLoaded, let viewerDID = appModel.viewerDID else { return }
+        guard isTabConfigurationLoaded, let viewerDID = appModel.viewerDID, selectedSection.isReaderSection else { return }
         let destination: NewsStartupDestination
         if selectedSection == .lists { destination = .lists }
         else if selectedSlot == .archive { destination = .archive }
@@ -580,14 +630,15 @@ private struct NewsFeedShellView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            if usesSidebarNavigation {
-                Text(effectiveTitle)
-                    .font(.headline)
-            } else {
-                NewsFeedPicker(items: navigationItems, selection: $selection)
-            }
+            Text(effectiveTitle)
+                .font(.headline)
         }
         if !usesSidebarNavigation {
+            // A regular symbol-and-title item, so on iPhone Duo it joins the vertical side
+            // toolbar with the other actions instead of staying in a horizontal bar.
+            ToolbarItem(placement: trailingPlacement) {
+                NewsFeedPicker(items: navigationItems, selection: $selection)
+            }
             ToolbarItem(placement: leadingPlacement) {
                 Button {
                     isProfilePresented = true

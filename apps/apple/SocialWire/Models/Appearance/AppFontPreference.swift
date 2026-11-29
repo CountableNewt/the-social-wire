@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppFontPreference: String, CaseIterable, Identifiable {
-    case sans
+    case rounded
     case serif
     case mono
 
@@ -9,7 +9,7 @@ enum AppFontPreference: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .sans: "Sans"
+        case .rounded: "Rounded"
         case .serif: "Serif"
         case .mono: "Mono"
         }
@@ -17,7 +17,7 @@ enum AppFontPreference: String, CaseIterable, Identifiable {
 
     var design: Font.Design {
         switch self {
-        case .sans: .default
+        case .rounded: .rounded
         case .serif: .serif
         case .mono: .monospaced
         }

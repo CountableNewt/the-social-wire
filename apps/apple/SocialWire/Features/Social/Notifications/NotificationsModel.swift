@@ -1,0 +1,348 @@
+import Foundation
+import Feeds
+import Observation
+
+@MainActor
+@Observable
+final class NotificationsModel {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All"
+        case mentions = "Mentions"
+
+        var id: Self { self }
+    }
+
+    struct NotificationItem: Decodable, Identifiable, Sendable, Equatable {
+        struct Author: Decodable, Sendable, Equatable {
+            let did: String
+            let handle: String
+            let displayName: String?
+            let pronouns: String?
+            let avatar: URL?
+        }
+
+        struct Record: Decodable, Sendable, Equatable {
+            let text: String?
+        }
+
+        let uri: String
+        let author: Author
+        let reason: String
+        let reasonSubject: String?
+        let record: Record
+        var isRead: Bool
+        let indexedAt: Date
+
+        var id: String { "\(reason):\(uri)" }
+    }
+
+    struct NotificationGroup: Identifiable, Equatable {
+        let key: String
+        var notifications: [NotificationItem]
+
+        var id: String { key }
+        var latest: NotificationItem { notifications[0] }
+        var isRead: Bool { notifications.allSatisfy(\.isRead) }
+        var authors: [NotificationItem.Author] {
+            var seen: Set<String> = []
+            return notifications.map(\.author).filter { seen.insert($0.did).inserted }
+        }
+    }
+
+    struct PostPreview: Sendable {
+        let uri: String
+        let author: NotificationItem.Author
+        let text: String
+        let images: [TimelineImage]
+        let externalEmbed: TimelineExternalEmbed?
+    }
+
+    var filter: Filter = .all
+    private(set) var notifications: [NotificationItem] = []
+    private(set) var isLoading = false
+    private(set) var isLoadingMore = false
+    private(set) var didFail = false
+    private(set) var readErrorMessage: String?
+    private(set) var postPreviews: [String: PostPreview] = [:]
+
+    private var cursor: String?
+    private var loadingPostURIs: Set<String> = []
+
+    var visibleNotifications: [NotificationItem] {
+        switch filter {
+        case .all:
+            notifications
+        case .mentions:
+            notifications.filter { $0.reason == "mention" }
+        }
+    }
+
+    var visibleGroups: [NotificationGroup] {
+        var order: [String] = []
+        var grouped: [String: [NotificationItem]] = [:]
+        for notification in visibleNotifications {
+            let key = groupKey(for: notification)
+            if grouped[key] == nil { order.append(key) }
+            grouped[key, default: []].append(notification)
+        }
+        return order.compactMap { key in
+            grouped[key].map { NotificationGroup(key: key, notifications: $0) }
+        }
+    }
+
+    func load(using request: @escaping AppServices.AppViewRequest) async {
+        guard notifications.isEmpty, !isLoading else { return }
+        await fetch(replacing: true, using: request)
+    }
+
+    func refresh(using request: @escaping AppServices.AppViewRequest) async {
+        await fetch(replacing: true, using: request)
+    }
+
+    @discardableResult
+    func refreshAndMarkPreviouslyLoadedRead(
+        using request: @escaping AppServices.AppViewRequest,
+        procedure: @escaping AppServices.AppViewProcedure
+    ) async -> Bool {
+        let previousUnreadDate = notifications
+            .filter { !$0.isRead }
+            .map(\.indexedAt)
+            .max()
+        guard await fetch(replacing: true, using: request) else { return false }
+        guard let previousUnreadDate else { return true }
+        return await markRead(through: previousUnreadDate, using: procedure)
+    }
+
+    func loadMore(
+        after group: NotificationGroup,
+        using request: @escaping AppServices.AppViewRequest
+    ) async {
+        guard group.id == visibleGroups.last?.id,
+              cursor != nil,
+              !isLoadingMore else { return }
+        await fetch(replacing: false, using: request)
+    }
+
+    @discardableResult
+    func markRead(
+        through date: Date,
+        using procedure: @escaping AppServices.AppViewProcedure
+    ) async -> Bool {
+        let previous = notifications
+        for index in notifications.indices where notifications[index].indexedAt <= date {
+            notifications[index].isRead = true
+        }
+        readErrorMessage = nil
+
+        do {
+            let body = try JSONEncoder.notificationEncoder.encode(UpdateSeenRequest(seenAt: date))
+            _ = try await procedure("app.bsky.notification.updateSeen", body)
+            return true
+        } catch {
+            notifications = previous
+            readErrorMessage = "The Social Wire couldn’t mark notifications as read."
+            return false
+        }
+    }
+
+    @discardableResult
+    func markAllRead(
+        at seenAt: Date = .now,
+        using procedure: @escaping AppServices.AppViewProcedure
+    ) async -> Bool {
+        guard !notifications.isEmpty else { return true }
+        return await markRead(through: seenAt, using: procedure)
+    }
+
+    func dismissReadError() {
+        readErrorMessage = nil
+    }
+
+    func loadPostPreview(
+        for notification: NotificationItem,
+        using request: @escaping AppServices.AppViewRequest
+    ) async {
+        guard let uri = postURI(for: notification),
+              postPreviews[uri] == nil,
+              loadingPostURIs.insert(uri).inserted else { return }
+        defer { loadingPostURIs.remove(uri) }
+
+        guard let data = try? await request("app.bsky.feed.getPosts", ["uris": uri]),
+              let response = try? Self.decoder.decode(PostsResponse.self, from: data),
+              let post = response.posts.first else { return }
+        postPreviews[uri] = PostPreview(
+            uri: post.uri,
+            author: post.author,
+            text: post.record.text ?? "",
+            images: post.embed?.timelineImages ?? [],
+            externalEmbed: post.embed?.timelineExternalEmbed
+        )
+    }
+
+    func postURI(for notification: NotificationItem) -> String? {
+        switch notification.reason {
+        case "like", "like-via-repost", "repost", "repost-via-repost":
+            notification.reasonSubject
+        case "mention", "subscribed-post":
+            notification.uri
+        default:
+            nil
+        }
+    }
+
+    @discardableResult
+    private func fetch(
+        replacing: Bool,
+        using request: @escaping AppServices.AppViewRequest
+    ) async -> Bool {
+        if replacing {
+            isLoading = true
+        } else {
+            isLoadingMore = true
+        }
+        didFail = false
+        defer {
+            isLoading = false
+            isLoadingMore = false
+        }
+
+        do {
+            var parameters = ["limit": "50"]
+            if !replacing, let cursor {
+                parameters["cursor"] = cursor
+            }
+            let data = try await request("app.bsky.notification.listNotifications", parameters)
+            let response = try Self.decoder.decode(Response.self, from: data)
+            notifications = replacing ? response.notifications : notifications + response.notifications
+            cursor = response.cursor
+            return true
+        } catch {
+            didFail = true
+            return false
+        }
+    }
+
+    private func groupKey(for notification: NotificationItem) -> String {
+        if notification.reason == "reply" {
+            return notification.id
+        }
+        return "\(notification.reason)|\(notification.reasonSubject ?? notification.reason)"
+    }
+
+    private static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let value = try decoder.singleValueContainer().decode(String.self)
+            if let date = try? Date(value, strategy: .iso8601) {
+                return date
+            }
+            let strategy = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+            return try strategy.parse(value)
+        }
+        return decoder
+    }
+}
+
+private extension NotificationsModel {
+    struct Response: Decodable {
+        let cursor: String?
+        let notifications: [NotificationItem]
+    }
+
+    struct PostsResponse: Decodable {
+        struct Post: Decodable {
+            let uri: String
+            let author: NotificationItem.Author
+            let record: NotificationItem.Record
+            let embed: Embed?
+        }
+
+        let posts: [Post]
+    }
+
+    struct Embed: Decodable {
+        let images: [Image]?
+        let items: [GalleryImage]?
+        let media: Media?
+        let external: External?
+
+        var timelineImages: [TimelineImage] {
+            if let images = images ?? media?.images { return images.map(\.timelineImage) }
+            if let items = items ?? media?.items { return items.map(\.timelineImage) }
+            return []
+        }
+
+        var timelineExternalEmbed: TimelineExternalEmbed? {
+            guard let external = external ?? media?.external,
+                  let uri = external.uri,
+                  let title = external.title else { return nil }
+            return TimelineExternalEmbed(
+                uri: uri,
+                title: title,
+                description: external.description ?? "",
+                thumbnailURL: external.thumb
+            )
+        }
+    }
+
+    struct Media: Decodable {
+        let images: [Image]?
+        let items: [GalleryImage]?
+        let external: External?
+    }
+
+    struct Image: Decodable {
+        struct AspectRatio: Decodable { let width: Int; let height: Int }
+
+        let thumb: URL
+        let fullsize: URL
+        let alt: String
+        let aspectRatio: AspectRatio?
+
+        var timelineImage: TimelineImage {
+            TimelineImage(
+                thumbnailURL: thumb,
+                fullsizeURL: fullsize,
+                altText: alt,
+                width: aspectRatio?.width,
+                height: aspectRatio?.height
+            )
+        }
+    }
+
+    struct GalleryImage: Decodable {
+        let thumbnail: URL
+        let fullsize: URL
+        let alt: String
+        let aspectRatio: Image.AspectRatio?
+
+        var timelineImage: TimelineImage {
+            TimelineImage(
+                thumbnailURL: thumbnail,
+                fullsizeURL: fullsize,
+                altText: alt,
+                width: aspectRatio?.width,
+                height: aspectRatio?.height
+            )
+        }
+    }
+
+    struct External: Decodable {
+        let uri: URL?
+        let thumb: URL?
+        let title: String?
+        let description: String?
+    }
+
+    struct UpdateSeenRequest: Encodable {
+        let seenAt: Date
+    }
+}
+
+private extension JSONEncoder {
+    static var notificationEncoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+}

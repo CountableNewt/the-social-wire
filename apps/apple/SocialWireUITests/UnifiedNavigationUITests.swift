@@ -12,17 +12,21 @@ final class UnifiedNavigationUITests: XCTestCase {
         return app
     }
 
-    func testPhoneHasExactlyThreeNativeTabs() throws {
+    func testPhoneHasExactlyFiveNativeTabs() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "Phone tab bar")
         let app = launch()
-        XCTAssertEqual(app.tabBars.buttons.count, 3)
-        for title in ["Read Later", "News", "Lists"] {
-            XCTAssertTrue(app.tabBars.buttons[title].exists, title)
+        // Compact scenes show the tab bar; the iPhone Duo inner display shows the sidebar.
+        let roots = app.rootDestinations
+        XCTAssertEqual(roots.count, 5)
+        for title in ["Read Later", "News", "Lists", "Social", "DMs"] {
+            XCTAssertTrue(roots[title].exists, title)
         }
-        XCTAssertFalse(app.tabBars.buttons["More"].exists)
-        XCTAssertFalse(app.tabBars.buttons["Topics"].exists)
-        XCTAssertFalse(app.tabBars.buttons["Social"].exists)
-        XCTAssertFalse(app.tabBars.buttons["Browse"].exists)
+        // Five tabs fit without overflow; Notifications, Explore, Bookmarks, and Lists live in
+        // the Social top bar rather than the tab bar.
+        XCTAssertFalse(roots["More"].exists)
+        XCTAssertFalse(roots["Topics"].exists)
+        XCTAssertFalse(roots["Notifications"].exists)
+        XCTAssertFalse(roots["Browse"].exists)
     }
 
     func testNativeSectionsRemainReachableOnPad() throws {
@@ -77,7 +81,9 @@ final class UnifiedNavigationUITests: XCTestCase {
     func testListFeedsSwitchWithHorizontalSwipes() {
         let app = launch(additionalArguments: ["--ui-testing-list-swipes"])
         selectRoot("Lists", in: app)
-        app.buttons["lists.row.at://did:plc:fixture/app.standard-reader.list/main"].tap()
+        let fixtureList = app.buttons["lists.row.at://did:plc:fixture/app.standard-reader.list/main"]
+        app.revealSplitViewSidebar(until: fixtureList)
+        fixtureList.tap()
         let articles = app.descendants(matching: .any)["lists.articles"].firstMatch
         XCTAssertTrue(articles.waitForExistence(timeout: 5))
         articles.swipeLeft()
@@ -93,12 +99,30 @@ final class UnifiedNavigationUITests: XCTestCase {
         XCTAssertTrue(profile.isHittable)
         profile.tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: 5))
+        let analytics = app.buttons["profile-analytics"]
+        XCTAssertTrue(analytics.waitForExistence(timeout: 5))
+        analytics.tap()
+        XCTAssertTrue(app.navigationBars["Analytics"].waitForExistence(timeout: 5))
+        app.navigationBars["Analytics"].buttons.firstMatch.tap()
+        let settings = app.buttons["profile-settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let delegated = app.buttons["settings-delegated-accounts"]
+        for _ in 0..<8 where !delegated.isHittable { app.swipeUp() }
+        XCTAssertTrue(delegated.isHittable)
+        delegated.tap()
+        XCTAssertTrue(app.navigationBars["Delegated Accounts"].waitForExistence(timeout: 5))
+        app.navigationBars["Delegated Accounts"].buttons.firstMatch.tap()
+        let account = app.buttons["Account Details"]
+        // Form rows below the fold aren't in the hierarchy until scrolled into view.
+        for _ in 0..<6 where !account.isHittable { app.swipeUp() }
+        XCTAssertTrue(account.waitForExistence(timeout: 5))
+        account.tap()
         let logout = app.buttons["account-log-out"]
-        XCTAssertTrue(logout.waitForExistence(timeout: 5))
         for _ in 0..<6 where !logout.isHittable { app.swipeUp() }
+        XCTAssertTrue(logout.waitForExistence(timeout: 5))
         XCTAssertTrue(logout.isHittable)
-        app.navigationBars["Profile"].buttons["Done"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["news-tab-content-library"].firstMatch.waitForExistence(timeout: 5))
     }
 
     private func assertSections(in app: XCUIApplication) {
@@ -112,12 +136,12 @@ final class UnifiedNavigationUITests: XCTestCase {
 
     private func assertSelectedFeed(_ title: String, in app: XCUIApplication) {
         let picker = app.buttons["news-feed-picker"].firstMatch
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND value == %@", title), object: picker)
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", title), object: picker)
         XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
     }
 
     private func selectRoot(_ title: String, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons[title].firstMatch
+        let tab = app.rootDestination(title)
         if tab.exists && tab.isHittable { tab.tap(); return }
         let matches = app.buttons.matching(identifier: title).allElementsBoundByIndex
         if let visible = matches.first(where: { $0.isHittable }) {

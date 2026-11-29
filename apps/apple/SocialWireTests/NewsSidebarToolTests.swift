@@ -33,12 +33,8 @@ struct NewsSidebarToolTests {
         ])
     }
 
-    @Test("Native Delegated Accounts requires an explicit build flag")
-    func brandAccountsBuildFlag() {
-        #if SOCIALWIRE_BRAND_ACCOUNTS_ENABLED
+    @Test("Delegated Accounts is available to the native social client")
+    func brandAccountsAvailable() {
         #expect(SocialWireAPIEnvironment.brandAccountsEnabled)
-        #else
-        #expect(!SocialWireAPIEnvironment.brandAccountsEnabled)
-        #endif
     }
 }

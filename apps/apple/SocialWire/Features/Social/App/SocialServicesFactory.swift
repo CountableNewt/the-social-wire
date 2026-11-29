@@ -1,0 +1,175 @@
+import Feeds
+import Foundation
+
+/// Builds Quill's `AppServices` on top of Social Wire's single OAuth session.
+///
+/// Every request goes through `XRPCClient`'s social transport, which signs with the viewer's
+/// DPoP-bound token, proxies App View and chat calls through the PDS with `atproto-proxy`,
+/// checks the granted scopes before sending, and refuses to answer for a different account.
+/// Services are therefore bound to one viewer DID and rebuilt when the account changes.
+@MainActor
+enum SocialServicesFactory {
+    static let appViewService = "did:web:api.bsky.app#bsky_appview"
+    static let chatService = "did:web:api.bsky.chat#bsky_chat"
+
+    static func make(xrpc: XRPCClient, viewerDID: String) -> AppServices {
+        let did = viewerDID
+        let pdsGet: @Sendable (String, [String: String]) async throws -> Data = { method, query in
+            try await mapScopeErrors { try await xrpc.socialPDSGetData(method: method, query: query, expectedViewer: did) }
+        }
+        let pdsPost: @Sendable (String, Data) async throws -> Data = { method, body in
+            try await mapScopeErrors { try await xrpc.socialPDSPostData(method: method, body: body, expectedViewer: did) }
+        }
+        let blobUpload: @Sendable (Data, String) async throws -> Data = { data, mimeType in
+            try await mapScopeErrors { try await xrpc.socialUploadBlobData(data: data, mimeType: mimeType, expectedViewer: did) }
+        }
+        let subscribedLabelers = SubscribedLabelersStore(includesBluesky: true, additionalDIDs: []) {
+            try await pdsGet("app.bsky.actor.getPreferences", [:])
+        }
+        let appViewGet: AppServices.AppViewRequest = { method, query in
+            let labelers = (try? await subscribedLabelers.dids()) ?? []
+            return try await mapScopeErrors {
+                try await xrpc.socialServiceGetData(method: method, service: appViewService, query: query,
+                                                    labelers: labelers, expectedViewer: did)
+            }
+        }
+        let appViewPost: AppServices.AppViewProcedure = { method, body in
+            try await mapScopeErrors {
+                try await xrpc.socialServicePostData(method: method, service: appViewService, body: body, expectedViewer: did)
+            }
+        }
+        let standardSiteCache = StandardSiteMetadataCache { collection, cursor in
+            var query = ["repo": did, "collection": collection, "limit": "100"]
+            if let cursor { query["cursor"] = cursor }
+            return try await pdsGet("com.atproto.repo.listRecords", query)
+        }
+        let tangledStringCache = TangledStringMetadataCache()
+        let atmoRsvpCache = AtmoRsvpMetadataCache(
+            sessionDID: { did },
+            follows: { actor, cursor in
+                var query = ["actor": actor, "limit": "100"]
+                if let cursor { query["cursor"] = cursor }
+                return try await appViewGet("app.bsky.graph.getFollows", query)
+            }
+        )
+        let enrich: @MainActor (any TimelineSource) -> any TimelineSource = { base in
+            StandardSiteEnrichedTimelineSource(
+                base: base,
+                resolver: { await standardSiteCache.metadata(for: $0) },
+                tangledResolver: { await tangledStringCache.metadata(for: $0) },
+                atmoResolver: { await atmoRsvpCache.metadata(for: $0) }
+            )
+        }
+        let records = SocialRecordWriter(did: did, procedure: pdsPost)
+
+        return AppServices(
+            timelineSource: enrich(ATProtoTimelineSource { try await appViewGet("app.bsky.feed.getTimeline", $0) }),
+            appViewRequest: appViewGet,
+            appViewProcedure: appViewPost,
+            chatRequest: { method, query in
+                try await mapScopeErrors {
+                    try await xrpc.socialServiceGetData(method: method, service: chatService, query: query, expectedViewer: did)
+                }
+            },
+            chatProcedure: { method, body in
+                try await mapScopeErrors {
+                    try await xrpc.socialServicePostData(method: method, service: chatService, body: body, expectedViewer: did)
+                }
+            },
+            currentAccountDID: { did },
+            activeLabelerDIDs: { try await subscribedLabelers.dids() },
+            updateLabelerConfiguration: { includesBluesky, additionalDIDs in
+                await subscribedLabelers.updateConfiguration(includesBluesky: includesBluesky, additionalDIDs: additionalDIDs)
+            },
+            preferencesRequest: { try await pdsGet("app.bsky.actor.getPreferences", [:]) },
+            preferencesUpdate: { body in _ = try await pdsPost("app.bsky.actor.putPreferences", body) },
+            feedTimelineSource: { feed in
+                enrich(ATProtoTimelineSource(feedURI: feed.uri.description) { try await appViewGet("app.bsky.feed.getFeed", $0) })
+            },
+            pinnedFeedsSource: ATProtoPinnedFeedsSource(
+                preferencesRequest: { try await pdsGet("app.bsky.actor.getPreferences", [:]) },
+                preferencesUpdate: { body in _ = try await pdsPost("app.bsky.actor.putPreferences", body) },
+                feedRequest: { uri in try await appViewGet("app.bsky.feed.getFeedGenerator", ["feed": uri]) }
+            ),
+            postThreadSource: StandardSiteEnrichedPostThreadSource(
+                base: ATProtoPostThreadSource { try await appViewGet("app.bsky.feed.getPostThread", $0) },
+                resolver: { await standardSiteCache.metadata(for: $0) },
+                tangledResolver: { await tangledStringCache.metadata(for: $0) },
+                atmoResolver: { await atmoRsvpCache.metadata(for: $0) }
+            ),
+            postActionSource: ATProtoPostActionSource(
+                sessionDID: { did },
+                procedure: pdsPost,
+                blobUpload: blobUpload
+            ),
+            currentProfile: CurrentProfileModel {
+                let data = try await appViewGet("app.bsky.actor.getProfile", ["actor": did])
+                let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                guard let value = object?["avatar"] as? String, let url = URL(string: value) else { return nil }
+                let (avatarData, response) = try await URLSession.shared.data(from: url)
+                guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode else { return nil }
+                return avatarData
+            },
+            accountBadgeProfiles: AccountBadgeProfileStore(
+                profileLoader: { try await appViewGet("app.bsky.actor.getProfile", ["actor": $0]) },
+                labelerLoader: { try await appViewGet("app.bsky.labeler.getServices", ["dids": $0, "detailed": "true"]) }
+            ),
+            updateFollow: { actorDID, existingRecordURI in
+                try await records.toggle(
+                    collection: "app.bsky.graph.follow",
+                    existingRecordURI: existingRecordURI,
+                    record: ["subject": actorDID]
+                )
+            },
+            resolveLinkPreview: { url in
+                guard let preview = await ComposerLinkPreviewResolver.resolve(url) else { return nil }
+                async let standardSite = standardSiteCache.metadata(for: url)
+                async let tangledString = tangledStringCache.metadata(for: url)
+                async let atmoRsvp = atmoRsvpCache.metadata(for: url)
+                let enriched = preview.embed
+                    .attachingStandardSite(await standardSite)
+                    .attachingTangledString(await tangledString)
+                    .attachingAtmoRsvp(await atmoRsvp)
+                return ComposerLinkPreview(embed: enriched, attachment: preview.attachment)
+            },
+            updatePublicationSubscription: { publicationURI, existingRecordURI in
+                let uri = try await records.toggle(
+                    collection: "site.standard.graph.subscription",
+                    existingRecordURI: existingRecordURI,
+                    record: ["publication": publicationURI]
+                )
+                await standardSiteCache.updateSubscription(publicationURI: publicationURI, recordURI: uri)
+                return uri
+            },
+            updateDocumentRecommend: { documentURI, existingRecordURI in
+                let uri = try await records.toggle(
+                    collection: "site.standard.graph.recommend",
+                    existingRecordURI: existingRecordURI,
+                    record: ["document": documentURI]
+                )
+                await standardSiteCache.updateRecommend(documentURI: documentURI, recordURI: uri)
+                return uri
+            },
+            updateEventRsvp: { eventURI, eventCID, status, existingRkey in
+                let rkey = try await records.rsvp(eventURI: eventURI, eventCID: eventCID, status: status, existingRkey: existingRkey)
+                if let changed = rkey ?? existingRkey {
+                    await atmoRsvpCache.notifyUpdate(uri: "at://\(did)/community.lexicon.calendar.rsvp/\(changed)")
+                }
+                await atmoRsvpCache.update(eventURI: eventURI, status: status, rkey: rkey)
+                return rkey
+            }
+        )
+    }
+
+    /// Quill shows a "Sign In Again" recovery when a request needs scopes the token lacks.
+    /// `XRPCClient` reports both a local scope preflight failure and a PDS 403 as
+    /// `SocialWireError.badResponse`, so surface those as Quill's authorization error.
+    private static func mapScopeErrors(_ operation: () async throws -> Data) async throws -> Data {
+        do {
+            return try await operation()
+        } catch SocialWireError.badResponse(let message)
+            where message.contains("Permissions") || message.contains("HTTP 403") {
+            throw TimelineRequestError.authorizationRequired
+        }
+    }
+}

@@ -7,9 +7,6 @@ import SwiftData
 @Observable
 @MainActor
 final class SocialWireAppModel {
-    static var readLaterOAuthScopes: Set<String> {
-        ATProtoOAuthService.featureScopes(prefixes: ["repo:community.lexicon.bookmarks.bookmark", "include:link.latr.authFull", "repo:link.latr.saved.", "repo:com.latr.saved."])
-    }
     let authService: ATProtoOAuthService
     let resolver: ATProtoResolver
     let xrpc: XRPCClient
@@ -18,7 +15,7 @@ final class SocialWireAppModel {
     let publicationsService: PublicationService
     let userInputFeedbackService: UserInputFeedbackService
     private let rss = RSSService()
-    private let gateway: SocialWireGatewayClient
+    let gateway: SocialWireGatewayClient
     let standardReaderLists: StandardReaderListsModel
     @ObservationIgnored private var readerSessionIdentity: ReaderSessionIdentity
     let readStateSync: PDSReadStateSyncService
@@ -206,6 +203,7 @@ final class SocialWireAppModel {
         authService: ATProtoOAuthService = ATProtoOAuthService(),
         gatewayTransport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil,
         gatewayURLSession: URLSession = .shared,
+        latrURLSession: URLSession = .shared,
         xrpcTransport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil,
         initialReaderListSource: ReaderListSource? = nil
     ) {
@@ -224,7 +222,7 @@ final class SocialWireAppModel {
         readerSessionIdentity = ReaderSessionIdentity(session: authService.session, loginIdentity: authService.loginIdentity)
         standardReaderLists = StandardReaderListsModel(gateway: gateway, xrpc: xrpc)
         readStateSync = PDSReadStateSyncService(xrpc: xrpc, gateway: gateway)
-        latrGateway = LatrGatewayClient(auth: authService)
+        latrGateway = LatrGatewayClient(auth: authService, urlSession: latrURLSession)
         authService.setSessionChangeHandler { [weak self] session in
             if let self, !self.readerSessionIdentity.matches(session: session, loginIdentity: self.authService.loginIdentity) {
                 self.invalidateReaderRequests()
@@ -2874,7 +2872,6 @@ final class SocialWireAppModel {
         refreshSidebarUnreadSumCaches()
 
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:app.thesocialwire.folder"]))
             let created = try await pds.createFolder(name: trimmed)
             OptimisticSidebarMutation.replaceOptimisticFolder(
                 folders: &folders,
@@ -2909,7 +2906,6 @@ final class SocialWireAppModel {
         refreshSidebarUnreadSumCaches()
 
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:app.thesocialwire.folder"]))
             try await pds.deleteFolder(rkey: folderRkey)
             if let viewerDID {
                 persistSidebarSnapshot(viewerDid: viewerDID)
@@ -2926,7 +2922,6 @@ final class SocialWireAppModel {
         guard !trimmedName.isEmpty else { return }
         let trimmedIcon = icon?.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:app.thesocialwire.folder"]))
             try await pds.updateFolder(
                 rkey: rkey(from: folder.uri),
                 existing: folder.value,
@@ -3370,7 +3365,6 @@ final class SocialWireAppModel {
                 do {
                     let migrationStart = ProcessInfo.processInfo.systemUptime
                     defer { LoadingDiagnostics.log("saved-migration ms=\(LoadingDiagnostics.milliseconds(since: migrationStart))") }
-                    try authService.requireScopes(Self.readLaterOAuthScopes)
                     let conflicts = try await latrGateway.migrateLegacyIfNeeded(viewerDID: viewerDID)
                     guard ownsSavedLinkRequest(identity) else { return false }
                     if conflicts > 0 {
@@ -3379,8 +3373,10 @@ final class SocialWireAppModel {
                 } catch {
                     guard ownsSavedLinkRequest(identity) else { return false }
                     attemptedBookmarkMigration = false
+                    if Task.isCancelled || ATProtoOAuthService.isUserCancellation(error) { return false }
+                    // Existing bookmarks remain readable when legacy migration is unavailable.
+                    // Keep migration retryable on the next refresh.
                     errorMessage = error.localizedDescription
-                    return false
                 }
             }
             let bookmarks = try await latrGateway.listBookmarks { [weak self] page in
@@ -3541,7 +3537,6 @@ final class SocialWireAppModel {
             let subject = url?.absoluteString
                 ?? linkedWebURL?.trimmingCharacters(in: .whitespacesAndNewlines)
                 ?? entryId
-            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             try await latrGateway.save(subject: subject, tags: tags)
             await refreshSavedLinks()
         } catch {
@@ -3697,7 +3692,6 @@ final class SocialWireAppModel {
         sembleItems.removeAll { $0.id == item.id }
         if selectedSembleItem?.id == item.id { selectedSembleItem = nil }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:network.cosmik."]))
             try await sembleRecords.removeMembership(item: item, collectionURI: collectionURI)
             await refreshSembleCollection()
         } catch {
@@ -3712,7 +3706,6 @@ final class SocialWireAppModel {
             return
         }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:network.cosmik."]))
             _ = try await sembleRecords.addNote(text, to: StrongRef(uri: item.cardUri, cid: cardCID))
             await refreshSembleCollection()
         } catch {
@@ -3723,7 +3716,6 @@ final class SocialWireAppModel {
     func updateSembleNote(_ text: String, on item: SembleCollectionItem) async {
         guard let note = item.note, let noteURI = note.uri, let cardCID = item.cardCid else { return }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:network.cosmik."]))
             try await sembleRecords.updateNote(
                 uri: noteURI,
                 text: text,
@@ -3761,7 +3753,6 @@ final class SocialWireAppModel {
         note: String?
     ) async {
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:network.cosmik."]))
             _ = try await sembleRecords.createConnection(
                 source: source.cardUri,
                 target: target.cardUri,
@@ -3783,7 +3774,6 @@ final class SocialWireAppModel {
     ) async {
         guard connection.editable, let connectionURI = connection.uri else { return }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:network.cosmik."]))
             try await sembleRecords.updateConnection(
                 uri: connectionURI,
                 source: source.cardUri,
@@ -3798,16 +3788,6 @@ final class SocialWireAppModel {
         }
     }
 
-    func deleteSembleConnection(_ connection: SembleConnection, from item: SembleCollectionItem) async {
-        guard connection.editable, let connectionURI = connection.uri else { return }
-        do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:network.cosmik."]))
-            try await sembleRecords.deleteConnection(uri: connectionURI)
-            await loadSembleConnections(for: item)
-        } catch {
-            errorMessage = "Couldn't delete the Semble connection. \(error.localizedDescription)"
-        }
-    }
 
     func resumeSembleSave() async {
         guard let pendingSembleSaveRetry else { return }
@@ -3846,7 +3826,6 @@ final class SocialWireAppModel {
             return
         }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:network.cosmik."]))
             switch try await sembleRecords.saveURL(normalizedURL, title: title, to: collectionURI) {
             case .saved(let card):
                 pendingSembleSaveRetry = nil
@@ -3890,7 +3869,6 @@ final class SocialWireAppModel {
             selectedSavedLink = nil
         }
         do {
-            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             try await latrGateway.archive(bookmarkURI: save.itemRkey)
             await refreshSavedLinks()
         } catch {
@@ -3915,7 +3893,6 @@ final class SocialWireAppModel {
             selectedSavedLink = nil
         }
         do {
-            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             try await latrGateway.unarchive(bookmarkURI: save.itemRkey)
             await refreshSavedLinks()
         } catch {
@@ -3940,7 +3917,6 @@ final class SocialWireAppModel {
             selectedSavedLink = nil
         }
         do {
-            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             try await latrGateway.delete(bookmarkURI: save.itemRkey)
             await refreshSavedLinks()
         } catch {
@@ -3963,7 +3939,6 @@ final class SocialWireAppModel {
         let snapshotSelected = selectedSavedLink
         replaceSavedLink(save.withTags(tags))
         do {
-            try await authService.ensureScopes(Self.readLaterOAuthScopes)
             let updated = try await latrGateway.setTags(
                 bookmarkURI: save.itemRkey,
                 tags: tags
@@ -4073,12 +4048,10 @@ final class SocialWireAppModel {
     }
 
     func quoteEntry(_ entry: EntryDetail, text: String) async throws {
-        try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:app.bsky.feed.post", "blob:image/"]))
         try await publicationsService.createQuote(text: text, entry: entry)
     }
 
     func replyToEntry(_ entry: EntryDetail, text: String) async throws {
-        try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:app.bsky.feed.post", "blob:image/"]))
         try await publicationsService.createReply(text: text, entry: entry)
     }
 
@@ -4087,7 +4060,6 @@ final class SocialWireAppModel {
         guard articleSocialStateLoadingKeys.insert(loadingKey).inserted else { return }
         defer { articleSocialStateLoadingKeys.remove(loadingKey) }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:app.bsky.feed.like"]))
             if let recordURI = likeRecordURIByEntryID[entry.entryId] {
                 try await publicationsService.deleteLike(recordURI: recordURI)
                 likeRecordURIByEntryID.removeValue(forKey: entry.entryId)
@@ -4104,7 +4076,6 @@ final class SocialWireAppModel {
         guard articleSocialStateLoadingKeys.insert(loadingKey).inserted else { return }
         defer { articleSocialStateLoadingKeys.remove(loadingKey) }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["repo:app.bsky.feed.repost"]))
             if let recordURI = repostRecordURIByEntryID[entry.entryId] {
                 try await publicationsService.deleteRepost(recordURI: recordURI)
                 repostRecordURIByEntryID.removeValue(forKey: entry.entryId)
@@ -4202,7 +4173,6 @@ final class SocialWireAppModel {
         guard articleSocialStateLoadingKeys.insert(loadingKey).inserted else { return }
         defer { articleSocialStateLoadingKeys.remove(loadingKey) }
         do {
-            try await authService.ensureScopes(ATProtoOAuthService.featureScopes(prefixes: ["include:site.standard.authSocial"]))
             let isRecommended = try await pds.toggleStandardSiteRecommendation(
                 documentURI: documentURI
             )

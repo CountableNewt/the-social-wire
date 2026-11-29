@@ -121,47 +121,12 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     // Ask for the complete supported catalog once, at initial sign-in.
     static let scopes = featureScopeCatalog
 
-    /// Only explicit feature actions call this. Background work must never open consent.
-    func ensureScopes(_ required: Set<String>) async throws {
-        guard let current = session else { throw SocialWireError.notAuthenticated }
-        if Self.grants(current.scope, contain: required) { return }
-        guard !permissionRequestInProgress, webAuthenticationSession == nil, pendingOAuthState == nil else {
-            throw SocialWireError.badResponse("Another Permission Request Is In Progress.")
-        }
-        permissionRequestInProgress = true
-        defer { permissionRequestInProgress = false }
-        let requested = Self.unionScopes(current.scope, required: Set(Self.featureScopeCatalog.split(separator: " ").map(String.init)).union(required))
-        if let permissionAuthorization { try await permissionAuthorization(current.did, requested) }
-        else { try await authorize(handle: current.did, requestedScopes: requested, expectedDID: current.did) }
-        guard session?.did == current.did, Self.grants(session?.scope, contain: required) else {
-            throw SocialWireError.badResponse("The Requested Permission Was Not Granted.")
-        }
-    }
-
     /// Network/background callers can fail without launching an unexpected browser.
     func requireScopes(_ required: Set<String>) throws {
         guard let current = session else { throw SocialWireError.notAuthenticated }
         guard Self.grants(current.scope, contain: required) else {
-            throw SocialWireError.badResponse("Allow This Feature's Permissions Before Continuing.")
+            throw SocialWireError.badResponse("Sign Out And Sign In Again To Update Your Account Permissions.")
         }
-    }
-
-    static func featureScopes(prefixes: [String]) -> Set<String> {
-        Set(featureScopeCatalog.split(separator: " ").map(String.init).filter { token in
-            prefixes.contains(where: { token.hasPrefix($0) })
-        })
-    }
-
-    static func validatePermissionGrant(subject: String?, expectedDID: String, grantedScopes: String?, requestedScopes: String) throws {
-        guard subject == expectedDID,
-              grants(grantedScopes, contain: Set(requestedScopes.split(separator: " ").map(String.init))) else {
-            throw SocialWireError.badResponse("The Requested Permissions Were Not Granted To This Account.")
-        }
-    }
-
-    static func unionScopes(_ existing: String?, required: Set<String>) -> String {
-        Set((existing ?? scopes).split(whereSeparator: \.isWhitespace).map(String.init))
-            .union(required).union(["atproto"]).sorted().joined(separator: " ")
     }
 
     static func grants(_ raw: String?, contain required: Set<String>) -> Bool {
@@ -211,21 +176,16 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     private var pendingAuthorizationIssuer: String?
     private var pendingOAuthState: String?
     private var pendingRequestedScopes: String?
-    private var pendingExpectedDID: String?
     private var pendingSessionRevision: UUID?
-    private var permissionRequestInProgress = false
-    @ObservationIgnored private let permissionAuthorization: (@MainActor (String, String) async throws -> Void)?
     private var webAuthenticationSession: ASWebAuthenticationSession?
 
     init(
         keychain: any OAuthSessionStoring = KeychainStore(),
-        permissionAuthorization: (@MainActor (String, String) async throws -> Void)? = nil,
         tokenTransport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
             try await URLSession.shared.data(for: $0)
         }
     ) {
         self.keychain = keychain
-        self.permissionAuthorization = permissionAuthorization
         self.tokenTransport = tokenTransport
         super.init()
     }
@@ -325,18 +285,23 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     }
 
     func signIn(handle: String) async throws {
+        try await signIn(handle: handle, requestedScopes: Self.scopes)
+    }
+
+    /// Signs in with an explicit scope request. Delegated accounts use this to consent only
+    /// to composing and engagement rather than the personal account's full catalog.
+    func signIn(handle: String, requestedScopes: String) async throws {
         sessionRevision = UUID()
         refreshTask?.cancel()
         refreshTask = nil
         reauthorizationRequired = false
-        try await authorize(handle: handle, requestedScopes: Self.scopes, expectedDID: nil)
+        try await authorize(handle: handle, requestedScopes: requestedScopes)
     }
 
-    private func authorize(handle: String, requestedScopes: String, expectedDID: String?) async throws {
+    private func authorize(handle: String, requestedScopes: String) async throws {
         let revision = sessionRevision
         defer { resetPendingOAuthState() }
         let did = try await resolver.resolveDID(handleOrDID: handle)
-        if let expectedDID, did != expectedDID { throw CancellationError() }
         guard sessionRevision == revision else { throw CancellationError() }
         let pdsURL = try await resolver.resolvePDSURL(did: did)
         Self.logger.debug("OAuth identity resolved; PDS origin is \(pdsURL.scheme ?? "unknown", privacy: .public)://\(pdsURL.host ?? "unknown", privacy: .public)")
@@ -355,7 +320,6 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         pendingAuthorizationIssuer = asMetadata.issuer
         pendingOAuthState = state
         pendingRequestedScopes = requestedScopes
-        pendingExpectedDID = expectedDID
         pendingSessionRevision = revision
 
         let requestURI = try await pushedAuthorizationRequest(
@@ -460,15 +424,9 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
 
         guard let revision = pendingSessionRevision, sessionRevision == revision else { throw CancellationError() }
         let requestedScopes = pendingRequestedScopes ?? Self.scopes
-        let expectedDID = pendingExpectedDID
         let tokens = try await exchangeCode(code: code, verifier: verifier, tokenEndpoint: tokenEndpoint)
         guard sessionRevision == revision else { throw CancellationError() }
         guard tokens.subject == did else { throw SocialWireError.badResponse("OAuth Account Did Not Match The Requested Account.") }
-        if let expectedDID {
-            guard session?.did == expectedDID, did == expectedDID else { throw CancellationError() }
-            try Self.validatePermissionGrant(subject: tokens.subject, expectedDID: expectedDID,
-                                             grantedScopes: tokens.scope, requestedScopes: requestedScopes)
-        }
         await persist(did: did, pdsURL: pdsURL, tokenEndpoint: tokenEndpoint,
             tokens: tokens, expectedRevision: revision, fallbackScope: requestedScopes)
         guard sessionRevision == revision else { throw CancellationError() }
@@ -512,6 +470,35 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     func signOut() {
         clearSession()
         reauthorizationRequired = false
+    }
+
+    /// Revokes the refresh token at the authorization server (RFC 7009), then clears local
+    /// credentials. Revocation is best effort: a failure must never keep a removed account's
+    /// session on this device. Delegated-account unlink uses this, matching web.
+    func revokeAndSignOut() async {
+        defer { signOut() }
+        guard let current = session,
+              let metadata = try? await Self.fetchAuthorizationServerMetadata(pdsURL: current.pdsURL),
+              let endpoint = metadata.revocationEndpoint else { return }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = [
+            "token": current.refreshToken,
+            "token_type_hint": "refresh_token",
+            "client_id": ATProtoOAuthConfig.clientID,
+        ]
+        .map { "\(Self.formEncode($0.key))=\(Self.formEncode($0.value))" }
+        .joined(separator: "&")
+        .data(using: .utf8)
+        for attempt in 1 ... 2 {
+            guard let proof = try? await dpop.proof(method: "POST", url: endpoint) else { return }
+            request.setValue(proof, forHTTPHeaderField: "DPoP")
+            guard let (_, response) = try? await tokenTransport(request),
+                  let http = response as? HTTPURLResponse else { return }
+            await dpop.updateNonce(from: http)
+            guard Self.shouldRetryDPoPAfterNonceChallenge(http), attempt < 2 else { return }
+        }
     }
 
     func validSession() async throws -> AuthSession {
@@ -849,7 +836,6 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         pendingAuthorizationIssuer = nil
         pendingOAuthState = nil
         pendingRequestedScopes = nil
-        pendingExpectedDID = nil
         pendingSessionRevision = nil
     }
 

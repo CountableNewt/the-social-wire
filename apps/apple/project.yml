@@ -6,7 +6,7 @@ options:
   # per-file Target Membership for synchronized roots.
   defaultSourceDirectoryType: group
   deploymentTarget:
-    iOS: "18.0"
+    iOS: "27.0"
     macOS: "15.0"
 configs:
   Debug: debug
@@ -22,6 +22,9 @@ settings:
 packages:
   ReadStateCore:
     path: Packages/ReadStateCore
+  # Pinned canonical source snapshot; run scripts/ci/bootstrap-apple-dependencies.py.
+  QuillKit:
+    path: Packages/QuillKit
   LatrKit:
     url: https://github.com/Stygian-Tech/latr-kit.git
     revision: f0e2ce680b07fa41d28d7b1cfeac01a25d5df2c6
@@ -36,6 +39,11 @@ targets:
     dependencies:
       - package: ReadStateCore
       - package: LatrKit
+      - package: QuillKit
+        products:
+          - ATProtoCore
+          - Feeds
+          - Navigation
     info:
       path: SocialWire/Info.plist
       properties:
@@ -111,6 +119,7 @@ targets:
         excludes:
           - Info.plist
           - SocialWire.entitlements
+          - Features/Social/**
       - path: SocialWireMac
         excludes:
           - Info.plist
@@ -144,6 +153,15 @@ targets:
     platform: macOS
     sources:
       - path: SocialWireTests
+        # These suites exercise the iOS-only social feature target.
+        excludes:
+          - BookmarksTimelineSourceTests.swift
+          - DelegatedAccountsTests.swift
+          - LiveArticleTests.swift
+          - LivePostTests.swift
+          - ProfileAndAnalyticsTests.swift
+          - ProfilePronounsTests.swift
+          - SkejSchedulingTests.swift
     dependencies:
       - target: SocialWireMac
     settings:
