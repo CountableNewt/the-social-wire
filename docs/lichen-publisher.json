@@ -1,8 +1,8 @@
 {
   "version": 1,
   "repository": "https://tangled.org/samclemente.me/lichen-publish",
-  "commit": "6e131b879d5c8421aebbdfa3892e2365b042f92d",
-  "archiveSha256": "e07d310936266d61ef63ff497e3c75aa3a728abd53cf5242059ae3ad2ba9cb63",
+  "commit": "7a04efd727e9011f8c2a2482bacee15a0cdb8b90",
+  "archiveSha256": "018be68259a9961d012678532e440fabdd762f0fe6f970aceba2968cdb12a85d",
   "stateRemote": "git@tangled.org:samclemente.me/lichen-publish",
   "stateBranch": "ci-state/social-wire",
   "sshKnownHosts": "tangled.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII2UShEm/FFPmYZUizaPnIqOJuynoCQpcLhl5PPHd02n"
