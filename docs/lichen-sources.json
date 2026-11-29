@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "description": "Explicit public source allowlist for the shared Lichen publisher. Preserve publication/page identities when moving sources.",
+  "publications": [
+    {
+      "id": "technical",
+      "target": {
+        "owner": "samclemente.me",
+        "slug": "the-social-wire",
+        "verified": true,
+        "uri": "at://did:plc:qy5pluw2bsuq2x6albsgkvx3/wiki.lichen.wiki/the-social-wire"
+      },
+      "navigation": "docs/wiki/_Sidebar.md",
+      "pages": [
+        {
+          "id": "Apple-client",
+          "source": "docs/wiki/Apple-client.md",
+          "slug": "apple-client"
+        },
+        {
+          "id": "Architecture",
+          "source": "docs/wiki/Architecture.md",
+          "slug": "architecture"
+        },
+        {
+          "id": "Contributing",
+          "source": "docs/wiki/Contributing.md",
+          "slug": "contributing"
+        },
+        {
+          "id": "Database",
+          "source": "docs/wiki/Database.md",
+          "slug": "database"
+        },
+        {
+          "id": "Deployment-and-environments",
+          "source": "docs/wiki/Deployment-and-environments.md",
+          "slug": "deployment-and-environments"
+        },
+        {
+          "id": "Home",
+          "source": "docs/wiki/Home.md",
+          "slug": "home",
+          "existingNoteUri": "at://did:plc:qy5pluw2bsuq2x6albsgkvx3/wiki.lichen.note/3mswhqsbjxqy7"
+        },
+        {
+          "id": "Lexicons",
+          "source": "docs/wiki/Lexicons.md",
+          "slug": "lexicons"
+        },
+        {
+          "id": "Monorepo-map",
+          "source": "docs/wiki/Monorepo-map.md",
+          "slug": "monorepo-map"
+        },
+        {
+          "id": "Service-API",
+          "source": "docs/wiki/Service-API.md",
+          "slug": "service-api"
+        },
+        {
+          "id": "Testing",
+          "source": "docs/wiki/Testing.md",
+          "slug": "testing"
+        },
+        {
+          "id": "Thin-AppView",
+          "source": "docs/wiki/Thin-AppView.md",
+          "slug": "thin-appview"
+        },
+        {
+          "id": "Web-app",
+          "source": "docs/wiki/Web-app.md",
+          "slug": "web-app"
+        }
+      ]
+    },
+    {
+      "id": "user-guide",
+      "target": {
+        "owner": "samclemente.me",
+        "slug": "the-social-wire-user-guide",
+        "verified": true,
+        "uri": "at://did:plc:qy5pluw2bsuq2x6albsgkvx3/wiki.lichen.wiki/the-social-wire-user-guide"
+      },
+      "navigation": "docs/user-guide/_Sidebar.md",
+      "pages": [
+        {
+          "id": "Home",
+          "source": "docs/user-guide/Home.md",
+          "slug": "home",
+          "existingNoteUri": "at://did:plc:qy5pluw2bsuq2x6albsgkvx3/wiki.lichen.note/3n3g5agcvn3vn"
+        },
+        {
+          "id": "Getting-started",
+          "source": "docs/user-guide/Getting-started.md",
+          "slug": "getting-started"
+        },
+        {
+          "id": "Reading-and-organizing",
+          "source": "docs/user-guide/Reading-and-organizing.md",
+          "slug": "reading-and-organizing"
+        },
+        {
+          "id": "Read-Later-and-Archive",
+          "source": "docs/user-guide/Read-Later-and-Archive.md",
+          "slug": "read-later-and-archive"
+        },
+        {
+          "id": "Account-settings-and-privacy",
+          "source": "docs/user-guide/Account-settings-and-privacy.md",
+          "slug": "account-settings-and-privacy"
+        }
+      ]
+    }
+  ]
+}

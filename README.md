@@ -50,7 +50,8 @@ the-social-wire/
     read-state/      # Web read-state protocol implementation
   docs/
     architecture/
-    wiki/        # Canonical public wiki Markdown (manual Lichen publish)
+    wiki/        # Public technical wiki Markdown
+    user-guide/  # Public non-technical user guide Markdown
 ```
 
 ## Prerequisites
@@ -141,7 +142,9 @@ The Dockerfiles remain available for local verification and recovery.
 - **[Test plans](docs/test-plans/README.md)** — verification commands and coverage inventory
 - **[Contributing](CONTRIBUTING.md)** — PR workflow and test location conventions
 - **[Historical GitHub Wiki](https://github.com/Stygian-Tech/the-social-wire/wiki)** — retained documentation history
-- **[Lichen Wiki](https://lichen.wiki/@samclemente.me/the-social-wire)** — public user and developer documentation; publish from `docs/wiki/`
+- **[Technical Wiki](https://lichen.wiki/@samclemente.me/the-social-wire)** — architecture, APIs, clients, testing, and operations; source in `docs/wiki/`
+- **[User Guide](https://lichen.wiki/@samclemente.me/the-social-wire-user-guide)** — non-technical reading and account help; separate Lichen publication from `docs/user-guide/`
+- **[Lichen publishing](docs/runbooks/lichen-publishing.md)** — Production CI, validation, credentials, and recovery
 - [Architecture overview](docs/architecture/overview.md)
 - [Lexicons](docs/architecture/lexicons.md)
 - [Discovery chain](docs/architecture/discovery.md)

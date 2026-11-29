@@ -1,51 +1,31 @@
-> Historical reference: this document describes infrastructure retired from source in #963. Do not apply its deployment commands. Current runtime and validation guidance is in `docs/architecture/standalone-reader.md` and `docs/test-plans/README.md`.
-
 # Database
 
-Provider-neutral Postgres migrations for Gateway/AppView data, ingestion recovery, historical Tap parity evidence, and Operations state. Hosted Development and Production use isolated Railway Postgres services.
+User-owned protocol records remain authoritative on the viewer's PDS. The Go AppView stores derived reader data and private unpublished application state. Hosted source configuration uses separate AppView and scheduling Turso databases for each environment, plus private Blob storage for encrypted attachments. Local SQLite remains supported for development and recovery.
 
-**Runbook:** [database/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/database/README.md)
-**Test plan:** [docs/test-plans/database.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/test-plans/database.md)
+## Store Responsibilities
 
-## Local migration validation
+| Store | Responsibility |
+| --- | --- |
+| Viewer and publisher PDSes | User-authored records and publisher article records |
+| AppView database | Publication/feed projections, indexed entries, verified read-state projections, private drafts, analytics, and operational application state |
+| Scheduling database | Durable scheduling and encrypted session state |
+| Private object storage | Server-encrypted attachment ciphertext |
+| Client caches | Fast startup and immediate UI state; never a substitute for canonical records |
 
-```bash
-DATABASE_URL='postgresql://…' bash scripts/apply-database-migrations.sh
-```
+Canonical read/unread manifests and chunks use the public PDS schemas described in [[Lexicons]]. AppView verifies their referenced content before activating its read-state projection. Legacy read marks and recovery state remain implementation concerns; do not describe a server cache purge as deleting the user's public repository records.
 
-Migrations live in `database/migrations/`. Validate them only against an isolated disposable database.
+## SQLite and Turso
 
-Gateway, AppView, and Charybdis still contain SQLite backends, but their current process entry points share the Operations environment guard and reject `APP_ENV=local`. Until that mismatch is fixed, runnable local service integration uses `APP_ENV=dev` plus an isolated Postgres `DATABASE_URL`. Do not use the hosted Development or Production database for local testing.
+`DATABASE_BACKEND=sqlite` is the local default. Opting into `turso` requires distinct AppView and scheduling endpoint/token pairs and has no local fallback. The selected remote driver is the official pure-Go HTTP `turso.tech/database/tursogo-serverless` driver for Turso classic libSQL. Supported TLS endpoint schemes normalize to HTTPS; credential-bearing requests cannot redirect.
 
-## Key tables
+Local stores apply migrations before serving. Remote serving checks schema readiness and does not apply startup DDL. `AppView --initialize-only` is the explicit initialization path for the intended two stores. Never initialize hosted databases from an ordinary Preview build or point local experiments at hosted Development or Production data.
 
-| Table | Purpose |
-|-------|---------|
-| `sidebar_projection_cache`, `unread_counts_cache`, `first_page_cache` | Active for Postgres cache mode; rollback target while an environment selects Redis |
-| `pds_repo_record_cache` | Active for Gateway Postgres cache mode; rollback target while an environment selects Redis |
-| `content_items` | Thin AppView standard.site and RSS entry index |
-| `read_marks`, `appview_unread_overrides` | Explicit per-entry read/unread state |
-| `appview_publication_read_floors` | Scoped bulk-read boundaries used by Mark All As Read |
-| `appview_publication_scopes`, `appview_unread_counters` | Materialized publication membership and unread totals |
-| `appview_viewer_feeds`, `appview_feed_publications`, `appview_publication_scope_keys` | Viewer feed membership and publication aliases |
-| `appview_ingestion_*`, `appview_jetstream_endpoints` | Relay checkpoints, gaps, and recovery controls |
-| `appview_tap_*`, `appview_projection_repair_outbox` | Retired Tap registration/parity evidence and current projection repair |
-| `operations_*` | Operations health, alerts, commands, audit, events, metrics, and traces |
-| `rss_feed_fetch_metadata` | Skyreader RSS poll state |
+Historical migration IDs remain part of compatibility. Do not remove them, run destructive schema cleanup, or revive the retired Postgres migrator based on old runbooks. See the [current database/runtime procedures](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md) for initialization guards and environment-specific cutover requirements.
 
-`POST /xrpc/app.thesocialwire.appview.purgeViewerData` currently removes only the authenticated
-viewer’s `read_marks` and `appview_unread_overrides`. It does not remove bulk-read
-floors, materialized counters, publication scopes, feed membership, or indexed
-content. See [[Account-settings-and-privacy]] before describing the action as a
-complete account-data deletion.
+## Recovery
 
-## Automation
+Use the Go `sqlite-backup` command for a no-overwrite, owner-only online SQLite snapshot. It includes committed WAL pages and verifies integrity and foreign keys. Do not copy only a live main database file. Use `database-preflight` on offline snapshots before import.
 
-GitHub Actions does not mutate hosted databases. Railway's dedicated Database Migrator service applies the migration history before dependent services deploy; validate it locally against a disposable Postgres database.
+Database snapshots, matching encrypted objects, and unchanged encryption keys form one recovery set. Remote restore and reverse-transfer procedures must be rehearsed before a provider rollback after new writes. Source configuration and passing unit tests do not prove a hosted migration, backup, or restore has succeeded.
 
-## Related
-
-- [[Thin-AppView]]
-- [[Service-API]]
-- [[Testing]]
-- [[Redis]]
+Related: [[Architecture]], [[Thin-AppView]], [[Deployment-and-environments]], [[Testing]].

@@ -1,111 +1,44 @@
 # Services and API
 
-Clients call the public **Gateway** host. AppView, Operations, databases, and worker traffic stay on Railway private networking.
+The server runtime is Next.js Web plus the standalone Go AppView in `services/appview`. AppView owns public OAuth/DPoP admission, publication and reader projections, private drafts, analytics, integrations, and scheduling. The native Apple app is a client. The current runtime does not require separate Swift Gateway, indexing-worker, Operations, Postgres, or Redis deployments.
 
-**Machine-readable contracts:**
-[OpenAPI](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/openapi.yaml),
-[endpoint transport manifest](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/endpoint-manifest.json),
-and [service Lexicons](https://tangled.org/samclemente.me/the-social-wire/tree/main/packages/lexicons/app/thesocialwire).
+The public API identities remain `api.testing.thesocialwire.app` for Development and `api.thesocialwire.app` for Production. Hosted browser clients use their current origin, with root routing preserving backend paths. Source configuration targets Web and six Go services in one Vercel Services project; hosted consolidation acceptance is tracked separately from source configuration.
 
-Eligible authenticated JSON queries and procedures use
-`/xrpc/app.thesocialwire.*`, with `/v1/*` compatibility routes retained.
+## Contract Sources
 
-Streaming, health/readiness, OAuth metadata, telemetry, and vendor-owned
-transports stay HTTP. User-owned records use standard `com.atproto.repo.*`
-XRPC directly on the viewer PDS.
-L@tr exposes its foreign bookmark XRPC surface unchanged.
-The endpoint manifest records the intended transport per operation.
+- [OpenAPI](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/openapi.yaml)
+- [Endpoint transport manifest](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/endpoint-manifest.json)
+- [Lexicon definitions](https://tangled.org/samclemente.me/the-social-wire/tree/main/packages/lexicons)
+- [Go Bruno requests](https://tangled.org/samclemente.me/the-social-wire/tree/main/services/appview/bruno)
 
-## Service boundaries
+Use these owning sources for exact request and response fields. JSON queries and procedures expose their `app.thesocialwire.*` XRPC contracts; supported `/v1/*` adapters remain registered. Streaming, health, OAuth metadata, and internal maintenance retain HTTP transports. A schema's presence alone does not establish that a route is deployed.
 
-| Service | Role | HTTP surface |
-|---------|------|--------------|
-| **Gateway** | OAuth metadata, DPoP verification, sync/PDS acceleration, AppView/L@tr/Operations proxy | Public health/metadata, `/xrpc/app.thesocialwire.*`, and retained `/v1/*` adapters |
-| **AppView** | Sidebar projection, indexed reads, unread state, bootstrap stream | Private `/xrpc/app.thesocialwire.*`, retained `/v1/*` adapters, and NDJSON bootstrap |
-| **Ingress Controller** | Independently fenced AppView/Wire Jetstream subscription and durable inbox staging | Private aggregate and per-lane health/readiness only |
-| **Projection Pool** | Horizontally scaled AppView/Wire durable-inbox projection | Private aggregate health/readiness only |
-| **Coordinator** | Fenced singleton RSS/backfill/repair/rank/enrichment/cleanup | Private aggregate health/readiness only |
-| **Charybdis compatibility executable** | Rollback-compatible AppView worker entry point | No application HTTP API |
-| **Operations** | Operator evidence and controlled recovery | Private `/v1/operations/*`, proxied by Gateway; pending source adds Operations XRPC aliases |
+## Reader Surface
 
-## Gateway compatibility route groups
+| Surface | Purpose |
+| --- | --- |
+| `GET /v1/appview/bootstrap-stream` | Authenticated, unbuffered NDJSON initial reader load |
+| `app.thesocialwire.publication.getSidebar` | Server-projected folders and publications |
+| `app.thesocialwire.publication.refreshSidebar` | Refresh sidebar sources |
+| `app.thesocialwire.publication.resolvePublication` | Resolve an Add Publication input |
+| `app.thesocialwire.appview.getFeed`, `listEntries`, `getEntry` | Paginated feeds and flat entry detail |
+| `app.thesocialwire.appview.getUnreadCounts` | Publication and scope unread totals |
+| `app.thesocialwire.appview.getReadStateStatus` | Canonical PDS read-state projection status |
+| `app.thesocialwire.appview.prepareReadState`, `confirmReadState` | Prepare and verify canonical read-state transitions |
+| `app.thesocialwire.sync.getPreferences` | Authenticated preference envelope |
 
-| Group | Purpose |
-|-------|---------|
-| OAuth metadata | Web, Apple, and Operations client registrations |
-| `/v1/sync/*` | Preferences envelope and legacy Social Wire lexicon migration |
-| `/v1/pds/cache/*` | Short-lived single-record read acceleration |
-| `/v1/publications/*` | Sidebar proxy, resolve/refresh, and native PDS write-through |
-| `/v1/appview/*` | Bootstrap, feeds, entry detail, unread counts, read mutations, enrollment, purge |
-| `/xrpc/link.latr.bookmarks.*` | Native L@tr bookmark queries, mutations, and migration proxy |
-| `/v1/telemetry/*` | Bounded, deidentified client-performance samples |
-| `/v1/operations/*` | Operator-only control-plane proxy |
+The public Add Publication HTTP adapter is `/v1/publications/resolve`. Do not restore the retired Web resolve BFF or Gateway publication write-through routes. User-authored repository writes go directly to the viewer PDS with OAuth and a PDS-bound DPoP proof.
 
-Examples in the XRPC surface include
-`app.thesocialwire.sync.getPreferences`,
-`app.thesocialwire.publication.getSidebar`,
-`app.thesocialwire.appview.getFeed`, and
-`app.thesocialwire.operations.getOverview`. Query inputs use the URL query
-string; procedures use JSON request bodies. XRPC errors use the standard
-`{"error":"Name","message":"..."}` envelope.
+## Authentication
 
-AppView proxy routes mount only when `APPVIEW_BASE_URL` is configured. Operations routes require `OPERATIONS_BASE_URL` and a distinct `GATEWAY_OPERATIONS_INTERNAL_SECRET`. Native L@tr XRPC routes mount only when the server-side `LATR_IOS_PROXY_*` credentials are configured.
+Protected routes require an ATProto access token and request-bound DPoP proof. Admission verifies trusted subject-DID-to-issuer binding or supplemental JWKS verification and requires a usable `cnf.jkt` matching the DPoP key. Structural JWT acceptance remains disabled. Follow the current [runtime admission guidance](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md) and Go `internal/auth` implementation rather than inferring permissions from client metadata alone.
 
-Gateway→AppView trust uses `GATEWAY_APPVIEW_INTERNAL_SECRET`, with HMAC over the request path. Gateway→Operations uses its separate Operations secret. External clients must never send or know either internal secret.
+A proof is bound to its destination. Gateway-bound DPoP cannot be forwarded as a PDS or L@tr proof. The integrated proxy contracts use their dedicated upstream proof headers where supported. A first-write PDS nonce challenge followed by a successful retry is a normal DPoP handshake.
 
-## Authentication and authorization
+## Internal Jobs and Verification
 
-Authenticated routes accept an ATProto OAuth access token and a request-bound RFC 9449 DPoP proof. A gateway-bound DPoP proof cannot be forwarded to a PDS or L@tr origin; native write-through paths use distinct upstream proof headers.
+Maintenance HTTP endpoints use server-only job or Cron credentials, distinct from viewer authentication. They are not client API routes. See [[Deployment-and-environments]] for hosting and the [runtime guide](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md) for exact job configuration.
 
-When an authorization server publishes no usable access-token JWKS, clients also send one `X-ATProto-Session-DPoP` proof bound to `com.atproto.server.getSession` at the viewer PDS. The Gateway verifies the DID→PDS→issuer binding and confirms the active session with that proof. A non-empty JWKS signature failure never falls back to PDS attestation. PDS nonce challenges use the separate `X-ATProto-Session-DPoP-Nonce` response header so Gateway and route-specific DPoP nonce chains remain isolated. Attestation is cached for no more than 60 seconds and bounded globally and per PDS; admission exhaustion returns `503`.
+Route changes require matching Bruno requests and Go-backed OpenAPI drift coverage. Validate Go behavior with `go test -vet=all -count=1 ./...` from `services/appview`; use [[Testing]] for the surrounding checks. Use disposable local data for integration work.
 
-A successful fallback response includes `X-ATProto-Session-Attestation-Receipt`. Before a client submits a route-specific `X-ATProto-Upstream-DPoP` proof—or signals a prepared proof with `X-ATProto-Upstream-DPoP-Prepared: true`—it must first obtain that receipt from an ordinary protected safe-read request. Missing or expired receipts return `428` plus `X-ATProto-Session-Attestation-Required: true` before the route handler or PDS probe runs; invalid receipts return a generic `401`. Receipts are HMAC-bound to the exact token, DID, and DPoP key and expire with the authoritative attestation window. Every hosted Gateway replica must share a random `PDS_ATTESTATION_RECEIPT_SECRET` of at least 32 bytes.
-
-Known-client enforcement is conditional on `OAUTH_GATEWAY_REQUIRE_KNOWN_CLIENT`. When enabled, token claims must match the configured client-ID and/or audience allowlists. Operations routes additionally enforce `OPERATIONS_OPERATOR_DIDS`.
-
-## Local integration
-
-The current Gateway, AppView, and Charybdis executables reject `APP_ENV=local` through the shared Operations environment guard even though SQLite backends remain implemented. Use an isolated disposable Postgres database and `APP_ENV=dev` until that mismatch is fixed.
-
-```bash
-# Apply migrations to a disposable database first.
-DATABASE_URL='postgresql://…' bash scripts/apply-database-migrations.sh
-
-# Terminal 1: AppView
-cd services/appview
-APP_ENV=dev DATABASE_URL='postgresql://…' ENABLE_THIN_APPVIEW=true \
-  GATEWAY_APPVIEW_INTERNAL_SECRET=local-development-only swift run AppView
-
-# Terminal 2: Gateway
-cd services/gateway
-APP_ENV=dev DATABASE_URL='postgresql://…' \
-  APPVIEW_BASE_URL=http://127.0.0.1:8081 \
-  GATEWAY_APPVIEW_INTERNAL_SECRET=local-development-only swift run Gateway
-
-# Terminal 3: Projection Pool (requires an explicitly configured durable inbox)
-cd services/indexing-worker
-APP_ENV=dev DATABASE_URL='postgresql://…' ENABLE_THIN_APPVIEW=true \
-  INDEXING_WORKER_ROLE=projection THIN_APPVIEW_JETSTREAM_MODE=v2_authoritative swift run IndexingWorker
-```
-
-Use the same disposable database for these three processes. Do not point local runs at hosted Development or Production data. Charybdis consumes external Jetstream traffic unless you explicitly configure an isolated source, so start it only when that effect is intended.
-
-## Bruno collections
-
-- `services/gateway/bruno/` — public Gateway, XRPC, compatibility, mutation, health, and metadata requests
-- `services/appview/bruno/` — direct AppView XRPC and compatibility routes
-- `services/appview/bruno/WorkerVerification/` — post-ingestion verification through the serving API; worker listeners expose health probes
-
-## Verification
-
-| CI job | Packages |
-|--------|----------|
-| `redis` | `packages/swift/SocialWireRedis` with Redis integration service |
-| `gateway` | `packages/swift/GatewayCore`, `services/gateway` |
-| `appview` | `services/appview` |
-| `indexing-worker` | `services/indexing-worker` Swift runtime and image |
-| `appview` | Retained `packages/swift/ThinAppViewCore` API contracts |
-| `operations` | `packages/swift/OperationsCore` |
-| `spec` | OpenAPI contract/drift tests |
-
-Related: [[Thin-AppView]], [[Operations]], [[Deployment-and-environments]], [[Web-app]], [[Apple-client]].
+Related: [[Architecture]], [[Thin-AppView]], [[Lexicons]], [[Database]].
