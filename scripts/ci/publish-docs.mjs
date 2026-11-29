@@ -11,7 +11,7 @@ export const publisherGoImage = 'golang:1.27-bookworm@sha256:8c4f7ee39e95f127394
 const sourceRepository = 'https://tangled.org/samclemente.me/lichen-publish';
 const stateRemote = 'git@tangled.org:samclemente.me/lichen-publish';
 const appRepository = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
-const appRemotes = new Set(['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire']);
+const appRemotes = new Set(['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n']);
 const shaPattern = /^[a-f0-9]{40}$/;
 
 export function publishingContext(environment) {
@@ -89,8 +89,8 @@ export function publishDocumentation({
       '--mount', `type=bind,src=${output},dst=/out`, '--workdir', '/workspace',
       '--env', 'CGO_ENABLED=0', '--env', 'GOTOOLCHAIN=local', '--env', 'GOFLAGS=-mod=readonly',
       '--env', 'GOSUMDB=sum.golang.org', '--env', 'GOPROXY=https://proxy.golang.org',
-      publisherGoImage, 'bash', '-euc',
-      'go test ./...\ngo vet ./...\ngo build -trimpath -o /out/lichen-publish .'], { cwd: source, env: clean });
+      publisherGoImage, 'bash', '-euxc',
+      'go test ./...\ngo vet ./...\ngo build -buildvcs=false -trimpath -o /out/lichen-publish .'], { cwd: source, env: clean });
     check(context.sha);
     assertPublishingTip(context, readGit);
     const key = environment.LICHEN_GIT_SSH_KEY;
