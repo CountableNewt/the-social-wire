@@ -1,40 +1,29 @@
-# The Social Wire
+# The Social Wire Technical Wiki
 
-The Social Wire is a reader for publications on the [standard.site](https://standard.site) ecosystem and RSS/Atom feeds. It connects to your ATProto account, lets you follow and organize publications, keeps a reading queue through [L@tr Link](https://latr.link), and is available on the web plus native iOS and iPadOS clients.
+Architecture, protocols, clients, testing, and operations for The Social Wire. For everyday reading tasks, use the separate [User Guide](../user-guide/Home.md).
 
-- **Open the web app:** [thesocialwire.app](https://thesocialwire.app)
-- **Source code:** [samclemente.me/the-social-wire on Tangled](https://tangled.org/samclemente.me/the-social-wire)
-- **Source-code license:** [MIT](https://tangled.org/samclemente.me/the-social-wire/blob/main/LICENSE)
+- **Web app:** [thesocialwire.app](https://thesocialwire.app)
+- **Source:** [samclemente.me/the-social-wire on Tangled](https://tangled.org/samclemente.me/the-social-wire)
+- **License:** [MIT](https://tangled.org/samclemente.me/the-social-wire/blob/main/LICENSE)
 
-## For readers
-
-- [[Getting-started]] — sign in, understand the four main lists, and add a publication
-- [[Reading-and-organizing]] — folders, filters, unread state, article actions, and RSS reading
-- [[Read-Later-and-Archive]] — save, archive, restore, and delete links with L@tr Link
-- [[Account-settings-and-privacy]] — display preferences, portable records, indexed data, and feedback
-- [[Web-app]] and [[Apple-client]] — platform-specific behavior and setup
-
-## For developers
+## Architecture and Protocols
 
 - [[Architecture]] — system boundaries and data ownership
-- [[Monorepo-map]] — where apps, services, packages, and documentation live
-- [[Service-API]] — public Gateway contract and internal services
-- [[Thin-AppView]] and [[ThinAppViewCore]] — indexed read path and shared Swift package
-- [[Lexicons]] and [[Database]] — portable ATProto records and rebuildable server data
-- [[Redis]] — optional disposable cache and coordination layer
-- [[Testing]] and [[Contributing]] — verification and contribution workflow
+- [[Monorepo-map]] — apps, services, packages, and documentation
+- [[Service-API]] — public API contracts
+- [[Lexicons]] — interoperable account records
 
-## What lives where
+## Clients and Development
 
-The Social Wire keeps folders, publication preferences, RSS subscriptions, standard.site subscriptions, and L@tr saved-item records on your ATProto PDS. Those records are portable and public like other ATProto repository records, so they must not contain secrets.
+- [[Web-app]] — Next.js client setup and modules
+- [[Apple-client]] — native client setup and environments
+- [[Testing]] — verification commands and test locations
+- [[Contributing]] — contribution and documentation workflow
 
-For fast timelines and unread filtering, Social Wire keeps a time-limited, rebuildable index in its AppView. Individual read marks are also stored there. The clients retain local caches for quick startup and immediate UI updates. See [[Account-settings-and-privacy]] for the full boundary and available controls.
+## Reader Runtime and Deployment
 
-## Supported sources
+- [[Deployment-and-environments]] — current environments and release boundaries
+- [[Thin-AppView]] — current reader projection architecture
+- [[Database]] — database ownership and supported backends
 
-- `site.standard.document` and backward-compatible `site.standard.entry` records from publisher PDSes
-- `site.standard.graph.subscription` publication subscriptions
-- RSS and Atom feeds stored as `app.skyreader.feed.subscription` records
-- L@tr Link records in `link.latr.saved.*`
-
-The Social Wire may display a publisher's public page before an equivalent ATProto record is available, but the AppView can only index records or feeds it can actually retrieve.
+Retired runtime references are retained only in the repository’s `docs/historical/wiki/` directory and are excluded from Lichen publishing. Current runtime and release guidance lives in the linked repository runbooks.

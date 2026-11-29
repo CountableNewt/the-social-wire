@@ -1,3 +1,5 @@
+> Historical reference: this Swift server package has been retired. The current backend is Go in `services/appview`. Follow [current runtime guidance](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md) instead of the package paths and commands below.
+
 # ThinAppViewCore
 
 Shared Swift package for the Thin AppView read index — used by **`services/appview`** (read routes, sidebar projection) and **Gateway**. Background projection, RSS polling and recovery run in Go through `services/indexing-worker`.

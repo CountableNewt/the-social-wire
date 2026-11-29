@@ -1,0 +1,17 @@
+# Runtime identity checks also reject manual runs from any other branch or fork.
+when:
+  - event: push
+    branch: [main]
+    paths: ["docs/wiki/**", "docs/user-guide/**", "docs/lichen-sources.json", "docs/lichen-publisher.json", "scripts/ci/publish-docs*", ".tangled/workflows/publish-docs.yml"]
+  - event: manual
+    branch: [main]
+
+engine: microvm
+image: nixos
+dependencies: [nodejs_24, git, docker, openssh]
+virtualisation:
+  docker: true
+
+steps:
+  - name: Verify and publish both public guides from the protected Production revision
+    command: node scripts/ci/publish-docs.mjs

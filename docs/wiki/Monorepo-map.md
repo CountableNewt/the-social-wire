@@ -1,50 +1,37 @@
-# Monorepo layout
+# Monorepo Layout
 
-Root folder name (clone path) may vary; structure matches [`the-social-wire`](https://tangled.org/samclemente.me/the-social-wire).
+The canonical source is [samclemente.me/the-social-wire](https://tangled.org/samclemente.me/the-social-wire).
 
-```
+```text
 the-social-wire/
   apps/
-    web/          # Next.js web client (Bun)
-    apple/        # SwiftUI iOS/iPadOS
-    operations/   # Next.js operator console (Bun)
+    web/          # Next.js web app, using Bun
+    apple/        # Native SwiftUI app and shared ReadStateCore package
   services/
-    gateway/          # OAuth, sync, PDS writes, AppView proxy (Railway)
-    appview/          # Sidebar projection + Thin AppView reads (Railway)
-    appview-worker/   # AppView worker core + compatibility executable
-    indexing-worker/  # Projection Pool and Coordinator roles (Railway)
-    operations/       # Operator control plane (Railway)
-    jetstream-ingest/ # Multi-lane Ingress Controller (Railway)
+    appview/      # Go public API, projections, publishing and maintenance
   packages/
-    lexicons/     # app.thesocialwire.* (and related) lexicons
-    spec/         # OpenAPI compatibility contract + endpoint transport manifest
-    swift/        # GatewayCore, OperationsCore, SocialWireRedis, ThinAppViewCore
-  database/
-    migrations/   # Postgres (pds_repo_record_cache, content_items, read_marks, …)
+    lexicons/     # ATProto record and service schemas
+    spec/         # OpenAPI and endpoint transport contracts
+    read-state/   # Shared web read-state protocol implementation
   docs/
-    architecture/ # narrative docs (overview, discovery, appview, lexicons)
-    runbooks/      # operator incident, recovery, and historical Tap cutover procedures
-    test-plans/    # per-surface verification expectations
-    wiki/         # canonical public wiki Markdown (GitHub sync; manual Lichen publish)
-  .railway/       # IaC partial for consolidated Development indexing services
-  railway/        # grandfathered config files for compatibility services
-  scripts/        # CI change detection, migration runner, and benchmarks
+    architecture/ # Current architecture and protocol references
+    runbooks/     # Operator procedures, excluded from public publishing
+    test-plans/   # Verification expectations per surface
+    wiki/         # Public technical wiki Markdown
+    user-guide/   # Public non-technical user guide Markdown
+    historical/   # Retired references, excluded from publishing
+  scripts/        # CI, maintenance and verification tools
+  .tangled/workflows/
+                    # Canonical Web/Go checks and controlled deployments
   .github/workflows/
-                  # required CI plus main-only GitHub Wiki publication
+                    # Historical integration retained during acceptance
+  vercel.ts         # Root Vercel Services configuration
 ```
 
-The shared Swift packages include `GatewayCore`, `OperationsCore`,
-`SocialWireRedis`, and `ThinAppViewCore`. Each has its own `Package.swift` and is
-tested from its own directory; there is no root Swift package.
+The backend runtime lives in `services/appview/cmd` and `services/appview/internal`. The Apple app remains a client. There is no root Swift package; the native shared package is `apps/apple/Packages/ReadStateCore`.
 
-The current worker topology is documented in
-[docs/architecture/indexing-services.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/indexing-services.md).
-
-**Pointers**
-
-- [Root README](https://tangled.org/samclemente.me/the-social-wire/blob/main/README.md)
-- [[Thin-AppView]] — read index, routes, and rollout
-- [[Redis]] — disposable cache, coordination, ranking, and rollout
-- [[Deployment-and-environments]] — Railway services and environment boundaries
-- [[Operations]] — operator console, control plane, ingestion recovery, and runbooks
-- [[Testing]] — package commands and CI ownership
+- [[Architecture]] — runtime boundaries and data ownership
+- [[Thin-AppView]] — reader projections and bootstrap
+- [[Service-API]] — public routes and contracts
+- [[Deployment-and-environments]] — Vercel releases and environment boundaries
+- [[Testing]] — package checks and CI ownership

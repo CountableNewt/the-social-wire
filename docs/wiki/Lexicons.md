@@ -1,50 +1,32 @@
 # Lexicons
 
-ATProto lexicon JSON under `packages/lexicons` defines portable Social Wire
-preferences, read-later interoperability (`link.latr.*`; legacy `com.latr.*`
-compatibility), Skyreader subscriptions, and the Lexicon-defined XRPC contract
-for Social Wire services.
+The canonical schema files live under [packages/lexicons](https://tangled.org/samclemente.me/the-social-wire/tree/main/packages/lexicons), at paths derived from each NSID. Repository records describe portable user data; query and procedure schemas describe service methods. They are different contracts even when both use an `app.thesocialwire` namespace.
 
-**Reference**
-
-- [packages/lexicons/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/lexicons/README.md)
-- [CHANGELOG](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/lexicons/CHANGELOG.md)
-
-Related architecture notes: [docs/architecture/lexicons.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/lexicons.md).
-
-## Tracked collections
+## Repository Records
 
 | Collection | Purpose |
-|------------|---------|
-| `app.thesocialwire.folder` | Named publication folders |
-| `app.thesocialwire.publicationPrefs` | Folder assignment and ordering |
-| `app.thesocialwire.preferences` | Non-secret reader preferences |
+| --- | --- |
+| `app.thesocialwire.folder` | Publication folders |
+| `app.thesocialwire.publicationPrefs` | Publication organization and display preferences |
+| `app.thesocialwire.preferences` | Non-secret account preferences |
+| `app.thesocialwire.readState` | Canonical public read/unread manifest at key `self` |
+| `app.thesocialwire.readStateChunk` | Immutable chunks referenced by that manifest |
 | `app.skyreader.feed.subscription` | RSS/Atom subscriptions |
-| `link.latr.saved.external` | Normalized external-link wrapper |
-| `link.latr.saved.item` | L@tr queue item and state |
+| `community.lexicon.bookmarks.bookmark` | Canonical bookmarked subject, timestamp, and tags |
+| `link.latr.bookmarks.metadata` | L@tr archive, note, and last-opened metadata |
 
-The clients also interoperate with externally defined `site.standard.graph.subscription` records; that schema is not redefined here.
+The read-state schemas support versioned manifests and CID-linked chunks. AppView verifies complete referenced roots before activating a projection. See the record schemas and `services/appview/internal/readstate` for version-specific limits and validation. The former per-entry `entryReadState` record design is not the current write contract.
 
-Feed read/unread state is not a tracked Social Wire lexicon. Current clients keep a local cache for immediate UI and write authenticated read marks and scoped read boundaries to [[Thin-AppView]]. OAuth tests explicitly exclude the historical `app.thesocialwire.entryReadState` and `com.thesocialwire.entryReadState` collections.
+Current L@tr writes use community bookmarks and `link.latr.bookmarks.metadata`. Older `link.latr.saved.*` and `com.latr.saved.*` collections remain migration inputs rather than new-write targets. The clients also interoperate with externally owned `site.standard.document`, `site.standard.publication`, `site.standard.graph.subscription`, and backward-compatible `site.standard.entry` records. `com.standard.*` is not a registered alias for those collections.
 
-## Service XRPC Lexicons
+## OAuth Permissions
 
-Lexicons under `packages/lexicons/app/thesocialwire/` describe authenticated
-queries and procedures in four namespaces:
+The Web permission catalog is implemented in [atprotoOAuthScopes.ts](https://tangled.org/samclemente.me/the-social-wire/blob/main/apps/web/src/lib/atprotoOAuthScopes.ts) and must remain consistent with the public client metadata. Canonical read-state writes request create/update access to `app.thesocialwire.readState` and create/update/delete access to `app.thesocialwire.readStateChunk`. Other features request their specific repository and RPC permissions; token refresh cannot widen an existing grant.
 
-| Namespace | Examples |
-|-----------|----------|
-| `app.thesocialwire.sync.*` | preference synchronization |
-| `app.thesocialwire.publication.*` | sidebar reads, refresh, and publication resolution |
-| `app.thesocialwire.appview.*` | feeds, entries, unread state, enrollment, and viewer-data purge |
-| `app.thesocialwire.operations.*` | operator evidence and controlled recovery actions |
+Use the current catalog and client implementation when changing permissions. Do not revive obsolete collection grants based on older documentation.
 
-These describe service methods intended for `/xrpc/{NSID}`; they are not records
-stored in a user's repository. The migration is implemented in the current
-checkout but is not registered on the public Testing or Production gateways as
-of 2026-08-12. The checked-in
-[`endpoint-manifest.json`](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/endpoint-manifest.json)
-maps each compatible `/v1/*` operation to its NSID and explicitly classifies the
-HTTP surfaces that remain outside XRPC.
+## Service Methods
 
-ATProto repo records are public by default. Folder names, preferences, subscriptions, saved-item metadata, notes, and tags must not contain passwords, tokens, or other secrets.
+The reader, publication, sync, draft, and other service query/procedure schemas define request and response contracts. The [endpoint manifest](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/endpoint-manifest.json) classifies their transports; [[Service-API]] describes the current runtime boundary. Keep schemas, OpenAPI, Bruno requests, and implementation tests in parity. A historical schema is not evidence of an active backend route.
+
+ATProto repository records are public by default. Folder names, preferences, subscriptions, bookmarks, and reading records must not contain credentials or private draft content. Private unpublished state remains server-side; see [[Database]] and [Account Settings and Privacy](../user-guide/Account-settings-and-privacy.md).
