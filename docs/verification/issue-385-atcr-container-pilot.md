@@ -1,0 +1,65 @@
+# Issue #385: ATCR container pilot compatibility assessment
+
+Assessment date: 2026-11-29. Decision: **hold the Development rollout** pending an evidenced immutable-artifact delivery path. Issue remains open; this is not pilot acceptance.
+
+## Pilot selection
+
+Use `integrations` (`services/appview/cmd/integrations/main.go`) for the first experiment. It owns `/xrpc/link.latr.*` and `/v1/semble/*`, with the existing ownership rules in `scripts/vercel-config.ts`. Its specialized runtime opens neither AppView nor scheduling databases, draft storage, ingestion, or maintenance services. `TestIntegrationsDoNotOpenEitherDatabaseOrConfigureUnownedServices` already checks that isolation and database-free readiness. It offers real authenticated API behavior without starting with the reader bootstrap, scheduling, or maintenance surfaces.
+
+Keep native Next.js and all five other Go surfaces on their current path. Preserve route ownership, `sfo1`, 300-second limits, existing Development configuration and resource identities. The specialized runtime already requires serverless mode and external jobs, and starts no interval worker. Container packaging must preserve those checks.
+
+The portable `services/appview/Dockerfile.standalone` is not a suitable pilot image unchanged: it packages the combined AppView, SQLite backup/preflight tools, and a standalone entrypoint. A future pilot image should compile only `./cmd/integrations`, use immutable builder/runtime image digests, include required CA certificates, and execute the binary directly as a non-root user. The dedicated image is now implemented as `services/appview/Dockerfile.integrations`; default deployment configuration remains native Go until the delivery gate below is resolved.
+
+## ATCR publication approach
+
+Approved publishing identity: `samclemente.me`. Image repository: `atcr.io/samclemente.me/social-wire-integrations`. This follows ATCR's handle namespace convention; the installed credential helper lists that identity locally, but CI credential provisioning and registry publication remain outstanding.
+
+[ATCR architecture](https://atcr.io/learn-more) describes OCI distribution, PDS manifest records and separate blob storage. [Installation/authentication](https://atcr.io/install) documents Docker login using a handle and ATProto app password. The registry project's [historical release workflow](https://tangled.org/evan.jarrett.net/at-container-registry/commit/9bb5ae0e840bb3e1ed00cbb0f9fbc1a1df661db4) demonstrates noninteractive Buildah login using `--password-stdin`.
+
+The implementation uses a dedicated protected credential, temporary Docker auth configuration, stdin authentication, and cleanup on exit. Never put credentials into build arguments, layers, artifacts or logs. Publish a full-commit tag, record the immutable manifest digest and owner DID, verify the retrieved manifest hash, and accept a fresh pull by digest rather than a mutable tag. Publication, private-image behavior and retention guarantees remain unverified.
+
+## Delivery gate and current blocker
+
+[Vercel Container Runtime](https://vercel.com/docs/functions/runtimes/container) documents a Dockerfile/Containerfile build followed by a push into VCR. Services select a Dockerfile entrypoint. This does not itself demonstrate deploying an arbitrary ATCR image by digest, external private-registry authentication, or runtime provenance back to that artifact.
+
+A digest-pinned `FROM atcr.io/...@sha256:...` wrapper is a candidate staging experiment, not an accepted delivery mechanism. Even without compiling application source, the platform may create or optimize another manifest. It needs proof of supported registry access, preserved executable/layers/configuration, and the relationship between ATCR, VCR and deployed digests. An independent source rebuild or silently substituting VCR as the canonical registry would fail the issue's criteria.
+
+Required evidence before enabling a pilot:
+
+1. Supported import/reference mechanism, including whether public images are required or how private-image pull credentials are supplied securely.
+2. Actual tested ATCR digest, platform import/build output and resulting VCR/runtime identity; verify application bytes and any platform changes. Pin every input and retain the provenance record.
+3. Same accepted artifact deployed without an independent application source build, through the existing exact-commit manual Tangled Development flow.
+
+Until those are demonstrated, retain `framework: go` and the existing verification/deploy workflows. No registry publication, deployment, alias handover, resource change, schema initialization or secret rotation was performed by this assessment.
+
+## Deferred acceptance procedure
+
+Once the delivery gate is resolved, capture a native-Go Development baseline before changing packaging. Record revision, deployment ID, region, workload, concurrency, request counts, warmup and sampling windows. Compare the same workload against the container deployment: cold starts, warm p50/p95, errors, CPU/memory, image bytes, build/deploy durations and available cost indicators. Report unavailable metrics rather than inferring savings.
+
+Run existing Go tests/vet/format checks, API contracts, Web verification and the new exact-image startup/readiness/API smoke checks. Check authenticated integrations behavior as well as readiness; a 200 health response alone is insufficient. Verify unrelated routes still reach their owning services.
+
+Verify Preview scale-down/restart and SIGTERM cleanup against the platform behavior documented by Vercel, with no duplicate background work or reliance on local persistence. Rehearse alias rollback to the recorded native-Go Development deployment, verify routes and real API behavior, and record state continuity. Record an explicit go/no-go before expanding scope. Production requires separate release acceptance after Development.
+
+## Implemented CI experiment
+
+`.tangled/workflows/pilot-atcr.yml` runs only manually on `dev`. It requires the existing exact-commit Go, image and Web verification pipeline to have succeeded, selected through `TANGLED_INPUT_VERIFICATION_PIPELINE_ID`. It verifies canonical repository identity, clean checkout and current remote Development tip before publication; it never deploys or hands over aliases.
+
+`scripts/ci/atcr-pilot.mjs` builds Linux amd64 with digest-pinned Go 1.27.4 and distroless nonroot inputs. It accepts the local image by immutable image ID, publishes a full-commit tag, hashes the exact registry manifest bytes, validates the manifest config descriptor, pulls the manifest by immutable digest, compares full runtime configuration and filesystem layers against the accepted local image, and reruns the smoke checks. Local image IDs are recorded separately because Docker containerd stores do not necessarily use the config digest as the local ID. Build and smoke processes use a separate empty Docker configuration and allowlisted environment; registry credentials are supplied only through stdin for login. Buildx provenance is disabled so the accepted artifact is a single runtime manifest rather than an attestation index.
+
+Configure exactly one protected repository secret:
+
+- Preferred: `ATCR_DEVICE_SECRET`, a dedicated revocable CI device credential beginning with `atcr_device_`.
+- Alternative: `ATCR_APP_PASSWORD`, using the documented Docker-login mechanism.
+
+The [device setup page](https://atcr.io/settings/devices) manages setup/revocation. The credential helper performs browser-approved issuance; the [pinned ATCR token-handler source](https://tangled.org/evan.jarrett.net/at-container-registry/blob/18993d82b8ba653d6507091fadce183f946ab965/pkg/auth/token/handler.go) confirms device credentials work through the same Docker Basic-auth exchange. Device credentials depend on ATCR retaining a usable OAuth session; an expired session requires interactive renewal. Do not put either secret in Git, commands, issue comments, receipts or build arguments. The helper is already installed locally and lists `samclemente.me`; this is not proof of current registry authentication or CI availability.
+
+`scripts/ci/atcr-pilot-workflow.mjs` emits an `ATCR_PILOT_RECEIPT` containing commit/tree, pipeline, registry manifest digest, runtime image ID and experimental candidate configuration. `prepare-atcr-vercel-pilot.mjs` changes only integrations packaging in that candidate, preserving routes, schedules, serverless settings, region and duration. It builds a source-free, digest-only FROM wrapper and compares the complete image config and filesystem layers against the acceptance receipt. Its receipt explicitly retains `platformImportVerified: false`; local Docker equivalence is not Vercel acceptance. This candidate is not connected to the release/alias activation flow.
+
+## Local verification
+
+- Actual Linux amd64 Docker build passed. Runtime image size: 8,712,922 bytes; local image ID `sha256:9faa5a8fcc43941f28fb1f169640319c8bfd2b1c8ea76d4e5ab2fa75f05fc763` (local build, not an ATCR manifest digest or committed CI artifact).
+- Actual image smoke passed with nonroot, read-only filesystem, no capabilities and fixture-only endpoints/secrets: readiness and health 200; owned Semble/L@tr auth boundaries 401; reader/maintenance routes 404; SIGTERM exit 0 without OOM. This does not verify authenticated service behavior upstream.
+- An actual local FROM-only wrapper preserved runtime configuration and filesystem layers.
+- Full Go test/vet suite passed. All 3,362 Web tests passed; Web typecheck and lint passed. CI Node tests passed. The Web production build passed after moving the stale Turbopack cache aside and rerunning with permission for its local worker port. The first sandbox build failure had been cached; no application source change was required.
+
+Still outstanding: committed/published source and protected-branch CI execution, ATCR push/pull, Vercel import and private/public visibility proof, native-vs-container measurements, real authenticated API acceptance, hosted scale-down/restart, rollback and adoption decision. No Production rollout is implemented or authorized by this experiment.

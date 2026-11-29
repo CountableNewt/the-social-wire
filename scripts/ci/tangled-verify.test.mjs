@@ -41,6 +41,7 @@ test('real checkout rejects tracked edits and additional untracked source', () =
 
 test('does not pass deployment or application credentials to verification children', () => {
   const environment = verificationEnvironment({ PATH: '/bin', CI: 'true', TANGLED_SHA: commit,
+    ATCR_APP_PASSWORD: 'secret', ATCR_DEVICE_SECRET: 'secret', ATCR_PUBLISH_HANDLE: 'samclemente.me',
     VERCEL_TOKEN: 'secret', TURSO_AUTH_TOKEN: 'secret', SCHEDULING_TURSO_AUTH_TOKEN: 'secret',
     SCHEDULING_STORAGE_KEY: 'secret', SOCIAL_DRAFT_STORAGE_KEY: 'secret',
     SOCIAL_DRAFT_REKEY_RECOVERY_KEY: 'secret', GATEWAY_APPVIEW_INTERNAL_SECRET: 'secret',

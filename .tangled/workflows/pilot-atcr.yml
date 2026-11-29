@@ -1,0 +1,25 @@
+# Publication is a manual experiment from reviewed Development source only.
+# This never deploys or changes aliases; exact-artifact Vercel import still needs
+# hosted proof before the existing release flow can opt into container packaging.
+when:
+  - event: manual
+    branch: [dev]
+
+engine: microvm
+image: nixos
+dependencies: [nodejs_24, bun, git, docker, docker-buildx]
+virtualisation:
+  docker: true
+
+environment:
+  ATCR_PUBLISH_HANDLE: samclemente.me
+  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  TANGLED_VERCEL_TOPOLOGY: consolidated
+
+steps:
+  - name: Check container tooling before any registry authentication
+    command: docker buildx version
+  - name: Test pilot provenance, isolation and packaging guards without credentials
+    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET node --test scripts/ci/atcr-pilot.test.mjs scripts/ci/atcr-pilot-workflow.test.mjs scripts/ci/prepare-atcr-vercel-pilot.test.mjs scripts/ci/verify-integrations-image.test.mjs
+  - name: Require exact-commit verification, publish to ATCR and verify source-free staging
+    command: node scripts/ci/atcr-pilot-workflow.mjs
