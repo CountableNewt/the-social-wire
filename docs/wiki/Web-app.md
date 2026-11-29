@@ -4,7 +4,7 @@ The production web reader is [thesocialwire.app](https://thesocialwire.app). It 
 
 ## Web-only capabilities
 
-The web client currently includes several controls that are not exposed in the Apple client:
+The web client includes these reading and account controls:
 
 - System, Light, and Dark themes;
 - Sans, Serif, and Mono reader fonts plus Bold Text;
