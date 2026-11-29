@@ -1,6 +1,6 @@
 # Publication is a manual experiment from reviewed Development source only.
-# This never deploys or changes aliases; exact-artifact Vercel import still needs
-# hosted proof before the existing release flow can opt into container packaging.
+# Input STAGE_CONTAINER=true additionally creates a Development candidate using a
+# verified VCR staging copy and prebuilt output. This never changes live aliases.
 when:
   - event: manual
     branch: [dev]
@@ -15,11 +15,22 @@ environment:
   ATCR_PUBLISH_HANDLE: samclemente.me
   TANGLED_SPINDLE_URL: https://spindle.tangled.network
   TANGLED_VERCEL_TOPOLOGY: consolidated
+  VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
+  VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
 
 steps:
+  - name: Install the pinned Vercel CLI for optional Development staging
+    command: |
+      env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY npm install --global --prefix "$HOME/.local" vercel@65.16.0
+      mkdir -p "$HOME/.local/share/social-wire-vercel/bin"
+      cat > "$HOME/.local/share/social-wire-vercel/bin/vercel" <<'SH'
+      #!/bin/sh
+      exec node "$HOME/.local/lib/node_modules/vercel/node_modules/@vercel/cli-support/dist/vc.js" "$@"
+      SH
+      chmod +x "$HOME/.local/share/social-wire-vercel/bin/vercel"
   - name: Check container tooling before any registry authentication
     command: docker buildx version
   - name: Test pilot provenance, isolation and packaging guards without credentials
-    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET node --test scripts/ci/atcr-pilot.test.mjs scripts/ci/atcr-pilot-workflow.test.mjs scripts/ci/prepare-atcr-vercel-pilot.test.mjs scripts/ci/verify-integrations-image.test.mjs
+    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY node --test scripts/ci/atcr-pilot.test.mjs scripts/ci/atcr-pilot-workflow.test.mjs scripts/ci/prepare-atcr-vercel-pilot.test.mjs scripts/ci/verify-integrations-image.test.mjs scripts/ci/stage-atcr-vcr.test.mjs scripts/ci/stage-atcr-vercel-pilot.test.mjs
   - name: Require exact-commit verification, publish to ATCR and verify source-free staging
-    command: node scripts/ci/atcr-pilot-workflow.mjs
+    command: PATH="$HOME/.local/share/social-wire-vercel/bin:$PATH" node scripts/ci/atcr-pilot-workflow.mjs

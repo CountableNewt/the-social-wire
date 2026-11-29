@@ -33,4 +33,12 @@ test('accepted publication prepares source-free staging without deploying or han
   assert.ok(calls.indexOf('publish') < calls.indexOf('wrapper'));
   assert.equal(result.rollout, 'held-pending-platform-import-proof');
   assert.equal(result.staging.platformImportVerified, false);
+  const staged = await pilotWorkflow({ environment: { ...environment, TANGLED_INPUT_STAGE_CONTAINER: 'true' }, execute,
+    wait: async () => {}, publish: async () => receipt, verifyWrapper: () => ({ platformImportVerified: false }),
+    mirror: accepted => { assert.equal(accepted, receipt); calls.push('mirror'); return { ...accepted, vcrRuntimeVerified: true }; },
+    stage: async accepted => { assert.equal(accepted.vcrRuntimeVerified, true); calls.push('stage'); return { ...accepted, aliasesActivated: false, rollout: 'staged-pending-service-acceptance' }; },
+  });
+  assert.ok(calls.indexOf('mirror') < calls.indexOf('stage'));
+  assert.equal(staged.aliasesActivated, false);
+  assert.equal(staged.rollout, 'staged-pending-service-acceptance');
 });

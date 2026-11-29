@@ -3,13 +3,17 @@ import { pathToFileURL } from 'node:url';
 import { runPilot, pilotContext, pilotEnvironment } from './atcr-pilot.mjs';
 import { deploymentContext, assertCurrentBranch, waitForVerification } from './tangled-deploy.mjs';
 import { pilotInput, verifyStagingWrapper } from './prepare-atcr-vercel-pilot.mjs';
+import { stageRegistry } from './stage-atcr-vcr.mjs';
+import { stagePilot } from './stage-atcr-vercel-pilot.mjs';
 
 export async function pilotWorkflow({ environment = process.env, cwd = process.cwd(),
   execute = (tool, args, options) => execFileSync(tool, args, { cwd, encoding: 'utf8', timeout: 600_000, stdio: ['ignore', 'pipe', 'pipe'], ...options }),
   wait = waitForVerification, publish = runPilot, verifyWrapper = verifyStagingWrapper,
+  mirror = stageRegistry, stage = stagePilot,
 } = {}) {
   pilotContext(environment);
   const context = deploymentContext(environment);
+  if (environment.TANGLED_INPUT_STAGE_CONTAINER && environment.TANGLED_INPUT_STAGE_CONTAINER !== 'true') throw new Error('STAGE_CONTAINER must be true or omitted.');
   if (context.topology !== 'consolidated') throw new Error('Pilot requires the existing consolidated Services topology.');
   const clean = pilotEnvironment(environment, '/tmp/social-wire-unused-docker-config');
   // Git/rendering never receive the registry password or platform credentials.
@@ -25,11 +29,16 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   const config = JSON.parse(execute('bun', ['scripts/render-vercel-config.ts'], { env: { ...clean, APP_ENV: 'dev', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'dev' } }));
   const input = pilotInput(config, receipt, context);
   const staging = verifyWrapper(receipt, input.dockerfile, { environment: clean });
+  if (environment.TANGLED_INPUT_STAGE_CONTAINER === 'true') {
+    assertCurrentBranch(context, readGit);
+    const mirrored = mirror(receipt, { cwd, environment });
+    return { ...await stage(mirrored, { cwd, environment }), staging };
+  }
   return { ...receipt, staging, candidateConfiguration: input.config, candidateDockerfile: input.dockerfile,
     rollout: 'held-pending-platform-import-proof' };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   pilotWorkflow().then(receipt => console.log(`ATCR_PILOT_RECEIPT ${JSON.stringify(receipt)}`))
-    .catch(() => { console.error('ATCR pilot failed; no deployment or alias handover performed.'); process.exitCode = 1; });
+    .catch(error => { console.error(`ATCR pilot failed: ${error.message} No alias handover performed.`); process.exitCode = 1; });
 }
