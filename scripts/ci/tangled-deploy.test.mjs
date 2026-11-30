@@ -84,7 +84,7 @@ test('verification polling is bounded, public and waits through pending checks',
     assert.equal(url.searchParams.get('pipeline'), context.verificationPipeline);
     assert.equal(url.searchParams.get('repo'), repo);
     assert.equal(options.redirect, 'error');
-    assert.deepEqual(options.headers, { Accept: 'application/json' });
+    assert.deepEqual(options.headers, { Accept: 'application/json', Connection: 'close' });
     const p = pipeline();
     if (requests++ === 0) p.workflows[0].status = 'running';
     return new Response(JSON.stringify(p));
@@ -99,6 +99,26 @@ test('verification polling is bounded, public and waits through pending checks',
   await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => { pendingRequests++; return new Response(JSON.stringify(pending)); },
     sleep: async () => assert.fail('An incomplete selected pipeline must not be waited on during release.') }), /not completed/);
   assert.equal(pendingRequests, 1);
+});
+
+test('verification retries transport failures without retrying rejected pipeline evidence', async () => {
+  let requests = 0;
+  await waitForVerification(context, { attempts: 1, sleep: async ms => assert.equal(ms, 200), request: async () => {
+    if (++requests === 1) throw new TypeError('fetch failed');
+    return new Response(JSON.stringify(pipeline()));
+  } });
+  assert.equal(requests, 2);
+  requests = 0;
+  await assert.rejects(waitForVerification(context, { attempts: 1, sleep: async () => {}, request: async () => {
+    requests++; throw new Error('private transport detail', { cause: { code: 'ECONNRESET' } });
+  } }), /^Error: Spindle verification request failed \(code ECONNRESET\)\.$/);
+  assert.equal(requests, 2);
+  for (const response of [new Response('', { status: 401 }), new Response(JSON.stringify(pipeline({ commit: 'b'.repeat(40) })))]) {
+    requests = 0;
+    await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => { requests++; return response; },
+      sleep: async () => assert.fail('Rejected evidence must not be retried.') }));
+    assert.equal(requests, 1);
+  }
 });
 
 test('stale branch revision cannot deploy', () => {

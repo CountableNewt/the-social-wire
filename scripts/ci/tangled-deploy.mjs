@@ -69,7 +69,20 @@ export async function waitForVerification(context, {
   const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle);
   url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.verificationPipeline);
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json' } });
+    let response;
+    for (let connectionAttempt = 0; connectionAttempt < 2; connectionAttempt++) {
+      try {
+        // Long synchronous image operations can outlive a pooled connection.
+        response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json', Connection: 'close' } });
+        break;
+      } catch (error) {
+        if (connectionAttempt === 1) {
+          const code = /^[A-Z0-9_]{1,64}$/.test(error.cause?.code ?? '') ? error.cause.code : 'unavailable';
+          throw new Error(`Spindle verification request failed (code ${code}).`);
+        }
+        await sleep(200);
+      }
+    }
     if (!response.ok) throw new Error(`Spindle verification query failed (${response.status}).`);
     const body = await response.text();
     if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('Spindle verification response is too large.');
