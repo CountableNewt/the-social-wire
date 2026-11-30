@@ -532,8 +532,8 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
 
 const artifactProject = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', artifactTeam = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const artifactDigest = `sha256:${'c'.repeat(64)}`;
-const artifactImage = `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@${artifactDigest}`;
-const artifactPlatformImage = artifactImage.replace('/social-wire-integrations@', '/integrations@');
+const artifactImage = `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${artifactDigest}`;
+const artifactPlatformImage = artifactImage.replace('/social-wire-appview@', '/integrations@');
 const artifactNative = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' },
   services: { web: { framework: 'nextjs' }, reader: { framework: 'go' }, integrations: { root: 'services/appview', framework: 'go', entrypoint: 'cmd/integrations/main.go', buildCommand: 'native build', functions: { 'cmd/integrations/main.go': { maxDuration: 300, regions: ['sfo1'] } } } },
   rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'integrations' } }], schedules: { maintenance: { schedule: '*/15 * * * *' } } };
@@ -552,7 +552,7 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
   git(['add', '.']); git(['commit', '-qm', 'accepted artifact source']);
   const sourceCommit = git(['rev-parse', 'HEAD']), sourceTree = git(['rev-parse', 'HEAD^{tree}']);
   const manifest = { version: 1, service: 'integrations', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', source: { commit: sourceCommit, tree: sourceTree, pipeline: 'accepted-pilot' },
-    atcr: { image: `atcr.io/samclemente.me/social-wire-integrations@${artifactDigest}`, digest: artifactDigest }, vcr: { image: artifactImage, digest: artifactDigest },
+    atcr: { image: `atcr.io/samclemente.me/social-wire-appview@${artifactDigest}`, digest: artifactDigest }, vcr: { image: artifactImage, digest: artifactDigest },
     development: { deploymentId: 'dpl_accepted', url: 'https://accepted.vercel.app', projectId: artifactProject, commit: sourceCommit, branch: 'dev', target: 'preview', readyState: 'READY', vcrImage: artifactImage, integrationsHealthy: true } };
   write(withArtifact && !artifactInput ? 'config/integrations-artifact.json' : 'release-note.txt', withArtifact && !artifactInput ? JSON.stringify(manifest) : 'release record\n');
   git(['add', '.']); git(['commit', '-qm', 'reviewed release record']);

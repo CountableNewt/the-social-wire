@@ -13,11 +13,11 @@ const teamID = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const projectID = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 const teamSlug = 'sam-clemente-s-team';
 const projectName = 'the-social-wire-web';
-const vcrPattern = /^vcr\.vercel\.com\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)\/social-wire-integrations@(sha256:[a-f0-9]{64})$/;
+const vcrPattern = /^vcr\.vercel\.com\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)\/social-wire-appview@(sha256:[a-f0-9]{64})$/;
 
 export function prebuiltPilotConfiguration(configuration, receipt, context) {
   const match = vcrPattern.exec(receipt?.vcrImage ?? '');
-  if (!match || receipt.vcrDigest !== match[3] || receipt.vcrRepository !== 'social-wire-integrations' || receipt.vcrRuntimeVerified !== true) throw new Error('A verified immutable VCR mirror is required.');
+  if (!match || receipt.vcrDigest !== match[3] || receipt.vcrRepository !== 'social-wire-appview' || receipt.vcrRuntimeVerified !== true) throw new Error('A verified immutable VCR mirror is required.');
   // Services accepts Dockerfile entrypoints, not OCI-reference entrypoints.
   // The generated file contains only FROM <accepted digest>, never a compile.
   const { config } = pilotInput(configuration, receipt, context);

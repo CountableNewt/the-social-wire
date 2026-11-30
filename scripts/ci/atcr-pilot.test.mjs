@@ -41,9 +41,9 @@ test('environment allowlist excludes all unrelated secrets and host docker confi
 test('tests built image, publishes, pulls immutable image and tests again with isolated auth', async () => {
   const { calls, removed, options } = fixture();
   const receipt = await runPilot(options);
-  assert.equal(receipt.image, `atcr.io/samclemente.me/social-wire-integrations@${digest}`);
+  assert.equal(receipt.image, `atcr.io/samclemente.me/social-wire-appview@${digest}`);
   assert.equal(receipt.deployment, 'not-deployed');
-  assert.equal(receipt.latestTag, 'atcr.io/samclemente.me/social-wire-integrations:latest');
+  assert.equal(receipt.latestTag, 'atcr.io/samclemente.me/social-wire-appview:latest');
   assert.equal(receipt.latestDigest, receipt.digest);
   assert.equal(receipt.imageID, pulledID);
   assert.equal(receipt.acceptedLocalImageID, imageID);

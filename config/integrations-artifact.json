@@ -8,11 +8,11 @@
     "pipeline": "3n3ikjfjdhu22"
   },
   "atcr": {
-    "image": "atcr.io/samclemente.me/social-wire-integrations@sha256:3488d04b7fb8f6137edaba724159f448302ad64945649401e5dfa249a2000195",
+    "image": "atcr.io/samclemente.me/social-wire-appview@sha256:3488d04b7fb8f6137edaba724159f448302ad64945649401e5dfa249a2000195",
     "digest": "sha256:3488d04b7fb8f6137edaba724159f448302ad64945649401e5dfa249a2000195"
   },
   "vcr": {
-    "image": "vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@sha256:3488d04b7fb8f6137edaba724159f448302ad64945649401e5dfa249a2000195",
+    "image": "vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@sha256:3488d04b7fb8f6137edaba724159f448302ad64945649401e5dfa249a2000195",
     "digest": "sha256:3488d04b7fb8f6137edaba724159f448302ad64945649401e5dfa249a2000195"
   },
   "development": {
@@ -23,7 +23,7 @@
     "branch": "dev",
     "target": "preview",
     "readyState": "READY",
-    "vcrImage": "vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@sha256:3488d04b7fb8f6137edaba724159f448302ad64945649401e5dfa249a2000195",
+    "vcrImage": "vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@sha256:3488d04b7fb8f6137edaba724159f448302ad64945649401e5dfa249a2000195",
     "integrationsHealthy": true
   }
 }

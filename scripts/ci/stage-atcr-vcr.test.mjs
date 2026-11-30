@@ -5,7 +5,7 @@ import { stageRegistry, registryCommand, verifyPlatformImport } from './stage-at
 const commit = 'a'.repeat(40), imageID = `sha256:${'b'.repeat(64)}`;
 const manifest = JSON.stringify({ schemaVersion: 2, config: { digest: `sha256:${'c'.repeat(64)}` }, layers: [] });
 const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
-const receipt = { version: 1, environment: 'development', service: 'integrations', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', commit, image: `atcr.io/samclemente.me/social-wire-integrations@${digest}`, digest, imageID, deployment: 'not-deployed' };
+const receipt = { version: 1, environment: 'development', service: 'integrations', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', commit, image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest, imageID, deployment: 'not-deployed' };
 const environment = { PATH: '/bin', TANGLED_SHA: commit, TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', VERCEL_ORG_ID: 'team_bkhdFggoSZpUiLHe0aLuShOR', VERCEL_WEB_PROJECT_ID: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', VERCEL_WEB_TOKEN: 'private-token', ATCR_APP_PASSWORD: 'private-password' };
 const image = { Id: imageID, Config: { User: '65532:65532' }, RootFS: { Layers: ['layer'] }, Os: 'linux', Architecture: 'amd64' };
 const mintedToken = 'minted-private-project-token';
@@ -33,7 +33,7 @@ function fixture() {
     calls.push({ tool, args, options });
     if (args[0] === 'api') {
       assert.ok(!args[1].includes('/teams/'), 'Project-scoped credentials must not require team reads');
-      if (args[1].includes('/vcr/repository')) return args.includes('POST') ? JSON.stringify({ repository: { name: 'social-wire-integrations' } }) : '{"repositories":[]}';
+      if (args[1].includes('/vcr/repository')) return args.includes('POST') ? JSON.stringify({ repository: { name: 'social-wire-appview' } }) : '{"repositories":[]}';
       if (args[1].includes('/token')) return JSON.stringify({ token: mintedToken });
       return JSON.stringify({ id: environment.VERCEL_WEB_PROJECT_ID, accountId: environment.VERCEL_ORG_ID, name: 'the-social-wire-web' });
     }
@@ -48,7 +48,7 @@ function fixture() {
 test('copies accepted artifact without build and verifies immutable VCR contents with isolated auth', () => {
   const { calls, execute } = fixture();
   const result = stageRegistry(receipt, { environment, execute });
-  assert.equal(result.vcrImage, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@${digest}`);
+  assert.equal(result.vcrImage, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`);
   assert.equal(result.applicationRebuilt, false); assert.equal(result.vcrRuntimeVerified, true);
   assert.equal(result.platformImportVerified, false);
   assert.equal(calls.some(call => call.args.includes('build')), false);
@@ -61,7 +61,7 @@ test('copies accepted artifact without build and verifies immutable VCR contents
   assert.equal(JSON.stringify(result).includes(mintedToken), false);
   const create = calls.find(call => call.args[0] === 'api' && call.args[1].includes('/vcr/repository') && call.args.includes('POST'));
   assert.ok(create.args.includes(`projectId=${environment.VERCEL_WEB_PROJECT_ID}`));
-  assert.ok(create.args.includes('name=social-wire-integrations'));
+  assert.ok(create.args.includes('name=social-wire-appview'));
   const login = calls.find(call => call.tool === 'docker' && call.args[0] === 'login');
   assert.deepEqual(login.args, ['login', 'vcr.vercel.com', '--username', 'oidc', '--password-stdin']);
   assert.equal(login.options.input, mintedToken);
@@ -86,7 +86,7 @@ test('project identity, incomplete listing or invalid minted authentication prev
 test('existing scoped repositories skip creation and retain project-only registry authentication', () => {
   const { calls, execute } = fixture();
   stageRegistry(receipt, { environment, execute: (tool, args, options) => {
-    if (args[0] === 'api' && args[1].includes('/vcr/repository') && args.includes('GET')) return JSON.stringify({ repositories: [{ name: 'social-wire-integrations' }] });
+    if (args[0] === 'api' && args[1].includes('/vcr/repository') && args.includes('GET')) return JSON.stringify({ repositories: [{ name: 'social-wire-appview' }] });
     return execute(tool, args, options);
   } });
   assert.ok(!calls.some(call => call.args[0] === 'api' && call.args[1].includes('/vcr/repository') && call.args.includes('POST')));
@@ -94,6 +94,14 @@ test('existing scoped repositories skip creation and retain project-only registr
 
 test('rejects Production, wrong commits or project IDs before any registry operation', () => {
   for (const patch of [{ TANGLED_REF_NAME: 'main' }, { TANGLED_SHA: 'f'.repeat(40) }, { VERCEL_WEB_PROJECT_ID: 'prj_other' }]) assert.throws(() => stageRegistry(receipt, { environment: { ...environment, ...patch }, execute: () => assert.fail('no command') }));
+});
+
+test('registry selection uses the AppView repository while retaining the bounded integrations service', () => {
+  const { execute } = fixture();
+  assert.equal(stageRegistry(receipt, { environment, execute }).service, 'integrations');
+  assert.throws(() => stageRegistry({ ...receipt, image: receipt.image.replace('/social-wire-appview@', '/social-wire-integrations@') }, {
+    environment, execute: () => assert.fail('Retired image names cannot select a new publication.'),
+  }), /ATCR receipt/);
 });
 
 test('rejects changed runtime contents or malformed manifest before accepting a staging receipt', () => {
@@ -105,7 +113,7 @@ test('rejects changed runtime contents or malformed manifest before accepting a 
 const platformManifest = JSON.stringify({ schemaVersion: 2, config: { digest: `sha256:${'d'.repeat(64)}` }, layers: [] });
 const platformDigest = `sha256:${createHash('sha256').update(platformManifest).digest('hex')}`;
 const platformImage = `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/integrations@${platformDigest}`;
-const mirrored = { ...receipt, tree: 'e'.repeat(40), vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@${digest}`, vcrDigest: digest, vcrRuntimeVerified: true };
+const mirrored = { ...receipt, tree: 'e'.repeat(40), vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`, vcrDigest: digest, vcrRuntimeVerified: true };
 function importFixture() {
   const base = fixture();
   return { calls: base.calls, execute: (tool, args, options) => {
