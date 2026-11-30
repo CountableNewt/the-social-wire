@@ -8,17 +8,35 @@ const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
 const receipt = { version: 1, environment: 'development', service: 'integrations', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', commit, image: `atcr.io/samclemente.me/social-wire-integrations@${digest}`, digest, imageID, deployment: 'not-deployed' };
 const environment = { PATH: '/bin', TANGLED_SHA: commit, TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', VERCEL_ORG_ID: 'team_bkhdFggoSZpUiLHe0aLuShOR', VERCEL_WEB_PROJECT_ID: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', VERCEL_WEB_TOKEN: 'private-token', ATCR_APP_PASSWORD: 'private-password' };
 const image = { Id: imageID, Config: { User: '65532:65532' }, RootFS: { Layers: ['layer'] }, Os: 'linux', Architecture: 'amd64' };
+const mintedToken = 'minted-private-project-token';
 
 test('command diagnostics identify failure without exposing captured secrets', () => {
   assert.throws(() => registryCommand(process.execPath, ['-e', "console.error('private-secret HTTP 403 Forbidden'); process.exit(23)"], { environment: {} }),
     error => error.message.includes('exit 23') && error.message.includes('category authorization') && !error.message.includes('private-secret'));
 });
+test('standard CLI authorization and authentication errors receive safe categories', () => {
+  for (const [message, category] of [
+    ['You are not authorized', 'authorization'], ['You do not have permission', 'authorization'],
+    ['The token is not valid', 'authentication'], ['No existing credentials found', 'authentication'],
+  ]) {
+    assert.throws(() => registryCommand(process.execPath, ['-e', `console.error(${JSON.stringify(`private-secret ${message}`)}); process.exit(1)`], { environment: {} }),
+      error => error.message.includes(`category ${category}`) && !error.message.includes(message) && !error.message.includes('private-secret'));
+  }
+});
+test('command supplies private registry authentication through stdin while capturing output', () => {
+  const length = registryCommand(process.execPath, ['-e', "process.stdout.write(String(require('node:fs').readFileSync(0).length))"], { environment: {}, input: mintedToken });
+  assert.equal(length, String(mintedToken.length));
+});
 function fixture() {
   const calls = [];
   const execute = (tool, args, options) => {
     calls.push({ tool, args, options });
-    if (args[0] === 'api') return JSON.stringify(args[1].includes('/teams/') ? { id: environment.VERCEL_ORG_ID, slug: 'stygian' } : { id: environment.VERCEL_WEB_PROJECT_ID, accountId: environment.VERCEL_ORG_ID, name: 'the-social-wire-web' });
-    if (args[0] === 'vcr' && args[1] === 'ls') return '{"repositories":[]}';
+    if (args[0] === 'api') {
+      assert.ok(!args[1].includes('/teams/'), 'Project-scoped credentials must not require team reads');
+      if (args[1].includes('/vcr/repository')) return args.includes('POST') ? JSON.stringify({ repository: { name: 'social-wire-integrations' } }) : '{"repositories":[]}';
+      if (args[1].includes('/token')) return JSON.stringify({ token: mintedToken });
+      return JSON.stringify({ id: environment.VERCEL_WEB_PROJECT_ID, accountId: environment.VERCEL_ORG_ID, name: 'the-social-wire-web' });
+    }
     if (args[0] === 'image' && args[1] === 'inspect') return JSON.stringify([image]);
     if (args.includes('--raw')) return manifest;
     if (args.includes('{{json .Manifest}}')) return JSON.stringify({ digest });
@@ -30,15 +48,48 @@ function fixture() {
 test('copies accepted artifact without build and verifies immutable VCR contents with isolated auth', () => {
   const { calls, execute } = fixture();
   const result = stageRegistry(receipt, { environment, execute });
-  assert.equal(result.vcrImage, `vcr.vercel.com/stygian/the-social-wire-web/social-wire-integrations@${digest}`);
+  assert.equal(result.vcrImage, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@${digest}`);
   assert.equal(result.applicationRebuilt, false); assert.equal(result.vcrRuntimeVerified, true);
   assert.equal(result.platformImportVerified, false);
   assert.equal(calls.some(call => call.args.includes('build')), false);
   for (const call of calls) {
     assert.equal(call.options.environment.ATCR_APP_PASSWORD, undefined);
     assert.equal(JSON.stringify(call.args).includes('private-'), false);
+    assert.equal(JSON.stringify(call.options.environment).includes(mintedToken), false);
     if (call.tool === 'docker') assert.equal(call.options.environment.VERCEL_TOKEN, undefined);
   }
+  assert.equal(JSON.stringify(result).includes(mintedToken), false);
+  const create = calls.find(call => call.args[0] === 'api' && call.args[1].includes('/vcr/repository') && call.args.includes('POST'));
+  assert.ok(create.args.includes(`projectId=${environment.VERCEL_WEB_PROJECT_ID}`));
+  assert.ok(create.args.includes('name=social-wire-integrations'));
+  const login = calls.find(call => call.tool === 'docker' && call.args[0] === 'login');
+  assert.deepEqual(login.args, ['login', 'vcr.vercel.com', '--username', 'oidc', '--password-stdin']);
+  assert.equal(login.options.input, mintedToken);
+  assert.ok(login.options.environment.DOCKER_CONFIG.includes('social-wire-vcr-'));
+  assert.ok(calls.some(call => call.args[0] === 'api' && call.args[1] === `/projects/${environment.VERCEL_WEB_PROJECT_ID}/token?teamId=${environment.VERCEL_ORG_ID}` && call.args.includes('source=vercel-cli')));
+  assert.ok(!calls.some(call => call.args[0] === 'vcr'));
+});
+
+test('project identity, incomplete listing or invalid minted authentication prevents registry writes', () => {
+  for (const response of [
+    { match: '/v9/projects/', value: { id: environment.VERCEL_WEB_PROJECT_ID, accountId: environment.VERCEL_ORG_ID, name: 'another-project' } },
+    { match: '/vcr/repository', value: { repositories: [], nextCursor: 'more' } },
+    { match: '/token', value: { token: '' } },
+    { match: '/token', value: { token: 'private-token\n' } },
+  ]) {
+    const { calls, execute } = fixture();
+    assert.throws(() => stageRegistry(receipt, { environment, execute: (tool, args, options) => args[0] === 'api' && args[1].includes(response.match) ? JSON.stringify(response.value) : execute(tool, args, options) }));
+    assert.ok(!calls.some(call => call.tool === 'docker' && ['login', 'push'].includes(call.args[0])));
+  }
+});
+
+test('existing scoped repositories skip creation and retain project-only registry authentication', () => {
+  const { calls, execute } = fixture();
+  stageRegistry(receipt, { environment, execute: (tool, args, options) => {
+    if (args[0] === 'api' && args[1].includes('/vcr/repository') && args.includes('GET')) return JSON.stringify({ repositories: [{ name: 'social-wire-integrations' }] });
+    return execute(tool, args, options);
+  } });
+  assert.ok(!calls.some(call => call.args[0] === 'api' && call.args[1].includes('/vcr/repository') && call.args.includes('POST')));
 });
 
 test('rejects Production, wrong commits or project IDs before any registry operation', () => {

@@ -10,6 +10,8 @@ import { pilotInput } from './prepare-atcr-vercel-pilot.mjs';
 
 const teamID = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const projectID = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
+const teamSlug = 'sam-clemente-s-team';
+const projectName = 'the-social-wire-web';
 const vcrPattern = /^vcr\.vercel\.com\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*)\/social-wire-integrations@(sha256:[a-f0-9]{64})$/;
 
 export function prebuiltPilotConfiguration(configuration, receipt, context) {
@@ -78,10 +80,9 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
     prepare(cwd, archive, context, clean, execute);
     const options = { cwd: archive, environment: deployEnvironment, capture: true };
     const project = JSON.parse(execute('vercel', ['api', `/v9/projects/${projectID}?teamId=${teamID}`, '--method', 'GET'], options));
-    const team = JSON.parse(execute('vercel', ['api', `/v2/teams/${teamID}`, '--method', 'GET'], options));
     const image = vcrPattern.exec(receipt.vcrImage ?? '');
     if (!image || project.id !== projectID || project.accountId !== teamID || (project.rootDirectory ?? null) !== null ||
-      team.id !== teamID || team.slug !== image[1] || project.name !== image[2]) throw new Error('VCR image owner/project differs from the approved deployment.');
+      image[1] !== teamSlug || project.name !== projectName || project.name !== image[2]) throw new Error('VCR image owner/project differs from the approved deployment.');
     const rendererEnvironment = { ...clean, APP_ENV: 'dev', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'dev' };
     const native = JSON.parse(execute('bun', ['scripts/render-vercel-config.ts'], { cwd: archive, environment: rendererEnvironment, capture: true }));
     const config = prebuiltPilotConfiguration(native, receipt, context);
