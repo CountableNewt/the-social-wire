@@ -17,12 +17,13 @@ const outputConfig = { runtime: 'container', handler: platformImage, maxDuration
 const configPath = 'services/integrations/functions/container.func/.vc-config.json';
 function writeOutput(directory, config = outputConfig, path = configPath) { mkdirSync(join(directory, path, '..'), { recursive: true }); writeFileSync(join(directory, path), JSON.stringify(config)); }
 
-test('prebuilt override preserves native services, resources and routes while disabling candidate schedules', () => {
+test('prebuilt override preserves native services, resources, routes and branch maintenance schedules', () => {
   const configuration = prebuiltPilotConfiguration(native, receipt, context);
   assert.deepEqual(configuration.services.integrations, { root: 'services/appview', runtime: 'container', entrypoint: 'Dockerfile.integrations.accepted', functions: { 'Dockerfile.integrations.accepted': { maxDuration: 300, regions: ['sfo1'] } } });
   configuration.services.integrations = native.services.integrations;
-  assert.deepEqual(configuration.schedules, {});
-  assert.deepEqual(configuration, { ...native, env: { ...native.env, PORT: '8081' }, schedules: {} });
+  assert.deepEqual(configuration.schedules, native.schedules);
+  assert.deepEqual(Object.keys(configuration.schedules), ['maintenance']);
+  assert.deepEqual(configuration, { ...native, env: { ...native.env, PORT: '8081' } });
   assert.equal(native.env.PORT, undefined);
   assert.deepEqual(native.schedules, { maintenance: { schedule: '0 * * * *' } });
   for (const patch of [{ vcrRuntimeVerified: false }, { vcrImage: 'vcr.vercel.com/team/project/image:latest' }, { vcrDigest: `sha256:${'d'.repeat(64)}` }]) assert.throws(() => prebuiltPilotConfiguration(native, { ...receipt, ...patch }, context));
@@ -60,6 +61,7 @@ function fixture() {
       if (args[0] === 'build') {
         assert.equal(child.APP_ENV, 'dev'); assert.equal(child.VERCEL_GIT_COMMIT_REF, 'dev'); assert.equal(child.DEPLOY_SCHEMA_INITIALIZATION, 'false');
         assert.equal(readFileSync(join(cwd, 'services/appview/Dockerfile.integrations.accepted'), 'utf8'), `FROM ${receipt.vcrImage}\n`);
+        assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'vercel.json'), 'utf8')).schedules, native.schedules);
         writeOutput(join(cwd, '.vercel/output'));
       }
       if (args[0] === 'deploy') return 'https://pilot.vercel.app';

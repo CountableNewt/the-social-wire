@@ -23,9 +23,9 @@ export function prebuiltPilotConfiguration(configuration, receipt, context) {
   const { config } = pilotInput(configuration, receipt, context);
   config.services.integrations = { root: 'services/appview', runtime: 'container', entrypoint: 'Dockerfile.integrations.accepted',
     functions: { 'Dockerfile.integrations.accepted': { maxDuration: 300, regions: ['sfo1'] } } };
-  // The live native Development deployment keeps its dispatcher. An unaliased
-  // staging candidate must never register a second set of maintenance schedules.
-  config.schedules = {};
+  // Vercel reconciles branch schedules when a candidate deploys, before alias
+  // handover. Preserve the native maintenance key and cadence so staging does
+  // not remove the Development dispatcher from the control plane.
   config.env.PORT = '8081';
   return config;
 }
