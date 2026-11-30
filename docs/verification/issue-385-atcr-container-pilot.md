@@ -1,6 +1,6 @@
 # Issue #385: ATCR container pilot compatibility assessment
 
-Assessment date: 2026-11-29. Decision: **hold the Development rollout** pending an evidenced immutable-artifact delivery path. Issue remains open; this is not pilot acceptance.
+Assessment date: 2026-11-29. Current decision: **hold live handover until hosted container health passes**. ATCR publication, the VCR mirror, a supported FROM-only Services build and complete imported runtime-content equality are verified. The hosted retry remains pending. Earlier sections retain the investigation chronology; the latest results and corrected delivery path appear below. Issue remains open; this is not pilot acceptance.
 
 ## Pilot selection
 
@@ -94,3 +94,15 @@ At the user's request, ATCR also publishes `social-wire-integrations:latest` as 
 The already accepted artifact from CI `3n3i7ic7cqv22`, digest `sha256:0c72719b002926867028d888466e336614a6afaa2ae382886abb2233ab158873`, was tagged `latest` without rebuilding and the registry descriptor was checked to match.
 
 That diagnostic run isolated the remaining staging failure to the team-metadata API; project lookup succeeded. The staging code now uses project-scoped VCR repository and project-token endpoints directly, rather than the CLI convenience scope resolver or a separate team-metadata request. Existing project ownership is still verified against the retained team ID. The reviewed namespace is pinned to `sam-clemente-s-team/the-social-wire-web`, and project-name mismatch fails closed. Registry OIDC tokens are supplied to Docker only through stdin and excluded from receipts, logs and child environments. This avoids requesting broader team-read access; actual VCR write permission and hosted delivery still require acceptance.
+
+## Development health and Services import correction
+
+On 2026-11-29 (America/New_York), the existing native Development deployment `dpl_7HQeYNzduq24nCkVPbsHPaF6jqMT` still served `api.testing.thesocialwire.app`. `/readyz` and `/health` returned HTTP 200; `/v1/semble/collections` returned the expected application HTTP 401 without authorization. These checks establish native Development health, not container acceptance. The user authorized Production after successful Development health of this change; Production remains unchanged until that condition is demonstrated.
+
+All protected checks passed for `56cdb38a` in `3n3iior4aed22`. Pilot `3n3ij54ilke22` published, freshly pulled and smoke-tested ATCR digest `sha256:132958645d66bc6f05723f66c464c0b58569d98c3de46b7e4428cdc75fab15a7`, verified `latest`, and mirrored the same digest into the project's VCR `social-wire-integrations` repository. The transport retry preserved the selected exact-commit verification gate and let staging reach Vercel's build step.
+
+The pinned CLI 65.16.0 rejected a digest-valued Services entrypoint with `INVALID_SERVICE_CONFIG`: a container service entrypoint must name a Dockerfile or Containerfile. An isolated build with the same source, configuration and pinned CLI reproduced this error. The container builder's internal prebuilt-image support is insufficient evidence that the Services configuration accepts that channel. No deployment or alias handover resulted.
+
+The [documented Services container path](https://vercel.com/docs/functions/runtimes/container#services) accepts a Dockerfile. An isolated complete build therefore used `Dockerfile.integrations.accepted` containing exactly one `FROM <verified VCR digest>` instruction. It compiled no integrations application source. Next.js and all five other native Go service builds passed. The emitted integrations function selected `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/integrations@sha256:cf355deb9dc3be45ee452064539f4cb69cf08fc7ee446b40c3f0cada6c306c9c`, runtime `container`, region `sfo1`, maximum duration 300 seconds.
+
+Fresh authenticated pulls of that platform-produced image and the accepted VCR mirror proved their complete Docker runtime `Config` and `RootFS` layers are equal. The changed manifest digest is recorded as platform import/repackaging, not an independently compiled application. This was an isolated build/content comparison only; a hosted container candidate and its API health still require verification before release.

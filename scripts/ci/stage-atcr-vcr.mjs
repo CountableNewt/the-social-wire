@@ -13,6 +13,8 @@ const teamSlug = 'sam-clemente-s-team';
 const projectName = 'the-social-wire-web';
 const repository = 'social-wire-integrations';
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
+const mirrorPattern = /^vcr\.vercel\.com\/sam-clemente-s-team\/the-social-wire-web\/social-wire-integrations@(sha256:[a-f0-9]{64})$/;
+export const platformImagePattern = /^vcr\.vercel\.com\/sam-clemente-s-team\/the-social-wire-web\/integrations@(sha256:[a-f0-9]{64})$/;
 
 function errorCategory(error) {
   const output = `${error.stderr ?? ''}\n${error.stdout ?? ''}`;
@@ -42,6 +44,47 @@ export function registryCommand(tool, args, { cwd, environment, input }) {
   }
 }
 
+function registrySession(cwd, environment, directory, execute) {
+  const clean = pilotEnvironment(environment, join(directory, 'docker'));
+  const apiEnv = { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: team, VERCEL_PROJECT_ID: project };
+  const run = (tool, args, env = clean, options = {}) => execute(tool, args, { cwd, environment: env, ...options });
+  const api = (path, method = 'GET', fields = {}) => JSON.parse(run('vercel', ['api',
+    `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method,
+    ...Object.entries(fields).flatMap(([key, value]) => ['--raw-field', `${key}=${value}`])], apiEnv));
+  const authenticate = () => {
+    const p = api(`/v9/projects/${project}`);
+    if (p.id !== project || p.accountId !== team || (p.rootDirectory ?? null) !== null || p.name !== projectName) throw new Error('VCR project identity differs from the existing deployment.');
+    const { token } = api(`/projects/${project}/token`, 'POST', { source: 'vercel-cli' });
+    if (typeof token !== 'string' || !token || token.length > 32768 || /\s|\0/.test(token)) throw new Error('VCR project authentication returned an invalid token.');
+    run('docker', ['login', 'vcr.vercel.com', '--username', 'oidc', '--password-stdin'], clean, { input: token });
+  };
+  return { run, api, authenticate };
+}
+
+function verifiedRegistryDigest(run, image) {
+  const raw = run('docker', ['buildx', 'imagetools', 'inspect', '--raw', image]);
+  const descriptor = JSON.parse(run('docker', ['buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', image]));
+  const digest = descriptor.digest;
+  const manifest = JSON.parse(raw);
+  if (!digestPattern.test(digest) || `sha256:${createHash('sha256').update(raw).digest('hex')}` !== digest || manifest.schemaVersion !== 2 ||
+    (image.includes('@') && image.split('@')[1] !== digest)) throw new Error('VCR manifest digest could not be verified.');
+  const isRuntimeManifest = value => value.schemaVersion === 2 && !value.manifests && digestPattern.test(value.config?.digest ?? '') &&
+    Array.isArray(value.layers) && value.layers.every(layer => digestPattern.test(layer?.digest ?? ''));
+  if (manifest.manifests !== undefined) {
+    if (!['application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json'].includes(manifest.mediaType) ||
+      !Array.isArray(manifest.manifests) || manifest.manifests.length < 1 || manifest.manifests.length > 10 ||
+      manifest.manifests.some(value => !digestPattern.test(value?.digest ?? ''))) throw new Error('VCR image index could not be verified.');
+    const runtimes = manifest.manifests.filter(value => value.platform?.os === 'linux' && value.platform?.architecture === 'amd64');
+    if (runtimes.length !== 1) throw new Error('VCR image index must identify exactly one Linux amd64 runtime.');
+    const childDigest = runtimes[0].digest;
+    const repository = image.includes('@') ? image.split('@')[0] : image.slice(0, image.lastIndexOf(':'));
+    const childRaw = run('docker', ['buildx', 'imagetools', 'inspect', '--raw', `${repository}@${childDigest}`]);
+    const child = JSON.parse(childRaw);
+    if (`sha256:${createHash('sha256').update(childRaw).digest('hex')}` !== childDigest || !isRuntimeManifest(child)) throw new Error('VCR runtime child manifest digest could not be verified.');
+  } else if (!isRuntimeManifest(manifest)) throw new Error('VCR runtime manifest could not be verified.');
+  return digest;
+}
+
 // VCR is a platform staging copy. ATCR remains the canonical accepted artifact.
 export function stageRegistry(receipt, { cwd = process.cwd(), environment = process.env, execute = registryCommand } = {}) {
   if (receipt?.version !== 1 || receipt.environment !== 'development' || receipt.service !== 'integrations' ||
@@ -52,12 +95,7 @@ export function stageRegistry(receipt, { cwd = process.cwd(), environment = proc
   if (environment.TANGLED_PIPELINE_KIND !== 'manual' || environment.TANGLED_REF_NAME !== 'dev' || environment.TANGLED_REF !== 'refs/heads/dev' ||
     environment.VERCEL_ORG_ID !== team || environment.VERCEL_WEB_PROJECT_ID !== project || !environment.VERCEL_WEB_TOKEN) throw new Error('Verified manual Development project credentials required.');
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-vcr-'));
-  const clean = pilotEnvironment(environment, join(directory, 'docker'));
-  const apiEnv = { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: team, VERCEL_PROJECT_ID: project };
-  const run = (tool, args, env = clean, options = {}) => execute(tool, args, { cwd, environment: env, ...options });
-  const api = (path, method = 'GET', fields = {}) => JSON.parse(run('vercel', ['api',
-    `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method,
-    ...Object.entries(fields).flatMap(([key, value]) => ['--raw-field', `${key}=${value}`])], apiEnv));
+  const { run, api, authenticate } = registrySession(cwd, environment, directory, execute);
   try {
     const p = api(`/v9/projects/${project}`);
     if (p.id !== project || p.accountId !== team || (p.rootDirectory ?? null) !== null || p.name !== projectName) throw new Error('VCR project identity differs from the existing deployment.');
@@ -72,24 +110,48 @@ export function stageRegistry(receipt, { cwd = process.cwd(), environment = proc
       const created = api('/v1/vcr/repository', 'POST', { projectId: project, name: repository });
       if (created.repository?.name !== repository) throw new Error('VCR repository creation returned an unexpected identity.');
     }
-    const { token } = api(`/projects/${project}/token`, 'POST', { source: 'vercel-cli' });
-    if (typeof token !== 'string' || !token || token.length > 32768 || /\s|\0/.test(token)) throw new Error('VCR project authentication returned an invalid token.');
-    run('docker', ['login', 'vcr.vercel.com', '--username', 'oidc', '--password-stdin'], clean, { input: token });
+    authenticate();
     const name = `vcr.vercel.com/${teamSlug}/${projectName}/${repository}`;
     const tag = `${name}:${receipt.commit}`;
     run('docker', ['tag', receipt.image, tag]);
     run('docker', ['push', tag]);
-    const raw = run('docker', ['buildx', 'imagetools', 'inspect', '--raw', tag]);
-    const descriptor = JSON.parse(run('docker', ['buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', tag]));
-    const digest = descriptor.digest;
-    const manifest = JSON.parse(raw);
-    if (!digestPattern.test(digest) || `sha256:${createHash('sha256').update(raw).digest('hex')}` !== digest ||
-      manifest.schemaVersion !== 2 || !digestPattern.test(manifest.config?.digest ?? '') || !Array.isArray(manifest.layers)) throw new Error('VCR manifest digest could not be verified.');
+    const digest = verifiedRegistryDigest(run, tag);
     const vcrImage = `${name}@${digest}`;
     run('docker', ['image', 'rm', tag]);
     run('docker', ['pull', '--platform', 'linux/amd64', vcrImage]);
     if (!isDeepStrictEqual(accepted, imageIdentity(run('docker', ['image', 'inspect', vcrImage])))) throw new Error('VCR staging changed accepted runtime contents.');
     return { ...receipt, vcrImage, vcrDigest: digest, vcrRepository: repository,
       vcrRuntimeVerified: true, applicationRebuilt: false, platformImportVerified: false };
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+}
+
+// A FROM-only Services build may repackage the accepted image. Verify its real
+// registry artifact before deploying the corresponding prebuilt output.
+export function verifyPlatformImport(receipt, platformImage, { cwd = process.cwd(), environment = process.env,
+  execute = registryCommand, releaseSource,
+} = {}) {
+  const mirror = mirrorPattern.exec(receipt?.vcrImage ?? '');
+  const platform = platformImagePattern.exec(platformImage ?? '');
+  if (!mirror || !platform || receipt.version !== 1 || receipt.environment !== 'development' || receipt.vcrDigest !== mirror[1] || receipt.vcrRuntimeVerified !== true || receipt.service !== 'integrations' ||
+    receipt.repository !== 'did:plc:akmh2xiv3o33rhjl6v3iyn6n' || !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || !/^[a-f0-9]{40}$/.test(receipt.tree ?? '') ||
+    !/^atcr\.io\/samclemente\.me\/social-wire-integrations@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') || receipt.image.split('@')[1] !== receipt.digest) throw new Error('Verified ATCR and VCR artifact references are required for platform import.');
+  const branch = environment.TANGLED_REF_NAME;
+  const matchesRelease = releaseSource && releaseSource.sourceCommit === receipt.commit && releaseSource.sourceTree === receipt.tree &&
+    releaseSource.releaseCommit === environment.TANGLED_SHA && /^[a-f0-9]{40}$/.test(releaseSource.releaseCommit);
+  if (environment.TANGLED_PIPELINE_KIND !== 'manual' || !['dev', 'main'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}` ||
+    (!matchesRelease && (branch !== 'dev' || receipt.commit !== environment.TANGLED_SHA)) || environment.VERCEL_ORG_ID !== team ||
+    environment.VERCEL_WEB_PROJECT_ID !== project || !environment.VERCEL_WEB_TOKEN) throw new Error('Platform import requires the verified protected release source and existing project credentials.');
+  const directory = mkdtempSync(join(tmpdir(), 'social-wire-platform-import-'));
+  const { run, authenticate } = registrySession(cwd, environment, directory, execute);
+  try {
+    authenticate();
+    for (const image of [receipt.vcrImage, platformImage]) {
+      verifiedRegistryDigest(run, image);
+      run('docker', ['pull', '--platform', 'linux/amd64', image]);
+    }
+    const accepted = imageIdentity(run('docker', ['image', 'inspect', receipt.vcrImage]));
+    const imported = imageIdentity(run('docker', ['image', 'inspect', platformImage]));
+    if (!isDeepStrictEqual(accepted, imported)) throw new Error('Platform import changed accepted integrations runtime contents.');
+    return { platformImage, platformDigest: platform[1], platformImportVerified: true, applicationRebuilt: false };
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }

@@ -7,6 +7,7 @@ import { pilotEnvironment } from './atcr-pilot.mjs';
 import { deploymentContext, deploymentTargets, assertCurrentBranch, prepareSourceArchive, verifyPreviewDomainStaging,
   deploymentArguments, verifyCandidate, waitForVerification, command } from './tangled-deploy.mjs';
 import { pilotInput } from './prepare-atcr-vercel-pilot.mjs';
+import { platformImagePattern, verifyPlatformImport } from './stage-atcr-vcr.mjs';
 
 const teamID = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const projectID = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
@@ -17,10 +18,11 @@ const vcrPattern = /^vcr\.vercel\.com\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*
 export function prebuiltPilotConfiguration(configuration, receipt, context) {
   const match = vcrPattern.exec(receipt?.vcrImage ?? '');
   if (!match || receipt.vcrDigest !== match[3] || receipt.vcrRepository !== 'social-wire-integrations' || receipt.vcrRuntimeVerified !== true) throw new Error('A verified immutable VCR mirror is required.');
-  // Reuse native policy and ATCR receipt validation; only replace the image input.
+  // Services accepts Dockerfile entrypoints, not OCI-reference entrypoints.
+  // The generated file contains only FROM <accepted digest>, never a compile.
   const { config } = pilotInput(configuration, receipt, context);
-  config.services.integrations = { root: 'services/appview', runtime: 'container', entrypoint: receipt.vcrImage,
-    functions: { '**': { maxDuration: 300, regions: ['sfo1'] } } };
+  config.services.integrations = { root: 'services/appview', runtime: 'container', entrypoint: 'Dockerfile.integrations.accepted',
+    functions: { 'Dockerfile.integrations.accepted': { maxDuration: 300, regions: ['sfo1'] } } };
   // The live native Development deployment keeps its dispatcher. An unaliased
   // staging candidate must never register a second set of maintenance schedules.
   config.schedules = {};
@@ -44,14 +46,15 @@ export function verifyContainerBuildOutput(outputDirectory, image) {
   visit(outputDirectory);
   if (found.length !== 1 || found[0].path !== 'services/integrations/functions/container.func/.vc-config.json') throw new Error('Build output must contain only the integrations container Function.');
   const { config, path } = found[0];
-  if (config.handler !== image || config.maxDuration !== 300 || !isDeepStrictEqual(config.regions, ['sfo1']) || config.command !== undefined) throw new Error('Container output changed the accepted image or runtime policy.');
+  if (!platformImagePattern.test(config.handler ?? '') || (image !== undefined && config.handler !== image) ||
+    config.maxDuration !== 300 || !isDeepStrictEqual(config.regions, ['sfo1']) || config.command !== undefined) throw new Error('Container output changed the accepted image or runtime policy.');
   return { path, runtime: config.runtime, handler: config.handler, maxDuration: config.maxDuration, regions: config.regions };
 }
 
 // Stage one existing-project Development candidate. Alias activation is absent.
 export async function stagePilot(receipt, { cwd = process.cwd(), environment = process.env, execute = command,
   checkout = sha => verifyCheckout(sha, { cwd }), wait = waitForVerification,
-  prepare = prepareSourceArchive, verify = verifyCandidate, verifyDomains = verifyPreviewDomainStaging,
+  prepare = prepareSourceArchive, verify = verifyCandidate, verifyDomains = verifyPreviewDomainStaging, verifyImport = verifyPlatformImport,
   createDirectory = () => mkdtempSync(join(tmpdir(), 'social-wire-atcr-stage-')),
   removeDirectory = path => rmSync(path, { recursive: true, force: true }),
 } = {}) {
@@ -86,25 +89,32 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
     const rendererEnvironment = { ...clean, APP_ENV: 'dev', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'dev' };
     const native = JSON.parse(execute('bun', ['scripts/render-vercel-config.ts'], { cwd: archive, environment: rendererEnvironment, capture: true }));
     const config = prebuiltPilotConfiguration(native, receipt, context);
+    mkdirSync(join(archive, 'services/appview'), { recursive: true });
+    writeFileSync(join(archive, 'services/appview/Dockerfile.integrations.accepted'), `FROM ${receipt.vcrImage}\n`, { mode: 0o600, flag: 'wx' });
     writeFileSync(join(archive, 'vercel.json'), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     rmSync(join(archive, 'vercel.ts'), { force: true });
     mkdirSync(join(archive, '.vercel'), { recursive: true, mode: 0o700 });
     writeFileSync(join(archive, '.vercel/project.json'), JSON.stringify({ orgId: teamID, projectId: projectID }), { mode: 0o600 });
     execute('vercel', ['pull', '--yes', '--environment', 'preview', '--git-branch', 'dev'], options);
     execute('vercel', ['build', '--environment', 'preview'], options);
-    const containerOutput = verifyContainerBuildOutput(join(archive, '.vercel/output'), receipt.vcrImage);
+    const outputDirectory = join(archive, '.vercel/output');
+    const containerOutput = verifyContainerBuildOutput(outputDirectory);
+    const imported = verifyImport(receipt, containerOutput.handler, { cwd: archive, environment });
+    if (imported.platformImportVerified !== true || imported.platformImage !== containerOutput.handler) throw new Error('Platform import did not verify the generated container output.');
+    verifyContainerBuildOutput(outputDirectory, imported.platformImage);
     assertCurrentBranch(context, readGit);
     verifyDomains(target, context, deployEnvironment, execute, archive);
-    const output = execute('vercel', [...deploymentArguments(context, target), '--env', 'PORT=8081', '--prebuilt'], options);
+    const output = execute('vercel', [...deploymentArguments(context, target), '--env', 'PORT=8081', '--prebuilt',
+      '--meta', `integrationsImageSourceCommit=${receipt.commit}`, '--meta', `integrationsAtcrDigest=${receipt.digest}`, '--meta', `integrationsVcrDigest=${receipt.vcrDigest}`], options);
     const url = new URL(output.trim().split(/\s+/).at(-1));
     if (url.protocol !== 'https:' || url.username || url.password || !url.hostname.endsWith('.vercel.app') || url.pathname !== '/' || url.search || url.hash) throw new Error('Vercel returned an invalid staged deployment URL.');
-    const candidate = { ...target, url: url.origin, archive, environment: deployEnvironment };
+    const candidate = { ...target, url: url.origin, archive, environment: deployEnvironment, artifact: receipt };
     const id = verify(candidate, context, execute);
     assertCurrentBranch(context, readGit);
     verifyDomains(target, context, deployEnvironment, execute, archive);
     const after = checkout(context.sha);
     if (before.commit !== after.commit || before.tree !== after.tree) throw new Error('Source changed while staging the pilot.');
-    return { ...receipt, deployment: { id, url: url.origin, project: projectID, target: 'preview' }, containerOutput,
+    return { ...receipt, ...imported, deployment: { id, url: url.origin, project: projectID, target: 'preview' }, containerOutput,
       applicationRebuilt: false, aliasesActivated: false, rollout: 'staged-pending-service-acceptance' };
   } finally {
     removeDirectory(directory);

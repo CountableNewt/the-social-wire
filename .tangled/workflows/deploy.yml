@@ -7,7 +7,9 @@ when:
 
 engine: microvm
 image: nixos
-dependencies: [nodejs_24, bun, git]
+dependencies: [nodejs_24, bun, git, docker, docker-buildx]
+virtualisation:
+  docker: true
 
 environment:
   TANGLED_SPINDLE_URL: https://spindle.tangled.network
@@ -18,7 +20,7 @@ environment:
 steps:
   - name: Install pinned JavaScript Vercel CLI
     command: |
-      npm install --global --prefix "$HOME/.local" vercel@65.16.0
+      env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY npm install --global --prefix "$HOME/.local" vercel@65.16.0
       mkdir -p "$HOME/.local/share/social-wire-vercel/bin"
       # Vercel's supported JS fallback avoids the native binary's FHS loader.
       cat > "$HOME/.local/share/social-wire-vercel/bin/vercel" <<'SH'

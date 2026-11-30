@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyCheckout, verifyProductionParity, verificationEnvironment } from './tangled-verify.mjs';
+import { readIntegrationsArtifact, validateIntegrationsArtifact, verifyIntegrationsArtifactSource,
+  applyIntegrationsArtifact, integrationsArtifactReceipt, verifyContainerBuildOutput } from './integrations-artifact.mjs';
+import { verifyPlatformImport } from './stage-atcr-vcr.mjs';
 
 export const requiredWorkflows = ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml'];
 const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
@@ -181,6 +184,36 @@ function loginBrandingImagePaths(html, origin) {
   return assets;
 }
 
+export function verifyIntegrationsRoutes(candidate, execute = command) {
+  const options = { cwd: candidate.archive, environment: candidate.environment, capture: true };
+  for (const path of ['/v1/semble/collections', '/xrpc/link.latr.bookmarks.listBookmarks']) {
+    const raw = execute('vercel', ['curl', path, '--deployment', candidate.url, '--', '--silent', '--show-error', '--max-time', '20',
+      '--retry', '2', '--retry-all-errors', '--write-out', '\n%{http_code} %{content_type}'], options);
+    const split = raw.lastIndexOf('\n');
+    const [status, type] = raw.slice(split + 1).trim().split(/\s+/);
+    let body;
+    try { body = JSON.parse(raw.slice(0, split)); } catch { throw new Error('Integrations route did not return the expected application JSON authentication response.'); }
+    const expectedApplicationError = path.startsWith('/xrpc/')
+      ? body.error === 'AuthRequired' && body.message === 'Missing Authorization header'
+      : body.error?.message === 'Missing Authorization header';
+    if (status !== '401' || !/^application\/json(?:;|$)/i.test(type ?? '') || !expectedApplicationError) throw new Error('Integrations route did not return the expected application JSON authentication response.');
+  }
+}
+
+export function verifyDevelopmentArtifact(manifest, environment, execute = command, cwd = process.cwd()) {
+  validateIntegrationsArtifact(manifest);
+  const team = 'team_bkhdFggoSZpUiLHe0aLuShOR', project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
+  if (environment.VERCEL_ORG_ID !== team || environment.VERCEL_PROJECT_ID !== project) throw new Error('Artifact acceptance requires the existing Development project.');
+  const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${manifest.development.deploymentId}?teamId=${team}`, '--method', 'GET'], { cwd, environment, capture: true }));
+  const branch = deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef;
+  const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
+  if (deployment.id !== manifest.development.deploymentId || deployment.projectId !== project || deployment.readyState !== 'READY' ||
+    branch !== 'dev' || commit !== manifest.source.commit || deployment.url !== new URL(manifest.development.url).hostname ||
+    (deployment.target != null && deployment.target !== 'preview') || deployment.meta?.integrationsImageSourceCommit !== manifest.source.commit ||
+    deployment.meta?.integrationsAtcrDigest !== manifest.atcr.digest || deployment.meta?.integrationsVcrDigest !== manifest.vcr.digest) throw new Error('Live Development artifact acceptance differs from the reviewed deployment.');
+  verifyIntegrationsRoutes({ archive: cwd, environment, url: manifest.development.url }, execute);
+}
+
 export function verifyCandidate(candidate, context, execute = command) {
   const team = candidate.environment.VERCEL_ORG_ID;
   if (!/^team_[A-Za-z0-9]+$/.test(team ?? '') || !/^prj_[A-Za-z0-9]+$/.test(candidate.project ?? '')) throw new Error('Candidate team or project identity is invalid.');
@@ -212,6 +245,7 @@ export function verifyCandidate(candidate, context, execute = command) {
       if (status !== '200' || !/^image\//i.test(mime ?? '')) throw new Error('Candidate login branding resource must return HTTP 200 with an image content type.');
     }
   }
+  if (candidate.artifact) verifyIntegrationsRoutes(candidate, execute);
   return deployment.id;
 }
 
@@ -276,7 +310,9 @@ export async function activateCandidate(candidate, context, execute = command, {
   }
 }
 
-export async function deploy({ cwd = process.cwd(), environment = process.env, execute = command, wait = waitForVerification } = {}) {
+export async function deploy({ cwd = process.cwd(), environment = process.env, execute = command, wait = waitForVerification,
+  verifyImport = verifyPlatformImport,
+} = {}) {
   const context = deploymentContext(environment);
   verifyCheckout(context.sha, { cwd });
   const targets = deploymentTargets(context, environment, { cwd });
@@ -290,6 +326,21 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   await wait(context, { attempts: 1, intervalMS: 0 });
   verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }));
   assertCurrentBranch(context, readGit);
+  const artifact = readIntegrationsArtifact(cwd, environment.TANGLED_INPUT_INTEGRATIONS_ARTIFACT);
+  let artifactSource;
+  if (artifact) {
+    if (context.topology !== 'consolidated' || context.repo !== artifact.repository || environment.VERCEL_ORG_ID !== 'team_bkhdFggoSZpUiLHe0aLuShOR' ||
+      environment.VERCEL_WEB_PROJECT_ID !== artifact.development.projectId) throw new Error('Integrations artifact requires the canonical consolidated project.');
+    const remote = readGit(['remote', 'get-url', 'origin']).trim();
+    if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
+      'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n'].includes(remote)) throw new Error('Integrations artifact requires canonical Tangled origin.');
+    try { readGit(['rev-parse', '--verify', `${artifact.source.commit}^{commit}`]); }
+    catch { execute('git', ['fetch', '--no-tags', 'origin', artifact.source.commit], { cwd, environment: clean }); }
+    artifactSource = verifyIntegrationsArtifactSource(artifact, { cwd, readGit });
+    if (artifactSource.releaseCommit !== context.sha) throw new Error('Artifact release checkout differs from the verified revision.');
+    verifyDevelopmentArtifact(artifact, { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: environment.VERCEL_ORG_ID,
+      VERCEL_PROJECT_ID: environment.VERCEL_WEB_PROJECT_ID }, execute, cwd);
+  }
   for (const target of targets) {
     const token = target.name === 'appview' ? environment.VERCEL_APPVIEW_TOKEN : environment.VERCEL_WEB_TOKEN;
     verifyPreviewDomainStaging(target, context, { ...clean, VERCEL_TOKEN: token, VERCEL_ORG_ID: environment.VERCEL_ORG_ID }, execute, cwd);
@@ -307,8 +358,13 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       if (target.name !== 'web') {
         const entrypoint = target.name === 'consolidated' ? 'scripts/render-vercel-config.ts' : undefined;
         const args = entrypoint ? [entrypoint] : ['--eval', 'import { appViewVercelConfig } from "./services/appview/scripts/vercel-config.ts"; console.log(JSON.stringify(appViewVercelConfig(process.env.APP_ENV, process.env.VERCEL_ENV, process.env.VERCEL_GIT_COMMIT_REF)))'];
-        const rendered = execute('bun', args, { cwd: archive, environment: rendererEnvironment, capture: true });
-        JSON.parse(rendered);
+        let rendered = execute('bun', args, { cwd: archive, environment: rendererEnvironment, capture: true });
+        const configuration = JSON.parse(rendered);
+        if (artifact) {
+          rendered = JSON.stringify(applyIntegrationsArtifact(configuration, artifact, context));
+          mkdirSync(join(archive, 'services/appview'), { recursive: true });
+          writeFileSync(join(archive, 'services/appview/Dockerfile.integrations.accepted'), `FROM ${artifact.vcr.image}\n`, { mode: 0o600, flag: 'wx' });
+        }
         const configRoot = join(archive, target.root);
         writeFileSync(join(configRoot, 'vercel.json'), rendered, { mode: 0o600 });
         rmSync(join(configRoot, 'vercel.ts'), { force: true });
@@ -316,15 +372,30 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       const link = join(archive, '.vercel'); mkdirSync(link, { recursive: true, mode: 0o700 });
       writeFileSync(join(link, 'project.json'), JSON.stringify({ orgId: environment.VERCEL_ORG_ID, projectId: target.project }), { mode: 0o600 });
       const token = target.name === 'appview' ? environment.VERCEL_APPVIEW_TOKEN : environment.VERCEL_WEB_TOKEN;
-      const deployEnvironment = { ...clean, VERCEL_TOKEN: token, VERCEL_ORG_ID: environment.VERCEL_ORG_ID, VERCEL_PROJECT_ID: target.project };
+      const deployEnvironment = { ...clean, VERCEL_TOKEN: token, VERCEL_ORG_ID: environment.VERCEL_ORG_ID, VERCEL_PROJECT_ID: target.project,
+        ...(artifact ? { APP_ENV: context.appEnv, VERCEL_GIT_COMMIT_REF: context.branch, DEPLOY_SCHEMA_INITIALIZATION: 'false' } : {}) };
       const project = JSON.parse(execute('vercel', ['api', `/v9/projects/${target.project}?teamId=${environment.VERCEL_ORG_ID}`, '--method', 'GET'], { cwd: archive, environment: deployEnvironment, capture: true }));
       const expectedRoot = target.root === '.' ? null : target.root;
       if (project.id !== target.project || project.accountId !== environment.VERCEL_ORG_ID || (project.rootDirectory ?? null) !== expectedRoot) throw new Error('Vercel project identity or source root differs from the approved topology.');
-      const output = execute('vercel', deploymentArguments(context, target), { cwd: archive, environment: deployEnvironment, capture: true });
+      const options = { cwd: archive, environment: deployEnvironment, capture: true };
+      let containerOutput, platformImport;
+      if (artifact) {
+        execute('vercel', ['pull', '--yes', '--environment', context.target, ...(context.branch === 'dev' ? ['--git-branch', 'dev'] : [])], options);
+        execute('vercel', ['build', '--environment', context.target], options);
+        const outputDirectory = join(archive, '.vercel/output');
+        containerOutput = verifyContainerBuildOutput(outputDirectory);
+        platformImport = verifyImport(integrationsArtifactReceipt(artifact), containerOutput.handler, { cwd: archive, environment, releaseSource: artifactSource });
+        if (platformImport.platformImportVerified !== true || platformImport.platformImage !== containerOutput.handler) throw new Error('Platform import did not verify the generated container output.');
+        verifyContainerBuildOutput(outputDirectory, platformImport.platformImage);
+        assertCurrentBranch(context, readGit);
+      }
+      const output = execute('vercel', [...deploymentArguments(context, target), ...(artifact ? ['--prebuilt', '--env', 'PORT=8081',
+        '--meta', `integrationsImageSourceCommit=${artifact.source.commit}`, '--meta', `integrationsAtcrDigest=${artifact.atcr.digest}`,
+        '--meta', `integrationsVcrDigest=${artifact.vcr.digest}`] : [])], options);
       const candidate = output.trim().split(/\s+/).at(-1);
       const url = new URL(candidate);
       if (url.protocol !== 'https:' || !url.hostname.endsWith('.vercel.app') || url.pathname !== '/' || url.search || url.hash) throw new Error('Vercel returned an invalid deployment URL.');
-      candidates.push({ ...target, url: url.origin, environment: deployEnvironment, archive });
+      candidates.push({ ...target, url: url.origin, environment: deployEnvironment, archive, ...(artifact ? { artifact, containerOutput, platformImport } : {}) });
     }
     for (const candidate of candidates) candidate.id = verifyCandidate(candidate, context, execute);
     // Do not assign a stale candidate after a newer push arrived during builds.
@@ -334,7 +405,8 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       await activateCandidate(candidate, context, execute, { beforeMutation: () => assertCurrentBranch(context, readGit) });
     }
     return { version: 1, commit: context.sha, pipeline: context.pipeline, verificationPipeline: context.verificationPipeline, branch: context.branch,
-      topology: context.topology, deployments: candidates.map(({ name, project, id, url }) => ({ name, project, id, url })) };
+      topology: context.topology, deployments: candidates.map(({ name, project, id, url, containerOutput, platformImport }) => ({ name, project, id, url, ...(containerOutput ? { containerOutput, platformImport } : {}) })),
+      ...(artifact ? { integrationsArtifact: { source: artifactSource, atcr: artifact.atcr, vcr: artifact.vcr, development: artifact.development } } : {}) };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

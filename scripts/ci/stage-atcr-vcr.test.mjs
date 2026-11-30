@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { stageRegistry, registryCommand } from './stage-atcr-vcr.mjs';
+import { stageRegistry, registryCommand, verifyPlatformImport } from './stage-atcr-vcr.mjs';
 const commit = 'a'.repeat(40), imageID = `sha256:${'b'.repeat(64)}`;
 const manifest = JSON.stringify({ schemaVersion: 2, config: { digest: `sha256:${'c'.repeat(64)}` }, layers: [] });
 const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
@@ -100,4 +100,85 @@ test('rejects changed runtime contents or malformed manifest before accepting a 
   const { execute } = fixture();
   assert.throws(() => stageRegistry(receipt, { environment, execute: (tool, args, options) => args[0] === 'image' && args[1] === 'inspect' && args.at(-1).startsWith('vcr.') ? JSON.stringify([{ ...image, Config: { User: '0' } }]) : execute(tool, args, options) }), /changed/);
   assert.throws(() => stageRegistry(receipt, { environment, execute: (tool, args, options) => args.includes('--raw') ? `${manifest}\n` : execute(tool, args, options) }), /digest/);
+});
+
+const platformManifest = JSON.stringify({ schemaVersion: 2, config: { digest: `sha256:${'d'.repeat(64)}` }, layers: [] });
+const platformDigest = `sha256:${createHash('sha256').update(platformManifest).digest('hex')}`;
+const platformImage = `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/integrations@${platformDigest}`;
+const mirrored = { ...receipt, tree: 'e'.repeat(40), vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@${digest}`, vcrDigest: digest, vcrRuntimeVerified: true };
+function importFixture() {
+  const base = fixture();
+  return { calls: base.calls, execute: (tool, args, options) => {
+    if (args.includes('--raw') && args.at(-1) === platformImage) { base.calls.push({ tool, args, options }); return platformManifest; }
+    if (args.includes('{{json .Manifest}}') && args.at(-1) === platformImage) { base.calls.push({ tool, args, options }); return JSON.stringify({ digest: platformDigest }); }
+    return base.execute(tool, args, options);
+  } };
+}
+
+test('platform wrapper import verifies both immutable manifests and fresh-pulled runtime identities', () => {
+  const { calls, execute } = importFixture();
+  const proof = verifyPlatformImport(mirrored, platformImage, { environment, execute });
+  assert.deepEqual(proof, { platformImage, platformDigest, platformImportVerified: true, applicationRebuilt: false });
+  assert.deepEqual(calls.filter(call => call.tool === 'docker' && call.args[0] === 'pull').map(call => call.args.at(-1)), [mirrored.vcrImage, platformImage]);
+  assert.ok(!calls.some(call => call.tool === 'docker' && ['build', 'push'].includes(call.args[0])));
+  for (const call of calls) {
+    assert.equal(JSON.stringify(call.args).includes(mintedToken), false);
+    assert.equal(JSON.stringify(call.options.environment).includes(mintedToken), false);
+    if (call.tool === 'docker') assert.equal(call.options.environment.VERCEL_TOKEN, undefined);
+  }
+});
+
+test('platform import rejects changed runtime contents or a manifest that differs from its pinned reference', () => {
+  for (const change of [{ Config: { ...image.Config, User: '0' } }, { RootFS: { Layers: ['another-layer'] } }]) {
+    const { execute } = importFixture();
+    assert.throws(() => verifyPlatformImport(mirrored, platformImage, { environment, execute: (tool, args, options) => args[0] === 'image' && args[1] === 'inspect' && args.at(-1) === platformImage
+      ? JSON.stringify([{ ...image, ...change }]) : execute(tool, args, options) }), /runtime contents/);
+  }
+  const { execute } = importFixture();
+  assert.throws(() => verifyPlatformImport(mirrored, platformImage, { environment, execute: (tool, args, options) => args.includes('--raw') && args.at(-1) === platformImage
+    ? `${platformManifest}\n` : execute(tool, args, options) }), /manifest digest/);
+});
+
+test('platform import permits Production only with the separately proven unchanged image source', () => {
+  const production = { ...environment, TANGLED_REF_NAME: 'main', TANGLED_REF: 'refs/heads/main', TANGLED_SHA: 'f'.repeat(40) };
+  assert.throws(() => verifyPlatformImport(mirrored, platformImage, { environment: production, execute: () => assert.fail('no registry request') }), /protected release source/);
+  const releaseSource = { sourceCommit: commit, sourceTree: mirrored.tree, releaseCommit: production.TANGLED_SHA };
+  const { execute } = importFixture();
+  assert.equal(verifyPlatformImport(mirrored, platformImage, { environment: production, releaseSource, execute }).platformImportVerified, true);
+  assert.throws(() => verifyPlatformImport(mirrored, platformImage.replace('/integrations@', '/reader@'), { environment, execute: () => assert.fail('no registry request') }), /artifact references/);
+});
+
+function indexFixture({ entries, childRaw = platformManifest } = {}) {
+  const runtime = { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: platformDigest, platform: { os: 'linux', architecture: 'amd64' } };
+  const index = JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.index.v1+json', manifests: entries ?? [runtime,
+    { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: `sha256:${'f'.repeat(64)}`, platform: { os: 'unknown', architecture: 'unknown' } }] });
+  const indexDigest = `sha256:${createHash('sha256').update(index).digest('hex')}`;
+  const indexedImage = platformImage.replace(platformDigest, indexDigest);
+  const base = fixture();
+  return { indexedImage, calls: base.calls, runtime, execute: (tool, args, options) => {
+    if (args.includes('--raw') && args.at(-1) === indexedImage) { base.calls.push({ tool, args, options }); return index; }
+    if (args.includes('{{json .Manifest}}') && args.at(-1) === indexedImage) { base.calls.push({ tool, args, options }); return JSON.stringify({ digest: indexDigest }); }
+    if (args.includes('--raw') && args.at(-1) === platformImage) { base.calls.push({ tool, args, options }); return childRaw; }
+    return base.execute(tool, args, options);
+  } };
+}
+
+test('platform import verifies OCI index root and exactly one same-repository amd64 child before acceptance', () => {
+  const fixture = indexFixture();
+  const proof = verifyPlatformImport(mirrored, fixture.indexedImage, { environment, execute: fixture.execute });
+  assert.equal(proof.platformImage, fixture.indexedImage);
+  assert.equal(proof.platformImportVerified, true);
+  assert.ok(fixture.calls.some(call => call.args.includes('--raw') && call.args.at(-1) === platformImage));
+  assert.deepEqual(fixture.calls.filter(call => call.args[0] === 'pull').map(call => call.args.at(-1)), [mirrored.vcrImage, fixture.indexedImage]);
+});
+
+test('platform import rejects ambiguous, missing, excessive or invalid index platform descriptors and bad child bytes', () => {
+  const { runtime } = indexFixture();
+  for (const entries of [[runtime, runtime], [{ ...runtime, platform: { os: 'linux', architecture: 'arm64' } }],
+    [{ ...runtime, digest: 'mutable:latest' }], Array.from({ length: 11 }, () => runtime)]) {
+    const fixture = indexFixture({ entries });
+    assert.throws(() => verifyPlatformImport(mirrored, fixture.indexedImage, { environment, execute: fixture.execute }), /image index/);
+  }
+  const fixture = indexFixture({ childRaw: `${platformManifest}\n` });
+  assert.throws(() => verifyPlatformImport(mirrored, fixture.indexedImage, { environment, execute: fixture.execute }), /child manifest digest/);
 });
