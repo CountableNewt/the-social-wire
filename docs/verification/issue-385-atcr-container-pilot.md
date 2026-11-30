@@ -86,3 +86,11 @@ Protected Development verification `3n3i4vi4mtn22` passed all required checks fo
 The runner has Buildx 0.31.1, whose [formatter implementation](https://github.com/docker/buildx/blob/v0.31.1/util/imagetools/printers.go) special-cases templates beginning with `{{.Manifest` and prints a full report. The bare-digest assumption was incorrect. Both registry readers now parse `{{json .Manifest}}`, retaining exact raw-manifest hashing and runtime-content verification. A local read of the actual pushed artifact verified its raw hash matches that digest.
 
 An empty-credential Docker read also confirmed anonymous ATCR pull is rejected. The workflow therefore no longer runs the obsolete anonymous FROM-wrapper experiment. Registry authentication remains confined to ATCR publication/pull and VCR login; image builds and smoke tests receive no registry credentials. The VCR prebuilt path remains gated on fresh-pull content verification.
+
+## Latest tag and project-scoped staging
+
+At the user's request, ATCR also publishes `social-wire-integrations:latest` as a convenience alias after both image smoke checks and a current-Development-tip check. The tag is verified to resolve to the accepted manifest digest. Full-commit tags and immutable digests remain in receipts, and deployment never selects `latest`.
+
+The already accepted artifact from CI `3n3i7ic7cqv22`, digest `sha256:0c72719b002926867028d888466e336614a6afaa2ae382886abb2233ab158873`, was tagged `latest` without rebuilding and the registry descriptor was checked to match.
+
+That diagnostic run isolated the remaining staging failure to the team-metadata API; project lookup succeeded. The staging code now uses project-scoped VCR repository and project-token endpoints directly, rather than the CLI convenience scope resolver or a separate team-metadata request. Existing project ownership is still verified against the retained team ID. The reviewed namespace is pinned to `sam-clemente-s-team/the-social-wire-web`, and project-name mismatch fails closed. Registry OIDC tokens are supplied to Docker only through stdin and excluded from receipts, logs and child environments. This avoids requesting broader team-read access; actual VCR write permission and hosted delivery still require acceptance.

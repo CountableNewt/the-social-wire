@@ -82,8 +82,16 @@ export async function runPilot({ cwd = process.cwd(), environment = process.env,
     execute(process.execPath, ['scripts/ci/verify-integrations-image.mjs', reference], { cwd, environment: clean });
     const after = checkout(context.sha);
     if (after.tree !== before.tree || after.commit !== before.commit) throw new Error('Source changed during publication.');
+    const tip = execute('git', ['ls-remote', '--exit-code', 'origin', 'refs/heads/dev'], { cwd, environment: clean, capture: true }).trim();
+    if (tip !== `${context.sha}\trefs/heads/dev`) throw new Error('Development moved; an older run cannot update latest.');
+    const latestTag = `${reference.split('@')[0]}:latest`;
+    run(['tag', reference, latestTag]);
+    run(['push', latestTag], { environment: registry, capture: true });
+    const latest = JSON.parse(run(['buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', latestTag], { environment: registry, capture: true }));
+    if (latest.digest !== digest) throw new Error('Latest tag differs from the accepted manifest.');
     return { version: 1, service: 'integrations', environment: 'development', repository: context.repository,
       pipeline: context.pipeline, commit: context.sha, tree: after.tree, image: reference, digest, imageID, acceptedLocalImageID,
+      latestTag, latestDigest: digest,
       deployment: 'not-deployed' };
   } finally {
     removeDirectory(directory);

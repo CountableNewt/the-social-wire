@@ -15,6 +15,7 @@ function fixture(overrides = {}) {
   const calls = [], removed = [];
   const execute = (cmd, args, options) => {
     calls.push({ cmd, args, options });
+    if (cmd === 'git') return `${sha}\trefs/heads/dev`;
     if (args[0] === 'image' && args[1] === 'inspect') return JSON.stringify([{ ...runtime, Id: args.at(-1).includes('@') ? pulledID : imageID }]);
     if (args.includes('--raw')) { assert.equal(options.trim, false); return manifest; }
     if (args.includes('{{json .Manifest}}')) return JSON.stringify({ digest });
@@ -42,6 +43,8 @@ test('tests built image, publishes, pulls immutable image and tests again with i
   const receipt = await runPilot(options);
   assert.equal(receipt.image, `atcr.io/samclemente.me/social-wire-integrations@${digest}`);
   assert.equal(receipt.deployment, 'not-deployed');
+  assert.equal(receipt.latestTag, 'atcr.io/samclemente.me/social-wire-integrations:latest');
+  assert.equal(receipt.latestDigest, receipt.digest);
   assert.equal(receipt.imageID, pulledID);
   assert.equal(receipt.acceptedLocalImageID, imageID);
   assert.notEqual(receipt.imageID, configDigest);
@@ -52,6 +55,8 @@ test('tests built image, publishes, pulls immutable image and tests again with i
   assert.equal(smokes.length, 2);
   assert.equal(smokes[0].args[1], imageID);
   assert.equal(smokes[1].args[1], receipt.image);
+  const latestPush = calls.findIndex(call => call.args[0] === 'push' && call.args[1] === receipt.latestTag);
+  assert.ok(latestPush > calls.findLastIndex(call => call.cmd === process.execPath));
   assert.ok(calls.some(call => call.args.includes('--provenance=false') && call.args.includes('--load')));
   for (const call of calls) {
     assert.equal(call.options.environment.ATCR_APP_PASSWORD, undefined);
@@ -130,4 +135,18 @@ test('fresh pull must preserve full runtime configuration and filesystem layers'
     await assert.rejects(runPilot(setup.options), /Pulled image differs/);
     assert.equal(setup.calls.filter(call => call.cmd === process.execPath).length, 1);
   }
+});
+
+test('a stale Development run cannot promote latest', async () => {
+  const setup = fixture(), execute = setup.options.execute;
+  setup.options.execute = (cmd, args, options) => cmd === 'git' ? `${'0'.repeat(40)}\trefs/heads/dev` : execute(cmd, args, options);
+  await assert.rejects(runPilot(setup.options), /Development moved/);
+  assert.equal(setup.calls.some(call => call.args[0] === 'push' && call.args[1].endsWith(':latest')), false);
+});
+
+test('latest must resolve to the accepted digest', async () => {
+  const setup = fixture(), execute = setup.options.execute;
+  setup.options.execute = (cmd, args, options) => args.includes('{{json .Manifest}}') && args.at(-1).endsWith(':latest')
+    ? JSON.stringify({ digest: `sha256:${'0'.repeat(64)}` }) : execute(cmd, args, options);
+  await assert.rejects(runPilot(setup.options), /Latest tag differs/);
 });
