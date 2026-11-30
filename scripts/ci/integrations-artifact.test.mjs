@@ -11,10 +11,10 @@ const commit = 'a'.repeat(40), tree = 'b'.repeat(40), digest = `sha256:${'c'.rep
 function artifact() {
   return { version: 1, service: 'integrations', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n',
     source: { commit, tree, pipeline: '3npilot' },
-    atcr: { image: `atcr.io/samclemente.me/social-wire-integrations@${digest}`, digest },
-    vcr: { image: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@${digest}`, digest },
+    atcr: { image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest },
+    vcr: { image: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`, digest },
     development: { deploymentId: 'dpl_accepted', url: 'https://accepted.vercel.app', projectId: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', commit,
-      branch: 'dev', target: 'preview', readyState: 'READY', vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations@${digest}`, integrationsHealthy: true } };
+      branch: 'dev', target: 'preview', readyState: 'READY', vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`, integrationsHealthy: true } };
 }
 const native = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' },
   services: { web: { framework: 'nextjs' }, reader: { framework: 'go' }, integrations: { root: 'services/appview', framework: 'go', entrypoint: 'cmd/integrations/main.go', buildCommand: 'bash scripts/vercel-build.sh integrations', functions: { 'cmd/integrations/main.go': { maxDuration: 300, regions: ['sfo1'] } } } },
@@ -23,7 +23,9 @@ const native = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_
 test('requires immutable reviewed namespaces and matching Development acceptance', () => {
   assert.equal(validateIntegrationsArtifact(artifact()).service, 'integrations');
   const mutations = [
-    value => { value.atcr.image = 'atcr.io/samclemente.me/social-wire-integrations:latest'; },
+    value => { value.atcr.image = 'atcr.io/samclemente.me/social-wire-appview:latest'; },
+    value => { value.atcr.image = value.atcr.image.replace('/social-wire-appview@', '/social-wire-integrations@'); },
+    value => { value.vcr.image = value.vcr.image.replace('/social-wire-appview@', '/social-wire-integrations@'); },
     value => { value.vcr.image = value.vcr.image.replace('sam-clemente-s-team', 'another-team'); },
     value => { value.source.commit = 'dev'; }, value => { value.source.tree = ''; },
     value => { value.source.pipeline = ''; }, value => { value.development.projectId = 'prj_other'; },
@@ -55,7 +57,7 @@ test('optional manifest loading keeps absent sources native and rejects malforme
 test('shared output inspection rejects independent container handlers or altered runtime policy', () => {
   const directory = mkdtempSync(join(tmpdir(), 'integrations-output-'));
   const path = join(directory, 'services/integrations/functions/container.func');
-  const platformImage = artifact().vcr.image.replace('/social-wire-integrations@', '/integrations@');
+  const platformImage = artifact().vcr.image.replace('/social-wire-appview@', '/integrations@');
   const config = { runtime: 'container', handler: platformImage, maxDuration: 300, regions: ['sfo1'] };
   try {
     mkdirSync(path, { recursive: true });

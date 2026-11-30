@@ -20,7 +20,7 @@ test('required exact-commit checks and current remote tip gate publication', asy
 test('publication gates optional VCR staging without anonymous ATCR pulls or alias handover', async () => {
   const calls = [];
   const digest = `sha256:${'b'.repeat(64)}`;
-  const receipt = { version: 1, service: 'integrations', environment: 'development', repository: repo, pipeline: 'pilot', commit: sha, tree: 'c'.repeat(40), digest, imageID: digest, image: `atcr.io/samclemente.me/social-wire-integrations@${digest}`, deployment: 'not-deployed' };
+  const receipt = { version: 1, service: 'integrations', environment: 'development', repository: repo, pipeline: 'pilot', commit: sha, tree: 'c'.repeat(40), digest, imageID: digest, image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, deployment: 'not-deployed' };
   const execute = (tool, args, { env }) => {
     assert.equal(env.ATCR_APP_PASSWORD, undefined); calls.push(tool);
     assert.equal(tool, 'git');

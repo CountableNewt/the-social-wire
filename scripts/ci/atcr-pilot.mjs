@@ -25,7 +25,7 @@ export function pilotContext(environment) {
   if (/[\r\n\0]/.test(credential) || (credentialName === 'ATCR_DEVICE_SECRET' && !/^atcr_device_.+$/.test(credential))) throw new Error('ATCR credential format is invalid.');
   return { sha: environment.TANGLED_SHA, repository: environment.TANGLED_REPO_REPO_DID,
     pipeline: environment.TANGLED_PIPELINE_ID, handle: environment.ATCR_PUBLISH_HANDLE, credentialName,
-    image: `atcr.io/${environment.ATCR_PUBLISH_HANDLE}/social-wire-integrations:${environment.TANGLED_SHA}` };
+    image: `atcr.io/${environment.ATCR_PUBLISH_HANDLE}/social-wire-appview:${environment.TANGLED_SHA}` };
 }
 
 // An allowlist prevents future deployment/registry secrets from reaching builds or smoke tests.

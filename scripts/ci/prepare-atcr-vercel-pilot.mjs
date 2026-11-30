@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const imagePattern = /^atcr\.io\/samclemente\.me\/social-wire-integrations@(sha256:[a-f0-9]{64})$/;
+const imagePattern = /^atcr\.io\/samclemente\.me\/social-wire-appview@(sha256:[a-f0-9]{64})$/;
 
 // This produces an experimental deployment input, never a release approval.
 export function pilotInput(configuration, receipt, context) {
@@ -43,7 +43,7 @@ export function verifyStagingWrapper(receipt, dockerfile, {
 } = {}) {
   if (!imagePattern.test(receipt.image ?? '') || dockerfile !== `FROM ${receipt.image}\n`) throw new Error('Only a digest-pinned, source-free wrapper is permitted.');
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-atcr-wrapper-'));
-  const tag = `social-wire-integrations-wrapper:${receipt.commit}`;
+  const tag = `social-wire-appview-wrapper:${receipt.commit}`;
   const run = execute ?? (args => execFileSync('docker', args, {
     env: { ...environment, DOCKER_CONFIG: join(directory, 'docker') },
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600_000,

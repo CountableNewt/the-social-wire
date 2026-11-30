@@ -11,9 +11,9 @@ const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 const team = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const teamSlug = 'sam-clemente-s-team';
 const projectName = 'the-social-wire-web';
-const repository = 'social-wire-integrations';
+const repository = 'social-wire-appview';
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
-const mirrorPattern = /^vcr\.vercel\.com\/sam-clemente-s-team\/the-social-wire-web\/social-wire-integrations@(sha256:[a-f0-9]{64})$/;
+const mirrorPattern = /^vcr\.vercel\.com\/sam-clemente-s-team\/the-social-wire-web\/social-wire-appview@(sha256:[a-f0-9]{64})$/;
 export const platformImagePattern = /^vcr\.vercel\.com\/sam-clemente-s-team\/the-social-wire-web\/integrations@(sha256:[a-f0-9]{64})$/;
 
 function errorCategory(error) {
@@ -90,7 +90,7 @@ export function stageRegistry(receipt, { cwd = process.cwd(), environment = proc
   if (receipt?.version !== 1 || receipt.environment !== 'development' || receipt.service !== 'integrations' ||
     receipt.repository !== 'did:plc:akmh2xiv3o33rhjl6v3iyn6n' ||
     !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || receipt.commit !== environment.TANGLED_SHA ||
-    !/^atcr\.io\/samclemente\.me\/social-wire-integrations@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') ||
+    !/^atcr\.io\/samclemente\.me\/social-wire-appview@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') ||
     receipt.image.split('@')[1] !== receipt.digest || !digestPattern.test(receipt.imageID ?? '') || receipt.deployment !== 'not-deployed') throw new Error('Accepted exact-commit ATCR receipt required for VCR staging.');
   if (environment.TANGLED_PIPELINE_KIND !== 'manual' || environment.TANGLED_REF_NAME !== 'dev' || environment.TANGLED_REF !== 'refs/heads/dev' ||
     environment.VERCEL_ORG_ID !== team || environment.VERCEL_WEB_PROJECT_ID !== project || !environment.VERCEL_WEB_TOKEN) throw new Error('Verified manual Development project credentials required.');
@@ -134,7 +134,7 @@ export function verifyPlatformImport(receipt, platformImage, { cwd = process.cwd
   const platform = platformImagePattern.exec(platformImage ?? '');
   if (!mirror || !platform || receipt.version !== 1 || receipt.environment !== 'development' || receipt.vcrDigest !== mirror[1] || receipt.vcrRuntimeVerified !== true || receipt.service !== 'integrations' ||
     receipt.repository !== 'did:plc:akmh2xiv3o33rhjl6v3iyn6n' || !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || !/^[a-f0-9]{40}$/.test(receipt.tree ?? '') ||
-    !/^atcr\.io\/samclemente\.me\/social-wire-integrations@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') || receipt.image.split('@')[1] !== receipt.digest) throw new Error('Verified ATCR and VCR artifact references are required for platform import.');
+    !/^atcr\.io\/samclemente\.me\/social-wire-appview@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') || receipt.image.split('@')[1] !== receipt.digest) throw new Error('Verified ATCR and VCR artifact references are required for platform import.');
   const branch = environment.TANGLED_REF_NAME;
   const matchesRelease = releaseSource && releaseSource.sourceCommit === receipt.commit && releaseSource.sourceTree === receipt.tree &&
     releaseSource.releaseCommit === environment.TANGLED_SHA && /^[a-f0-9]{40}$/.test(releaseSource.releaseCommit);

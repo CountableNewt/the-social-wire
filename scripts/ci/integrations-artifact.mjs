@@ -8,8 +8,8 @@ const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 const sha = /^[a-f0-9]{40}$/;
 const digest = /^sha256:[a-f0-9]{64}$/;
 const pipeline = /^[A-Za-z0-9._~-]{1,128}$/;
-const atcrRepository = 'atcr.io/samclemente.me/social-wire-integrations';
-const vcrRepository = 'vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-integrations';
+const atcrRepository = 'atcr.io/samclemente.me/social-wire-appview';
+const vcrRepository = 'vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview';
 
 export function readIntegrationsArtifact(cwd, manualInput) {
   const path = join(cwd, 'config/integrations-artifact.json');
