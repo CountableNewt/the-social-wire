@@ -78,14 +78,24 @@ func configuredSeconds(env config.Env, key string, fallback time.Duration) time.
 }
 
 func indexedFeeds(ctx context.Context, db *sqlitedb.DB, limit int) ([]string, error) {
+	// A subscribed feed can be empty or outlive all its retained articles. Keep
+	// polling its persisted scope so new articles can bring it back into the feed.
+	now := isotime.Format(time.Now())
 	rows, err := db.Reader().QueryContext(ctx, `
-		SELECT content.publication_site
-		FROM content_items content LEFT JOIN rss_feed_fetch_metadata meta ON meta.feed_url=content.publication_site
-		WHERE content.author_did=? AND content.publication_site IS NOT NULL AND content.expires_at>?
-			AND (meta.backoff_until IS NULL OR meta.backoff_until<=?)
-		GROUP BY content.publication_site ORDER BY COALESCE(MAX(meta.last_poll_at),MIN(content.indexed_at)),content.publication_site
+		WITH sources(feed_url, indexed_at) AS (
+			SELECT site.value, scope.updated_at
+			FROM appview_publication_scopes scope, json_each(scope.publication_site_urls) site
+			WHERE scope.author_did=? AND site.type='text' AND trim(site.value)<>''
+			UNION ALL
+			SELECT publication_site, indexed_at FROM content_items
+			WHERE author_did=? AND publication_site IS NOT NULL AND expires_at>?
+		)
+		SELECT sources.feed_url
+		FROM sources LEFT JOIN rss_feed_fetch_metadata meta ON meta.feed_url=sources.feed_url
+		WHERE meta.backoff_until IS NULL OR meta.backoff_until<=?
+		GROUP BY sources.feed_url ORDER BY COALESCE(MAX(meta.last_poll_at),MIN(sources.indexed_at)),sources.feed_url
 		LIMIT ?
-	`, atproto.RSSAuthorDID, isotime.Format(time.Now()), isotime.Format(time.Now()), limit)
+	`, atproto.RSSAuthorDID, atproto.RSSAuthorDID, now, now, limit)
 	if err != nil {
 		return nil, err
 	}

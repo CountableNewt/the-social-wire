@@ -118,10 +118,20 @@ export async function getBlueskySocialCatalog(session: OAuthSession, signal?: Ab
   const services = requiredLabelers.size
     ? (await agent.app.bsky.labeler.getServices({ dids: [...requiredLabelers], detailed: true }, { signal })).data.views.filter(AppBskyLabelerDefs.isLabelerViewDetailed)
     : [];
+  // Retry missing batch results individually, keeping the same viewer and proxy.
+  const returned = new Set(services.map(service => service.creator.did));
+  for (const did of requiredLabelers) {
+    if (returned.has(did)) continue;
+    const response = await agent.app.bsky.labeler.getServices({ dids: [did], detailed: true }, { signal });
+    throwIfAborted(signal);
+    const service = response.data.views.filter(AppBskyLabelerDefs.isLabelerViewDetailed).find(service => service.creator.did === did);
+    if (service) { services.push(service); returned.add(did); }
+  }
   const labelDefs = Object.fromEntries(services.map(service => [service.creator.did, interpretLabelValueDefinitions(service)]));
   throwIfAborted(signal);
-  for (const did of requiredLabelers) {
-    if (!Object.hasOwn(labelDefs, did)) throw new Error("Your moderation settings could not be loaded. Please retry.");
+  const missing = [...requiredLabelers].filter(did => !Object.hasOwn(labelDefs, did));
+  if (missing.length) {
+    throw new Error(`Your moderation settings could not be loaded. Unavailable moderation services: ${missing.join(", ")}. Please retry or review your moderation service subscriptions in Bluesky.`);
   }
   const labelerAvatars: Record<string, string> = {};
   const labelerProfiles: NonNullable<SocialModerationOpts["labelerProfiles"]> = {};
