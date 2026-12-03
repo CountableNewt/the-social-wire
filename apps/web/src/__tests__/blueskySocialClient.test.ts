@@ -274,11 +274,29 @@ describe("Social feed contracts", () => {
     });
   });
 
-  it("fails closed when a subscribed moderation service is missing", async () => {
+  it("recovers missing batch definitions through a viewer-authenticated targeted retry", async () => {
+    const requests: string[][] = [];
+    const session = fakeSession((method, url, headers) => {
+      if (method === "app.bsky.actor.getPreferences") return { preferences: [{ $type: "app.bsky.actor.defs#savedFeedsPrefV2", items: [] }, { $type: "app.bsky.actor.defs#labelersPref", labelers: [{ did: customLabeler }] }] };
+      if (method === "app.bsky.labeler.getServices") {
+        expect(headers.get("atproto-proxy")).toBe("did:web:api.bsky.app#bsky_appview");
+        expect(url.searchParams.get("detailed")).toBe("true");
+        const dids = url.searchParams.getAll("dids");
+        requests.push(dids);
+        return { views: [labelerView(dids.length === 1 ? customLabeler : baseLabeler)] };
+      }
+      throw new Error(`Unexpected ${method}`);
+    });
+    const catalog = await getBlueskySocialCatalog(session);
+    expect(requests).toEqual([[baseLabeler, customLabeler], [customLabeler]]);
+    expect(Object.keys(catalog.moderation.labelDefs!)).toEqual([baseLabeler, customLabeler]);
+  });
+
+  it("fails closed and identifies an unavailable subscribed moderation service", async () => {
     const session = fakeSession(method => method === "app.bsky.actor.getPreferences"
       ? { preferences: [{ $type: "app.bsky.actor.defs#labelersPref", labelers: [{ did: customLabeler }] }] }
       : { views: [labelerView(baseLabeler)] });
-    await expect(getBlueskySocialCatalog(session)).rejects.toThrow("moderation settings");
+    await expect(getBlueskySocialCatalog(session)).rejects.toThrow(`Unavailable moderation services: ${customLabeler}`);
   });
 
   it("reuses the definitions response for labeler identities and withholds blocked names and avatars", async () => {
