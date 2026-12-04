@@ -1,11 +1,14 @@
 import { AppBskyLabelerDefs, interpretLabelValueDefinitions, type AppBskyActorDefs, type InterpretedLabelValueDefinition, type LabelPreference, type ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { createAuthenticatedAppViewAgent, getBlueskySocialCatalog } from "@/lib/blueskySocialClient";
+import { createAuthenticatedAppViewAgent, socialErrorMessage } from "@/lib/blueskySocialClient";
+import { isTerminalOAuthSessionError } from "@/lib/auth";
+import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 
 export type SocialLabeler = {
   did: string;
-  profile: AppBskyActorDefs.ProfileViewDetailed;
+  profile: AppBskyActorDefs.ProfileView | AppBskyActorDefs.ProfileViewDetailed;
   definitions: InterpretedLabelValueDefinition[];
+  unavailable?: boolean;
 };
 
 export function localizedSocialLabel(definition: InterpretedLabelValueDefinition, languages: readonly string[] = ["en"]) {
@@ -30,14 +33,42 @@ export async function getSocialLabeler(session: OAuthSession, actor: string, sig
   return { did: profile.data.did, profile: profile.data, definitions: interpretLabelValueDefinitions(service) };
 }
 
+function isLabelerAuthenticationError(error: unknown, depth = 0): boolean {
+  if (socialErrorMessage(error) === SCOPE_RECOVERY_MESSAGE || isTerminalOAuthSessionError(error)) return true;
+  if (!error || typeof error !== "object") return false;
+  if ("status" in error && (error.status === 401 || error.status === 403)) return true;
+  // XRPC wraps errors from the OAuth fetch handler, including permission recovery.
+  return depth < 4 && "cause" in error && isLabelerAuthenticationError(error.cause, depth + 1);
+}
+
 export async function getSocialModerationSettings(session: OAuthSession, signal?: AbortSignal) {
-  const catalog = await getBlueskySocialCatalog(session, signal);
-  const mandatory = createAuthenticatedAppViewAgent(session).appLabelers;
-  const subscribed = catalog.moderation.prefs.labelers.map(item => item.did);
-  const dids = [...new Set([...mandatory, ...subscribed])];
-  const labelers = await Promise.all(dids.map(async did => ({ ...await getSocialLabeler(session, did, signal), mandatory: mandatory.includes(did), subscribed: subscribed.includes(did) })));
+  const agent = createAuthenticatedAppViewAgent(session);
+  const preferences = await agent.getPreferences();
   signal?.throwIfAborted();
-  return { moderation: catalog.moderation, labelers };
+  const mandatory = agent.appLabelers;
+  const subscribed = preferences.moderationPrefs.labelers.map(item => item.did);
+  agent.configureLabelers(subscribed);
+  const dids = [...new Set([...mandatory, ...subscribed])];
+  // Settings must remain usable even when the strict feed catalog cannot load.
+  // Keep unavailable subscriptions intact until the viewer explicitly removes them.
+  const labelers: (SocialLabeler & { mandatory: boolean; subscribed: boolean })[] = await Promise.all(dids.map(async did => {
+    const membership = { mandatory: mandatory.includes(did), subscribed: subscribed.includes(did) };
+    try {
+      const response = await agent.app.bsky.labeler.getServices({ dids: [did], detailed: true }, { signal });
+      signal?.throwIfAborted();
+      const service = response.data.views.filter(AppBskyLabelerDefs.isLabelerViewDetailed).find(view => view.creator.did === did);
+      if (service) return { did, profile: service.creator, definitions: interpretLabelValueDefinitions(service), unavailable: false, ...membership };
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (isLabelerAuthenticationError(error)) throw error;
+    }
+    return { did, profile: { did, handle: did }, definitions: [], unavailable: true, ...membership };
+  }));
+  signal?.throwIfAborted();
+  // This partial snapshot is for preference controls only, never feed rendering.
+  const moderation: ModerationOpts = { userDid: session.did, prefs: preferences.moderationPrefs,
+    labelDefs: Object.fromEntries(labelers.filter(labeler => !labeler.unavailable).map(labeler => [labeler.did, labeler.definitions])) };
+  return { moderation, labelers };
 }
 
 export function socialLabelVisibility(definition: InterpretedLabelValueDefinition, moderation: ModerationOpts): { visibility: LabelPreference; disabled: boolean } {

@@ -46,6 +46,7 @@ import {
   type SidebarProjectionState,
 } from "@/lib/sidebarProjectionState";
 import { awaitWithAbort } from "@/lib/awaitWithAbort";
+import { useRecoverMissingUnreadCounts } from "@/hooks/useRecoverMissingUnreadCounts";
 import { refreshReaderUnreadCounts } from "@/lib/refreshReaderUnreadCounts";
 import { refreshReaderFeeds } from "@/lib/refreshReaderFeeds";
 import { readerRefreshRows, readerRefreshSelectors, readerRefreshSourcesKey, refreshPublicationSources } from "@/lib/refreshPublicationSources";
@@ -152,6 +153,7 @@ function PublicationSidebarProviderInner({
 
   const mergedProjection =
     streamProjection ?? cachedProjection ?? undefined;
+
 
   const runBootstrapStream = useCallback(
     async (
@@ -362,6 +364,9 @@ function PublicationSidebarProviderInner({
         if (options.force) throw error;
       } finally {
         if (generation === streamGenerationRef.current) {
+          // Every streamed slice is already in the shared cache. Stop shadowing
+          // later count recovery with a partial snapshot after a failed stream.
+          setStreamProjection(undefined);
           setSidebarFetching(false);
           setFolderPublicationsLoading(false);
         }
@@ -598,6 +603,9 @@ function PublicationSidebarProviderInner({
       return task;
     },
   });
+
+  // Explicit refresh owns its count requests; do not compete for its auth lane.
+  useRecoverMissingUnreadCounts(mergedProjection, !refresh.isPending && (bootstrapStreamComplete || projectionError != null));
 
   const refreshUnreadCountsFromAppViewImpl = useCallback(async (oauth: OAuthSession, signal: AbortSignal, revision: number) => {
     if (getOAuthSession() !== oauth || oauth.did !== did || signal.aborted) return;

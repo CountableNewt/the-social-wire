@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { moderateProfile } from "@atproto/api";
 import { ActorTypeaheadInput } from "@/components/ActorTypeaheadInput";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,13 @@ import { localizedSocialLabel, socialLabelVisibility } from "@/lib/socialModerat
 export function SocialModerationSettingsSection() {
   const { session } = useAuth();
   const [open, setOpen] = useState(false);
-  return <section aria-labelledby="social-moderation-heading" className="border-t p-4 md:p-6">
+  useEffect(() => {
+    const openRecovery = () => { if (window.location.hash === "#social-moderation") setOpen(true); };
+    openRecovery();
+    window.addEventListener("hashchange", openRecovery);
+    return () => window.removeEventListener("hashchange", openRecovery);
+  }, []);
+  return <section id="social-moderation" aria-labelledby="social-moderation-heading" className="border-t p-4 md:p-6">
     <div className="mx-auto flex max-w-2xl flex-col gap-3">
       <h2 id="social-moderation-heading" className="text-sm font-bold">Social Moderation</h2>
       <p className="text-sm text-muted-foreground">Choose labelers and how their labels appear in Social.</p>
@@ -27,10 +33,11 @@ function SocialModerationControls() {
   const [removing, setRemoving] = useState<string>();
   const busy = change.isPending;
   const data = !settings.isError ? settings.data : undefined;
+  const incomplete = data?.labelers.some(labeler => labeler.unavailable);
   const error = change.error ?? lookup.error ?? settings.error;
   const languages = typeof navigator === "undefined" ? ["en"] : navigator.languages;
   const displayName = (profile: NonNullable<typeof data>["labelers"][number]["profile"]) => {
-    if (!data) return profile.did;
+    if (!data || incomplete) return profile.did;
     const decision = moderateProfile(profile, data.moderation);
     return (["profileList", "displayName"] as const).some(context => {
       const ui = decision.ui(context); return ui.filter || ui.blur || ui.noOverride;
@@ -41,13 +48,18 @@ function SocialModerationControls() {
     {error ? <p role="alert">{error instanceof Error ? error.message : "Could not update moderation settings."}</p> : null}
     {settings.isError ? <Button variant="outline" onClick={() => { void settings.refetch(); }}>Retry</Button> : null}
     {data ? <>
+      {incomplete ? <div role="status" className="rounded-xl border p-3 text-sm">
+        <p>Some Labelers Are Unavailable. Your subscriptions have been kept. Retry or remove an unavailable labeler to restore Social.</p>
+        <Button className="mt-2" variant="outline" disabled={settings.isFetching || busy} onClick={() => { void settings.refetch(); }}>Retry Unavailable Labelers</Button>
+      </div> : null}
       <h3 className="text-sm font-semibold">Active Labelers</h3>
       {!data.labelers.length ? <p className="text-sm text-muted-foreground">No Active Labelers</p> : null}
       {data.labelers.map(labeler => <div key={labeler.did} className="flex flex-col gap-3 rounded-xl border p-3">
         <div className="flex flex-wrap items-center gap-2"><h4 className="min-w-0 break-words font-medium">{displayName(labeler.profile)}</h4>
           {labeler.mandatory ? <span className="text-xs text-muted-foreground">Required</span> : <Button variant="outline" disabled={busy} onClick={() => setRemoving(labeler.did)}>Remove Labeler</Button>}
         </div>
-        {!labeler.definitions.length ? <p className="text-sm text-muted-foreground">This Labeler Has No Configurable Labels.</p> : null}
+        {labeler.unavailable ? <p className="text-sm text-muted-foreground">{labeler.mandatory ? "Required Labeler Unavailable. Retry when its service is available." : "Labeler Unavailable. Its service may be offline or shut down. You can still remove this subscription."}</p>
+          : !labeler.definitions.length ? <p className="text-sm text-muted-foreground">This Labeler Has No Configurable Labels.</p> : null}
         {labeler.definitions.map(definition => {
           const localized = localizedSocialLabel(definition, languages);
           const current = socialLabelVisibility(definition, data.moderation);

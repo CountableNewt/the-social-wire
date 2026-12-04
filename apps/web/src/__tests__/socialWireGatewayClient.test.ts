@@ -200,7 +200,7 @@ describe("gatewayFetch", () => {
         headers.get(PDS_SESSION_ATTESTATION_RECEIPT_HEADER) ?? ""
       );
 
-      if (url.includes("app.thesocialwire.appview.listEntries")) {
+      if (url.includes("/v1/auth/session")) {
         pdsGetSessionCalls += 1;
         const sessionClaim = pdsSessionClaims[pdsGetSessionCalls - 1];
         if (sessionClaim?.nonce !== pdsNonce) {
@@ -358,7 +358,7 @@ describe("gatewayFetch", () => {
     const fetchMock = mock(async (url: string, init?: RequestInit) => {
       gatewayCalls += 1;
       const headers = new Headers(init?.headers);
-      if (url.includes("app.thesocialwire.appview.listEntries")) {
+      if (url.includes("/v1/auth/session")) {
         preflightCalls += 1;
         return new Response(JSON.stringify({ entries: [] }), {
           status: 200,

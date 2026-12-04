@@ -15,6 +15,19 @@ function extractOpenAPIPaths(yaml: string): string[] {
 }
 
 describe("OpenAPI route drift", () => {
+  it("keeps the authenticated admission probe protected and independent of reader data", () => {
+    const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
+    const operation = document.paths["/v1/auth/session"].get;
+    expect(registeredGoRoutes().has("GET /v1/auth/session")).toBe(true);
+    expect(operation.security).toEqual([{ ATProtoOAuthDPoP: [] }]);
+    expect(operation.responses["401"].$ref).toBe("#/components/responses/Unauthorized");
+    expect(operation.responses["200"].content["application/json"].schema.$ref).toBe("#/components/schemas/AuthenticatedSession");
+    expect(document.components.schemas.AuthenticatedSession).toMatchObject({ additionalProperties: false, required: ["did"], properties: { did: { type: "string" } } });
+    const bruno = readFileSync(join(import.meta.dir, "../../../services/appview/bruno/AppView/Get Authenticated Session.bru"), "utf8");
+    expect(bruno).toContain("{{baseUrl}}/v1/auth/session");
+    expect(bruno).toContain("DPoP:");
+  });
+
   it("keeps publisher content labels optional and aligned across reader and preview contracts", () => {
     const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
     const labels = document.components.schemas.ArticleContentLabels;

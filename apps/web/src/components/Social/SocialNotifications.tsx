@@ -1,5 +1,6 @@
 "use client";
 
+import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useCallback, useState } from "react";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
@@ -161,6 +162,7 @@ function SocialNotificationsViewer() {
         {markSeen.isError || unread.isError ? <section role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-destructive">{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications")}</p>{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications") === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" size="sm" onClick={() => { if (markSeen.isError) markSeen.mutate(new Date().toISOString()); else void unread.refetch(); }}>Retry Unread Status</Button>}</section> : null}
         {error ? <section role="alert" className="flex flex-col items-start gap-3 py-4">
           <h2 className="text-lg font-semibold">Notifications Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
+          <SocialModerationRecovery error={error} />
           {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>}
         </section> : null}
         {combinedRows.map(({ group, content, recipient, key }) => (

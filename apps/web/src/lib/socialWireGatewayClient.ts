@@ -56,7 +56,7 @@ function shouldRetryGatewayDpopNonce(res: Response): boolean {
 }
 
 const PDS_SESSION_PREFLIGHT_PATH =
-  "/xrpc/app.thesocialwire.appview.listEntries";
+  "/v1/auth/session";
 
 function waitForAbort<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
   if (!signal) return promise;
@@ -104,7 +104,7 @@ async function projectionRead(oauth: OAuthSession, path: string, init?: RequestI
       if (!current.pending) {
         const signal = AbortSignal.timeout(15_000);
         const pending = enqueueForGatewayOrigin(origin, async () => {
-          const response = await gatewayFetchAttempt(oauth, pdsSessionPreflightPath(oauth.did), { signal });
+          const response = await gatewayFetchAttempt(oauth, PDS_SESSION_PREFLIGHT_PATH, { signal });
           if (response.ok) {
             current.receipt = pdsSessionAttestationReceipt(response);
             current.serializedUntil = current.receipt ? undefined : Date.now() + 50_000;
@@ -158,7 +158,7 @@ export async function gatewayFetch(
         const preflightProof = await createPdsSessionAttestationProof(oauthSession);
         const preflight = await gatewayFetchAttempt(
           oauthSession,
-          pdsSessionPreflightPath(oauthSession.did),
+          PDS_SESSION_PREFLIGHT_PATH,
           undefined,
           {},
           preflightProof
@@ -334,10 +334,6 @@ async function gatewayFetchAttempt(
   return res;
 }
 
-function pdsSessionPreflightPath(did: string): string {
-  const query = new URLSearchParams({ authorDid: did, limit: "1" });
-  return `${PDS_SESSION_PREFLIGHT_PATH}?${query}`;
-}
 
 async function retryPdsSessionAttestationIfNeeded(
   oauthSession: OAuthSession,

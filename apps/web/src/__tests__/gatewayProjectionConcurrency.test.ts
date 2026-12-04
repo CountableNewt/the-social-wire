@@ -38,13 +38,14 @@ const feed = "/xrpc/app.thesocialwire.appview.getFeed";
 const circle = "/xrpc/app.thesocialwire.discovery.getCircleEdition";
 const ok = (receipt?: string) => new Response("{}", { headers: receipt ? { [RECEIPT]: receipt } : {} });
 const expired = () => new Response("{}", { status: 428, headers: { [REQUIRED]: "true" } });
-it("fetches read-state status while projection preflight is blocked by recovery", async () => {
+it("attests without reading projections while read-state recovery is pending", async () => {
   const { oauth } = session(); const paths: string[] = [];
   const statusPath = "/xrpc/app.thesocialwire.appview.getReadStateStatus";
   const status = { authority: "pds", migrationState: "verified", projectionReady: false };
   globalThis.fetch = mock(async (input, init) => {
     const path = new URL(String(input)).pathname; paths.push(path);
-    if (path.endsWith("listEntries")) return Response.json({ error: "ReadStateNotReady" }, { status: 503 });
+    if (path === "/v1/auth/session") return ok("receipt");
+    if (path === feed) return Response.json({ error: "ReadStateNotReady" }, { status: 503 });
     expect(path).toBe(statusPath);
     const headers = new Headers(init?.headers);
     expect(headers.get("Authorization")).toBe("DPoP first-token");
@@ -55,13 +56,13 @@ it("fetches read-state status while projection preflight is blocked by recovery"
   expect((await gatewayFetch(oauth, feed)).status).toBe(503);
   const response = await gatewayFetch(oauth, statusPath);
   expect(response.status).toBe(200); expect(await response.json()).toEqual(status);
-  expect(paths).toEqual(["/xrpc/app.thesocialwire.appview.listEntries", statusPath]);
+  expect(paths).toEqual(["/v1/auth/session", feed, statusPath]);
 });
 it("shares cold attestation and lets feed and prepared bootstrap pass a held Circle response", async () => {
   const { oauth } = session(); const held = deferred<Response>(); let warms = 0; let circleStarted = false;
   globalThis.fetch = mock(async (input, init) => {
     const path = String(input); const headers = new Headers(init?.headers);
-    if (path.includes("listEntries")) { warms++; return ok("receipt"); }
+    if (path.includes("/v1/auth/session")) { warms++; return ok("receipt"); }
     expect(headers.get(RECEIPT)).toBe("receipt");
     if (path.endsWith("bootstrap-stream")) expect(headers.get("X-ATProto-Upstream-DPoP")).toBeTruthy();
     else expect(headers.get("X-ATProto-Upstream-DPoP-Prepared")).toBe("true");
@@ -77,7 +78,7 @@ it("shares cold attestation and lets feed and prepared bootstrap pass a held Cir
 it("coalesces concurrent expired receipts and bounds repeated 428 refreshes", async () => {
   const { oauth } = session(); let warms = 0; let rejectReceipt = false; let alwaysReject = false;
   globalThis.fetch = mock(async (input, init) => {
-    if (String(input).includes("listEntries")) { warms++; return ok(`receipt-${warms}`); }
+    if (String(input).includes("/v1/auth/session")) { warms++; return ok(`receipt-${warms}`); }
     const receipt = new Headers(init?.headers).get(RECEIPT);
     return alwaysReject || rejectReceipt && receipt === "receipt-1" ? expired() : ok();
   }) as unknown as typeof fetch;
@@ -89,7 +90,7 @@ it("coalesces concurrent expired receipts and bounds repeated 428 refreshes", as
 });
 it("separates receipt reuse by token, OAuth session and Gateway origin", async () => {
   const first = session(); let warms = 0;
-  globalThis.fetch = mock(async input => String(input).includes("listEntries") ? (warms++, ok(`receipt-${warms}`)) : ok()) as unknown as typeof fetch;
+  globalThis.fetch = mock(async input => String(input).includes("/v1/auth/session") ? (warms++, ok(`receipt-${warms}`)) : ok()) as unknown as typeof fetch;
   await gatewayFetch(first.oauth, feed); await gatewayFetch(first.oauth, circle); expect(warms).toBe(1);
   first.rotate(); await gatewayFetch(first.oauth, feed); expect(warms).toBe(2);
   const second = session(); await gatewayFetch(second.oauth, feed); expect(warms).toBe(3);
@@ -99,7 +100,7 @@ it("separates receipt reuse by token, OAuth session and Gateway origin", async (
 it("cancels one warm waiter without dispatching its read or canceling the shared warm-up", async () => {
   const { oauth } = session(); const warm = deferred<Response>(); let warms = 0; const reads: string[] = [];
   globalThis.fetch = mock(async input => {
-    if (String(input).includes("listEntries")) { warms++; return warm.promise; }
+    if (String(input).includes("/v1/auth/session")) { warms++; return warm.promise; }
     reads.push(String(input)); return ok();
   }) as unknown as typeof fetch;
   const controller = new AbortController();
@@ -130,7 +131,7 @@ it("refreshes its token binding when the token rotates during an in-flight warm-
   const env = session(); const held = deferred<Response>(); let warms = 0; const receipts: string[] = [];
   globalThis.fetch = mock(async (input, init) => {
     const headers = new Headers(init?.headers);
-    if (String(input).includes("listEntries")) {
+    if (String(input).includes("/v1/auth/session")) {
       warms++; return warms === 1 ? held.promise : ok("second-token-receipt");
     }
     const receipt = headers.get(RECEIPT)!; receipts.push(receipt);
@@ -147,7 +148,7 @@ it("rechecks no-receipt capability after a bounded interval and normalizes relat
   const { oauth } = session(); let warms = 0;
   const now = Date.now(); const clock = spyOn(Date, "now").mockReturnValue(now);
   globalThis.fetch = mock(async input => {
-    if (String(input).includes("listEntries")) { warms++; return warms === 1 ? ok() : ok("new-receipt"); }
+    if (String(input).includes("/v1/auth/session")) { warms++; return warms === 1 ? ok() : ok("new-receipt"); }
     return ok();
   }) as unknown as typeof fetch;
   try {

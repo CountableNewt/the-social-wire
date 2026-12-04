@@ -61,6 +61,12 @@ components:
         apps should not rely on Social Wire production API hosts without an explicit arrangement.
 
   schemas:
+    AuthenticatedSession:
+      type: object
+      additionalProperties: false
+      required: [did]
+      properties:
+        did: {type: string, description: DID verified by the existing OAuth and DPoP admission middleware.}
     MaintenanceJobResult:
       type: object
       additionalProperties: false
@@ -1826,6 +1832,28 @@ paths:
               schema: { $ref: '#/components/schemas/StandardReaderListsResponse' }
         '401':
           description: Authentication required
+
+  /v1/auth/session:
+    get:
+      operationId: getAuthenticatedSession
+      summary: Verify the authenticated viewer session
+      description: Completes normal OAuth/DPoP admission and its existing optional attestation receipt ceremony without accessing article projections or read-state databases. No additional scopes are required.
+      security: [{ATProtoOAuthDPoP: []}]
+      tags: [Authentication]
+      responses:
+        "200":
+          description: Authenticated viewer identity only.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: "private, no-store"}
+            X-ATProto-Session-Attestation-Receipt:
+              description: Existing short-lived session receipt when issued by the configured authentication method.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuthenticatedSession"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /health:
     get:

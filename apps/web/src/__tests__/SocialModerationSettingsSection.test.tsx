@@ -84,3 +84,29 @@ it("uses shared actor suggestions before checking labeler eligibility", () => {
   expect(lookup).toHaveBeenCalledWith("new.example");
   expect(screen.queryByRole("button", { name: "Subscribe" })).toBeNull();
 });
+
+it("keeps unavailable labelers removable without exposing names under incomplete moderation", () => {
+  const data = value.settings.data!;
+  data.labelers.push({ did: "did:plc:offline", profile: { did: "did:plc:offline", handle: "offline.example" }, definitions: [], mandatory: false, subscribed: true, unavailable: true });
+  render(<SocialModerationSettingsSection />);
+  fireEvent.click(screen.getByRole("button", { name: "Manage Labelers" }));
+  expect(screen.getByText("did:plc:offline")).toBeTruthy();
+  expect(screen.queryByText("Helpful Labels")).toBeNull();
+  expect(screen.getByRole("button", { name: "Retry Unavailable Labelers" })).toBeTruthy();
+  const row = screen.getByText("did:plc:offline").closest("div.rounded-xl")! as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: "Remove Labeler" }));
+  expect(mutate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm Removal" }));
+  expect(mutate.mock.calls[0]?.[0]).toEqual({ type: "unsubscribe", did: "did:plc:offline" });
+});
+
+it("opens the labeler controls directly from the recovery link fragment", () => {
+  window.history.replaceState(null, "", "/me/settings#social-moderation");
+  try {
+    render(<SocialModerationSettingsSection />);
+    expect(screen.getByRole("button", { name: "Close Moderation Settings" })).toBeTruthy();
+    expect(screen.getByText("Helpful Labels")).toBeTruthy();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
