@@ -82,11 +82,12 @@ function harness(patch = {}) {
     }
     assert.equal(options.environment.VERCEL_TOKEN, 'existing-token'); assert.equal(options.environment.TURSO_AUTH_TOKEN, undefined);
     if (args[0] === 'api') {
+      if (args.includes('--dangerously-skip-permissions')) assert(args.includes('DELETE'));
       if (args[1].startsWith('/v2/deployments/')) return JSON.stringify({ aliases: patch.actualAlias || patch.actualAliasAfterInitialize && initialized ? [{ alias: 'alias.thesocialwire.app', protectionBypass: { mustNotPrint: 'private' } }] : [] });
       if (args[1].startsWith('/v4/aliases/')) return JSON.stringify({ alias: args[1].split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: patch.aliasToTask && initialized ? 'dpl_task' : patch.aliasMove && deployed ? 'dpl_other' : 'dpl_old' });
       if (args[1].startsWith(`/v9/projects/${projectID}/domains/`)) { const name = decodeURIComponent(args[1].split('/domains/')[1].split('?')[0]); return JSON.stringify({ name, projectId: projectID, verified: true, gitBranch: 'chore/remove-editorial-feeds' }); }
       if (args[1].startsWith('/v9/projects/')) return JSON.stringify(patch.project ?? project);
-      if (args.includes('DELETE')) { deleted++; return '{}'; }
+      if (args.includes('DELETE')) { assert(args.includes('--dangerously-skip-permissions')); assert(args[1].startsWith('/v13/deployments/dpl_task?')); deleted++; return JSON.stringify(patch.deleteReceipt ?? { uid: 'dpl_task', state: 'DELETED' }); }
       if (args[1].startsWith('/v13/deployments/dpl_old')) return JSON.stringify(oldRuntime());
       if (args[1].startsWith('/v13/deployments/')) return JSON.stringify({ ...deployment(), ...(patch.deployment ?? {}), ...(patch.cleanupAlias && initialized ? { alias: ['testing.thesocialwire.app'] } : {}) });
     }
@@ -236,4 +237,16 @@ test('failed direct schedule access stops before task deployment or initializati
     assert.equal(h.reports[0].guard, 'maintenance-inspect-request'); assert.equal(h.reports[0].commandFailure.status, 403);
     for (const secret of ['existing-token', 'must-never-reach-ci-children']) assert(!JSON.stringify(h.reports).includes(secret));
   } finally { h.clean(); }
+});
+
+test('cleanup requires a deletion receipt for the exact owned temporary deployment', async () => {
+  for (const deleteReceipt of [{ uid: 'dpl_other', state: 'DELETED' }, { uid: 'dpl_task', state: 'READY' }, {}]) {
+    const h = harness({ deleteReceipt });
+    try {
+      await assert.rejects(h.run(), /cleanup could not be verified/);
+      assert.deepEqual(h.counts(), { initialized: 1, deleted: 1 });
+      assert.equal(h.reports.at(-1).phase, 'cleanup');
+      assert.equal(h.reports.at(-1).initialized, true);
+    } finally { h.clean(); }
+  }
 });

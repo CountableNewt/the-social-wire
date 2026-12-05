@@ -232,7 +232,7 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
   const [target] = deploymentTargets(context, environment, { cwd });
   const cliEnvironment = { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: team, VERCEL_PROJECT_ID: projectID };
   const api = (path, method = 'GET', options = {}) => {
-    const raw = execute('vercel', ['api', `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method], { cwd, environment: cliEnvironment, capture: true, timeout: 30_000, ...options });
+    const raw = execute('vercel', ['api', `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method, ...(method === 'DELETE' ? ['--dangerously-skip-permissions'] : [])], { cwd, environment: cliEnvironment, capture: true, timeout: 30_000, ...options });
     return method === 'DELETE' && !raw ? undefined : json(raw, 'Vercel');
   };
   const guardProject = () => verifyProject(api(`/v9/projects/${projectID}`));
@@ -324,7 +324,8 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
         guardTaskAliases(candidate.id);
         const actual = candidate.readDeployment();
         if (verifyTaskDeployment(actual, candidate.url, context, candidate.challengeHash, { ready: false }) !== candidate.id) throw new Error('Task deployment identity changed; cleanup refused.');
-        api(`/v13/deployments/${candidate.id}`, 'DELETE');
+        const receipt = api(`/v13/deployments/${candidate.id}`, 'DELETE');
+        if (receipt?.uid !== candidate.id || receipt.state !== 'DELETED') throw new Error('Task deletion receipt does not match the owned deployment.');
         deleted = true;
       }
     } catch {
