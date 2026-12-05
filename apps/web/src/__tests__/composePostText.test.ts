@@ -3,36 +3,35 @@ import { compilePostText } from "@/lib/composePostText";
 import { postTextLength } from "@/lib/blueskyComposeClient";
 import { composeLinkUrl } from "@/lib/blueskyExternalEmbed";
 
-it("turns Markdown hypertext into native UTF-8 facets on labels", () => {
-  const { text, facets } = compilePostText("🌎 [**XBOX Labs**](labs.xbox.com) and [café](https://example.com/a_(b)) #news");
-  expect(text).toBe("🌎 XBOX Labs and café #news");
-  expect(facets).toEqual([
-    { index: { byteStart: 5, byteEnd: 14 }, features: [{ $type: "app.bsky.richtext.facet#link", uri: "https://labs.xbox.com/" }] },
-    { index: { byteStart: 19, byteEnd: 24 }, features: [{ $type: "app.bsky.richtext.facet#link", uri: "https://example.com/a_(b)" }] },
-    { index: { byteStart: 25, byteEnd: 30 }, features: [{ $type: "app.bsky.richtext.facet#tag", tag: "news" }] },
-  ]);
+it("preserves Markdown hypertext and creates native UTF-8 facets over its label source", () => {
+  const source = "🌎 [**XBOX Labs**](labs.xbox.com) and [café](https://example.com/a_(b)) #news";
+  const { text, facets } = compilePostText(source);
+  expect(text).toBe(source);
+  const decoder = new TextDecoder();
+  const encoded = new TextEncoder().encode(text);
+  expect(facets.map(facet => decoder.decode(encoded.slice(facet.index.byteStart, facet.index.byteEnd)))).toEqual(["XBOX Labs", "café", "#news"]);
+  expect(facets[0]?.features).toEqual([{ $type: "app.bsky.richtext.facet#link", uri: "https://labs.xbox.com/" }]);
   expect(composeLinkUrl("[XBOX Labs](labs.xbox.com)")).toBe("https://labs.xbox.com/");
 });
 
-it("preserves paragraph whitespace and readable block structure", () => {
-  expect(compilePostText("## Heading\n\n- **One**\n- *Two*\n\n> A [link](https://example.com)\n\n```js\nconst x = 1;\n```\nEnd").text)
-    .toBe("Heading\n\n- One\n- Two\n\n> A link\n\nconst x = 1;\nEnd");
-  expect(compilePostText("  plain text\n\n").text).toBe("  plain text\n\n");
+it("preserves all Markdown source including blocks, escapes and incomplete syntax", () => {
+  for (const source of ["## Heading\n\n- **One**\n- *Two*\n\n> A [link](https://example.com)\n\n```js\nconst x = 1;\n```\nEnd", "  plain text\n\n", String.raw`\*literal\* *italic* **bold**`, "[unfinished](https://example.com", String.raw`\[label](https://example.com)`]) expect(compilePostText(source).text).toBe(source);
 });
 
-it("protects code, unsafe links, and explicit labels from automatic facets", () => {
-  const compiled = compilePostText("`@alice.test https://code.test #code` [@bob.test](https://target.test) [bad](javascript:alert(1))");
-  expect(compiled.text).toBe("@alice.test https://code.test #code @bob.test bad");
+it("protects code, unsafe links and explicit labels from automatic facets", () => {
+  const source = "`@alice.test https://code.test #code` [@bob.test](https://target.test) [bad](javascript:alert(1))";
+  const compiled = compilePostText(source);
+  expect(compiled.text).toBe(source);
   expect(compiled.facets).toHaveLength(1);
   expect(compiled.detectionText.trim()).toBe("");
-  expect(compilePostText(String.raw`\[label](https://example.com)`).text).toBe("[label](https://example.com)");
-  expect(compilePostText("[unfinished](https://example.com").text).toBe("[unfinished](https://example.com");
   expect(compilePostText("[empty]() [credentials](https://user:pass@example.com)").facets).toEqual([]);
+  expect(compilePostText("```\n@alice.test #hidden https://code.test\n```").facets).toEqual([]);
 });
 
-it("counts published text rather than hidden URLs and Markdown markers", () => {
-  expect(postTextLength(`[${"é".repeat(300)}](https://example.com/${"x".repeat(500)})`)).toEqual({ graphemes: 300, bytes: 600 });
-  expect(compilePostText("[](https://example.com)").text).toBe("");
+it("counts the complete published source including Markdown markers and destinations", () => {
+  const source = `[${"é".repeat(300)}](https://example.com/${"x".repeat(500)})`;
+  expect(postTextLength(source)).toEqual({ graphemes: [...source].length, bytes: new TextEncoder().encode(source).length });
+  expect(compilePostText("[](https://example.com)").text).toBe("[](https://example.com)");
 });
 
 it("preserves literal URL punctuation instead of treating it as emphasis", () => {

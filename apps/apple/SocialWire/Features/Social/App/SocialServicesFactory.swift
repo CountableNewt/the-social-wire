@@ -26,12 +26,15 @@ enum SocialServicesFactory {
         let subscribedLabelers = SubscribedLabelersStore(includesBluesky: true, additionalDIDs: []) {
             try await pdsGet("app.bsky.actor.getPreferences", [:])
         }
+        let postManagement = PostManagementStore()
         let appViewGet: AppServices.AppViewRequest = { method, query in
             let labelers = (try? await subscribedLabelers.dids()) ?? []
-            return try await mapScopeErrors {
+            let data = try await mapScopeErrors {
                 try await xrpc.socialServiceGetData(method: method, service: appViewService, query: query,
                                                     labelers: labelers, expectedViewer: did)
             }
+            await postManagement.ingest(data)
+            return data
         }
         let appViewPost: AppServices.AppViewProcedure = { method, body in
             try await mapScopeErrors {
@@ -78,8 +81,20 @@ enum SocialServicesFactory {
             },
             currentAccountDID: { did },
             activeLabelerDIDs: { try await subscribedLabelers.dids() },
-            updateLabelerConfiguration: { includesBluesky, additionalDIDs in
-                await subscribedLabelers.updateConfiguration(includesBluesky: includesBluesky, additionalDIDs: additionalDIDs)
+            updateLabelerConfiguration: { _, additionalDIDs in
+                let dids = Array(Set(additionalDIDs.filter { $0 != AppServices.requiredLabelerDID })).sorted()
+                guard dids.count <= 19, dids.allSatisfy({ $0.hasPrefix("did:") && !$0.contains(where: \.isWhitespace) }) else {
+                    throw SocialWireError.badResponse("Choose Up To 19 Additional Labelers.")
+                }
+                let data = try await pdsGet("app.bsky.actor.getPreferences", [:])
+                let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                guard var preferences = root?["preferences"] as? [[String: Any]] else {
+                    throw SocialWireError.badResponse("Couldn’t Load Shared Moderation Preferences.")
+                }
+                preferences.removeAll { $0["$type"] as? String == "app.bsky.actor.defs#labelersPref" }
+                preferences.append(["$type": "app.bsky.actor.defs#labelersPref", "labelers": dids.map { ["did": $0] }])
+                _ = try await pdsPost("app.bsky.actor.putPreferences", JSONSerialization.data(withJSONObject: ["preferences": preferences]))
+                await subscribedLabelers.updateConfiguration(includesBluesky: true, additionalDIDs: [])
             },
             preferencesRequest: { try await pdsGet("app.bsky.actor.getPreferences", [:]) },
             preferencesUpdate: { body in _ = try await pdsPost("app.bsky.actor.putPreferences", body) },
@@ -97,7 +112,7 @@ enum SocialServicesFactory {
                 tangledResolver: { await tangledStringCache.metadata(for: $0) },
                 atmoResolver: { await atmoRsvpCache.metadata(for: $0) }
             ),
-            postActionSource: ATProtoPostActionSource(
+            postActionSource: MarkdownPostActionSource(
                 sessionDID: { did },
                 procedure: pdsPost,
                 blobUpload: blobUpload
@@ -157,7 +172,10 @@ enum SocialServicesFactory {
                 }
                 await atmoRsvpCache.update(eventURI: eventURI, status: status, rkey: rkey)
                 return rkey
-            }
+            },
+            postManagement: postManagement,
+            postPDSRequest: pdsGet,
+            postPDSProcedure: pdsPost
         )
     }
 

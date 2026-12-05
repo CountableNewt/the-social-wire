@@ -360,6 +360,7 @@ func (s *Service) edit(ctx context.Context, did, key string, update scheduling.R
 	if err := s.store.UpsertScheduleJob(ctx, result, stamp); err != nil {
 		return summary{}, err
 	}
+	s.calendarScheduleChanged(ctx, did, key)
 	return summarize(result, value), nil
 }
 

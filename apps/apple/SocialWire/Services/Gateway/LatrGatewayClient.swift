@@ -70,7 +70,8 @@ final class LatrGatewayClient {
             let page = try JSONDecoder().decode(LatrListBookmarksOutput.self, from: data)
             pages += 1
             LoadingDiagnostics.log("saved-list page=\(pages) rows=\(page.bookmarks.count) elapsedMs=\(LoadingDiagnostics.milliseconds(since: start))")
-            rows.append(contentsOf: page.bookmarks.map(Self.row))
+            let contentLabels = Self.bookmarkContentLabels(data)
+            rows.append(contentsOf: page.bookmarks.map { Self.row($0, contentLabels: contentLabels[$0.uri]) })
             onPage?(rows.sorted { $0.savedAt > $1.savedAt })
             cursor = page.cursor?.trimmingCharacters(in: .whitespacesAndNewlines)
             if cursor?.isEmpty == true { cursor = nil }
@@ -135,7 +136,7 @@ final class LatrGatewayClient {
             xrpc: .getBookmark,
             query: [URLQueryItem(name: "subject", value: subject)]
         )
-        return try JSONDecoder().decode(LatrGetBookmarkOutput.self, from: data).bookmark.map(Self.row)
+        return try JSONDecoder().decode(LatrGetBookmarkOutput.self, from: data).bookmark.map { Self.row($0) }
     }
 
     func save(subject: String, tags: [String]? = nil) async throws {
@@ -668,7 +669,19 @@ final class LatrGatewayClient {
         }
     }
 
-    private static func row(_ view: BookmarkView) -> MergedLatrSave {
+    private static func bookmarkContentLabels(_ data: Data) -> [String: [String]] {
+        guard let root = try? JSONDecoder().decode([String: JSONValue].self, from: data),
+              let bookmarks = root["bookmarks"]?.array else { return [:] }
+        var result: [String: [String]] = [:]
+        for bookmark in bookmarks {
+            guard let item = bookmark.object, let uri = item["uri"]?.string else { continue }
+            let values = item["contentLabels"]?.array ?? item["preview"]?.object?["contentLabels"]?.array ?? []
+            result[uri] = values.compactMap(\.string).filter { $0 == "sexual" || $0 == "ai-generated" }
+        }
+        return result
+    }
+
+    private static func row(_ view: BookmarkView, contentLabels: [String]? = nil) -> MergedLatrSave {
         let subject = view.value.subject
         let state = view.metadataRecord?.value.state?.rawValue ?? "unread"
         let common = (
@@ -705,7 +718,8 @@ final class LatrGatewayClient {
                 language: nil,
                 linkedWebUrl: nil,
                 rowSubtitle: nil,
-                tags: view.value.tags
+                tags: view.value.tags,
+                contentLabels: contentLabels
             ))
         }
         return .native(MergedLatrNativeSave(
@@ -724,7 +738,8 @@ final class LatrGatewayClient {
             language: nil,
             linkedWebUrl: nil,
             rowSubtitle: nil,
-            tags: view.value.tags
+            tags: view.value.tags,
+            contentLabels: contentLabels
         ))
     }
 }

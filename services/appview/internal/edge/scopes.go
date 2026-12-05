@@ -72,7 +72,7 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview " +
 	"rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview " +
 	"repo:app.bsky.actor.profile?action=create&action=update " +
-	"repo:app.bsky.feed.post?action=create " +
+	"repo:app.bsky.feed.post?action=create&action=delete " +
 	"repo:app.bsky.graph.list?action=create&action=update&action=delete " +
 	"repo:app.bsky.graph.listitem?action=create&action=delete " +
 	"repo:app.bsky.feed.like?action=create&action=delete " +
@@ -109,6 +109,7 @@ const legacyReaderScopes = "repo:app.thesocialwire.readState?action=create&actio
 
 // Retain previous published Web grants for existing-session upgrades.
 const webScopes = webRequestScopes + " " + legacyReaderScopes + " " +
+	"repo:app.bsky.feed.post?action=create " +
 	"repo:app.bsky.graph.follow?action=create " +
 	"repo:network.cosmik.connection?action=create&action=update " +
 	"rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler " +

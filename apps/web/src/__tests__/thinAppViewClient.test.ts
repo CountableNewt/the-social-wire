@@ -234,6 +234,14 @@ describe("thinAppViewClient", () => {
     expect(snapshot.accuracy).toBe("exact");
   });
 
+  it("never turns unavailable or malformed unread snapshots into zero totals", async () => {
+    const { fetchAppViewUnreadCounts } = await import("@/lib/thinAppViewClient");
+    for (const response of [Response.json({}, { status: 404 }), Response.json({}), Response.json({ counts: [] }), Response.json({ counts: { pub: -1 } })]) {
+      const session = gatewayOAuthSession(mock(async () => response));
+      await expect(fetchAppViewUnreadCounts(session, ["pub"])).rejects.toThrow("unread counts");
+    }
+  });
+
   it("fetchAppViewUnreadCounts splits long ID lists into URL-safe requests and merges them", async () => {
     const publicationIds = Array.from(
       { length: 120 },

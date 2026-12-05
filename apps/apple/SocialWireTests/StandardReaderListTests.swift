@@ -53,9 +53,14 @@ struct StandardReaderListsModelTests {
         defer { auth.signOut() }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ListsPaginationURLProtocol.self]
+        let xrpc = XRPCClient(auth: auth, resolver: ATProtoResolver(), transport: { request in
+            guard request.url?.path == "/xrpc/com.atproto.space.getSpace" else { throw URLError(.unsupportedURL) }
+            return (Data(#"{"error":"MethodNotImplemented"}"#.utf8),
+                    HTTPURLResponse(url: request.url!, statusCode: 501, httpVersion: nil, headerFields: nil)!)
+        })
         let gateway = SocialWireGatewayClient(auth: auth, baseURL: URL(string: "https://lists-fixture.invalid")!,
-                                             urlSession: URLSession(configuration: configuration))
-        let model = StandardReaderListsModel(gateway: gateway, xrpc: XRPCClient(auth: auth, resolver: ATProtoResolver()))
+                                             urlSession: URLSession(configuration: configuration), xrpc: xrpc)
+        let model = StandardReaderListsModel(gateway: gateway, xrpc: xrpc)
         model.bind(viewer: session.did)
         let list = StandardReaderList(uri: "at://did:plc:test/app.standard-reader.list/list", name: "List",
                                       creatorDid: session.did, publications: [], users: [], owned: true, saved: false)

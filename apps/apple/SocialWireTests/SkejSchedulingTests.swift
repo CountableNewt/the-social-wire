@@ -45,6 +45,27 @@ struct SkejSchedulingTests {
         #expect(!SkejScheduleStatus.publishing.isEditable)
     }
 
+    @Test("Calendar projections collapse by full schedule URI and retain the newest state")
+    func canonicalScheduleDeduplication() throws {
+        func summary(did: String, status: String, updated: String, event: String) throws -> SkejScheduleSummary {
+            let payload: [String: JSONValue] = [
+                "rkey": .string("same-key"), "did": .string(did),
+                "scheduleUri": .string("at://\(did)/at.skej.schedule/same-key"),
+                "scheduledAt": .string("2026-12-05T09:15:00Z"), "status": .string(status),
+                "record": .object(["updatedAt": .string(updated), "calendarEventUri": .string(event)])
+            ]
+            return try JSONDecoder().decode(SkejScheduleSummary.self, from: JSONEncoder().encode(payload))
+        }
+        let original = try summary(did: "did:plc:actor", status: "scheduled", updated: "2026-12-04T09:00:00Z", event: "at://actor/community.lexicon.calendar.event/a")
+        let mirror = try summary(did: "did:plc:actor", status: "canceled", updated: "2026-12-04T10:00:00Z", event: "at://operator/community.lexicon.calendar.event/mirror")
+        let anotherAccount = try summary(did: "did:plc:another", status: "scheduled", updated: "2026-12-04T09:00:00Z", event: "at://another/community.lexicon.calendar.event/a")
+        let results = SkejScheduleSummary.deduplicated([mirror, original, anotherAccount, mirror])
+        #expect(results.count == 2)
+        #expect(results[0].id == original.id)
+        #expect(results[0].status == .canceled)
+        #expect(results[1].did == "did:plc:another")
+    }
+
     @Test("Facets use UTF-8 byte offsets")
     func facetByteRanges() throws {
         let facets = PostFacetEncoder.facets(for: "café #news https://example.com")

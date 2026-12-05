@@ -1,6 +1,14 @@
 package scheduledata
 
 const scheduleSchema = `
+CREATE TABLE IF NOT EXISTS calendar_mirrors (
+ operator_did TEXT NOT NULL, schedule_uri TEXT NOT NULL,
+ next_check_at TEXT NOT NULL, event_cid TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(operator_did,schedule_uri)
+);
+CREATE INDEX IF NOT EXISTS calendar_mirrors_due ON calendar_mirrors(next_check_at);
+CREATE INDEX IF NOT EXISTS calendar_mirrors_source ON calendar_mirrors(schedule_uri);
+
 CREATE TABLE IF NOT EXISTS scheduler_actor_leases (
     purpose TEXT NOT NULL, actor_did TEXT NOT NULL, owner TEXT NOT NULL, expires_at_us INTEGER NOT NULL,
     PRIMARY KEY (purpose,actor_did)

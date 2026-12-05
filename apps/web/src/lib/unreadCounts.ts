@@ -157,6 +157,29 @@ export function sumUnreadForPublications(
   return sum;
 }
 
+/** A total is unknown while any publication lacks a complete count baseline. */
+export function completeUnreadTotalForPublications(
+  publications: Array<{ publicationId: string }>,
+  publicationUnreadCounts: Map<string, number>
+): number | undefined {
+  const counts = new Map<string, number>();
+  for (const [id, count] of publicationUnreadCounts) {
+    const key = normalizeAtRepoParam(id);
+    if (!counts.has(key)) counts.set(key, count);
+  }
+  const seen = new Set<string>();
+  let sum = 0;
+  for (const pub of publications) {
+    const key = normalizeAtRepoParam(pub.publicationId);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const count = counts.get(key);
+    if (count == null) return undefined;
+    sum += count;
+  }
+  return sum;
+}
+
 /** True when the entry (or any row) is present in the TanStack entries cache. */
 export function publicationEntryIsCached(
   queryClient: QueryClient,

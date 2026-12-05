@@ -72,3 +72,41 @@ it("applies later count batches with older disjoint publication generations", as
   expect(counts?.["publication-50"]).toBe(77);
   client.clear();
 });
+
+it("fetches two count batches concurrently and never publishes a partial total", async () => {
+  const client = new QueryClient();
+  const key = PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY("viewer");
+  client.setQueryData(key, projection("viewer"));
+  let release!: () => void;
+  let rejectSecond!: (error: Error) => void;
+  const first = new Promise<appview.AppViewUnreadCountsResponse>(resolve => { release = () => resolve({ counts: { a: 88 } }); });
+  const second = new Promise<appview.AppViewUnreadCountsResponse>((_, reject) => { rejectSecond = reject; });
+  const fetch = spyOn(appview, "fetchAppViewUnreadCounts").mockImplementationOnce(() => first).mockImplementationOnce(() => second);
+  restore = () => fetch.mockRestore();
+  const task = refreshReaderUnreadCounts({ queryClient: client, viewerDid: "viewer", oauthSession: {} as OAuthSession, publicationIds: Array.from({ length: 51 }, (_, index) => String(index)), signal: new AbortController().signal });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  const failed = task.catch(error => error);
+  release();
+  await Promise.resolve();
+  expect(client.getQueryData<PublicationSidebarProjection>(key)?.unreadCountsByPublicationId?.a).toBe(9);
+  rejectSecond(new Error("second batch failed"));
+  expect(await failed).toMatchObject({ message: "second batch failed" });
+  expect(client.getQueryData<PublicationSidebarProjection>(key)?.unreadCountsByPublicationId?.a).toBe(9);
+  client.clear();
+});
+
+it("does not report a failed refresh when a read gesture retires the count transport", async () => {
+  const client = new QueryClient();
+  const session = {} as OAuthSession;
+  const key = PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY("viewer");
+  client.setQueryData(key, projection("viewer"));
+  const fetch = spyOn(appview, "fetchAppViewUnreadCounts").mockImplementation(async () => {
+    recordReadEntryMutations(client, session, ["article"]);
+    client.setQueryData(key, { ...projection("viewer"), unreadCountsByPublicationId: { a: 0 } });
+    throw new DOMException("Read state changed", "AbortError");
+  });
+  restore = () => fetch.mockRestore();
+  await refreshReaderUnreadCounts({ queryClient: client, viewerDid: "viewer", oauthSession: session, publicationIds: ["a"], signal: new AbortController().signal });
+  expect(client.getQueryData<PublicationSidebarProjection>(key)?.unreadCountsByPublicationId).toEqual({ a: 0 });
+  client.clear();
+});

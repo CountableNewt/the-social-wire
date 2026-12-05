@@ -9,6 +9,7 @@ import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSecti
 import { FeedSettingsSection } from "./FeedSettingsSection";
 import { OpmlImportSection } from "./OpmlImportSection";
 import { PersonalSpaceCleanupNotice } from "./PersonalSpaceCleanupNotice";
+import { ArticleModerationSettingsSection } from "./ArticleModerationSettingsSection";
 import { SocialModerationSettingsSection } from "./SocialModerationSettingsSection";
 import { ProfileEditDialog } from "./ProfileEditDialog";
 
@@ -46,6 +47,7 @@ export function AccountSettingsContent() {
     </section>
     <PersonalSpaceCleanupNotice />
     <FeedSettingsSection />
+    <ArticleModerationSettingsSection />
     <SocialModerationSettingsSection />
     <TrustedVerifiersSettingsSection />
     <OpmlImportSection />
