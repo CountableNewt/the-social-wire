@@ -248,6 +248,20 @@ test('bounded schedule runner classifies timeouts and known routine errors witho
     assert.equal(error.stdout, undefined); assert.equal(error.stderr, undefined); assert.equal(error.cause, undefined); return true;
   });
 });
+test('JSON-mode schedule errors are classified from stderr without retaining private messages', () => {
+  const secret = 'private-runtime-value';
+  for (const reason of ['login_required', 'permission_denied', 'not_linked', 'scope_not_accessible', 'project_settings_required', 'network_error']) {
+    const result = classifyScheduleFailure({ status: 1, stdout: '', stderr: Buffer.from(JSON.stringify({ status: 'error', reason, message: secret, next: [{ command: secret }] })) });
+    assert.equal(result.reason, reason);
+    assert.equal(result.category, 'structured-cli-error');
+    assert(!JSON.stringify(result).includes(secret));
+  }
+  const result = classifyScheduleFailure({ status: 1, stdout: JSON.stringify({ status: 'ok' }), stderr: JSON.stringify({ reason: 'not_linked', message: secret }) });
+  assert.equal(result.reason, 'not_linked');
+  const unknown = classifyScheduleFailure({ status: 1, stderr: JSON.stringify({ reason: secret, message: secret }) });
+  assert.equal(unknown.reason, undefined);
+  assert(!JSON.stringify(unknown).includes(secret));
+});
 test('schedule machine diagnostics survive guard wrapping without surfacing messages', async () => {
   const controller = developmentMaintenance({ api: path => path.startsWith('/v4/aliases/')
     ? { alias: path.split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: 'dpl_old' } : oldRuntime(),

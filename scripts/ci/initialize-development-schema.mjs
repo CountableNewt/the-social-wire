@@ -19,7 +19,7 @@ const requiredNames = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TUR
   'APP_ENV', 'RUNTIME_MODE', 'DATABASE_BACKEND', 'JOBS_RUNNER_MODE', 'DEVELOPMENT_SCHEMA_TASK', 'SCHEMA_TASK_CHALLENGE_HASH', 'SCHEMA_TASK_REVISION', 'SCHEMA_TASK_EXPIRES_AT'];
 
 function json(raw, label) { try { return JSON.parse(raw); } catch { throw new Error(`Invalid ${label} JSON response.`); } }
-const scheduleReasons = new Set(['missing_scope', 'login_required', 'plan_upgrade_required', 'schedules_not_enabled', 'permission_denied', 'project_not_found', 'not_found', 'rate_limited', 'api_error', 'invalid_arguments']);
+const scheduleReasons = new Set(['missing_scope', 'login_required', 'plan_upgrade_required', 'schedules_not_enabled', 'permission_denied', 'project_not_found', 'not_found', 'rate_limited', 'api_error', 'invalid_arguments', 'not_linked', 'scope_not_accessible', 'project_settings_required', 'network_error', 'confirmation_required', 'interactive_confirmation_required', 'missing_requirements', 'unknown_command']);
 const scheduleErrorCodes = new Set([...scheduleReasons, 'missing_team_param', 'not_enabled', 'unauthorized', 'forbidden', 'schedule_not_found', 'invalid_request', 'invalid_token', 'token_expired']);
 const scheduleSystemCodes = new Set(['ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'ERR_TLS_CERT_ALTNAME_INVALID', 'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
 const scheduleHttpStatuses = new Set([400, 401, 402, 403, 404, 408, 409, 410, 413, 415, 422, 429, 500, 502, 503, 504]);
@@ -28,8 +28,13 @@ const scheduleHttpStatuses = new Set([400, 401, 402, 403, 404, 408, 409, 410, 41
 export function classifyScheduleFailure(error) {
   const text = value => typeof value === 'string' || Buffer.isBuffer(value) ? String(value).slice(0, 65_536).trim() : '';
   const stdout = text(error?.stdout);
+  const stderr = text(error?.stderr);
   let payload;
-  try { payload = JSON.parse(stdout); } catch { /* Older early CLI failures are unstructured. */ }
+  // --json writes failures to stderr; older CLI modes can write them to stdout.
+  for (const stream of [stderr, stdout]) {
+    try { payload = JSON.parse(stream); } catch { continue; }
+    if (payload?.reason || payload?.error) break;
+  }
   const reason = typeof payload?.reason === 'string' ? payload.reason.toLowerCase() : undefined;
   const errorCode = typeof payload?.error?.code === 'string' ? payload.error.code.toLowerCase() : undefined;
   const status = payload?.data?.httpStatus ?? payload?.error?.httpStatus ?? payload?.error?.status ?? payload?.httpStatus;
@@ -40,7 +45,7 @@ export function classifyScheduleFailure(error) {
   if (safe.code === 'ETIMEDOUT') safe.category = 'command-timeout';
   else if (safe.code !== 'unavailable') safe.category = 'network-or-tls-failure';
   else if (safe.category === 'unclassified-cli-failure') {
-    const routine = `${stdout}\n${text(error?.stderr)}`;
+    const routine = `${stdout}\n${stderr}`;
     if (/Schedules API authentication failed\.|(?:^|\n)(?:Error: )?No existing credentials found\./.test(routine)) safe.category = 'authentication-failure';
     else if (/Your codebase isn't linked to a project on Vercel\./.test(routine)) safe.category = 'missing-project-context';
     else if (/unknown or unexpected option:/i.test(routine)) safe.category = 'unsupported-cli-option';
