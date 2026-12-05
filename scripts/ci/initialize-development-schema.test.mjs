@@ -4,8 +4,9 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { DevelopmentScheduleError } from './development-schedules.mjs';
 import { initializeDevelopmentSchema, schemaTaskContext, schemaTaskConfiguration, uniqueDeploymentURL, verifyProject,
-  verifyTaskDeployment, verifyTaskResponse, classifyScheduleFailure, scheduleCommand, verifyOldDevelopmentRuntime, verifyMaintenanceSchedule, developmentMaintenance, verifyInitializationWorkflow, writeTaskArchive, team, projectID, repository, workflow, schema } from './initialize-development-schema.mjs';
+  verifyTaskDeployment, verifyTaskResponse, verifyOldDevelopmentRuntime, verifyMaintenanceSchedule, developmentMaintenance, verifyInitializationWorkflow, writeTaskArchive, team, projectID, repository, workflow, schema } from './initialize-development-schema.mjs';
 const sha = 'a'.repeat(40), tree = 'b'.repeat(40), challenge = 'c'.repeat(64);
 const challengeHash = createHash('sha256').update(challenge).digest('hex');
 const url = 'https://the-social-wire-web-abc123456-sam-clemente-s-team.vercel.app';
@@ -70,8 +71,8 @@ test('archive removes other Vercel configurations and creates only a private ini
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 function harness(patch = {}) {
-  const calls = [], reports = [], directory = mkdtempSync(join(tmpdir(), 'schema-run-test-'));
-  let initialized = 0, deleted = 0, deployed = false;
+  const calls = [], reports = [], scheduleRequests = [], directory = mkdtempSync(join(tmpdir(), 'schema-run-test-'));
+  let initialized = 0, deleted = 0, deployed = false, clock = Date.parse('2030-01-01T00:00:00Z');
   const execute = (name, args, options) => {
     calls.push({ name, args, options });
     if (name === 'git') {
@@ -86,10 +87,11 @@ function harness(patch = {}) {
       if (args[1].startsWith(`/v9/projects/${projectID}/domains/`)) { const name = decodeURIComponent(args[1].split('/domains/')[1].split('?')[0]); return JSON.stringify({ name, projectId: projectID, verified: true, gitBranch: 'chore/remove-editorial-feeds' }); }
       if (args[1].startsWith('/v9/projects/')) return JSON.stringify(patch.project ?? project);
       if (args.includes('DELETE')) { deleted++; return '{}'; }
+      if (args[1].startsWith('/v13/deployments/dpl_old')) return JSON.stringify(oldRuntime());
       if (args[1].startsWith('/v13/deployments/')) return JSON.stringify({ ...deployment(), ...(patch.deployment ?? {}), ...(patch.cleanupAlias && initialized ? { alias: ['testing.thesocialwire.app'] } : {}) });
     }
     if (args[0] === 'deploy') {
-      assert(args.includes('--skip-domain')); assert(args.includes('preview')); assert(!args.includes('--prod')); assert(!args.includes('--prebuilt'));
+      assert(!args.includes('--skip-domain'), 'Preview rejects the Production-only skip-domain flag'); assert(args.includes('preview')); assert(!args.includes('--prod')); assert(!args.includes('--prebuilt'));
       assert.equal(JSON.parse(readFileSync(join(options.cwd, 'vercel.json'))).services['schema-initializer'].framework, 'go');
       deployed = true; return patch.url ?? url;
     }
@@ -104,14 +106,25 @@ function harness(patch = {}) {
     }
     throw new Error('Unexpected command');
   };
-  const run = () => initializeDevelopmentSchema({ environment, execute, report: value => reports.push(value), checkout: () => ({ commit: sha, tree }), now: () => Date.parse('2030-01-01T00:00:00Z'), nonce: () => challenge,
+  const run = () => initializeDevelopmentSchema({ environment, execute, report: value => reports.push(value), checkout: () => ({ commit: sha, tree }), now: () => clock, sleep: async ms => { clock += ms; }, nonce: () => challenge,
     wait: async (_context, options) => assert.deepEqual(options, { attempts: 1, intervalMS: 0 }),
-    request: async input => String(input).includes('spindle') ? Response.json(taskPipeline()) : new Response('', { status: patch.anonymousStatus ?? 401 }),
-    maintenance: patch.maintenance ?? { snapshot: async () => ({ deploymentID: 'dpl_old', creatorUID: 'creatorUID', state: 'inactive', previousState: 'inactive' }), drain: async () => true },
+    request: async (input, options) => {
+      if (new URL(input).hostname === 'vercel-schedules.com') {
+        scheduleRequests.push({ url: String(input), options });
+        assert.equal(options.headers.Authorization, 'Bearer existing-token');
+        assert(!JSON.stringify(options).includes('must-never-reach-ci-children'));
+        if (patch.scheduleStatus) return Response.json({ error: { code: 'forbidden', message: 'existing-token must-never-reach-ci-children' } }, { status: patch.scheduleStatus });
+        return Response.json(new URL(input).pathname === '/v1/schedules'
+          ? { data: deployed ? [] : [{ ...dispatcher(), state: 'inactive' }], cursor: null }
+          : { ...dispatcher(), state: 'inactive' });
+      }
+      return String(input).includes('spindle') ? Response.json(taskPipeline()) : new Response('', { status: patch.anonymousStatus ?? 401 });
+    },
+    maintenance: patch.useDefaultMaintenance ? undefined : patch.maintenance ?? { snapshot: async () => ({ deploymentID: 'dpl_old', creatorUID: 'creatorUID', state: 'inactive', previousState: 'inactive' }), drain: async () => true },
     prepare: (_cwd, archive) => { mkdirSync(join(archive, 'services/appview/cmd/schema-initialize'), { recursive: true }); writeFileSync(join(archive, 'services/appview/cmd/schema-initialize/main.go'), 'package main'); },
     createDirectory: () => directory,
   });
-  return { run, calls, reports, counts: () => ({ initialized, deleted }), clean: () => rmSync(directory, { recursive: true, force: true }) };
+  return { run, calls, reports, scheduleRequests, counts: () => ({ initialized, deleted }), clean: () => rmSync(directory, { recursive: true, force: true }) };
 }
 test('manual initialization uses protected exact preview and private body files once, then deletes only its task', async () => {
   const h = harness(); try { const result = await h.run(); assert.equal(result.initialized, true); assert.equal(result.maintenancePaused, true); assert.equal(result.restorationRequired, true); assert.equal(result.restoreMaintenanceState, 'inactive'); assert.deepEqual(h.counts(), { initialized: 1, deleted: 1 }); assert(!JSON.stringify(result).includes(challenge)); assert(!h.calls.some(call => call.args.includes('pull') || call.args.includes('alias') || call.args.includes('promote'))); } finally { h.clean(); }
@@ -145,29 +158,24 @@ test('old accepted runtime and exact dispatcher policy fail closed', () => {
   for (const patch of [{ projectId: 'prj_other' }, { namespace: 'production' }, { name: 'other' }, { source: 'dynamic' }, { jitter: 16 }, { expression: { type: 'cron', cron: '*/15 * * * *' } }, { target: { type: 'path', path: '/other', requestMethod: 'GET' } }]) assert.throws(() => verifyMaintenanceSchedule({ ...dispatcher(), ...patch }));
   assert.throws(() => verifyMaintenanceSchedule(dispatcher(), { inactive: true }));
 });
-test('maintenance disables only old creator dev track, proves removal, and waits the full bounded 300 seconds', async () => {
+test('maintenance disables only the old creator track, proves removal, and waits the full bounded 300 seconds', async () => {
   let clock = 0, disabled = false, removed = false;
-  const waits = [], commands = [];
-  const api = path => {
-    if (path.startsWith('/v4/aliases/')) return { alias: path.split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: 'dpl_old' };
-    return oldRuntime();
+  const waits = [], actions = [];
+  const api = path => path.startsWith('/v4/aliases/')
+    ? { alias: path.split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: 'dpl_old' } : oldRuntime();
+  const scheduleRequest = async (action, creatorUID) => {
+    assert.equal(creatorUID, 'creatorUID'); actions.push(action);
+    if (action === 'disable') disabled = true;
+    if (action === 'list') return { data: removed ? [] : [dispatcher()], cursor: null };
+    return { ...dispatcher(), state: disabled ? 'inactive' : 'active' };
   };
-  const execute = (name, args) => {
-    assert.equal(name, 'vercel'); commands.push(args);
-    assert.equal(args[args.indexOf('--user') + 1], 'creatorUID'); assert.equal(args[args.indexOf('--git-branch') + 1], 'dev');
-    assert.equal(args[args.indexOf('--namespace') + 1], 'default'); assert(!args.includes('--environment'));
-    assert(args.includes('--non-interactive')); assert.equal(args[args.indexOf('--scope') + 1], team);
-    if (args[1] === 'disable') disabled = true;
-    if (args[1] === 'list') return JSON.stringify({ data: removed ? [] : [dispatcher()], cursor: null });
-    return JSON.stringify({ status: 'ok', schedule: { ...dispatcher(), state: disabled ? 'inactive' : 'active' } });
-  };
-  const controller = developmentMaintenance({ api, execute, now: () => clock, sleep: async ms => { waits.push(ms); clock += ms; }, deadline: 900_000 });
+  const controller = developmentMaintenance({ api, scheduleRequest, now: () => clock, sleep: async ms => { waits.push(ms); clock += ms; }, deadline: 900_000 });
   const snapshot = await controller.snapshot(); assert.equal(snapshot.creatorUID, 'creatorUID'); assert.equal(disabled, true);
   await assert.rejects(controller.drain({ dispatcher: snapshot, deployment: deployment() }), /not removed/);
   removed = true;
   assert.equal(await controller.drain({ dispatcher: snapshot, deployment: deployment() }), true);
   assert.equal(clock, 300_000); assert.equal(waits.length, 10); assert(waits.every(ms => ms <= 30_000));
-  assert.equal(commands.filter(args => args[1] === 'disable').length, 1);
+  assert.equal(actions.filter(action => action === 'disable').length, 1);
 });
 test('workflow remains explicit Development-only with existing pinned CLI and no runtime secret pull', () => {
   const source = readFileSync('.tangled/workflows/initialize-development-schema.yml', 'utf8');
@@ -183,93 +191,49 @@ test('actual alias API prevents initialization even when deployment alias metada
     assert(!JSON.stringify(h.reports).includes('protectionBypass')); assert(!JSON.stringify(h.reports).includes('mustNotPrint'));
   } finally { h.clean(); }
 });
-test('an initially inactive dispatcher is recorded and never enabled or unnecessarily disabled', async () => {
-  const commands = [];
+test('an initially inactive dispatcher is recorded and never unnecessarily disabled', async () => {
+  const actions = [];
   const controller = developmentMaintenance({ api: path => path.startsWith('/v4/aliases/')
     ? { alias: path.split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: 'dpl_old' } : oldRuntime(),
-    execute: (_name, args) => { commands.push(args); const schedule = { ...dispatcher(), state: 'inactive' }; return JSON.stringify(args[1] === 'list' ? { data: [schedule], cursor: null } : { schedule }); },
+    scheduleRequest: async action => { actions.push(action); const schedule = { ...dispatcher(), state: 'inactive' }; return action === 'list' ? { data: [schedule], cursor: null } : schedule; },
     now: () => 0, sleep: async () => {}, deadline: 900_000 });
   const result = await controller.snapshot();
-  assert.equal(result.previousState, 'inactive'); assert.equal(result.state, 'inactive');
-  assert(!commands.some(args => ['enable', 'disable'].includes(args[1])));
+  assert.equal(result.previousState, 'inactive'); assert.equal(result.state, 'inactive'); assert(!actions.includes('disable'));
 });
-test('maintenance diagnostics identify failing command without retaining raw errors', async () => {
+test('maintenance diagnostics preserve sanitized HTTP failures and hide arbitrary API errors', async () => {
   const controller = developmentMaintenance({ api: path => path.startsWith('/v4/aliases/')
     ? { alias: path.split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: 'dpl_old' } : oldRuntime(),
-    execute: () => { throw new Error('vercel schedules failed (exit 1, code unavailable); deployment stopped.'); },
+    scheduleRequest: async () => { throw new DevelopmentScheduleError('http-error', 403, 'forbidden'); },
     now: () => 0, sleep: async () => {}, deadline: 900_000 });
   await assert.rejects(controller.snapshot(), error => {
-    assert.equal(error.step, 'maintenance-inspect-command');
-    assert.deepEqual(error.commandFailure, { exitStatus: '1', code: 'unavailable' });
-    return true;
+    assert.equal(error.step, 'maintenance-inspect-request');
+    assert.deepEqual(error.commandFailure, { category: 'http-error', status: 403, code: 'forbidden' }); return true;
   });
-  const timedOut = developmentMaintenance({ api: () => { throw new Error('vercel api failed (exit unknown, code ETIMEDOUT); deployment stopped.'); }, execute: () => '', now: () => 0, sleep: async () => {}, deadline: 900_000 });
+  const timedOut = developmentMaintenance({ api: () => { throw new Error('vercel api failed (exit unknown, code ETIMEDOUT); deployment stopped.'); }, now: () => 0, sleep: async () => {}, deadline: 900_000 });
   await assert.rejects(timedOut.snapshot(), error => {
-    assert.equal(error.step, 'maintenance-alias-snapshot');
-    assert.deepEqual(error.commandFailure, { exitStatus: 'unknown', code: 'ETIMEDOUT' });
-    return true;
+    assert.equal(error.step, 'maintenance-alias-snapshot'); assert.deepEqual(error.commandFailure, { exitStatus: 'unknown', code: 'ETIMEDOUT' }); return true;
   });
   const secret = 'private-response-must-not-be-logged';
-  const opaque = developmentMaintenance({ api: () => { throw new Error(secret); }, execute: () => '', now: () => 0, sleep: async () => {}, deadline: 900_000 });
+  const opaque = developmentMaintenance({ api: () => { throw new Error(secret); }, now: () => 0, sleep: async () => {}, deadline: 900_000 });
   await assert.rejects(opaque.snapshot(), error => {
-    assert.equal(error.step, 'maintenance-alias-snapshot');
-    assert(!JSON.stringify(error).includes(secret)); assert(!error.message.includes(secret));
-    return true;
+    assert.equal(error.step, 'maintenance-alias-snapshot'); assert(!JSON.stringify(error).includes(secret)); assert(!error.message.includes(secret)); return true;
   });
 });
-test('schedule failures expose only finite machine reasons, error codes, and HTTP statuses', () => {
-  const reasons = ['missing_scope', 'login_required', 'plan_upgrade_required', 'schedules_not_enabled', 'permission_denied', 'project_not_found', 'not_found', 'rate_limited', 'api_error', 'invalid_arguments'];
-  for (const reason of reasons) {
-    assert.equal(classifyScheduleFailure({ status: 1, stdout: JSON.stringify({ status: 'error', reason, message: 'never print this private response', data: { httpStatus: 403 } }) }).reason, reason);
-  }
-  assert.deepEqual(classifyScheduleFailure({ status: 2, stdout: JSON.stringify({ reason: 'PERMISSION_DENIED', error: { code: 'missing_team_param', message: 'secret' }, data: { httpStatus: 401 } }) }), {
-    category: 'structured-cli-error', exitStatus: '2', code: 'unavailable', reason: 'permission_denied', errorCode: 'missing_team_param', httpStatus: 401,
-  });
-  const secret = 'unknown-private-value';
-  const unknown = classifyScheduleFailure({ status: 9999, code: secret, stdout: JSON.stringify({ reason: secret, error: { code: secret }, message: secret, data: { httpStatus: secret } }), stderr: secret });
-  assert.deepEqual(unknown, { category: 'unclassified-cli-failure', exitStatus: 'unknown', code: 'unavailable' });
-  assert(!JSON.stringify(unknown).includes(secret));
+test('default maintenance transport uses direct schedule requests without CLI profile discovery', async () => {
+  const h = harness({ useDefaultMaintenance: true });
+  try {
+    const result = await h.run(); assert.equal(result.initialized, true); assert.equal(result.restoreMaintenanceState, 'inactive');
+    assert.equal(h.scheduleRequests.length, 5); assert(h.scheduleRequests.every(value => value.options.method === 'GET'));
+    assert(!h.calls.some(value => ['schedules', 'whoami'].includes(value.args[0])));
+    assert(h.scheduleRequests.every(value => new URL(value.url).searchParams.get('user') === 'creatorUID'));
+  } finally { h.clean(); }
 });
-test('bounded schedule runner classifies timeouts and known routine errors without retaining captured output', () => {
-  const secret = 'runtime-token-value';
-  const metadata = classifyScheduleFailure({ status: null, code: 'ETIMEDOUT', stdout: secret, stderr: secret });
-  assert.deepEqual(metadata, { category: 'command-timeout', exitStatus: 'unknown', code: 'ETIMEDOUT' });
-  for (const [message, category] of [
-    ['Error: No existing credentials found. Please login.', 'authentication-failure'],
-    ["Your codebase isn't linked to a project on Vercel.", 'missing-project-context'],
-    ['Error: unknown or unexpected option: --some-option', 'unsupported-cli-option'],
-    ['Failed to connect to the Schedules API. Check your connection and try again.', 'schedules-api-connection-failure'],
-  ]) assert.equal(classifyScheduleFailure({ status: 1, stderr: message }).category, category);
-  assert.throws(() => scheduleCommand('vercel', ['schedules', 'inspect', 'maintenance'], { cwd: '/private/task', environment: { VERCEL_TOKEN: secret } }, (_command, _args, options) => {
-    assert.equal(options.timeout, 30_000); assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']); assert.equal(options.env.VERCEL_TOKEN, secret);
-    throw { status: 1, stdout: JSON.stringify({ reason: 'login_required', message: secret, error: { code: secret } }), stderr: secret };
-  }), error => {
-    assert.equal(error.safeFailure.reason, 'login_required'); assert(!JSON.stringify(error).includes(secret)); assert(!error.message.includes(secret));
-    assert.equal(error.stdout, undefined); assert.equal(error.stderr, undefined); assert.equal(error.cause, undefined); return true;
-  });
-});
-test('JSON-mode schedule errors are classified from stderr without retaining private messages', () => {
-  const secret = 'private-runtime-value';
-  for (const reason of ['login_required', 'permission_denied', 'not_linked', 'scope_not_accessible', 'project_settings_required', 'network_error']) {
-    const result = classifyScheduleFailure({ status: 1, stdout: '', stderr: Buffer.from(JSON.stringify({ status: 'error', reason, message: secret, next: [{ command: secret }] })) });
-    assert.equal(result.reason, reason);
-    assert.equal(result.category, 'structured-cli-error');
-    assert(!JSON.stringify(result).includes(secret));
-  }
-  const result = classifyScheduleFailure({ status: 1, stdout: JSON.stringify({ status: 'ok' }), stderr: JSON.stringify({ reason: 'not_linked', message: secret }) });
-  assert.equal(result.reason, 'not_linked');
-  const unknown = classifyScheduleFailure({ status: 1, stderr: JSON.stringify({ reason: secret, message: secret }) });
-  assert.equal(unknown.reason, undefined);
-  assert(!JSON.stringify(unknown).includes(secret));
-});
-test('schedule machine diagnostics survive guard wrapping without surfacing messages', async () => {
-  const controller = developmentMaintenance({ api: path => path.startsWith('/v4/aliases/')
-    ? { alias: path.split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: 'dpl_old' } : oldRuntime(),
-    execute: () => assert.fail('Unexpected generic command runner'),
-    scheduleExecute: (name, args, options) => scheduleCommand(name, args, options, () => { throw { status: 1, stdout: Buffer.from(JSON.stringify({ reason: 'permission_denied', data: { httpStatus: 403 }, message: 'private-details' })) }; }),
-    now: () => 0, sleep: async () => {}, deadline: 900_000 });
-  await assert.rejects(controller.snapshot(), error => {
-    assert.equal(error.step, 'maintenance-inspect-command'); assert.equal(error.commandFailure.reason, 'permission_denied');
-    assert.equal(error.commandFailure.httpStatus, 403); assert(!JSON.stringify(error).includes('private-details')); return true;
-  });
+test('failed direct schedule access stops before task deployment or initialization without leaking credentials', async () => {
+  const h = harness({ useDefaultMaintenance: true, scheduleStatus: 403 });
+  try {
+    await assert.rejects(h.run()); assert.deepEqual(h.counts(), { initialized: 0, deleted: 0 });
+    assert(!h.calls.some(value => value.args[0] === 'deploy'));
+    assert.equal(h.reports[0].guard, 'maintenance-inspect-request'); assert.equal(h.reports[0].commandFailure.status, 403);
+    for (const secret of ['existing-token', 'must-never-reach-ci-children']) assert(!JSON.stringify(h.reports).includes(secret));
+  } finally { h.clean(); }
 });

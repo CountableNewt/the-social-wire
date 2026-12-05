@@ -20,7 +20,7 @@ environment:
 
 steps:
   - name: Verify isolated Development task guards without credentials
-    command: env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" node --test scripts/ci/initialize-development-schema.test.mjs
+    command: env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" node --test scripts/ci/initialize-development-schema.test.mjs scripts/ci/development-schedules.test.mjs
   - name: Install existing pinned JavaScript Vercel CLI without deployment credentials
     command: |
       env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" npm install --global --prefix "$HOME/.local" vercel@65.16.0
