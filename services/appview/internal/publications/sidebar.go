@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
-	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
@@ -68,7 +67,6 @@ type FolderSection struct {
 }
 
 type Sidebar struct {
-	Storage          string          `json:"storage,omitempty"`
 	ViewerDID        string          `json:"viewerDid"`
 	Folders          []Folder        `json:"folders"`
 	Prefs            []Pref          `json:"publicationPrefs"`
@@ -92,13 +90,6 @@ func newSidebar(viewer string) *Sidebar {
 
 // Cached accepts both a plain Swift sidebar projection and the bootstrap snapshot envelope.
 func (s *Service) Cached(ctx context.Context, viewer string) (*Sidebar, error) {
-	var private bool
-	if err := s.db.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM appview_personal_configuration WHERE viewer_did=?)", viewer).Scan(&private); err != nil {
-		return nil, err
-	}
-	if private && personalspace.FromContext(ctx, viewer) == nil {
-		return nil, errors.New("personal Space configuration authorization required")
-	}
 	var data []byte
 	err := s.db.Reader().QueryRowContext(ctx,
 		"SELECT json_body FROM sidebar_projection_cache WHERE viewer_did = ?", viewer).Scan(&data)
@@ -126,12 +117,6 @@ func (s *Service) Cached(ctx context.Context, viewer string) (*Sidebar, error) {
 			sidebar.AllRows = envelope.Folders.AllRows
 		}
 	} else if err := json.Unmarshal(data, sidebar); err != nil || sidebar.ViewerDID != viewer || sidebar.RefreshedAt == "" {
-		return nil, nil
-	}
-	if sidebar.Storage == "space" && personalspace.FromContext(ctx, viewer) == nil {
-		return nil, errors.New("personal Space configuration authorization required")
-	}
-	if personalspace.FromContext(ctx, viewer) != nil && sidebar.Storage != "space" {
 		return nil, nil
 	}
 	return sidebar, nil
@@ -163,9 +148,6 @@ func (s *Service) Load(ctx context.Context, auth *reqctx.Auth, refresh bool) (*S
 
 func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, error) {
 	sidebar := newSidebar(auth.DID)
-	if personalspace.FromContext(ctx, auth.DID) != nil {
-		sidebar.Storage = "space"
-	}
 	var folders, prefs, subscriptions, rss, follows []atproto.RepoRecord
 	group, groupCtx := errgroup.WithContext(ctx)
 	for collection, out := range map[string]*[]atproto.RepoRecord{
@@ -257,36 +239,9 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 	return sidebar, nil
 }
 
-// Personal configuration uses a viewer-bound request credential. Public graph
-// follows remain public; a gateway DPoP proof is never replayed to the PDS.
+// The viewer record collections are public. A single gateway-bound DPoP proof
+// cannot be replayed for concurrent PDS collection requests.
 func (s *Service) viewerRecords(ctx context.Context, viewer, collection string) ([]atproto.RepoRecord, error) {
-	if reader := personalspace.FromContext(ctx, viewer); reader != nil && (collection == "app.thesocialwire.folder" || collection == "app.thesocialwire.publicationPrefs" || collection == "site.standard.graph.subscription" || collection == "app.skyreader.feed.subscription") {
-		var records []atproto.RepoRecord
-		cursor := ""
-		seen := map[string]bool{}
-		for range 100 {
-			page, err := reader.ListRecords(ctx, collection, cursor)
-			if err != nil {
-				return nil, err
-			}
-			for _, record := range page.Records {
-				var value map[string]any
-				if json.Unmarshal(record.JSON, &value) != nil {
-					return nil, atproto.ErrRepoMalformedResponse
-				}
-				records = append(records, atproto.RepoRecord{URI: record.URI, CID: record.CID, Value: value})
-			}
-			if page.Cursor == "" {
-				return records, nil
-			}
-			if seen[page.Cursor] {
-				return nil, atproto.ErrRepoMalformedResponse
-			}
-			seen[page.Cursor] = true
-			cursor = page.Cursor
-		}
-		return nil, atproto.ErrRepoMalformedResponse
-	}
 	var records []atproto.RepoRecord
 	var cursor string
 	for range 20 {

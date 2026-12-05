@@ -8,8 +8,6 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSection";
 import { FeedSettingsSection } from "./FeedSettingsSection";
 import { OpmlImportSection } from "./OpmlImportSection";
-import { PersonalSpaceCleanupNotice } from "./PersonalSpaceCleanupNotice";
-import { ArticleModerationSettingsSection } from "./ArticleModerationSettingsSection";
 import { SocialModerationSettingsSection } from "./SocialModerationSettingsSection";
 import { ProfileEditDialog } from "./ProfileEditDialog";
 
@@ -45,9 +43,7 @@ export function AccountSettingsContent() {
         </div>
       </div>
     </section>
-    <PersonalSpaceCleanupNotice />
     <FeedSettingsSection />
-    <ArticleModerationSettingsSection />
     <SocialModerationSettingsSection />
     <TrustedVerifiersSettingsSection />
     <OpmlImportSection />

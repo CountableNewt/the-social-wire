@@ -10,7 +10,6 @@ import {
 import { usePDSClient } from "@/hooks/usePDSClient";
 import { useAuth } from "@/hooks/useAuth";
 import type { PDSClient, PreferencesRecord, RepoRecord } from "@/lib/pdsClient";
-import { ownsPreferenceRecord } from "@/lib/personalSpaceClient";
 import { fetchSyncPreferences } from "@/lib/syncPreferencesClient";
 import {
   DEFAULT_FEED_DISPLAY_PREFERENCES,
@@ -53,7 +52,7 @@ export function useFeedDisplayPreferences() {
   }, [viewerDid]);
 
   const serverRecord = accountPreferences.data;
-  const serverPreferences = serverRecord && ownsPreferenceRecord(serverRecord, viewerDid) ? serverRecord.value : undefined;
+  const serverPreferences = serverRecord?.uri === `at://${viewerDid}/app.thesocialwire.preferences/self` ? serverRecord.value : undefined;
   const currentOptimistic = optimistic && optimistic.viewerDid === viewerDid ? optimistic.value : null;
   const currentCached = cached && cached.viewerDid === viewerDid ? cached.value : null;
   const preferences = useMemo(
@@ -91,8 +90,9 @@ export function useFeedDisplayPreferences() {
         },
         existing,
       );
-      // Reconcile the authoritative private record, or the legacy Gateway cache on unsupported PDSes.
-      if (!ownsPreferenceRecord(saved, actorDid)) throw new Error("These preferences belong to another account.");
+      // Reads use the Gateway cache, while writes go directly to the PDS.
+      // Rewarm it before a reload can replace the committed visibility settings.
+      if (saved.uri !== `at://${actorDid}/app.thesocialwire.preferences/self`) throw new Error("These preferences belong to another account.");
       if (isCurrentActor(input)) {
         try {
           await fetchSyncPreferences(oauth, actorDid, undefined, true);
@@ -108,24 +108,25 @@ export function useFeedDisplayPreferences() {
       if (!isCurrentActor(input)) throw new Error("Your account changed. Reopen Settings.");
       if (!input.policyReady) throw new Error("Wait for your preferences to load before changing settings.");
       const previous = queryClient.getQueryData<RepoRecord<PreferencesRecord> | null>(key);
-      if (previous && !ownsPreferenceRecord(previous, input.viewerDid)) throw new Error("These preferences belong to another account.");
+      if (previous && previous.uri !== `at://${input.viewerDid}/app.thesocialwire.preferences/self`) throw new Error("These preferences belong to another account.");
       const normalized = normalizeFeedDisplayPreferences(input.next);
       setOptimistic({ viewerDid: input.viewerDid, value: normalized });
       if (input.viewerDid && typeof window !== "undefined") {
         setCached({ viewerDid: input.viewerDid, value: normalized });
         saveCachedFeedDisplayPreferences(window.localStorage, input.viewerDid, normalized);
       }
-      queryClient.setQueryData<RepoRecord<PreferencesRecord> | null>(key, old => old ? ({
-        ...old,
-        uri: old.uri,
+      queryClient.setQueryData<RepoRecord<PreferencesRecord> | null>(key, old => ({
+        uri: old?.uri ?? `at://${input.viewerDid ?? ""}/app.thesocialwire.preferences/self`,
         cid: old?.cid ?? "",
         value: {
-          ...old.value,
+          $type: "app.thesocialwire.preferences",
+          createdAt: old?.value.createdAt ?? new Date().toISOString(),
           updatedAt: new Date().toISOString(),
+          ...old?.value,
           ...normalized,
           showTopLevelFeedUnreadCounts: normalized.feedsWithUnreadCounts.length > 0,
         },
-      }) : old);
+      }));
       return { previous, previousPreferences: input.previousPreferences, key };
     },
     onSuccess: (saved, input) => {

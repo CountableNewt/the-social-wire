@@ -171,7 +171,7 @@ func openSpecializedServices(ctx context.Context, surface Surface, core config.C
 			discovery = ingest.NewMicrocosm(client, content, services.db)
 		}
 		services.enroll = enrollment(services.db, ingestion, discovery)
-		services.readerOptions = reader.Options{DurableRecovery: true, Bootstrap: bootstrapDiscovery(ctx, discovery, logger), VerifyEntry: ingest.NewEntryVerifier(services.db, core.PLCURL, retention).Verify, PrepareRefresh: ingestion.PrepareRSSRefresh, RefreshScope: refreshScope(ingestion, discovery)}
+		services.readerOptions = reader.Options{DurableRecovery: true, Bootstrap: bootstrapDiscovery(ctx, discovery, logger), VerifyEntry: ingest.NewEntryVerifier(services.db, core.PLCURL, retention).Verify, RefreshScope: refreshScope(ingestion, discovery)}
 	}
 	if surface == Analytics || surface == Maintenance {
 		services.analytics = analytics.NewStore(services.db, core.GatewayAppViewInternalSecret)

@@ -77,12 +77,6 @@ describe("standalone Vercel AppView contract", () => {
     expect(backend).not.toHaveProperty("experimentalServices");
   });
 
-  it("routes the authenticated session probe to the reader without rewriting its path", () => {
-    expect(appViewSurfaceForPath("/v1/auth/session")).toBe("reader");
-    const rewrite = backend.rewrites.find(rule => rule.source === "/v1/(.*)");
-    expect(rewrite?.destination).toEqual({ service: "reader" });
-  });
-
   it("routes each registered Go endpoint to its package owner without changing its path", () => {
     const sourceOwners: { matches: (source: string) => boolean; surface: AppViewSurface }[] = [
       { matches: path => /\/internal\/(drafts|articles)\//.test(path) || path.endsWith("/edge/gif_routes.go"), surface: "publishing" },

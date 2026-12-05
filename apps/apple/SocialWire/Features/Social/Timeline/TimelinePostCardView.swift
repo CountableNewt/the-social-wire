@@ -3,24 +3,12 @@ import SwiftUI
 
 struct TimelinePostCardView: View {
     let post: TimelinePost
-    @Environment(AppServices.self) private var services
     var threadPosition: (position: Int, total: Int)? = nil
     var onOpenThread: (() -> Void)? = nil
     var showsReplyAttribution = true
-    var isModeratedByParent = false
     @ScaledMetric(relativeTo: .body) private var avatarSize = 44.0
 
     var body: some View {
-        if isModeratedByParent {
-            postContent
-        } else {
-            SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
-                postContent
-            }
-        }
-    }
-
-    private var postContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let repostedBy = post.repostedBy {
                 ProfileAttributionChip(
@@ -74,7 +62,7 @@ struct TimelinePostCardView: View {
                             moderationLabels: post.labels
                         )
 
-                        RichPostTextView(text: services.postManagement.edits[post.uri]?.text ?? post.text, facets: services.postManagement.edits[post.uri]?.facets ?? post.facets)
+                        RichPostTextView(text: post.text, facets: post.facets)
                             // Reserve the badge width before its asynchronous metadata arrives.
                             .padding(.trailing, post.replyCount > 0 || post.replyRootURI != nil || threadPosition != nil ? 58 : 0)
                             .overlay(alignment: .bottomTrailing) {
@@ -90,10 +78,6 @@ struct TimelinePostCardView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if let edit = services.postManagement.edits[post.uri] {
-                PostEditHistoryButton(edit: edit)
             }
 
             CashtagCardsView(text: post.text, facets: post.facets)

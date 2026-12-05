@@ -8,8 +8,6 @@
  */
 
 import { Agent } from "@atproto/api";
-import { personalConfigurationRepository } from "@/lib/personalConfigurationRepository";
-import { personalSpaceClient } from "@/lib/personalSpaceClient";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
   STANDARD_READER_LIST_COLLECTION,
@@ -199,9 +197,6 @@ export interface PreferencesRecord {
   >;
   rssArticleOpenMode?: "reader" | "original";
   automaticallyMarkAsRead?: boolean;
-  webAppearance?: { theme: "system" | "light" | "dark"; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean };
-  appleAppearance?: { theme: "system" | "light" | "dark"; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
-  articleLabelPreferences?: Partial<Record<"sexual" | "ai-generated", "show" | "warn" | "hide">>;
   createdAt: string;
   updatedAt: string;
 }
@@ -225,9 +220,6 @@ export type PreferencesUpdates = Partial<
     | "feedsWithUnreadCounts"
     | "rssArticleOpenMode"
     | "automaticallyMarkAsRead"
-    | "articleLabelPreferences"
-    | "webAppearance"
-    | "appleAppearance"
   >
 >;
 
@@ -271,9 +263,6 @@ export function mergePreferencesRecord(
     ...(previous?.automaticallyMarkAsRead !== undefined
       ? { automaticallyMarkAsRead: previous.automaticallyMarkAsRead }
       : {}),
-    ...(previous?.articleLabelPreferences ? { articleLabelPreferences: previous.articleLabelPreferences } : {}),
-    ...(previous?.webAppearance ? { webAppearance: previous.webAppearance } : {}),
-    ...(previous?.appleAppearance ? { appleAppearance: previous.appleAppearance } : {}),
     ...updates,
   };
 }
@@ -313,7 +302,6 @@ export interface LatrSavedItemRecord {
 export type LatrSaveListState = "active" | "archived" | "all";
 
 export interface LatrSaveMetadata {
-  contentLabels?: string[];
   title?: string;
   excerpt?: string;
   image?: string;
@@ -339,7 +327,6 @@ export type MergedLatrSave =
       tags?: string[];
       state?: "unread" | "archived";
       lastOpenedAt?: string;
-      contentLabels?: string[];
       title?: string;
       excerpt?: string;
       image?: string;
@@ -358,7 +345,6 @@ export type MergedLatrSave =
       tags?: string[];
       state?: "unread" | "archived";
       lastOpenedAt?: string;
-      contentLabels?: string[];
       title?: string;
       excerpt?: string;
       url?: string;
@@ -422,8 +408,6 @@ export function filterMergedLatrSavesByState(
 }
 
 export interface RepoRecord<T> {
-  /** Present for records held in an access-controlled ATProto Space. */
-  space?: string;
   uri: string;
   cid: string;
   value: T;
@@ -627,8 +611,6 @@ export function mergeGatewayItemsWithExternalRecords(
 
 export class PDSClient {
   private agent: Agent;
-  private configurationRepository?: ReturnType<typeof personalConfigurationRepository>;
-  private get records() { return this.configurationRepository ??= personalConfigurationRepository(this.oauthSession, this.agent.api.com.atproto.repo); }
   private did: string;
   private oauthSession: OAuthSession;
 
@@ -640,7 +622,6 @@ export class PDSClient {
     // new Agent(oauthSession) is the officially documented pattern:
     // https://github.com/bluesky-social/atproto/tree/main/packages/oauth/oauth-client-browser
     this.agent = new Agent(oauthSession);
-    this.configurationRepository = personalConfigurationRepository(oauthSession, this.agent.api.com.atproto.repo);
     this.did = did;
     this.oauthSession = oauthSession;
   }
@@ -663,7 +644,7 @@ export class PDSClient {
     let cursor: string | undefined;
     do {
       this.assertStandardReaderViewer();
-      const page = await this.records.listRecords({
+      const page = await this.agent.api.com.atproto.repo.listRecords({
         repo: this.did, collection: STANDARD_READER_LIST_SAVE_COLLECTION, limit: 100, cursor,
       });
       const prefix = `at://${this.did}/${STANDARD_READER_LIST_SAVE_COLLECTION}/`;
@@ -689,7 +670,7 @@ export class PDSClient {
     if (existing) return { uri: existing.uri, cid: existing.cid };
     const rkey = await standardReaderListSaveRkey(list);
     this.assertStandardReaderViewer();
-    const result = await this.records.putRecord({
+    const result = await this.agent.api.com.atproto.repo.putRecord({
       repo: this.did, collection: STANDARD_READER_LIST_SAVE_COLLECTION, rkey,
       record: { $type: STANDARD_READER_LIST_SAVE_COLLECTION, list, createdAt: new Date().toISOString() },
     });
@@ -701,7 +682,7 @@ export class PDSClient {
     this.assertStandardReaderViewer();
     const record = standardReaderListRecord(input);
     // The PDS assigns the list's TID record key; a deterministic save key is not a list identity.
-    const result = await this.records.createRecord({
+    const result = await this.agent.api.com.atproto.repo.createRecord({
       repo: this.did,
       collection: STANDARD_READER_LIST_COLLECTION,
       record: record as unknown as Record<string, unknown>,
@@ -720,7 +701,7 @@ export class PDSClient {
     if (!uri?.startsWith(`at://${this.did}/${STANDARD_READER_LIST_COLLECTION}/`)) {
       throw new Error("Only a list created by your signed-in account can be deleted.");
     }
-    await this.records.deleteRecord({
+    await this.agent.api.com.atproto.repo.deleteRecord({
       repo: this.did,
       collection: STANDARD_READER_LIST_COLLECTION,
       rkey: rkeyFromURI(uri),
@@ -750,7 +731,7 @@ export class PDSClient {
       .map(record => rkeyFromURI(record.uri)));
     for (const rkey of keys) {
       this.assertStandardReaderViewer();
-      await this.records.deleteRecord({
+      await this.agent.api.com.atproto.repo.deleteRecord({
         repo: this.did, collection: STANDARD_READER_LIST_SAVE_COLLECTION, rkey,
       });
     }
@@ -776,7 +757,7 @@ export class PDSClient {
           }))
         )
       : [];
-    const response = await this.records.createRecord({
+    const response = await this.agent.api.com.atproto.repo.createRecord({
       repo: this.did,
       collection: USER_INPUT_DISCUSSION_COLLECTION,
       record: {
@@ -791,7 +772,7 @@ export class PDSClient {
     });
     const discussion = { uri: response.data.uri, cid: response.data.cid };
 
-    await this.records.putRecord({
+    await this.agent.api.com.atproto.repo.putRecord({
       repo: this.did,
       collection: USER_INPUT_UPVOTE_COLLECTION,
       rkey: rkeyFromURI(discussion.uri),
@@ -808,7 +789,7 @@ export class PDSClient {
   // ── Folders ──────────────────────────────────────────────────────────────
 
   async listFolders(): Promise<RepoRecord<FolderRecord>[]> {
-    const response = await this.records.listRecords({
+    const response = await this.agent.api.com.atproto.repo.listRecords({
       repo: this.did,
       collection: COLLECTION_FOLDER,
       limit: 100,
@@ -829,7 +810,7 @@ export class PDSClient {
       createdAt: new Date().toISOString(),
     };
 
-    const response = await this.records.createRecord({
+    const response = await this.agent.api.com.atproto.repo.createRecord({
       repo: this.did,
       collection: COLLECTION_FOLDER,
       record: record as unknown as Record<string, unknown>,
@@ -842,7 +823,7 @@ export class PDSClient {
     rkey: string,
     updates: Partial<Pick<FolderRecord, "name" | "sortOrder" | "icon" | "iconImage">>
   ): Promise<void> {
-    const current = await this.records.getRecord({
+    const current = await this.agent.api.com.atproto.repo.getRecord({
       repo: this.did,
       collection: COLLECTION_FOLDER,
       rkey,
@@ -859,7 +840,7 @@ export class PDSClient {
       delete updated.iconImage;
     }
 
-    await this.records.putRecord({
+    await this.agent.api.com.atproto.repo.putRecord({
       repo: this.did,
       collection: COLLECTION_FOLDER,
       rkey,
@@ -868,7 +849,7 @@ export class PDSClient {
   }
 
   async deleteFolder(rkey: string): Promise<void> {
-    await this.records.deleteRecord({
+    await this.agent.api.com.atproto.repo.deleteRecord({
       repo: this.did,
       collection: COLLECTION_FOLDER,
       rkey,
@@ -881,7 +862,7 @@ export class PDSClient {
     const all: RepoRecord<PublicationPrefsRecord>[] = [];
     let cursor: string | undefined;
     do {
-      const response = await this.records.listRecords({
+      const response = await this.agent.api.com.atproto.repo.listRecords({
         repo: this.did,
         collection: COLLECTION_PUB_PREFS,
         limit: 100,
@@ -901,7 +882,7 @@ export class PDSClient {
     const all: RepoRecord<PublicationSubscriptionRecord>[] = [];
     let cursor: string | undefined;
     do {
-      const response = await this.records.listRecords({
+      const response = await this.agent.api.com.atproto.repo.listRecords({
         repo: this.did,
         collection: COLLECTION_STANDARD_SITE_SUBSCRIPTION,
         limit: 100,
@@ -940,7 +921,7 @@ export class PDSClient {
       $type: COLLECTION_STANDARD_SITE_SUBSCRIPTION,
       publication,
     };
-    const response = await this.records.createRecord({
+    const response = await this.agent.api.com.atproto.repo.createRecord({
       repo: this.did,
       collection: COLLECTION_STANDARD_SITE_SUBSCRIPTION,
       record: record as unknown as Record<string, unknown>,
@@ -949,7 +930,7 @@ export class PDSClient {
   }
 
   async deletePublicationSubscription(rkey: string): Promise<void> {
-    await this.records.deleteRecord({
+    await this.agent.api.com.atproto.repo.deleteRecord({
       repo: this.did,
       collection: COLLECTION_STANDARD_SITE_SUBSCRIPTION,
       rkey,
@@ -962,7 +943,7 @@ export class PDSClient {
     const all: RepoRecord<StandardSiteRecommendRecord>[] = [];
     let cursor: string | undefined;
     do {
-      const response = await this.records.listRecords({
+      const response = await this.agent.api.com.atproto.repo.listRecords({
         repo: this.did,
         collection: STANDARD_SITE_RECOMMEND_COLLECTION,
         limit: 100,
@@ -990,7 +971,7 @@ export class PDSClient {
       document: normalizedDocument,
       createdAt: new Date().toISOString(),
     };
-    const response = await this.records.createRecord({
+    const response = await this.agent.api.com.atproto.repo.createRecord({
       repo: this.did,
       collection: STANDARD_SITE_RECOMMEND_COLLECTION,
       record: record as unknown as Record<string, unknown>,
@@ -999,7 +980,7 @@ export class PDSClient {
   }
 
   async deleteStandardSiteRecommendation(uriOrRkey: string): Promise<void> {
-    await this.records.deleteRecord({
+    await this.agent.api.com.atproto.repo.deleteRecord({
       repo: this.did,
       collection: STANDARD_SITE_RECOMMEND_COLLECTION,
       rkey: rkeyFromURI(uriOrRkey),
@@ -1012,7 +993,7 @@ export class PDSClient {
     const all: RepoRecord<SkyreaderFeedSubscriptionRecord>[] = [];
     let cursor: string | undefined;
     do {
-      const response = await this.records.listRecords({
+      const response = await this.agent.api.com.atproto.repo.listRecords({
         repo: this.did,
         collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
         limit: 100,
@@ -1033,7 +1014,7 @@ export class PDSClient {
     input: CreateSkyreaderFeedSubscriptionInput
   ): Promise<{ uri: string; cid: string }> {
     const record = skyreaderFeedSubscriptionRecord(input);
-    const response = await this.records.createRecord({
+    const response = await this.agent.api.com.atproto.repo.createRecord({
       repo: this.did,
       collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
       record: record as unknown as Record<string, unknown>,
@@ -1042,7 +1023,7 @@ export class PDSClient {
   }
 
   async deleteSkyreaderFeedSubscription(rkey: string): Promise<void> {
-    await this.records.deleteRecord({
+    await this.agent.api.com.atproto.repo.deleteRecord({
       repo: this.did,
       collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
       rkey,
@@ -1059,7 +1040,7 @@ export class PDSClient {
     /** Pass `null` or empty string to clear `siteUrl`. Omit to leave unchanged. */
     siteUrl?: string | null;
   }): Promise<{ uri: string; cid: string }> {
-    const current = await this.records.getRecord({
+    const current = await this.agent.api.com.atproto.repo.getRecord({
       repo: this.did,
       collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
       rkey: params.rkey,
@@ -1085,7 +1066,7 @@ export class PDSClient {
       else record.siteUrl = t;
     }
 
-    const updated = await this.records.putRecord({
+    const updated = await this.agent.api.com.atproto.repo.putRecord({
       repo: this.did,
       collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
       rkey: params.rkey,
@@ -1103,7 +1084,7 @@ export class PDSClient {
   ): Promise<{ uri: string; cid: string }> {
     let prev: PublicationPrefsRecord | null = null;
     if (existingRkey) {
-      const current = await this.records.getRecord({
+      const current = await this.agent.api.com.atproto.repo.getRecord({
         repo: this.did,
         collection: COLLECTION_PUB_PREFS,
         rkey: existingRkey,
@@ -1133,7 +1114,7 @@ export class PDSClient {
     };
 
     if (!existingRkey) {
-      const created = await this.records.createRecord({
+      const created = await this.agent.api.com.atproto.repo.createRecord({
         repo: this.did,
         collection: COLLECTION_PUB_PREFS,
         record: record as unknown as Record<string, unknown>,
@@ -1141,7 +1122,7 @@ export class PDSClient {
       return { uri: created.data.uri, cid: created.data.cid };
     }
 
-    const updated = await this.records.putRecord({
+    const updated = await this.agent.api.com.atproto.repo.putRecord({
       repo: this.did,
       collection: COLLECTION_PUB_PREFS,
       rkey: existingRkey,
@@ -1152,7 +1133,7 @@ export class PDSClient {
   }
 
   async deletePublicationPrefs(rkey: string): Promise<void> {
-    await this.records.deleteRecord({
+    await this.agent.api.com.atproto.repo.deleteRecord({
       repo: this.did,
       collection: COLLECTION_PUB_PREFS,
       rkey,
@@ -1162,20 +1143,15 @@ export class PDSClient {
   // ── Account preferences ───────────────────────────────────────────────────
 
   async getPreferences(): Promise<RepoRecord<PreferencesRecord> | null> {
-    this.assertStandardReaderViewer();
-    const personal = await personalSpaceClient(this.oauthSession).getMigratedRecord<PreferencesRecord>(COLLECTION_PREFERENCES, PREFERENCES_RKEY);
-    this.assertStandardReaderViewer();
-    if (personal !== undefined) return personal;
     try {
-      const response = await this.records.getRecord({
+      const response = await this.agent.api.com.atproto.repo.getRecord({
         repo: this.did,
         collection: COLLECTION_PREFERENCES,
         rkey: PREFERENCES_RKEY,
       });
       return response.data as unknown as RepoRecord<PreferencesRecord>;
-    } catch (error) {
-      if ((error as { error?: string }).error === "RecordNotFound") return null;
-      throw error;
+    } catch {
+      return null;
     }
   }
 
@@ -1190,18 +1166,15 @@ export class PDSClient {
     const prev = current?.value ?? null;
     const now = new Date().toISOString();
     const record = mergePreferencesRecord(updates, prev, now);
-    const personal = await personalSpaceClient(this.oauthSession).putRecord(COLLECTION_PREFERENCES, PREFERENCES_RKEY, record);
-    this.assertStandardReaderViewer();
-    if (personal) return personal;
 
     const updated = current
-      ? await this.records.putRecord({
+      ? await this.agent.api.com.atproto.repo.putRecord({
           repo: this.did,
           collection: COLLECTION_PREFERENCES,
           rkey: PREFERENCES_RKEY,
           record: record as unknown as Record<string, unknown>,
         })
-      : await this.records.createRecord({
+      : await this.agent.api.com.atproto.repo.createRecord({
           repo: this.did,
           collection: COLLECTION_PREFERENCES,
           rkey: PREFERENCES_RKEY,
@@ -1263,7 +1236,7 @@ export class PDSClient {
 
     let prevExternal: LatrSavedExternalRecord | null = null;
     try {
-      const current = await this.records.getRecord({
+      const current = await this.agent.api.com.atproto.repo.getRecord({
         repo: this.did,
         collection: COLLECTION_LATR_SAVED_EXTERNAL,
         rkey: externalRkey,
@@ -1273,7 +1246,7 @@ export class PDSClient {
       const legacyRkey = await legacyIOSLatrExternalRkey(normalizedUrl);
       if (legacyRkey !== externalRkey) {
         try {
-          const legacy = await this.records.getRecord({
+          const legacy = await this.agent.api.com.atproto.repo.getRecord({
             repo: this.did,
             collection: COLLECTION_LATR_SAVED_EXTERNAL,
             rkey: legacyRkey,
@@ -1307,7 +1280,7 @@ export class PDSClient {
       ...(prevExternal?.author ? { author: prevExternal.author } : {}),
     };
 
-    await this.records.putRecord({
+    await this.agent.api.com.atproto.repo.putRecord({
       repo: this.did,
       collection: COLLECTION_LATR_SAVED_EXTERNAL,
       rkey: externalRkey,
@@ -1317,7 +1290,7 @@ export class PDSClient {
     const legacyExternalRkey = await legacyIOSLatrExternalRkey(normalizedUrl);
     if (legacyExternalRkey !== externalRkey) {
       try {
-        await this.records.deleteRecord({
+        await this.agent.api.com.atproto.repo.deleteRecord({
           repo: this.did,
           collection: COLLECTION_LATR_SAVED_EXTERNAL,
           rkey: legacyExternalRkey,
@@ -1335,7 +1308,7 @@ export class PDSClient {
 
     let prevItem: LatrSavedItemRecord | null = null;
     try {
-      const currentItem = await this.records.getRecord({
+      const currentItem = await this.agent.api.com.atproto.repo.getRecord({
         repo: this.did,
         collection: COLLECTION_LATR_SAVED_ITEM,
         rkey: itemRkey,
@@ -1359,7 +1332,7 @@ export class PDSClient {
         : {}),
     };
 
-    await this.records.putRecord({
+    await this.agent.api.com.atproto.repo.putRecord({
       repo: this.did,
       collection: COLLECTION_LATR_SAVED_ITEM,
       rkey: itemRkey,
@@ -1385,7 +1358,7 @@ export class PDSClient {
     const itemRkey = await latrItemRkeyFromSubjectUri(externalUri);
 
     try {
-      await this.records.deleteRecord({
+      await this.agent.api.com.atproto.repo.deleteRecord({
         repo: this.did,
         collection: COLLECTION_LATR_SAVED_ITEM,
         rkey: itemRkey,
@@ -1395,7 +1368,7 @@ export class PDSClient {
     }
 
     try {
-      await this.records.deleteRecord({
+      await this.agent.api.com.atproto.repo.deleteRecord({
         repo: this.did,
         collection: COLLECTION_LATR_SAVED_EXTERNAL,
         rkey: externalRkey,
@@ -1421,7 +1394,7 @@ export class PDSClient {
   async deleteLatrSaveItem(itemRkey: string): Promise<void> {
     let prevItem: LatrSavedItemRecord | null = null;
     try {
-      const currentItem = await this.records.getRecord({
+      const currentItem = await this.agent.api.com.atproto.repo.getRecord({
         repo: this.did,
         collection: COLLECTION_LATR_SAVED_ITEM,
         rkey: itemRkey,
@@ -1432,7 +1405,7 @@ export class PDSClient {
     }
 
     try {
-      await this.records.deleteRecord({
+      await this.agent.api.com.atproto.repo.deleteRecord({
         repo: this.did,
         collection: COLLECTION_LATR_SAVED_ITEM,
         rkey: itemRkey,
@@ -1447,7 +1420,7 @@ export class PDSClient {
     if (!externalSubject) return;
 
     try {
-      await this.records.deleteRecord({
+      await this.agent.api.com.atproto.repo.deleteRecord({
         repo: this.did,
         collection: externalSubject.collection,
         rkey: externalSubject.externalRkey,
@@ -1461,7 +1434,7 @@ export class PDSClient {
     itemRkey: string,
     state: "archived" | "unread"
   ): Promise<void> {
-    const currentItem = await this.records.getRecord({
+    const currentItem = await this.agent.api.com.atproto.repo.getRecord({
       repo: this.did,
       collection: COLLECTION_LATR_SAVED_ITEM,
       rkey: itemRkey,
@@ -1484,7 +1457,7 @@ export class PDSClient {
       ...(prevItem.previewAuthor ? { previewAuthor: prevItem.previewAuthor } : {}),
     };
 
-    await this.records.putRecord({
+    await this.agent.api.com.atproto.repo.putRecord({
       repo: this.did,
       collection: COLLECTION_LATR_SAVED_ITEM,
       rkey: itemRkey,

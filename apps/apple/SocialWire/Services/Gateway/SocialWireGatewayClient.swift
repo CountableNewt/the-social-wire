@@ -11,7 +11,6 @@ final class SocialWireGatewayClient {
         let hidden: Bool
     }
 
-    private let spaceXRPC: XRPCClient
     private let auth: ATProtoOAuthService
     private let baseURL: URL
     private let urlSession: URLSession
@@ -21,11 +20,9 @@ final class SocialWireGatewayClient {
         auth: ATProtoOAuthService,
         baseURL: URL = SocialWireAPIEnvironment.baseURL,
         urlSession: URLSession = .shared,
-        transport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil,
-        xrpc: XRPCClient? = nil
+        transport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil
     ) {
         self.auth = auth
-        self.spaceXRPC = xrpc ?? XRPCClient(auth: auth, resolver: ATProtoResolver(), transport: transport)
         self.baseURL = baseURL
         self.urlSession = urlSession
         self.transport = transport
@@ -69,28 +66,6 @@ final class SocialWireGatewayClient {
         ifNoneMatch: String?,
         forceRefresh: Bool = false
     ) async throws -> GatewayHTTPResult {
-        let client = try await spaceXRPC.personalSpaceClient()
-        let personal = try await client.getMigratedRecord(collection: PDSRecordService.preferences, rkey: PDSRecordService.preferencesRKey)
-        if personal.supported {
-            let cid = personal.record?.cid
-            let cleanupPending = !client.pendingCleanupCollections.isEmpty
-            let privateETag = cid.map { "space:" + $0 + (cleanupPending ? ":cleanup-pending" : "") }
-            guard let space = try await client.ensure() else {
-                throw SocialWireError.badResponse("Personal Space Became Unavailable.")
-            }
-            let recordURI = "\(space)/\(client.did)/\(PDSRecordService.preferences)/\(PDSRecordService.preferencesRKey)"
-            if !forceRefresh, let privateETag, ifNoneMatch == privateETag || ifNoneMatch == "\"\(privateETag)\"" {
-                return GatewayHTTPResult(statusCode: 304, etagHeader: privateETag, requestIdHeader: nil, body: Data())
-            }
-            let body: [String: JSONValue] = [
-                "cid": cid.map(JSONValue.string) ?? .null,
-                "record": personal.record?.value ?? .null,
-                "space": .string(space), "uri": .string(recordURI),
-                "cleanupPending": .bool(!client.pendingCleanupCollections.isEmpty),
-            ]
-            return GatewayHTTPResult(statusCode: 200, etagHeader: privateETag, requestIdHeader: nil,
-                                     body: try JSONEncoder().encode(body))
-        }
         let request = Self.preferencesSyncRequest(ifNoneMatch: ifNoneMatch, forceRefresh: forceRefresh)
         return try await authorizedGET(
             path: SocialWireXRPCMethod.getPreferences,
@@ -349,9 +324,7 @@ final class SocialWireGatewayClient {
         let methods = ["getReadStateStatus": SocialWireXRPCMethod.getReadStateStatus,
                        "exportReadState": SocialWireXRPCMethod.exportReadState,
                        "prepareReadState": SocialWireXRPCMethod.prepareReadState,
-                       "confirmReadState": SocialWireXRPCMethod.confirmReadState,
-                       "beginSpaceReadState": SocialWireXRPCMethod.beginSpaceReadState,
-                       "confirmSpaceReadState": SocialWireXRPCMethod.confirmSpaceReadState]
+                       "confirmReadState": SocialWireXRPCMethod.confirmReadState]
         guard let path = methods[method] else { throw SocialWireError.unsupported }
         let result = try await authorizedRequest(method: body == nil ? "GET" : "POST",
             path: path, query: [:], body: body,
@@ -561,8 +534,7 @@ final class SocialWireGatewayClient {
         method: String = "GET",
         body: Data? = nil
     ) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
-        let spaceDelegation = try await configurationDelegation(path: url.path)
-        return try await auth.dpop.withNonceSequence(for: session.pdsURL, exclusive: false) { [self] in
+        try await auth.dpop.withNonceSequence(for: session.pdsURL, exclusive: false) { [self] in
             for attempt in 0 ..< 2 {
                 try Task.checkCancellation()
                 guard auth.session?.did == session.did, auth.session?.accessToken == session.accessToken else {
@@ -571,7 +543,6 @@ final class SocialWireGatewayClient {
                 var request = URLRequest(url: url)
                 request.httpMethod = method
                 request.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
-                if let spaceDelegation { request.setValue(spaceDelegation, forHTTPHeaderField: "X-ATProto-Space-Delegation") }
                 if let body {
                     request.httpBody = body
                     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -691,27 +662,6 @@ final class SocialWireGatewayClient {
         return try JSONDecoder().decode(Value.self, from: response.body)
     }
 
-    nonisolated static func needsConfigurationDelegation(path: String) -> Bool {
-        let recovery = [SocialWireXRPCMethod.getReadStateStatus, SocialWireXRPCMethod.exportReadState,
-                        SocialWireXRPCMethod.confirmReadState, SocialWireXRPCMethod.beginSpaceReadState,
-                        SocialWireXRPCMethod.confirmSpaceReadState]
-        guard !recovery.contains(path) else { return false }
-        return path.hasPrefix("/v1/appview/") || path.hasPrefix("/v1/publications/")
-            || path == "/v1/lists" || path.hasPrefix("/v1/lists/")
-            || path.hasPrefix("/xrpc/app.thesocialwire.appview.")
-            || path.hasPrefix("/xrpc/app.thesocialwire.publication.")
-    }
-
-    private func configurationDelegation(path: String) async throws -> String? {
-        guard Self.needsConfigurationDelegation(path: path) else { return nil }
-        let client = try await spaceXRPC.personalSpaceClient()
-        guard try await client.ensure() != nil else { return nil }
-        for collection in XRPCClient.privateConfigurationCollections.sorted() {
-            _ = try await client.migrateCollection(collection: collection)
-        }
-        return try await client.delegationToken()
-    }
-
     private func authorizedRequest(
         method: String,
         path: String,
@@ -735,7 +685,6 @@ final class SocialWireGatewayClient {
             throw SocialWireError.invalidURL
         }
 
-        let spaceDelegation = try await configurationDelegation(path: path)
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
         return try await auth.dpop.withNonceSequence(for: session.pdsURL, exclusive: false, preemptsBackground: method != "GET") { [self] in
@@ -750,7 +699,6 @@ final class SocialWireGatewayClient {
                 var request = URLRequest(url: url)
                 request.httpMethod = method
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
-                if let spaceDelegation { request.setValue(spaceDelegation, forHTTPHeaderField: "X-ATProto-Space-Delegation") }
                 request.httpBody = body
                 if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
                 if let tag = trimmedEntityTag(ifNoneMatch) { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }

@@ -26,9 +26,6 @@ docs {
   Explicit refresh of one viewer feed (`subscribed`, `following`, `folder`, `publication`, or `list`;
   `id` is required for the last three). Proxied to AppView without response buffering.
 
-  RSS subscription membership is verified once per request using strict public PDS reads;
-  an unavailable subscription repository fails before streaming, rather than checking zero feeds.
-
   Returns `application/x-ndjson`: `started` `{ total }`, one `publication`
   `{ publicationId, status, indexed, completed, total }` per source as it finishes
   (`status` is `updated`, `checked`, or `unavailable`), then `done` `{ total, indexed, unavailable }`.

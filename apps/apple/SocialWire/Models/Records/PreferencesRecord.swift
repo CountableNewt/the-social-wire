@@ -18,9 +18,6 @@ struct PreferencesRecord: Codable, Equatable, Sendable {
     var feedsWithUnreadCounts: [String]?
     var rssArticleOpenMode: String?
     var automaticallyMarkAsRead: Bool? = nil
-    var articleLabelPreferences: [String: String]? = nil
-    var appleAppearance: [String: JSONValue]? = nil
-    var webAppearance: [String: JSONValue]? = nil
     var createdAt: String
     var updatedAt: String
 
@@ -42,9 +39,6 @@ struct PreferencesRecord: Codable, Equatable, Sendable {
         case feedsWithUnreadCounts
         case rssArticleOpenMode
         case automaticallyMarkAsRead
-        case articleLabelPreferences
-        case appleAppearance
-        case webAppearance
         case createdAt
         case updatedAt
     }

@@ -13,7 +13,6 @@ import { CalendarMonth } from "./CalendarMonth";
 import { ContentCalendarAccount, type CalendarAccount } from "./ContentCalendarAccount";
 import { RescheduleDialog } from "./RescheduleDialog";
 import { localCalendarDate } from "./calendarDates";
-import { CalendarBackfillPrompt } from "./CalendarBackfillPrompt";
 
 export function ContentCalendarWorkspace() {
   const { session } = useAuth();
@@ -47,20 +46,13 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
     !account.readiness.isError && (account.readiness.isPending || account.readiness.data?.connected && account.schedules.isPending)
   );
   const counts: Record<string, number> = {};
-  const canonical = new Map<string, { account: CalendarAccount; item: SkejScheduleSummary }>();
-  for (const account of sources) for (const item of account.items) {
-    const previous = canonical.get(item.scheduleUri);
-    const ownsSource = account.readiness.data?.accountDid === item.did;
-    const previousOwnsSource = previous?.account.readiness.data?.accountDid === item.did;
-    if (!previous || ownsSource && !previousOwnsSource || ownsSource === previousOwnsSource && Date.parse(item.record.updatedAt) > Date.parse(previous.item.record.updatedAt)) canonical.set(item.scheduleUri, { account, item });
-  }
-  const selected = [...canonical.values()].flatMap(({ account, item }) => {
+  const selected = sources.flatMap(account => account.items.flatMap(item => {
     const time = new Date(item.scheduledAt);
     if (!Number.isFinite(time.getTime())) return [];
     const date = localCalendarDate(time);
     counts[date] = (counts[date] ?? 0) + 1;
     return date === day ? [{ account, item, time }] : [];
-  }).sort((a, b) => a.time.getTime() - b.time.getTime());
+  })).sort((a, b) => a.time.getTime() - b.time.getTime());
   const editingAccount = editing && accountIds.includes(editing.did) ? accounts[editing.did] : undefined;
   const cancelingAccount = canceling && accountIds.includes(canceling.did) ? accounts[canceling.did] : undefined;
   const cancelPending = !!cancelingAccount?.pending;
@@ -91,7 +83,6 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
       <div className="mx-auto w-full max-w-5xl space-y-4">
         {accountIds.map((did, index) => <ContentCalendarAccount key={did} ownerDid={ownerDid} actorDid={did}
           showIdentity={showIdentity} fallbackLabel={did === ownerDid ? "Personal Account" : `Delegated Account ${index}`} report={report} />)}
-        <CalendarBackfillPrompt ownerDid={ownerDid} accounts={accountIds.flatMap(did => accounts[did] ? [{ did, label: accounts[did].label, items: accounts[did].items }] : [])} loading={loading} />
         {accountIds.map(did => {
           const account = accounts[did];
           if (!account || account.readiness.data?.connected && !account.readiness.isError && !account.schedules.isError) return null;
@@ -120,16 +111,6 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
             {isSkejArticleSchedule(item) ? <p className="break-words text-sm font-medium">Blog Post · {item.record.shadowRecord.title}</p>
               : item.record.posts.map((post, index) => <p key={index} className="whitespace-pre-wrap break-words text-sm">{post.text}</p>)}
             {item.lastError?.message ? <p className="mt-2 text-sm text-destructive">{item.lastError.message}</p> : null}
-            {item.did !== ownerDid ? <div className="mt-3 space-y-2 text-sm">
-              {account.sharing?.[item.scheduleUri]?.status === "shared" ? <p role="status">Shared With Your Personal Calendar</p> : <>
-                {account.sharing?.[item.scheduleUri]?.status === "failed" ? <p role="alert">This post is scheduled. Its personal calendar hold could not be shared.</p> : account.sharing?.[item.scheduleUri]?.status === "pending" ? <p role="status">This post is scheduled. Calendar sharing is pending; the service will retry.</p> : null}
-                <Button size="sm" variant="outline" disabled={account.pending} onClick={() => {
-                  setError(undefined);
-                  void account.shareToOperator(item).catch(() => setError("This post is still scheduled. Calendar sharing could not be completed. Retry Sharing."));
-                }}>{account.sharing?.[item.scheduleUri] ? "Retry Sharing" : "Share To My Calendar"}</Button>
-              </>}
-              {account.sharingStorageAvailable === false ? <p role="alert">Sharing status could not be saved on this device. Your scheduled post is intact; check or retry sharing before leaving.</p> : null}
-            </div> : null}
             {["draft", "scheduled", "blocked", "failed"].includes(item.status) ? <div className="mt-3 flex gap-2">
               <Button size="sm" variant="outline" disabled={account.pending} onClick={() => setEditing(item)}>Reschedule</Button>
               <Button size="sm" variant="ghost" disabled={account.pending} onClick={() => { setError(undefined); setCanceling(item); }}>
@@ -138,7 +119,6 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
             </div> : null}
           </article>)}
         </section>
-        {error && !canceling ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </div>
     </div>
     {editing && editingAccount ? <RescheduleDialog key={editing.scheduleUri} initialTime={editing.scheduledAt}

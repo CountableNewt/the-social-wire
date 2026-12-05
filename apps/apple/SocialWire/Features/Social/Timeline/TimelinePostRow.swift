@@ -6,34 +6,28 @@ struct TimelinePostRow: View {
     let post: TimelinePost
     var showsReplyAttribution = true
 
-    @Environment(AppServices.self) private var services
     @Environment(\.routeNavigator) private var navigator
     @Environment(ThreadPositionStore.self) private var threadPositions
     @ScaledMetric(relativeTo: .body) private var avatarSize = 44.0
 
     var body: some View {
-        if !services.postManagement.deleted.contains(post.uri) {
-            SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
-            VStack(alignment: .leading, spacing: 8) {
-                TimelinePostCardView(
-                    post: post,
-                    threadPosition: threadPositions.position(for: post.uri),
-                    onOpenThread: openThreadAction,
-                    showsReplyAttribution: showsReplyAttribution,
-                    isModeratedByParent: true
-                )
+        VStack(alignment: .leading, spacing: 8) {
+            TimelinePostCardView(
+                post: post,
+                threadPosition: threadPositions.position(for: post.uri),
+                onOpenThread: openThreadAction,
+                showsReplyAttribution: showsReplyAttribution
+            )
 
-                PostActionsView(post: post)
-                    .padding(.leading, avatarSize + 10)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
-            }
-            .padding(.vertical, 6)
-            .accessibilityElement(children: .contain)
-            .task(id: post.uri) {
-                await threadPositions.load(for: post)
-            }
-            }
+            PostActionsView(post: post)
+                .padding(.leading, avatarSize + 10)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .task(id: post.uri) {
+            await threadPositions.load(for: post)
         }
     }
 

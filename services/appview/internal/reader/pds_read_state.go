@@ -33,17 +33,6 @@ func pdsStatus(ctx context.Context, db rowsQueryer, viewer string) (readstate.St
 		status.MigrationState = readstate.MigrationVerified
 	}
 	if manifest != nil {
-		var location struct {
-			Storage  string `json:"storage"`
-			SpaceURI string `json:"spaceUri"`
-		}
-		if json.Unmarshal([]byte(*manifest), &location) == nil && location.Storage == "space" {
-			if location.SpaceURI != "at:space/"+viewer+"/app.thesocialwire.personal/self" {
-				return status, readstate.ErrInvalidReference
-			}
-			status.Storage, status.SpaceURI = "space", location.SpaceURI
-			return status, nil
-		}
 		parsed, err := readstate.DecodeManifest([]byte(*manifest))
 		if err != nil {
 			return status, err

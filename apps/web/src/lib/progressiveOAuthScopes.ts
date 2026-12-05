@@ -2,7 +2,6 @@ import { ScopePermissionsTransition, RepoPermission, RpcPermission, BlobPermissi
 import { atprotoScopesForNetwork } from "@/lib/atprotoNetwork";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { AT_PROTO_OAUTH_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, CALENDAR_RSVP_REPO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
-import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { LATR_PERSONAL_SPACE_OAUTH_SCOPE } from "latr-packages/gateway-client";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
@@ -10,7 +9,6 @@ import { USER_INPUT_OAUTH_SCOPE, USER_INPUT_UPVOTE_OAUTH_SCOPE, USER_INPUT_BLOB_
 export const READER_OAUTH_SCOPES = ["atproto", STANDARD_SITE_SUBSCRIPTION_SCOPE, ...SOCIAL_WIRE_REPO_SCOPES.filter(scope => !scope.startsWith("repo:app.thesocialwire.liveEvent?")), ...PDS_READ_STATE_REPO_SCOPES, ...SKYREADER_REPO_SCOPES].join(" ");
 export const OAUTH_FEATURE_SCOPES = {
   reader: READER_OAUTH_SCOPES.split(" "),
-  personalSpace: [PERSONAL_SPACE_SCOPE],
   socialRead: [...BLUESKY_SOCIAL_RPC_SCOPES, ...BLUESKY_MODERATION_RPC_SCOPES],
   profile: [...BLUESKY_SOCIAL_REPO_SCOPES.filter(scope => scope.startsWith("repo:app.bsky.actor.profile?")), USER_INPUT_BLOB_OAUTH_SCOPE],
   posting: [...BLUESKY_SOCIAL_REPO_SCOPES.filter(scope => !scope.startsWith("repo:app.bsky.actor.profile?")), ...ARTICLE_PUBLISHING_SCOPES, ...BLUESKY_DRAFT_RPC_SCOPES, ...BLUESKY_VIDEO_SCOPES, ...CALENDAR_RSVP_REPO_SCOPES, USER_INPUT_BLOB_OAUTH_SCOPE, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE],
@@ -22,7 +20,7 @@ export const OAUTH_FEATURE_SCOPES = {
   chat: [...BLUESKY_CHAT_RPC_SCOPES],
 } as const;
 export type OAuthFeature = keyof typeof OAUTH_FEATURE_SCOPES;
-export const OAUTH_FEATURE_LABELS: Record<OAuthFeature, string> = { reader: "Reader", personalSpace: "Personal Data", profile: "Profile", socialRead: "Social", posting: "Posting", readLater: "Read Later", semble: "Semble", feedback: "Feedback", livestream: "Livestream", livePosts: "Live Posts", chat: "Messages" };
+export const OAUTH_FEATURE_LABELS: Record<OAuthFeature, string> = { reader: "Reader", profile: "Profile", socialRead: "Social", posting: "Posting", readLater: "Read Later", semble: "Semble", feedback: "Feedback", livestream: "Livestream", livePosts: "Live Posts", chat: "Messages" };
 export function unionOAuthScopes(granted: string, required: readonly string[]): string {
   return [...new Set([...granted.split(/\s+/), ...required].filter(Boolean))].join(" ");
 }
@@ -127,7 +125,7 @@ function oauthRequestPermissions(pathname: string, init?: RequestInit): OAuthReq
     const latrSpace = spaceType === "link.latr.personal" || (typeof space === "string" && /^at:space\/[^/]+\/link\.latr\.personal\/[^/]+$/.test(space));
     return latrSpace
       ? [{ feature: "readLater", scopes: [LATR_PERSONAL_SPACE_OAUTH_SCOPE] }]
-      : [{ feature: "personalSpace", scopes: [PERSONAL_SPACE_SCOPE] }];
+      : [];
   }
   if (/^com\.atproto\.repo\.(createRecord|putRecord|deleteRecord|applyWrites)$/.test(method)) {
     if (typeof init?.body !== "string") return [];
@@ -172,10 +170,6 @@ export function featureForOAuthRequest(pathname: string, init?: RequestInit): OA
 /** A central safety net only: background requests must never open consent. */
 export async function assertOAuthRequestPermissions(session: OAuthSession, pathname: string, init?: RequestInit): Promise<void> {
   const method = pathname.split("?")[0].split("/xrpc/").pop();
-  // Capability probes must reach older PDSes before any Space grant exists.
-  // Their real insufficient-scope responses still recover Personal Data via
-  // featureForOAuthRequest, rather than the already-approved Reader feature.
-  if (method === "com.atproto.space.getSpace" || method === "com.atproto.space.listSpaces") return;
   if (method === "com.atproto.repo.uploadBlob") {
     const contentType = new Headers(init?.headers).get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
     const mime = contentType || (init?.body instanceof Blob ? init.body.type : "");

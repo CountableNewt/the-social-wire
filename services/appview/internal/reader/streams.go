@@ -165,17 +165,6 @@ func (s *service) refreshFeed(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if s.prepareRefresh != nil {
-		for _, scope := range requested {
-			if scope.AuthorDID == atproto.RSSAuthorDID {
-				ctx, err = s.prepareRefresh(ctx, auth)
-				if err != nil {
-					return err
-				}
-				break
-			}
-		}
-	}
 	emit := beginStream(w)
 	if err := emit("started", map[string]int{"total": len(requested)}); err != nil {
 		return err

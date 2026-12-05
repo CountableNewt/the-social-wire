@@ -19,8 +19,8 @@ export function PublicationTabs({
   visibleFeeds,
   activeTab,
   onTabChange,
-  subscribedUnread,
-  followingUnread,
+  subscribedUnread = 0,
+  followingUnread = 0,
   showSubscribedUnreadCount = true,
   showFollowingUnreadCount = true,
   subscribedPublications = [],
@@ -63,11 +63,10 @@ export function PublicationTabs({
                 aria-selected={activeTab === "subscribed"}
                 isActive={activeTab === "subscribed"}
                 onClick={() => onTabChange("subscribed")}
-                title={showSubscribedUnreadCount && subscribedUnread == null ? "Unread Count Not Yet Available" : undefined}
               >
                 <Newspaper />
                 <span>Subscribed</span>
-                {showSubscribedUnreadCount && subscribedUnread != null && subscribedUnread > 0 ? (
+                {showSubscribedUnreadCount && subscribedUnread > 0 ? (
                   <SidebarSectionUnreadBadge count={subscribedUnread} />
                 ) : null}
               </SidebarMenuButton>
@@ -88,11 +87,10 @@ export function PublicationTabs({
                 aria-selected={activeTab === "following"}
                 isActive={activeTab === "following"}
                 onClick={() => onTabChange("following")}
-                title={showFollowingUnreadCount && followingUnread == null ? "Unread Count Not Yet Available" : undefined}
               >
                 <Users />
                 <span>Following</span>
-                {showFollowingUnreadCount && followingUnread != null && followingUnread > 0 ? (
+                {showFollowingUnreadCount && followingUnread > 0 ? (
                   <SidebarSectionUnreadBadge count={followingUnread} />
                 ) : null}
               </SidebarMenuButton>

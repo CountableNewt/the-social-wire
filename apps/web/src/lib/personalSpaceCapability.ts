@@ -1,5 +1,4 @@
 import { LATR_PERSONAL_SPACE_OAUTH_SCOPE, isUnsupportedSpacesResponse } from "latr-packages/gateway-client";
-import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 
 /** An unauthenticated endpoint probe avoids requesting unknown scopes from older PDSes. */
 export async function pdsSupportsPersonalSpaces(pds: URL, request: typeof fetch = fetch): Promise<boolean> {
@@ -15,5 +14,5 @@ export async function pdsSupportsPersonalSpaces(pds: URL, request: typeof fetch 
 }
 
 export function personalSpaceAwareScopes(scopes: string, supported: boolean): string {
-  return supported ? scopes : scopes.split(/\s+/).filter(scope => scope !== PERSONAL_SPACE_SCOPE && scope !== LATR_PERSONAL_SPACE_OAUTH_SCOPE).join(" ");
+  return supported ? scopes : scopes.split(/\s+/).filter(scope => scope !== LATR_PERSONAL_SPACE_OAUTH_SCOPE).join(" ");
 }

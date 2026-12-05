@@ -1,5 +1,3 @@
-import { SpaceReadStateSync, hasSpaceReadState } from "./spaceReadStateSync";
-import { personalSpaceClient } from "./personalSpaceClient";
 import { resumeReadStateMutations, stopReadStateMutations } from "./readStateMutationQueue";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { IndexedDBReadStateOutbox, ReadStateError, V2ReadStateOutbox, browserReadStateLock, migrateReadState,
@@ -26,29 +24,21 @@ export class PDSReadStateSync {
   private readonly repository: OAuthReadStateRepository;
   readonly gateway: PDSReadStateGateway;
   private readonly outbox: V2ReadStateOutbox;
-  private readonly space: SpaceReadStateSync;
   private readonly migrationStore: MigrationCheckpointStore;
   private statusValue?: ReadStateStatus;
   private timer?: ReturnType<typeof setInterval>;
-  private bootstrapTask?: Promise<void>;
   constructor(private readonly oauth: OAuthSession) {
     const assertCurrent = () => { if (!this.active) throw new ReadStateError("reauthorize"); };
     this.repository = new OAuthReadStateRepository(oauth, assertCurrent);
     this.gateway = new PDSReadStateGateway(oauth, assertCurrent);
     this.outbox = this.makeOutbox(this.store);
-    this.space = new SpaceReadStateSync(oauth, this.repository, this.gateway, this.store, assertCurrent);
     this.migrationStore = {
       read: async viewer => (await this.store.read(viewer)).migration ?? null,
       write: async (viewer, checkpoint) => { await this.store.update(viewer, state => ({ ...state, migration: checkpoint ?? undefined })); },
     };
   }
   private makeOutbox(store: OutboxStore): V2ReadStateOutbox {
-    const repository: OAuthReadStateRepository = Object.create(this.repository);
-    repository.putRecord = async (...args) => {
-      if (hasSpaceReadState(await this.store.read(this.oauth.did))) throw new ReadStateError("conflict");
-      return this.repository.putRecord(...args);
-    };
-    return new V2ReadStateOutbox(store, repository, async reference => {
+    return new V2ReadStateOutbox(store, this.repository, async reference => {
       const status = await this.confirm(reference);
       if (status.authority !== "pds" || status.migrationState !== "verified") throw new ReadStateError("incomplete_generation");
       this.statusValue = status;
@@ -79,51 +69,21 @@ export class PDSReadStateSync {
   stop() { stopReadStateMutations(this.oauth); this.active = false; this.intentGeneration++; this.intentTail = Promise.resolve(); if (this.timer) clearInterval(this.timer); this.timer = undefined; }
   private async rememberAuthority(status: ReadStateStatus): Promise<void> {
     if (status.authority === "pds" && status.migrationState === "verified")
-      await this.store.update(this.oauth.did, state => {
-        if (state.verifiedAuthority?.storage === "space" && status.storage !== "space") throw new ReadStateError("conflict");
-        return { ...state, verifiedAuthority: status };
-      });
+      await this.store.update(this.oauth.did, state => ({ ...state, verifiedAuthority: status }));
   }
   async status(force = false): Promise<ReadStateStatus> {
-    if (!this.statusValue) this.statusValue = (await this.store.read(this.oauth.did)).verifiedAuthority;
+    if (!this.statusValue && !force) this.statusValue = (await this.store.read(this.oauth.did)).verifiedAuthority;
     // Once verified, authority is monotonic. Keep the server receipt for offline enqueue;
     // bootstrap rechecks the server. This local receipt never grants server authority.
     if (this.statusValue?.authority === "pds" && !force) return this.statusValue;
-    const current = await this.gateway.status();
-    if (this.statusValue?.storage === "space" && current.storage !== "space") throw new ReadStateError("conflict");
-    this.statusValue = current;
+    this.statusValue = await this.gateway.status();
     await this.rememberAuthority(this.statusValue);
     return this.statusValue;
   }
   snapshot(): Promise<OutboxState> { return this.outbox.snapshot(); }
   async bootstrap(): Promise<void> {
-    if (!this.bootstrapTask) {
-      const task = this.bootstrapCurrent();
-      this.bootstrapTask = task;
-      try { await task; } finally {
-        if (this.bootstrapTask === task) this.bootstrapTask = undefined;
-        // Post-activation cleanup failures must not stop private outbox retries.
-        if (this.active && this.statusValue?.storage === "space" && !this.timer)
-          this.timer = setInterval(() => { void this.flush().catch(() => {}); }, 1000);
-      }
-    } else await this.bootstrapTask;
-    if (!this.active) return;
     if (!this.timer) this.timer = setInterval(() => { void this.flush().catch(() => {}); }, 1000);
-    await this.flush();
-  }
-  private async bootstrapCurrent(): Promise<void> {
     const status = await this.status(true);
-    if (hasSpaceReadState(await this.store.read(this.oauth.did)) || status.storage === "space" || await personalSpaceClient(this.oauth).ensure()) {
-      invalidateUnreadCountRequests(this.oauth);
-      try { this.statusValue = await this.space.bootstrap(status); }
-      catch (error) {
-        const receipt = (await this.store.read(this.oauth.did)).verifiedAuthority;
-        if (receipt?.storage === "space") this.statusValue = receipt;
-        throw error;
-      } finally { invalidateUnreadCountRequests(this.oauth); }
-      await this.rememberAuthority(this.statusValue); this.changed("confirmed");
-      return;
-    }
     if (status.authority === "pds") {
       const current = await this.repository.getRecord(MANIFEST_COLLECTION, "self");
       if (!current) throw new ReadStateError("incomplete_generation");
@@ -133,19 +93,10 @@ export class PDSReadStateSync {
       if (current.cid !== status.manifestCid) this.statusValue = await this.confirm(current);
       this.changed("confirmed");
     }
+    await this.flush();
   }
   async flush(): Promise<void> {
-    if (this.bootstrapTask) return;
     if (!this.active || this.statusValue?.authority !== "pds" || (typeof navigator !== "undefined" && !navigator.onLine)) return;
-    if (hasSpaceReadState(await this.store.read(this.oauth.did)) && this.statusValue?.storage !== "space") {
-      await this.bootstrap(); return;
-    }
-    if (this.statusValue?.storage === "space") {
-      invalidateUnreadCountRequests(this.oauth);
-      const confirmed = await this.space.flush().finally(() => { invalidateUnreadCountRequests(this.oauth); });
-      if (confirmed) { this.statusValue = confirmed; this.changed("confirmed"); }
-      return;
-    }
     const exported = await this.outbox.flushOnce();
     const pending = await this.outbox.snapshot();
     if (exported || pending.lastError) this.changed(exported ? "confirmed" : "error");
@@ -163,9 +114,8 @@ export class PDSReadStateSync {
     }
   }
   async collectGarbage(): Promise<void> {
-    if (!pdsReadStateGarbageCollectionEnabled() || !this.active || (await this.status()).authority !== "pds" || hasSpaceReadState(await this.store.read(this.oauth.did))) return;
+    if (!pdsReadStateGarbageCollectionEnabled() || !this.active || (await this.status()).authority !== "pds") return;
     await browserReadStateLock(this.oauth.did, async () => {
-      if (hasSpaceReadState(await this.store.read(this.oauth.did))) return;
       const [{ readStateProofSession }, { getOAuthClient }] = await Promise.all([import("./pdsReadStateProof"), import("./auth")]);
       const proof = await readStateProofSession(this.oauth.did, async () => {
         const identity = await (await getOAuthClient()).identityResolver.resolve(this.oauth.did, { noCache: true, signal: AbortSignal.timeout(20_000) });
@@ -189,9 +139,6 @@ export class PDSReadStateSync {
   }
   async migrate(): Promise<ReadStateStatus> {
     // Uses the same cross-tab/account lock as normal writes; a partial migration never grants authority.
-    if (hasSpaceReadState(await this.store.read(this.oauth.did)) || await personalSpaceClient(this.oauth).ensure()) {
-      await this.bootstrap(); return (await this.status());
-    }
     const status = await browserReadStateLock(this.oauth.did, () => migrateReadState(this.repository, this.gateway, this.migrationStore));
     this.statusValue = status; await this.rememberAuthority(status); this.changed(); return status;
   }
@@ -201,26 +148,15 @@ export class PDSReadStateSync {
   private async enqueueCurrent(intent: Intent, previewSubjectUris: string[] | undefined, assertCurrent: () => void): Promise<void> {
     try {
       assertCurrent();
-      const local = await this.store.read(this.oauth.did);
-      if (!hasSpaceReadState(local) && (await this.status()).authority !== "pds") throw new ReadStateError("incomplete_generation");
+      if ((await this.status()).authority !== "pds") throw new ReadStateError("incomplete_generation");
       assertCurrent();
       // Guard the actual IndexedDB update as well as network continuations. A
       // stopped generation cannot publish an old intent after retain() restarts.
       const store: OutboxStore = {
         read: async viewer => { assertCurrent(); const state = await this.store.read(viewer); assertCurrent(); return state; },
-        update: (viewer, update) => this.store.update(viewer, state => {
-          assertCurrent();
-          if (hasSpaceReadState(state)) throw new ReadStateError("conflict");
-          return update(state);
-        }),
+        update: (viewer, update) => this.store.update(viewer, state => { assertCurrent(); return update(state); }),
       };
-      if (this.statusValue?.storage === "space" || hasSpaceReadState(local)) await this.space.enqueue(intent, previewSubjectUris, assertCurrent);
-      else try { await this.makeOutbox(store).enqueue(intent, previewSubjectUris); }
-      catch (error) {
-        assertCurrent();
-        if (!hasSpaceReadState(await this.store.read(this.oauth.did))) throw error;
-        await this.space.enqueue(intent, previewSubjectUris, assertCurrent);
-      }
+      await this.makeOutbox(store).enqueue(intent, previewSubjectUris);
       assertCurrent();
       this.localError = undefined; this.changed("queued");
     } catch (error) {
@@ -258,8 +194,5 @@ export function pdsReadStateSync(oauth: OAuthSession): PDSReadStateSync {
 }
 /** A migrated account fails closed if status is unavailable: never silently fall back to legacy writes. */
 export async function usesPDSReadState(oauth: OAuthSession, force = false): Promise<boolean> {
-  if (!pdsReadStateEnabled()) return false;
-  const runtime = pdsReadStateSync(oauth);
-  if (hasSpaceReadState(await runtime.snapshot())) return true;
-  return (await runtime.status(force)).authority === "pds";
+  return pdsReadStateEnabled() && (await pdsReadStateSync(oauth).status(force)).authority === "pds";
 }

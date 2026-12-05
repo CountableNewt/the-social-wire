@@ -1,4 +1,3 @@
-import { articleContentLabelFields } from "@/lib/articleContentLabels";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
   createBookmarkMigrationRequestBody,
@@ -22,7 +21,6 @@ export function bookmarkViewToRow(view: LatrBookmarkView): MergedLatrSave {
   const preview = view.preview;
   const metadata = view.metadataRecord?.value;
   const shared = {
-    ...articleContentLabelFields((preview as unknown as { contentLabels?: unknown } | undefined)?.contentLabels),
     savedAt: view.value.createdAt,
     itemRkey: view.uri,
     itemUri: view.uri,

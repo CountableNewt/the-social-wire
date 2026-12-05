@@ -1,6 +1,5 @@
 "use client";
 
-import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { useFeedFirstContentTiming } from "@/hooks/useFeedFirstContentTiming";
 
 import { RefreshCw } from "lucide-react";
@@ -76,13 +75,11 @@ export function SocialTimeline() {
       </section> : null}
       {refreshError && !error ? <section role="alert" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6">
         <h2 className="text-lg font-semibold">Social Refresh Unavailable</h2><p className="text-sm text-muted-foreground">{refreshError}</p>
-        <SocialModerationRecovery error={refreshError} />
         {refreshError === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" />
           : <Button variant="outline" disabled={timeline.isRefreshing} onClick={() => { void refresh(); }}>Retry</Button>}
       </section> : null}
       {error ? <section role="alert" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6">
         <h2 className="text-lg font-semibold">Social Feed Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
-        <SocialModerationRecovery error={error} />
         {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" />
           : !routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
       </section> : loading ? <SocialTimelineSkeleton /> : moderation ? <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">

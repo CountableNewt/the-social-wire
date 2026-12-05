@@ -1,7 +1,6 @@
 "use client";
 
 import { OAuthFeatureGate } from "@/components/Auth/OAuthFeatureBoundary";
-import Link from "next/link";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SquarePen } from "lucide-react";
@@ -57,7 +56,6 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
   const [mode, setMode] = useState<"now" | "schedule">("now");
   const [scheduledAt, setScheduledAt] = useState("");
   const [scheduled, setScheduled] = useState(false);
-  const [sharingNeedsAttention, setSharingNeedsAttention] = useState(false);
   const [segments, setSegments] = useState<ThreadSegment[]>([{ id: "first", text: "" }]);
   const previewResolvers = useRef(new Map<string, () => Promise<ComposeLinkPreview | undefined>>());
   const [removedPreviews, setRemovedPreviews] = useState<Record<string, string | undefined>>({});
@@ -116,7 +114,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
     if (value) {
       closeAttempt.current++;
       setClosingDraft(false); setCloseSaveFailed(false); setError(undefined);
-      setSelectedActor(session?.did); setScheduled(false); setPosted(false); setSharingNeedsAttention(false);
+      setSelectedActor(session?.did); setScheduled(false); setPosted(false);
       setOpen(true);
       return;
     }
@@ -228,7 +226,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
 
   if (!session) return null;
   return <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6">
-    {posted ? <p role="status" className={`${sharingNeedsAttention ? "" : "animate-out fade-out-0 duration-300 [animation-delay:3s] [animation-fill-mode:forwards] motion-reduce:animate-none"} rounded-xl border bg-popover/95 px-3 py-2 text-sm shadow-sm`}>{sharingNeedsAttention ? <>Post Scheduled; Calendar Sharing Needs Attention. <Link href="/content-calendar" className="underline">Open Content Calendar to Retry Sharing</Link></> : scheduled ? "Post Scheduled" : "Post Published"}</p> : null}
+    {posted ? <p role="status" className="animate-out fade-out-0 rounded-xl border bg-popover/95 px-3 py-2 text-sm shadow-sm duration-300 [animation-delay:3s] [animation-fill-mode:forwards] motion-reduce:animate-none">{scheduled ? "Post Scheduled" : "Post Published"}</p> : null}
     <Dialog open={open} onOpenChange={value => { void changeOpen(value); }}>
       {!hideTrigger ? <DialogTrigger aria-label="Compose Post" className="inline-flex size-14 items-center justify-center rounded-full border border-primary/30 bg-primary text-primary-foreground shadow-lg transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><SquarePen aria-hidden="true" className="size-6" /></DialogTrigger> : null}
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid-cols-[minmax(0,1fr)] sm:max-w-lg" showCloseButton={!pending}>
@@ -242,7 +240,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
           </div>
         </div> : null}
         {brandsAvailable ? <SocialComposeAccountPicker ownerDid={session.did} accounts={accounts} actorDid={actorDid!} disabled={pending || closingDraft || locked} onChange={did => { setSelectedActor(did); setError(undefined); }} /> : null}
-        {actorDid !== session.did ? <SocialBrandComposeContent key={`${session.did}:${actorDid}`} ownerDid={session.did} actorDid={actorDid!} draft={{ text: actorDrafts[actorDid!] ?? "", setText: text => setActorDrafts(previous => ({ ...previous, [actorDid!]: text })) }} onPendingChange={value => { busy.current = value; setPending(value); }} close={() => { void changeOpen(false); }} onPublished={(wasScheduled, attention) => { setActorDrafts(previous => ({ ...previous, [actorDid!]: "" })); setOpen(false); setScheduled(wasScheduled); setSharingNeedsAttention(!!attention); setPosted(true); }} /> : <form key={session.did} className="flex min-w-0 flex-col gap-3" onKeyDown={handlePostComposerShortcut} onSubmit={event => { event.preventDefault(); void publish(); }}>
+        {actorDid !== session.did ? <SocialBrandComposeContent key={`${session.did}:${actorDid}`} ownerDid={session.did} actorDid={actorDid!} draft={{ text: actorDrafts[actorDid!] ?? "", setText: text => setActorDrafts(previous => ({ ...previous, [actorDid!]: text })) }} onPendingChange={value => { busy.current = value; setPending(value); }} close={() => { void changeOpen(false); }} onPublished={wasScheduled => { setActorDrafts(previous => ({ ...previous, [actorDid!]: "" })); setOpen(false); setScheduled(wasScheduled); setPosted(true); }} /> : <form key={session.did} className="flex min-w-0 flex-col gap-3" onKeyDown={handlePostComposerShortcut} onSubmit={event => { event.preventDefault(); void publish(); }}>
           {segments.map((segment, index) => <SocialThreadSegment key={segment.id} savedPreview={segment.linkPreview} text={segment.text} index={index} total={segments.length} disabled={pending || closingDraft || locked || !draft.loaded} mediaDisabled={mode === "schedule"} media={segment.media} updateMedia={change => setSegments(previous => previous.map(item => item.id === segment.id ? replaceSocialDraftMedia(item, change(item.media)) : item))} session={getOAuthSession()} open={open} onChange={value => setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, text: value } : item))} onMove={direction => moveSegment(index, direction)} onDelete={() => setSegments(previous => previous.filter(item => item.id !== segment.id))} removedUrl={removedPreviews[segment.id] ?? segment.removedLinkUrl} rememberRemovedUrl={url => { setRemovedPreviews(previous => ({ ...previous, [segment.id]: url })); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, removedLinkUrl: url } : item)); }} registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} />)}
           <Button type="button" variant="outline" disabled={pending || closingDraft || locked || !draft.loaded || mode === "schedule"} onClick={() => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "" }])}>Add Post</Button>
           {segments.length > 1 ? <p className="text-xs text-muted-foreground">Threads Publish in Order. Each Post Replies to the Previous Post.</p> : null}

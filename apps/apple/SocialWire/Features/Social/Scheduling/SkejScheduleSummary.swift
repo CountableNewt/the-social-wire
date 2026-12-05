@@ -31,23 +31,6 @@ struct SkejScheduleSummary: Decodable, Identifiable, Hashable {
 
     var id: String { scheduleUri }
 
-    /// Calendar projections share a schedule identity; preserve separate publishing accounts.
-    static func deduplicated(_ values: [Self]) -> [Self] {
-        var results: [Self] = []
-        var positions: [String: Int] = [:]
-        for value in values {
-            if let index = positions[value.scheduleUri] {
-                let currentDate = results[index].record["updatedAt"]?.string.flatMap(SkejScheduleTime.parse) ?? .distantPast
-                let incomingDate = value.record["updatedAt"]?.string.flatMap(SkejScheduleTime.parse) ?? .distantPast
-                if incomingDate >= currentDate { results[index] = value }
-            } else {
-                positions[value.scheduleUri] = results.count
-                results.append(value)
-            }
-        }
-        return results
-    }
-
     var date: Date? { SkejScheduleTime.parse(scheduledAt) }
 
     var recordType: String? {

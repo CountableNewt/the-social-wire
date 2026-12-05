@@ -90,7 +90,7 @@ func TestStandaloneRouterMountsDocumentedProtectedRoutes(t *testing.T) {
 
 func activeProtectedRoute(path string) bool {
 	for _, prefix := range []string{
-		"/v1/auth/", "/v1/appview/", "/v1/publications/", "/v1/media/", "/v1/lists", "/v1/sync/", "/v1/pds/cache/",
+		"/v1/appview/", "/v1/publications/", "/v1/media/", "/v1/lists", "/v1/sync/", "/v1/pds/cache/",
 		"/v1/semble/", "/v1/subscription/", "/xrpc/at.skej.",
 		"/xrpc/app.thesocialwire.appview.", "/xrpc/app.thesocialwire.articleDraft.",
 		"/xrpc/app.thesocialwire.socialDraft.",

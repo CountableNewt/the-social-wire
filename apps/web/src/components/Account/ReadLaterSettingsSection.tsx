@@ -13,7 +13,6 @@ import {
 import { usePDSClient } from "@/hooks/usePDSClient";
 import { useSembleCollections } from "@/hooks/useSembleReadLater";
 import { requireSembleScopes } from "@/lib/semble";
-import { ownsPreferenceRecord } from "@/lib/personalSpaceClient";
 import { fetchSyncPreferences } from "@/lib/syncPreferencesClient";
 
 export function ReadLaterSettingsSection() {
@@ -87,7 +86,7 @@ export function ReadLaterSettingsSection() {
         // The PDS write is authoritative. Keep the committed value visible even if
         // the Gateway cache cannot be reconciled immediately.
       }
-      if (committed && !ownsPreferenceRecord(committed, oauthSession.did)) throw new Error("These preferences belong to another account.");
+      if (committed && committed.uri !== `at://${oauthSession.did}/app.thesocialwire.preferences/self`) throw new Error("These preferences belong to another account.");
       return { committed, viewerDid: oauthSession.did };
     },
     onSuccess: ({ committed, viewerDid }) => {

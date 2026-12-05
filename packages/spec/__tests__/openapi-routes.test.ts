@@ -15,40 +15,6 @@ function extractOpenAPIPaths(yaml: string): string[] {
 }
 
 describe("OpenAPI route drift", () => {
-  it("documents authenticated Space migration credentials and the private projection location", () => {
-    const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
-    for (const name of ["beginSpaceReadState", "confirmSpaceReadState"]) {
-      const nsid = `app.thesocialwire.appview.${name}`;
-      const operation = document.paths[`/xrpc/${nsid}`].post;
-      expect(registeredGoRoutes().has(`POST /xrpc/${nsid}`)).toBe(true);
-      expect(operation.security).toEqual([{ ATProtoOAuthDPoP: [] }]);
-      const input = operation.requestBody.content["application/json"].schema;
-      expect(input.required).toEqual(["delegationToken"]);
-      expect(input.properties.delegationToken).toMatchObject({ type: "string", maxLength: 32768, writeOnly: true });
-      const output = operation.responses["200"].content["application/json"].schema;
-      expect(output.properties.storage.enum).toEqual(["space"]);
-      expect(output.properties.spaceUri.maxLength).toBe(4096);
-      for (const code of ["400", "401", "409", "502"]) expect(operation.responses[code]).toBeDefined();
-      const bruno = readFileSync(join(import.meta.dir, `../../../services/appview/bruno/XRPC/${nsid}.bru`), "utf8");
-      expect(bruno).toContain(`{{baseUrl}}/xrpc/${nsid}`);
-      expect(bruno).toContain("DPoP:");
-      expect(bruno).toContain('"delegationToken": "{{spaceDelegationToken}}"');
-    }
-  });
-
-  it("keeps the authenticated admission probe protected and independent of reader data", () => {
-    const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
-    const operation = document.paths["/v1/auth/session"].get;
-    expect(registeredGoRoutes().has("GET /v1/auth/session")).toBe(true);
-    expect(operation.security).toEqual([{ ATProtoOAuthDPoP: [] }]);
-    expect(operation.responses["401"].$ref).toBe("#/components/responses/Unauthorized");
-    expect(operation.responses["200"].content["application/json"].schema.$ref).toBe("#/components/schemas/AuthenticatedSession");
-    expect(document.components.schemas.AuthenticatedSession).toMatchObject({ additionalProperties: false, required: ["did"], properties: { did: { type: "string" } } });
-    const bruno = readFileSync(join(import.meta.dir, "../../../services/appview/bruno/AppView/Get Authenticated Session.bru"), "utf8");
-    expect(bruno).toContain("{{baseUrl}}/v1/auth/session");
-    expect(bruno).toContain("DPoP:");
-  });
-
   it("keeps publisher content labels optional and aligned across reader and preview contracts", () => {
     const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
     const labels = document.components.schemas.ArticleContentLabels;

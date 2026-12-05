@@ -26,14 +26,6 @@ Turso databases, Blob stores, domains and encryption keys must be preserved. The
 
 ## Verification
 
-### One-off Development schema initialization
-
-`initialize-development-schema.yml` is a manual, Development-only exception for an explicitly authorized schema upgrade. Supply `VERIFICATION_PIPELINE_ID` for the current `dev` revision's completed protected-branch checks. Runtime Secrets remain in the existing branch-scoped Vercel environment; the workflow does not export them. Ordinary builds and deployments keep initialization disabled.
-
-The workflow snapshots the existing Development maintenance dispatcher and stable aliases, disables that dispatcher, and deploys a temporary protected Go service with no cron configuration. It verifies removal of the old dispatcher and waits its full 300-second function limit before sending one authenticated initialization request. A short-lived challenge, exact revision, exact Development database origins and runtime configuration checks guard that request. Preflight performs no database operations. The task initializes both existing stores through `--initialize-only`, then removes its private deployment if it has no aliases. An uncertain initialization response must be investigated before retrying.
-
-The calendar-mirror upgrade changes the scheduling readiness marker to `scheduling-turso-v2-calendar-mirrors`; the previous runtime will reject that marker. Complete the accepted Development candidate and stable-alias handover promptly after initialization. Production is never a target of this task. Keep the workflow receipt and prior schedule state: Preview schedules recreated by the normal release can be inactive, so verify the new dispatcher's exact branch, creator, namespace, path and hourly cadence, then restore its prior active/inactive state explicitly. Do not assume redeployment restores dispatching.
-
 Three Spindle workflows retain existing Linux verification: Go formatting/vet/tests, AppView packaged runtime/image checks, and Web coverage/spec/type/lint/build/image checks. The shared wrapper checks `TANGLED_SHA` against a clean checkout before and after commands, then emits commit/tree evidence. Deployment must read all expected workflow results from the selected spindle at that exact SHA and reject missing, failed, stale or mismatched results.
 
 Apple CI/CD is outside this migration's current scope. The user will configure Xcode Cloud later. Do not configure Namespace or a local Mac runner, and do not claim native CI parity until Xcode Cloud is accepted.

@@ -5,7 +5,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Social from "@/lib/blueskySocialClient";
 import * as Gateway from "@/lib/socialWireGatewayClient";
 import * as Environment from "@/lib/skej/skejEnvironment";
-import { shareSkejSchedule, cancelSkejSchedule, createSkejArticleSchedule, isSkejArticleSchedule, createSkejSchedule, getSkejSchedulingReadiness, listSkejSchedules, rescheduleSkejPost, SkejSchedulingError, type SkejScheduleRecord, type SkejScheduleSummary } from "@/lib/skej/skejSchedulingClient";
+import { cancelSkejSchedule, createSkejArticleSchedule, isSkejArticleSchedule, createSkejSchedule, getSkejSchedulingReadiness, listSkejSchedules, rescheduleSkejPost, SkejSchedulingError, type SkejScheduleRecord, type SkejScheduleSummary } from "@/lib/skej/skejSchedulingClient";
 
 const did = "did:plc:brand", session = { did } as unknown as OAuthSession;
 const future = "2099-01-01T12:00:00.000Z";
@@ -120,12 +120,12 @@ test("stores external previews in the scheduled publication payload", async () =
   expect(record.posts[0]).toMatchObject({ text: linkPreview.uri, embed: { $type: "app.bsky.embed.external", external: linkPreview } });
 });
 
-test("schedules Markdown source with native label facets and retains its external card", async () => {
+test("schedules native link-label text and retains its external card", async () => {
   const f = fixture();
   const linkPreview = { uri: "https://labs.xbox.com/", title: "XBOX Labs", description: "Explore" };
   await createSkejSchedule(f.actor, "[XBOX Labs](labs.xbox.com)", future, linkPreview);
   const record = f.requests[0].payload!.record as SkejScheduleRecord;
-  expect(record.posts[0]).toMatchObject({ text: "[XBOX Labs](labs.xbox.com)", facets: [{ index: { byteStart: 1, byteEnd: 10 }, features: [{ uri: linkPreview.uri }] }], embed: { external: linkPreview } });
+  expect(record.posts[0]).toMatchObject({ text: "XBOX Labs", facets: [{ index: { byteStart: 0, byteEnd: 9 }, features: [{ uri: linkPreview.uri }] }], embed: { external: linkPreview } });
 });
 
 const document = { $type: "site.standard.document" as const, title: "An Article", site: `at://${did}/site.standard.publication/pub`, publishedAt: future, textContent: "Long-form content", content: { $type: "site.standard.content.markdown", text: "# Article" } };
@@ -245,17 +245,3 @@ test("invalid input is definitively not submitted but preflight failure remains 
 let previousSchedulingFlag: string | undefined;
 beforeEach(() => { previousSchedulingFlag = process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "true"; });
 afterEach(() => { if (previousSchedulingFlag === undefined) delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; else process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = previousSchedulingFlag; });
-
-test("calendar sharing authenticates the selected target and accepts durable pending responses", async () => {
- const source = "at://did:plc:source/at.skej.schedule/one";
- const result = { scheduleUri: source, operatorDid: did, mirrorEventUri: `at://${did}/community.lexicon.calendar.event/mirror`, sharingStatus: "pending" as const };
- const f = fixture({ status: 202, body: result });
- expect(await shareSkejSchedule(f.actor, source)).toEqual(result);
- expect(f.requests[0]!.url.pathname).toBe("/xrpc/at.skej.schedule.share");
- expect(f.requests[0]!.payload).toEqual({ scheduleUri: source });
-});
-test("sharing rejects a response belonging to another operator", async () => {
- const source = "at://did:plc:source/at.skej.schedule/one";
- const f = fixture({ body: { scheduleUri: source, operatorDid: "did:plc:someone", mirrorEventUri: "at://did:plc:someone/community.lexicon.calendar.event/one", mirrorEventCid: "cid", sharingStatus: "shared" } });
- await expect(shareSkejSchedule(f.actor, source)).rejects.toThrow("Invalid Calendar Sharing Response");
-});

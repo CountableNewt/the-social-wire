@@ -105,7 +105,7 @@ struct PDSRecordServiceTests {
                     return await withCheckedContinuation { continuation = $0 }
                 }
                 return .init(authority: .appview, migrationState: .notStarted, legacyRevision: 0)
-            }, engineProvider: { _ in throw ReadStateSyncFailure.conflict })
+            })
         let first = Task { try await service.ensureAuthority(viewer: "did:plc:account-a") }
         while continuation == nil { await Task.yield() }
         viewer = "did:plc:account-b"

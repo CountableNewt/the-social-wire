@@ -15,7 +15,6 @@ struct AppViewEntryDetailDTO: Decodable, Sendable {
     let isRead: Bool?
     let contentHtml: String?
     let originalUrl: String?
-    let contentLabels: [String]?
 
     enum CodingKeys: String, CodingKey {
         case entryId
@@ -26,7 +25,6 @@ struct AppViewEntryDetailDTO: Decodable, Sendable {
         case isRead
         case contentHtml
         case originalUrl
-        case contentLabels
     }
 
     init(from decoder: Decoder) throws {
@@ -38,7 +36,6 @@ struct AppViewEntryDetailDTO: Decodable, Sendable {
         isRead = try container.decodeIfPresent(Bool.self, forKey: .isRead)
         contentHtml = try container.decodeIfPresent(String.self, forKey: .contentHtml)
         originalUrl = try container.decodeIfPresent(String.self, forKey: .originalUrl)
-        contentLabels = try container.decodeIfPresent([String].self, forKey: .contentLabels)
 
         if let published = try? container.decode(String.self, forKey: .publishedAt) {
             publishedAt = published
@@ -60,8 +57,7 @@ struct AppViewEntryDetailDTO: Decodable, Sendable {
             originalUrl: normalizedOriginal,
             embedUrl: normalizedOriginal,
             bskyPostUri: nil,
-            bskyPostCid: nil,
-            contentLabels: contentLabels
+            bskyPostCid: nil
         )
     }
 }

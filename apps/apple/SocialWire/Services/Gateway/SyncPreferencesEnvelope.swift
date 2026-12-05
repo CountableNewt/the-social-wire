@@ -7,7 +7,4 @@ struct SyncPreferencesEnvelope: Codable, Sendable {
     let cid: String?
     let cachedAt: String?
     let record: PreferencesRecord?
-    var space: String? = nil
-    var uri: String? = nil
-    var cleanupPending: Bool? = nil
 }

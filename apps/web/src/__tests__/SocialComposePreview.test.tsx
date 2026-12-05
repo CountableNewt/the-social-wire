@@ -4,13 +4,11 @@ import { SocialComposePreview } from "@/components/Social/SocialComposePreview";
 
 afterEach(() => { cleanup(); });
 
-it("previews Markdown formatting while preserving its source for publishing", () => {
+it("previews the native text that other clients will display", () => {
   const view = render(<SocialComposePreview text="**Bold** *Italic* `code`" />);
   const preview = screen.getByRole("region", { name: "Post Preview" });
   expect(preview.textContent).toBe("PreviewBold Italic code");
-  expect(preview.querySelector("strong")?.textContent).toBe("Bold");
-  expect(preview.querySelector("em")?.textContent).toBe("Italic");
-  expect(preview.querySelector("code")?.textContent).toBe("code");
+  expect(preview.querySelector("strong, em, code")).toBeNull();
   view.rerender(<SocialComposePreview text="[XBOX Labs](labs.xbox.com) is interesting" />);
   expect(preview.textContent).toBe("PreviewXBOX Labs is interesting");
   expect(preview.querySelector("a")?.getAttribute("href")).toBe("https://labs.xbox.com/");

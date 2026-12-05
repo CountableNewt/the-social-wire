@@ -13,8 +13,6 @@ export const socialWireXrpc = {
   getReadStateStatus: `${XRPC_PREFIX}app.thesocialwire.appview.getReadStateStatus`,
   exportReadState: `${XRPC_PREFIX}app.thesocialwire.appview.exportReadState`,
   prepareReadState: `${XRPC_PREFIX}app.thesocialwire.appview.prepareReadState`,
-  beginSpaceReadState: `${XRPC_PREFIX}app.thesocialwire.appview.beginSpaceReadState`,
-  confirmSpaceReadState: `${XRPC_PREFIX}app.thesocialwire.appview.confirmSpaceReadState`,
   confirmReadState: `${XRPC_PREFIX}app.thesocialwire.appview.confirmReadState`,
   putReadMark: `${XRPC_PREFIX}app.thesocialwire.appview.putReadMark`,
   deleteReadMark: `${XRPC_PREFIX}app.thesocialwire.appview.deleteReadMark`,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ArticleContentLabels } from "@/components/shared/ArticleContentLabels";
 import { EntryDetail } from "@/components/EntryDetail/EntryDetail";
@@ -55,16 +55,12 @@ for (const contentLabels of [undefined, ["ai-generated", "sexual"]]) {
     spyOn(Entries, "useEntry").mockReturnValue({ data: entry, isLoading: false } as ReturnType<typeof Entries.useEntry>);
     spyOn(Embed, "EntryArticleEmbed").mockImplementation(({ url, title }) => <iframe src={url} title={title} />);
     const { container } = render(<EntryDetail entryId={entry.entryId} />);
-    if (contentLabels) {
-      expect(container.querySelector("article")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Show Content" }));
-    }
     if (embed) expect(screen.getByTitle("Visible Article").getAttribute("src")).toBe(entry.embedUrl!);
     else expect(screen.getByText("Visible article text.")).toBeTruthy();
     expect(container.querySelector("article")?.getAttribute("hidden")).toBeNull();
     expect(screen.queryByText("AI") === null).toBe(!contentLabels);
     expect(screen.queryByText("NSFW") === null).toBe(!contentLabels);
     if (contentLabels && embed) expect(screen.getByText("NSFW").closest("iframe")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Show Content" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show|Reveal|Continue/ })).toBeNull();
   });
 }

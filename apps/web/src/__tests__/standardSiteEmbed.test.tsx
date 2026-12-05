@@ -1,4 +1,3 @@
-import { ArticleModerationContext } from "@/contexts/ArticleModerationContext";
 import { describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseStandardSiteEmbed, type StandardSiteEmbed } from "@/lib/standardSiteEmbedClient";
@@ -38,7 +37,7 @@ describe("Standard.site Social article card", () => {
     const labelled = parseStandardSiteEmbed({ ...metadata, contentLabels: ["sexual", "ai-generated", "unknown", "sexual"] });
     expect(labelled?.contentLabels).toEqual(["ai-generated", "sexual"]);
     const root = document.createElement("div");
-    root.innerHTML = renderToStaticMarkup(<ArticleModerationContext value={{ready:true,preferences:{sexual:"show"}}}><StandardSiteArticleCard metadata={labelled!} thumb="https://example.com/cover.jpg" /></ArticleModerationContext>);
+    root.innerHTML = renderToStaticMarkup(<StandardSiteArticleCard metadata={labelled!} thumb="https://example.com/cover.jpg" />);
     expect(root.textContent).toContain("AI"); expect(root.textContent).toContain("NSFW");
     expect(root.textContent).toContain(metadata.title); expect(root.textContent).toContain(metadata.description!);
     expect(root.querySelector("img")?.getAttribute("src")).toBe("https://example.com/cover.jpg");

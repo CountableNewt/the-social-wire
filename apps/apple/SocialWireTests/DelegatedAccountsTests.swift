@@ -4,28 +4,6 @@ import Testing
 
 @Suite("Delegated Accounts")
 struct DelegatedAccountsTests {
-    @Test("Atomic post edits preflight both creation and deletion")
-    func atomicEditPermissions() throws {
-        let body = Data(#"{"writes":[{"$type":"com.atproto.repo.applyWrites#delete","collection":"app.bsky.feed.post"},{"$type":"com.atproto.repo.applyWrites#create","collection":"app.bsky.feed.post"}]}"#.utf8)
-        let required = try OAuthScopePermissions.applyWritesScopes(body)
-        #expect(required == ["repo:app.bsky.feed.post?action=create", "repo:app.bsky.feed.post?action=delete"])
-        #expect(!OAuthScopePermissions.grants("repo:app.bsky.feed.post?action=create", contain: required))
-        #expect(OAuthScopePermissions.grants("repo:app.bsky.feed.post?action=create&action=delete", contain: required))
-        #expect(throws: (any Error).self) {
-            try OAuthScopePermissions.applyWritesScopes(Data(#"{"writes":[{"collection":"app.bsky.feed.post"}]}"#.utf8))
-        }
-    }
-
-    @Test("Post management requires deletion consent without granting in-place updates")
-    func postManagementPermissions() {
-        let create = "repo:app.bsky.feed.post?action=create"
-        let manage = create + "&action=delete"
-        #expect(!OAuthScopePermissions.grants(create, contain: [manage]))
-        #expect(OAuthScopePermissions.grants(manage, contain: [create, "repo:app.bsky.feed.post?action=delete"]))
-        #expect(!OAuthScopePermissions.grants(manage, contain: ["repo:app.bsky.feed.post?action=update"]))
-        #expect(OAuthScopePermissions.grants(create + " repo:app.bsky.feed.post?action=delete", contain: [manage]))
-    }
-
     final class MemoryStore: OAuthSessionStoring, @unchecked Sendable {
         var values: [String: String] = [:]
         func string(for key: String) -> String? { values[key] }
@@ -71,7 +49,7 @@ struct DelegatedAccountsTests {
         let requested = Set(DelegatedAccountScopes.requested.split(separator: " ").map(String.init))
         let catalog = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
         #expect(requested.isSubset(of: catalog))
-        #expect(requested.contains("repo:app.bsky.feed.post?action=create&action=delete"))
+        #expect(requested.contains("repo:app.bsky.feed.post?action=create"))
         #expect(requested.contains("rpc:app.bsky.actor.getProfile?aud=did:web:api.bsky.app%23bsky_appview"))
         #expect(!requested.contains { $0.hasPrefix("repo:app.thesocialwire.") || $0.hasPrefix("rpc:chat.") })
         #expect(!requested.contains("repo:app.bsky.graph.follow?action=create&action=delete"))
