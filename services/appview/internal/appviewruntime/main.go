@@ -161,7 +161,7 @@ func runAll(ctx context.Context, args []string, env config.Env, logger *slog.Log
 	handler, err := buildRouter(core, env, runtimeServices{
 		db: db, repo: repo, operations: ops, telemetry: telemetry,
 		enroll:        enrollment(db, ingestion, discovery),
-		readerOptions: reader.Options{DurableRecovery: serverless, Bootstrap: bootstrapDiscovery(background, discovery, logger), VerifyEntry: entryVerifier.Verify, RefreshScope: refreshScope(ingestion, discovery)},
+		readerOptions: reader.Options{DurableRecovery: serverless, Bootstrap: bootstrapDiscovery(background, discovery, logger), VerifyEntry: entryVerifier.Verify, PrepareRefresh: ingestion.PrepareRSSRefresh, RefreshScope: refreshScope(ingestion, discovery)},
 		drafts:        draftService, analytics: analyticsStore, scheduling: schedulingService,
 		context: background, logger: logger, maintenance: maintenance, serverless: serverless,
 	})

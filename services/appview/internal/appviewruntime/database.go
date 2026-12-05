@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/config"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/reader"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 )
 
@@ -63,6 +64,9 @@ func verifyRuntimeSchemaMarker(ctx context.Context, db *sqlitedb.DB, draftsEnabl
 func verifyRuntimeSchema(ctx context.Context, db *sqlitedb.DB, draftsEnabled bool) error {
 	if err := verifyRuntimeSchemaMarker(ctx, db, draftsEnabled); err != nil {
 		return err
+	}
+	if err := reader.VerifySpacesSchema(ctx, db.Reader()); err != nil {
+		return fmt.Errorf("Spaces schema is not ready; run the additive Spaces initializer: %w", err)
 	}
 	return sqlitedb.VerifyPortableSchema(ctx, db.Reader())
 }

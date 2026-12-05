@@ -5,7 +5,10 @@
     "main": {
       "type": "query",
       "description": "Read the authenticated viewer migration authority and verified manifest. No public or shared cache.",
-      "parameters": { "type": "params", "properties": {} },
+      "parameters": {
+        "type": "params",
+        "properties": {}
+      },
       "output": {
         "encoding": "application/json",
         "schema": {
@@ -49,6 +52,19 @@
             "projectionReady": {
               "type": "boolean",
               "description": "False while the rebuildable projection is being restored; read requests fail with a retryable unavailable response."
+            },
+            "storage": {
+              "type": "string",
+              "enum": [
+                "public",
+                "space"
+              ],
+              "maxLength": 6
+            },
+            "spaceUri": {
+              "type": "string",
+              "maxLength": 2048,
+              "description": "Canonical personal Space URI when storage is space."
             }
           }
         }

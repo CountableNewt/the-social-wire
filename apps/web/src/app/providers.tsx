@@ -1,5 +1,6 @@
 "use client";
 
+import { PortableAppearanceSync } from "@/components/PortableAppearanceSync";
 import { AnalyticsTrafficObserver } from "@/components/AnalyticsTrafficObserver";
 import { Suspense, useState } from "react";
 import { TabUsageObserver } from "@/components/TabUsageObserver";
@@ -80,6 +81,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <AnalyticsTrafficObserver />
           <Suspense fallback={null}><TabUsageObserver /></Suspense>
           <SocialViewerCacheCleanup />
+          <PortableAppearanceSync />
           <SocialVerificationProvider>{children}</SocialVerificationProvider>
         </AuthProvider>
       </PersistQueryClientProvider>

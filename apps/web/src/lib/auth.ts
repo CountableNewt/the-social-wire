@@ -1,4 +1,3 @@
-import { pdsSupportsPersonalSpaces, personalSpaceAwareScopes } from "@/lib/personalSpaceCapability";
 /**
  * ATProto OAuth client setup and session management.
  *
@@ -17,6 +16,7 @@ import {
   TokenRefreshError,
   TokenRevokedError,
 } from "@atproto/oauth-client-browser";
+import { pdsSupportsPersonalSpaces, personalSpaceAwareScopes } from "@/lib/personalSpaceCapability";
 import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { hasFeatureScopes, fullOAuthPermissionUpgradeScope, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
@@ -457,7 +457,7 @@ export async function signIn(handle: string): Promise<void> {
   const { pds } = await client.oauthResolver.resolveFromIdentity(handle);
   const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
   await client.signInRedirect(handle, {
-    // Provider scope validation compares literal strings with client metadata.
+    // Unsupported PDSes must never receive a scope their authorization server cannot parse.
     scope: personalSpaceAwareScopes(initialOAuthScopesForClient(client.clientMetadata.client_id), supportsSpaces),
   });
   // Browser is redirected — execution stops here.

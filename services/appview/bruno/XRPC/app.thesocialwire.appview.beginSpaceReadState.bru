@@ -1,0 +1,27 @@
+meta {
+  name: XRPC app.thesocialwire.appview.beginSpaceReadState
+  type: http
+  seq: 84
+}
+
+post {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.appview.beginSpaceReadState
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "delegationToken": "{{spaceDelegationToken}}"
+  }
+}
+
+docs {
+  Authorize access to the viewer personal Space and freeze the legacy AppView read-state revision for automatic migration. Repeated calls resume the same frozen export. The delegation credential is request-scoped and is never persisted.
+}

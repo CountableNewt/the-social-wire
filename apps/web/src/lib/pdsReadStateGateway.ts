@@ -11,7 +11,7 @@ export type PreparedReadState = { actedAt: string; legacyRevision: number; manif
     | { selection: "boundaries"; boundaries: Boundary[]; subjectUris?: never });
 export class PDSReadStateGateway implements ReadStateMigrationGateway {
   constructor(private readonly oauth: OAuthSession, private readonly assertCurrent: () => void) {}
-  private async request<T>(method: "getReadStateStatus" | "exportReadState" | "prepareReadState" | "confirmReadState", body?: unknown): Promise<T> {
+  private async request<T>(method: "getReadStateStatus" | "exportReadState" | "prepareReadState" | "confirmReadState" | "beginSpaceReadState" | "confirmSpaceReadState", body?: unknown): Promise<T> {
     this.assertCurrent();
     const response = await gatewayFetch(this.oauth, socialWireXrpc[method],
       body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -29,6 +29,8 @@ export class PDSReadStateGateway implements ReadStateMigrationGateway {
     }
     return await response.json() as T;
   }
+  beginSpace(delegationToken: string): Promise<ReadStateStatus> { return this.request("beginSpaceReadState", { delegationToken }); }
+  confirmSpace(delegationToken: string): Promise<ReadStateStatus> { return this.request("confirmSpaceReadState", { delegationToken }); }
   status(): Promise<ReadStateStatus> { return this.request("getReadStateStatus"); }
   exportPage(cursor?: string, expectedLegacyRevision?: number): Promise<MigrationExportPage> {
     return this.request("exportReadState", { cursor, expectedLegacyRevision, limit: 500 });

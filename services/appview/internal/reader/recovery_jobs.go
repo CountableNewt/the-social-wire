@@ -137,7 +137,7 @@ func (w *RecoveryWorker) RunOnce(ctx context.Context) error {
 	}
 	work, cancel := context.WithTimeout(ctx, 30*time.Second)
 	status, err := pdsStatus(work, w.service.db.Reader(), claim.viewer)
-	if err == nil && status.ManifestCID != nil {
+	if err == nil && status.Storage != "space" && status.ManifestCID != nil {
 		record, fetchErr := w.service.generationFetcher.Fetch(work, claim.viewer, readstate.ManifestCollection, "self", nil)
 		err = fetchErr
 		if err == nil && record.CID == "" {

@@ -46,6 +46,19 @@ describe("rkeyFromURI", () => {
 });
 
 describe("mergePreferencesRecord", () => {
+  it("preserves independent Apple and Web appearance during unrelated preference edits", () => {
+    const previous = mergePreferencesRecord({
+      appleAppearance: { theme: "dark", font: "rounded", accentColor: "purple", boldText: true },
+      webAppearance: { theme: "light", font: "mono", fontFamily: "geist", boldText: false },
+    }, null);
+    const changed = mergePreferencesRecord({ showSocial: false, articleLabelPreferences: { sexual: "hide" } }, previous);
+    expect(changed.appleAppearance).toEqual(previous.appleAppearance);
+    expect(changed.webAppearance).toEqual(previous.webAppearance);
+    const webEdit = mergePreferencesRecord({ webAppearance: { ...previous.webAppearance!, theme: "system" } }, changed);
+    expect(webEdit.appleAppearance).toEqual(previous.appleAppearance);
+    expect(webEdit.articleLabelPreferences).toEqual({ sexual: "hide" });
+  });
+
   it("preserves a disabled automatic read preference through unrelated writes and supports re-enabling", () => {
     const manual = mergePreferencesRecord({ automaticallyMarkAsRead: false }, null);
     const changed = mergePreferencesRecord({ rssArticleOpenMode: "reader" }, manual);

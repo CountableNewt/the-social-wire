@@ -25,9 +25,8 @@ const ORIG_ENV = { ...process.env };
 const ORIG_FETCH = globalThis.fetch;
 
 const mockFetchHandler = mock(async (url: string) => {
-  if (url.includes("/xrpc/app.thesocialwire.appview.listEntries")) {
-    expect(new URL(url).searchParams.get("authorDid")).toBe("did:plc:testuser");
-    expect(new URL(url).searchParams.get("limit")).toBe("1");
+  if (new URL(url).pathname === "/v1/auth/session") {
+    expect(new URL(url).searchParams.size).toBe(0);
     return new Response("{}", { headers: { [PDS_SESSION_ATTESTATION_RECEIPT_HEADER]: "viewer-receipt" } });
   }
   if (url.includes("/xrpc/app.thesocialwire.appview.getFeed")) {

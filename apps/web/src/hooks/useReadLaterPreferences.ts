@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "./useAuth";
 import type { PreferencesRecord, RepoRecord } from "@/lib/pdsClient";
+import { ownsPreferenceRecord } from "@/lib/personalSpaceClient";
 import { fetchSyncPreferences } from "@/lib/syncPreferencesClient";
 import { findReadLaterService } from "@/lib/readLaterServices";
 
@@ -25,7 +26,7 @@ export function useAccountPreferences() {
       return record;
     },
     select: record => {
-      if (record && record.uri !== `at://${viewerDid}/app.thesocialwire.preferences/self`) throw new Error("These preferences belong to another account.");
+      if (record && !ownsPreferenceRecord(record, viewerDid)) throw new Error("These preferences belong to another account.");
       return record;
     },
     enabled: !!session,
