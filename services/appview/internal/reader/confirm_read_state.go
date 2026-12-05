@@ -141,6 +141,9 @@ func (s *service) activateGeneration(ctx context.Context, viewer, manifestCID st
 		if err != nil {
 			return err
 		}
+		if prior.Storage == "space" {
+			return invalidGeneration()
+		}
 		if prior.Authority == readstate.AuthorityAppView {
 			if manifest.Version != 1 {
 				return migrationError("parityMismatch")

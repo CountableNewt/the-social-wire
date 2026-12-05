@@ -41,7 +41,7 @@ import { useConfiguredReadLaterService } from "@/hooks/useReadLaterPreferences";
 import { useSembleCollectionItems } from "@/hooks/useSembleReadLater";
 import { rkeyFromURI } from "@/lib/pdsClient";
 import { type DiscoveredPublication } from "@/lib/atprotoClient";
-import { sumUnreadForPublications, unreadCountedAtLookup } from "@/lib/unreadCounts";
+import { completeUnreadTotalForPublications, unreadCountedAtLookup } from "@/lib/unreadCounts";
 import { PublicationTabs } from "./PublicationTabs";
 import { SidebarSocialSection } from "./SidebarSocialSection";
 import { SidebarToolsSection } from "./SidebarToolsSection";
@@ -400,11 +400,11 @@ export function AppSidebar({
 
   const showFeedCount = (feed: TopLevelFeed) =>
     clientHydrated && feedDisplaysUnreadCount(feedPreferences, feed);
-  const subscribedUnread = sumUnreadForPublications(
+  const subscribedUnread = completeUnreadTotalForPublications(
     subscribedPublications,
     publicationUnreadCounts,
   );
-  const followingUnread = sumUnreadForPublications(
+  const followingUnread = completeUnreadTotalForPublications(
     followingTabPublications,
     publicationUnreadCounts,
   );

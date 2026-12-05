@@ -1,3 +1,4 @@
+import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
 import * as ReadStateRuntime from "@/lib/pdsReadStateRuntime";
 import { describe, expect, it, mock, spyOn, beforeEach, afterEach } from "bun:test";
 
@@ -6,6 +7,7 @@ const ORIG_FETCH = globalThis.fetch;
 
 describe("thinAppViewClient", () => {
   beforeEach(() => {
+    spyOn(PersonalConfiguration,"preparePersonalConfiguration").mockResolvedValue(undefined);
     process.env.NEXT_PUBLIC_SOCIALWIRE_API_URL = "https://api.example.test";
     globalThis.fetch = ORIG_FETCH;
     spyOn(ReadStateRuntime, "usesPDSReadState").mockResolvedValue(false);
@@ -232,6 +234,14 @@ describe("thinAppViewClient", () => {
     expect(snapshot.accuracy).toBe("exact");
   });
 
+  it("never turns unavailable or malformed unread snapshots into zero totals", async () => {
+    const { fetchAppViewUnreadCounts } = await import("@/lib/thinAppViewClient");
+    for (const response of [Response.json({}, { status: 404 }), Response.json({}), Response.json({ counts: [] }), Response.json({ counts: { pub: -1 } })]) {
+      const session = gatewayOAuthSession(mock(async () => response));
+      await expect(fetchAppViewUnreadCounts(session, ["pub"])).rejects.toThrow("unread counts");
+    }
+  });
+
   it("fetchAppViewUnreadCounts splits long ID lists into URL-safe requests and merges them", async () => {
     const publicationIds = Array.from(
       { length: 120 },
@@ -294,9 +304,8 @@ function gatewayOAuthSession(
 ) {
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const request = new URL(url);
-    if (request.pathname === "/xrpc/app.thesocialwire.appview.listEntries" &&
-      request.searchParams.get("authorDid") === "did:plc:viewer" && request.searchParams.get("limit") === "1") {
-      expect(request.searchParams.size).toBe(2);
+    if (request.pathname === "/v1/auth/session") {
+      expect(request.searchParams.size).toBe(0);
       return Response.json({}, { headers: { "X-ATProto-Session-Attestation-Receipt": "reader-receipt" } });
     }
     return gatewayHandler(url, init);

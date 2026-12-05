@@ -15,6 +15,7 @@ import (
 func Migrate(ctx context.Context, db *sqlitedb.DB) error {
 	return db.Write(ctx, func(tx *sql.Tx) error {
 		return sqlitedb.ExecAll(tx, `
+			CREATE TABLE IF NOT EXISTS appview_personal_configuration(viewer_did TEXT PRIMARY KEY);
 			CREATE TABLE IF NOT EXISTS sidebar_projection_cache (
 				viewer_did TEXT PRIMARY KEY,
 				json_body TEXT NOT NULL,

@@ -18,6 +18,8 @@ const (
 
 // Status is PDSReadStateStatus, served by getReadStateStatus.
 type Status struct {
+	Storage         string         `json:"storage,omitempty"`
+	SpaceURI        string         `json:"spaceUri,omitempty"`
 	Authority       Authority      `json:"authority"`
 	MigrationState  MigrationState `json:"migrationState"`
 	LegacyRevision  int64          `json:"legacyRevision"`

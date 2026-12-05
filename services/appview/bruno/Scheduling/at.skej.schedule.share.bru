@@ -1,0 +1,31 @@
+meta {
+  name: Share schedule calendar hold
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/xrpc/at.skej.schedule.share
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: DPoP {{accessToken}}
+  DPoP: {{dpopProof}}
+}
+
+body:json {
+  {
+    "scheduleUri": "at://{{accountDid}}/at.skej.schedule/{{scheduleRkey}}"
+  }
+}
+
+docs {
+  Authenticate as the operator receiving the calendar hold. accountDid identifies
+  the source publishing account, not the operator. The verified caller selects
+  the destination repository; no operator identity is accepted in the body.
+
+  200 means shared. 202 means the sharing binding is persisted and projection
+  delivery is pending. Both return the stable mirrorEventUri and scheduleUri.
+}

@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import {
@@ -27,7 +28,7 @@ import {
 export const SOCIAL_WIRE_REPO_SCOPES = [
   "repo:app.thesocialwire.folder?action=create&action=update&action=delete",
   "repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
-  "repo:app.thesocialwire.preferences?action=create&action=update",
+  "repo:app.thesocialwire.preferences?action=create&action=update&action=delete",
   "repo:app.thesocialwire.liveEvent?action=create&action=update",
 ] as const;
 
@@ -47,10 +48,10 @@ export const STREAMPLACE_REPO_SCOPES = [
   "repo:place.stream.chat.message?action=create",
 ] as const;
 
-/** Published Bluesky bundles grant unused gate/post-delete powers. */
+/** Use exact record permissions rather than broader published Bluesky bundles. */
 export const BLUESKY_SOCIAL_REPO_SCOPES = [
   "repo:app.bsky.actor.profile?action=create&action=update",
-  "repo:app.bsky.feed.post?action=create",
+  "repo:app.bsky.feed.post?action=create&action=delete",
   "repo:app.bsky.graph.list?action=create&action=update&action=delete",
   "repo:app.bsky.graph.listitem?action=create&action=delete",
   "repo:app.bsky.feed.like?action=create&action=delete",
@@ -155,7 +156,7 @@ export const SEMBLE_REPO_OAUTH_SCOPES = [
 ] as const;
 
 export const PDS_READ_STATE_REPO_SCOPES = [
-  "repo:app.thesocialwire.readState?action=create&action=update",
+  "repo:app.thesocialwire.readState?action=create&action=update&action=delete",
   "repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete",
 ] as const;
 
@@ -170,6 +171,7 @@ export const BLUESKY_VIDEO_SCOPES = [
 
 export const AT_PROTO_OAUTH_SCOPES = [
   ...PDS_READ_STATE_REPO_SCOPES,
+  PERSONAL_SPACE_SCOPE,
   "atproto",
   ...SOCIAL_WIRE_REPO_SCOPES,
   ...ARTICLE_PUBLISHING_SCOPES,
@@ -196,6 +198,7 @@ export const AT_PROTO_OAUTH_SCOPES = [
 // Preserve scopes from the previous published Web request for existing sessions.
 // These are declarations only; initial sign-in and feature defaults omit them.
 export const LEGACY_WEB_OAUTH_SCOPES = [
+  "repo:app.bsky.feed.post?action=create",
   "repo:app.bsky.graph.follow?action=create",
   "repo:network.cosmik.connection?action=create&action=update",
   "rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler",

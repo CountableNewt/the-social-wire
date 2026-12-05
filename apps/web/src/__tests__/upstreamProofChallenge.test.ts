@@ -60,7 +60,7 @@ describe("viewer cache proof negotiation", () => {
     let routes = 0;
     globalThis.fetch = (async (url: string, init: RequestInit) => {
       const headers = new Headers(init.headers);
-      if (url.includes("appview.listEntries")) {
+      if (url.includes("/v1/auth/session")) {
         events.push("attestation");
         return Response.json({}, { headers: { "X-ATProto-Session-Attestation-Receipt": "bound-receipt" } });
       }
@@ -89,7 +89,7 @@ describe("viewer cache proof negotiation", () => {
     const { session } = fixture();
     let routes = 0, attestations = 0, pools = 0;
     globalThis.fetch = (async (url: string) => {
-      if (url.includes("appview.listEntries")) {
+      if (url.includes("/v1/auth/session")) {
         attestations++;
         return Response.json({}, { headers: { "X-ATProto-Session-Attestation-Receipt": `receipt-${attestations}` } });
       }
@@ -105,7 +105,7 @@ describe("viewer cache proof negotiation", () => {
     const { session } = fixture();
     let routes = 0;
     globalThis.fetch = (async (url: string, init: RequestInit) => {
-      if (url.includes("appview.listEntries")) return Response.json({});
+      if (url.includes("/v1/auth/session")) return Response.json({});
       if (++routes === 1) return challenge();
       const headers = new Headers(init.headers);
       expect(headers.get("X-ATProto-Upstream-DPoP-Prepared")).toBe("true");

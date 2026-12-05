@@ -61,6 +61,21 @@ components:
         apps should not rely on Social Wire production API hosts without an explicit arrangement.
 
   schemas:
+    ScheduleCalendarShareResult:
+      type: object
+      required: [scheduleUri, operatorDid, mirrorEventUri, sharingStatus]
+      properties:
+        scheduleUri: { type: string }
+        operatorDid: { type: string }
+        mirrorEventUri: { type: string, description: Stable operator-owned calendar event URI, also returned while delivery is pending. }
+        mirrorEventCid: { type: string }
+        sharingStatus: { type: string, enum: [shared, pending] }
+    AuthenticatedSession:
+      type: object
+      additionalProperties: false
+      required: [did]
+      properties:
+        did: {type: string, description: DID verified by the existing OAuth and DPoP admission middleware.}
     MaintenanceJobResult:
       type: object
       additionalProperties: false
@@ -1255,6 +1270,43 @@ paths:
         "409": { description: Scheduling connection or record state requires attention. }
         "404": { description: Scheduling is unavailable or the record is missing. }
 
+  /xrpc/at.skej.schedule.share:
+    post:
+      summary: Share a schedule calendar hold with the operator
+      description: Shares the canonical publishing-account calendar hold to the verified caller's calendar, including historical published or canceled schedules. The original event stays authoritative; repeated requests reuse the same operator projection. A caller who owns the source receives the existing primary event instead. No operator identity is accepted from the request body. Both successful statuses return the canonical schedule URI for deduplication.
+      security:
+        - ATProtoOAuthDPoP: []
+      x-lexicon: "../lexicons/at/skej/schedule/share.json"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scheduleUri]
+              properties:
+                scheduleUri:
+                  type: string
+                  description: Canonical at.skej.schedule AT-URI belonging to the publishing account.
+      responses:
+        "200":
+          description: Calendar projection shared to the verified operator.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScheduleCalendarShareResult" }
+        "202":
+          description: Sharing request persisted; calendar projection delivery will be retried.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScheduleCalendarShareResult" }
+        "400": { description: Invalid schedule URI or wrong source collection. }
+        "401": { description: Verified operator authentication is required. }
+        "404": { description: The canonical schedule does not exist. }
+        "409": { description: Operator/source scheduling consent or the canonical calendar event requires attention. }
+        "415": { description: The request must use application/json. }
+        "502": { description: Canonical source validation or scheduling storage is unavailable. }
+
   /oauth/scheduling/client-metadata.json:
     get:
       summary: Get scheduler OAuth client metadata
@@ -1826,6 +1878,28 @@ paths:
               schema: { $ref: '#/components/schemas/StandardReaderListsResponse' }
         '401':
           description: Authentication required
+
+  /v1/auth/session:
+    get:
+      operationId: getAuthenticatedSession
+      summary: Verify the authenticated viewer session
+      description: Completes normal OAuth/DPoP admission and its existing optional attestation receipt ceremony without accessing article projections or read-state databases. No additional scopes are required.
+      security: [{ATProtoOAuthDPoP: []}]
+      tags: [Authentication]
+      responses:
+        "200":
+          description: Authenticated viewer identity only.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: "private, no-store"}
+            X-ATProto-Session-Attestation-Receipt:
+              description: Existing short-lived session receipt when issued by the configured authentication method.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuthenticatedSession"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /health:
     get:
@@ -3611,6 +3685,74 @@ paths:
                   type: "integer"
                   minimum: 0
                   maximum: 9007199254740991
+
+  /xrpc/app.thesocialwire.appview.beginSpaceReadState:
+    post:
+      operationId: beginSpaceReadState
+      summary: "Freeze Legacy Read State"
+      description: "Authorize access to the viewer personal Space and freeze the legacy AppView read-state revision for automatic migration. Repeated calls resume the same frozen export. The delegation credential is request-scoped and is never persisted."
+      tags: [AppView]
+      security: [{ATProtoOAuthDPoP: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delegationToken]
+              properties:
+                delegationToken:
+                  type: string
+                  maxLength: 32768
+                  writeOnly: true
+      responses:
+        "200":
+          description: Verified read-state status
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["authority", "migrationState", "legacyRevision", "projectionReady"], "properties": {"authority": {"type": "string", "enum": ["appview", "pds"]}, "migrationState": {"type": "string", "enum": ["notStarted", "verified"]}, "legacyRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "projectionReady": {"type": "boolean"}, "manifestCid": {"type": "string", "maxLength": 256}, "storage": {"type": "string", "enum": ["space"]}, "spaceUri": {"type": "string", "maxLength": 4096}}}
+        "400":
+          description: Missing or invalid Space delegation credential
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "409":
+          description: Incomplete journal, changed legacy revision, failed parity or missing previously accepted commit
+        "502":
+          description: Personal Space authorization or PDS unavailable
+
+  /xrpc/app.thesocialwire.appview.confirmSpaceReadState:
+    post:
+      operationId: confirmSpaceReadState
+      summary: "Confirm Personal Space Read State"
+      description: "Fetch the complete authenticated Space journal from the viewer PDS and verify scoped CIDs, shards, action payloads and deterministic ordering. First activation verifies the frozen legacy baseline; later confirmations must retain every previously accepted commit. Install the rebuildable projection atomically. The delegation credential is request-scoped and is never persisted."
+      tags: [AppView]
+      security: [{ATProtoOAuthDPoP: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delegationToken]
+              properties:
+                delegationToken:
+                  type: string
+                  maxLength: 32768
+                  writeOnly: true
+      responses:
+        "200":
+          description: Verified read-state status
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["authority", "migrationState", "legacyRevision", "projectionReady", "storage", "spaceUri", "manifestCid"], "properties": {"authority": {"type": "string", "enum": ["appview", "pds"]}, "migrationState": {"type": "string", "enum": ["notStarted", "verified"]}, "legacyRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "projectionReady": {"type": "boolean"}, "manifestCid": {"type": "string", "maxLength": 256}, "storage": {"type": "string", "enum": ["space"]}, "spaceUri": {"type": "string", "maxLength": 4096}}}
+        "400":
+          description: Missing or invalid Space delegation credential
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "409":
+          description: Incomplete journal, changed legacy revision, failed parity or missing previously accepted commit
+        "502":
+          description: Personal Space authorization or PDS unavailable
 
 tags:
   - name: Health

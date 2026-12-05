@@ -33,6 +33,7 @@ public struct ReadStateOutbox: Codable, Sendable {
   public var retryAfter: Date?
   public var failures = 0
   public var v2: ReadStateOutboxV2State? = nil
+  public var spaceMigration: String? = nil
 
   public init(viewerDid: String) { self.viewerDid = viewerDid }
 }

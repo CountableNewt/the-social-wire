@@ -9,14 +9,15 @@ function snapshot(value: Partial<ReturnType<typeof Status.usePDSReadStateStatus>
   const hook = spyOn(Status, "usePDSReadStateStatus").mockReturnValue({ enabled: true, migrate: async () => {}, ...value });
   restore = () => hook.mockRestore();
 }
-test("read-history migration is hidden until enabled and clearly describes public visibility before activation", () => {
+test("read-history migration explains automatic Spaces and unsupported public storage", () => {
   snapshot({ enabled: false });
   expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).toBe("");
   restore?.();
   snapshot({ status: { authority: "appview", migrationState: "notStarted", legacyRevision: 1 } });
   const markup = renderToStaticMarkup(<PDSReadStateSettingsSection />);
-  expect(markup).toContain("Read and unread history is public on your PDS");
-  expect(markup).toContain("Publish Read History to My PDS");
+  expect(markup).toContain("Read history moves automatically into your personal Space");
+  expect(markup).toContain("On other PDSes, history is stored publicly");
+  expect(markup).toContain("Retry Read History Sync");
   expect(markup).toContain("includes your existing read and unread history");
 });
 test("pending and denied-access history remains visible without claiming synchronization succeeded", () => {
@@ -55,4 +56,17 @@ test("a retained publication checkpoint keeps failure visible with an empty queu
  outbox: { viewerDid: "did:plc:alice", entries: [], lastError: "unavailable", publication: { baseCid: "checkpoint", revision: 2, uploaded: [] } } });
  expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toContain("sync is unavailable");
  expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).toContain("sync is unavailable");
+});
+
+
+test("verified Space history is described as access-controlled and surfaces pending public cleanup", () => {
+  snapshot({ status: { authority: "pds", migrationState: "verified", legacyRevision: 1, storage: "space", spaceUri: "at:space/did:plc:alice/app.thesocialwire.personal/self" },
+    outbox: { viewerDid: "did:plc:alice", entries: [], spaceMigration: { spaceUri: "at:space/did:plc:alice/app.thesocialwire.personal/self", cleanupPending: true } } });
+  const markup = renderToStaticMarkup(<PDSReadStateSettingsSection />);
+  expect(markup).toContain("Your personal Space stores your read history.");
+  expect(markup).toContain("access limited to you and authorized apps");
+  expect(markup).toContain("not end-to-end encryption");
+  expect(markup).toContain("It remains public until cleanup succeeds.");
+  expect(markup).not.toContain("Read and unread history is public on your PDS.");
+  expect(markup).not.toContain("Public Read History");
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { PortableAppearanceSync } from "@/components/PortableAppearanceSync";
 import { AnalyticsTrafficObserver } from "@/components/AnalyticsTrafficObserver";
 import { Suspense, useState } from "react";
 import { TabUsageObserver } from "@/components/TabUsageObserver";
@@ -8,6 +9,7 @@ import {
   type Query,
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { ArticleModerationProvider } from "@/contexts/ArticleModerationContext";
 import { SocialVerificationProvider } from "@/contexts/SocialVerificationContext";
 import { AuthProvider } from "@/hooks/useAuth";
 import { AppearanceProvider } from "@/hooks/useAppearance";
@@ -80,7 +82,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <AnalyticsTrafficObserver />
           <Suspense fallback={null}><TabUsageObserver /></Suspense>
           <SocialViewerCacheCleanup />
-          <SocialVerificationProvider>{children}</SocialVerificationProvider>
+          <PortableAppearanceSync />
+          <ArticleModerationProvider><SocialVerificationProvider>{children}</SocialVerificationProvider></ArticleModerationProvider>
         </AuthProvider>
       </PersistQueryClientProvider>
     </AppearanceProvider>

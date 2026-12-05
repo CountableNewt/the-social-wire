@@ -1,11 +1,12 @@
+import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
 import * as ReadStateRuntime from "@/lib/pdsReadStateRuntime";
-import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { beforeEach, afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { InfiniteQueryObserver, QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import type { ReactNode } from "react";
 
-import { PublicationSidebarProvider, useSidebarBootstrap } from "@/contexts/PublicationSidebarContext";
+import { PublicationSidebarProvider, useSidebarBootstrap, useSidebarProjection } from "@/contexts/PublicationSidebarContext";
 import { ReadStateProvider, useReadState } from "@/contexts/ReadStateContext";
 import type { EntriesPage } from "@/hooks/useEntries";
 import { READ_STATE_STORAGE_KEY } from "@/lib/entryReadStateStorage";
@@ -27,6 +28,7 @@ import { socialWireXrpc } from "@/lib/socialWireXrpc";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
 import { PublicationSourceRefreshError } from "@/lib/publicationSourceRefreshError";
 
+beforeEach(() => { spyOn(PersonalConfiguration,"preparePersonalConfiguration").mockResolvedValue(undefined); });
 function deferred() {
   let resolve!: () => void;
   let reject!: (error: unknown) => void;
@@ -76,7 +78,7 @@ function mountProvider(options: { initialError?: boolean; initialGate?: ReturnTy
       </QueryClientProvider>
     );
   }
-  return { ...renderHook(() => ({ ...useSidebarBootstrap(), readState: useReadState() }), { wrapper }), did, projection, queryClient, stream, post, sources, feeds, unread, oauthSession, changeOAuthSession };
+  return { ...renderHook(() => ({ ...useSidebarBootstrap(), readState: useReadState(), sidebarProjection: useSidebarProjection() }), { wrapper }), did, projection, queryClient, stream, post, sources, feeds, unread, oauthSession, changeOAuthSession };
 }
 
 const observers: (() => void)[] = [];
@@ -495,7 +497,7 @@ describe("PublicationSidebarProvider", () => {
     const requests: { path: string; signal: AbortSignal | null | undefined }[] = [];
     spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
-      if (path === socialWireXrpc.listEntries) {
+      if (path === "/v1/auth/session") {
         return Response.json({ entries: [] }, { headers: { "X-ATProto-Session-Attestation-Receipt": "receipt" } });
       }
       requests.push({ path, signal: init?.signal });
@@ -832,4 +834,36 @@ describe("PublicationSidebarProvider", () => {
       expect(queryClient.getQueryData<projectionClient.PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(did))).toBe(snapshot);
     });
   }
+});
+
+it("shows recovered full unread totals after a partial bootstrap fails", async () => {
+  const gate = deferred();
+  const mounted = mountProvider({ initialGate: gate, initialError: true });
+  await waitFor(() => expect(mounted.stream).toHaveBeenCalledTimes(1));
+  const subscribed = sourceRow("did:plc:subscribed");
+  const own = sourceRow("did:plc:own");
+  const following = sourceRow("did:plc:following");
+  const folder = sourceRow("did:plc:folder");
+  mounted.projection.allPublicationRows = [subscribed, own, following, folder];
+  mounted.projection.myPublications = [own];
+  mounted.projection.subscribedUnfoldered = [subscribed];
+  mounted.projection.followingTabPublications = [following];
+  mounted.projection.folderSections = [{ folderRkey: "folder", folderUri: "at://viewer/folder/folder", publications: [folder] }];
+  mounted.queryClient.setQueryData(["aggregateEntries", mounted.did, "subscribed", "", "unread"], {
+    pages: [{ entries: Array.from({ length: 50 }, (_, index) => ({ entryId: `article-${index}`, publicationId: subscribed.publicationId })), cursor: "next-page" }],
+    pageParams: [undefined],
+  });
+  let finishCounts!: (snapshot: appview.AppViewUnreadCountsResponse) => void;
+  const counts = spyOn(appview, "fetchAppViewUnreadCounts").mockImplementation(() => new Promise(resolve => { finishCounts = resolve; }));
+  await act(async () => { gate.resolve(); });
+  await waitFor(() => expect(mounted.result.current.projectionError?.message).toBe("Initial bootstrap failed"));
+  await waitFor(() => expect(counts).toHaveBeenCalledTimes(1));
+  expect(counts.mock.calls[0]?.[1]).toEqual([folder.publicationId, following.publicationId, own.publicationId, subscribed.publicationId]);
+  await act(async () => { finishCounts({ counts: { [subscribed.publicationId]: 210, [own.publicationId]: 9, [following.publicationId]: 12, [folder.publicationId]: 17 }, accuracy: "exact" }); });
+  await waitFor(() => expect(mounted.result.current.sidebarProjection.unreadCountsByPublicationId.get(subscribed.publicationId)).toBe(210));
+  expect(mounted.result.current.sidebarProjection.unreadCountsByPublicationId.get(folder.publicationId)).toBe(17);
+  expect(mounted.result.current.sidebarProjection.publicationSidebarProjection).toBe(
+    mounted.queryClient.getQueryData(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(mounted.did))
+  );
+  expect(mounted.result.current.bootstrapStreamComplete).toBe(false);
 });

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { TokenRefreshError } from "@atproto/oauth-client-browser";
 import { onOAuthSessionInvalidated } from "@/lib/auth";
 import {
@@ -14,6 +15,7 @@ const ORIG_ENV = { ...process.env };
 const ORIG_FETCH = globalThis.fetch;
 
 beforeEach(() => {
+  spyOn(PersonalConfiguration,"preparePersonalConfiguration").mockResolvedValue(undefined);
   process.env.NEXT_PUBLIC_SOCIALWIRE_API_URL = "https://api.testing.thesocialwire.app";
 });
 
@@ -200,7 +202,7 @@ describe("gatewayFetch", () => {
         headers.get(PDS_SESSION_ATTESTATION_RECEIPT_HEADER) ?? ""
       );
 
-      if (url.includes("app.thesocialwire.appview.listEntries")) {
+      if (url.includes("/v1/auth/session")) {
         pdsGetSessionCalls += 1;
         const sessionClaim = pdsSessionClaims[pdsGetSessionCalls - 1];
         if (sessionClaim?.nonce !== pdsNonce) {
@@ -358,7 +360,7 @@ describe("gatewayFetch", () => {
     const fetchMock = mock(async (url: string, init?: RequestInit) => {
       gatewayCalls += 1;
       const headers = new Headers(init?.headers);
-      if (url.includes("app.thesocialwire.appview.listEntries")) {
+      if (url.includes("/v1/auth/session")) {
         preflightCalls += 1;
         return new Response(JSON.stringify({ entries: [] }), {
           status: 200,

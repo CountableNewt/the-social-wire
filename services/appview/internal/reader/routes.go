@@ -13,6 +13,7 @@ import (
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/isotime"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
@@ -23,12 +24,14 @@ import (
 type EnrollFunc func(context.Context, *reqctx.Auth, thinstore.EnrollRequest) (int, error)
 
 type service struct {
+	spaceReader       spaceReaderFactory
 	db                *sqlitedb.DB
 	publications      *publications.Service
 	lists             *standardLists
 	enroll            EnrollFunc
 	bootstrapHooks    []func([]thinstore.PublicationScope)
 	verifyEntry       func(context.Context, string) (bool, error)
+	prepareRefresh    func(context.Context, *reqctx.Auth) (context.Context, error)
 	refreshScope      func(context.Context, *reqctx.Auth, thinstore.PublicationScope) (int, error)
 	generationFetcher *readstate.LiveRecordFetcher
 	confirmationSlots chan struct{}
@@ -44,14 +47,16 @@ type Options struct {
 	DurableRecovery bool
 	Bootstrap       func([]thinstore.PublicationScope)
 	VerifyEntry     func(context.Context, string) (bool, error)
+	PrepareRefresh  func(context.Context, *reqctx.Auth) (context.Context, error)
 	RefreshScope    func(context.Context, *reqctx.Auth, thinstore.PublicationScope) (int, error)
 }
 
 // Register serves reader routes and returns the read-state readiness gate for
 // other routes that serve the viewer's projection, such as the sidebar.
 func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Service, enroll EnrollFunc, options Options) httpx.Middleware {
-	s := &service{db: db, publications: publications, enroll: enroll, verifyEntry: options.VerifyEntry, refreshScope: options.RefreshScope,
+	s := &service{db: db, publications: publications, enroll: enroll, verifyEntry: options.VerifyEntry, refreshScope: options.RefreshScope, prepareRefresh: options.PrepareRefresh,
 		durableRecovery: options.DurableRecovery, confirmationSlots: make(chan struct{}, 4), recoverySlots: make(chan struct{}, 2), verifiedChunks: readstate.NewDefaultVerifiedRecordCache()}
+	group.Get("/v1/auth/session", authenticated(authenticatedSession))
 	group = group.Use(s.requireReadState)
 	if options.Bootstrap != nil {
 		s.bootstrapHooks = []func([]thinstore.PublicationScope){options.Bootstrap}
@@ -61,6 +66,9 @@ func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Se
 		registerLists(group, s.lists)
 		repo := publications.Repository()
 		s.generationFetcher = readstate.NewLiveRecordFetcher(readstate.NewHTTPRecordGetter(repo.HTTPClient(), strictPDSResolver{repo.Resolver()}))
+		s.spaceReader = func(ctx context.Context, viewer, token string) (readstate.SpaceJournalRepository, error) {
+			return personalspace.NewReader(ctx, repo.Resolver(), viewer, token)
+		}
 	}
 	for _, route := range []struct {
 		method, path, xrpc string
@@ -91,6 +99,8 @@ func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Se
 	group.Post("/xrpc/app.thesocialwire.appview.exportReadState", authenticated(s.exportReadState))
 	group.Post("/xrpc/app.thesocialwire.appview.prepareReadState", authenticated(s.prepareReadState))
 	group.Post("/xrpc/app.thesocialwire.appview.confirmReadState", authenticated(s.confirmReadState))
+	group.Post("/xrpc/app.thesocialwire.appview.beginSpaceReadState", authenticated(s.beginSpaceReadState))
+	group.Post("/xrpc/app.thesocialwire.appview.confirmSpaceReadState", authenticated(s.confirmSpaceReadState))
 	return s.requireReadState
 }
 

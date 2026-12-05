@@ -5,6 +5,12 @@
     {
       "surface": "openapi",
       "method": "GET",
+      "path": "/v1/auth/session",
+      "classification": "operational"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
       "path": "/internal/schedules/maintenance",
       "classification": "operational"
     },
@@ -681,6 +687,13 @@
     },
     {
       "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/at.skej.schedule.share",
+      "classification": "foreign-xrpc",
+      "xrpcNsid": "at.skej.schedule.share"
+    },
+    {
+      "surface": "openapi",
       "method": "GET",
       "path": "/oauth/scheduling/client-metadata.json",
       "classification": "oauth-metadata"
@@ -696,6 +709,20 @@
       "method": "GET",
       "path": "/oauth/scheduling/callback",
       "classification": "oauth-metadata"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/app.thesocialwire.appview.beginSpaceReadState",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.appview.beginSpaceReadState"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/app.thesocialwire.appview.confirmSpaceReadState",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.appview.confirmSpaceReadState"
     }
   ]
 }
