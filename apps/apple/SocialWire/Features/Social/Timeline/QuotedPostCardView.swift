@@ -3,9 +3,19 @@ import SwiftUI
 
 struct QuotedPostCardView: View {
     let quote: TimelineQuote
+    @Environment(AppServices.self) private var services
     var onOpenThread: (() -> Void)? = nil
 
     var body: some View {
+        if services.postManagement.deleted.contains(quote.uri) {
+            Label("Post Deleted", systemImage: "trash").foregroundStyle(.secondary)
+        } else if let edit = services.postManagement.edits[quote.uri], let cid = edit.cid, cid != quote.cid {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Post Edited", systemImage: "pencil")
+                PostEditHistoryButton(edit: edit)
+            }
+            .foregroundStyle(.secondary)
+        } else {
         VStack(alignment: .leading, spacing: 6) {
             threadNavigationArea {
                 HStack(spacing: 6) {
@@ -67,6 +77,7 @@ struct QuotedPostCardView: View {
         }
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
+        }
     }
 
     @ViewBuilder

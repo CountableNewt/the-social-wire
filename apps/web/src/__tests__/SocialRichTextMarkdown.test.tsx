@@ -114,3 +114,32 @@ it("keeps native link labels containing Markdown delimiters intact", () => {
   expect(element.querySelector("a")?.textContent).toBe("`literal` and *literal*");
   expect(element.querySelector("em, code")).toBeNull();
 });
+
+it("distinguishes escaped literal asterisks from italic and bold syntax", () => {
+  const element = documentFor(html("🌎 \\*literal\\* *italic* **bold**"));
+  expect(element.textContent).toBe("🌎 *literal* italic bold");
+  expect([...element.querySelectorAll("em")].map(node => node.textContent)).toEqual(["italic"]);
+  expect([...element.querySelectorAll("strong")].map(node => node.textContent)).toEqual(["bold"]);
+});
+
+it("keeps escaped characters linked at their original UTF-8 facet positions", () => {
+  const text = "🌎 \\*literal\\* and **café**";
+  const element = documentFor(html(text, [facet(text, "*literal", { $type: "app.bsky.richtext.facet#link", uri: "https://example.com/literal" }), facet(text, "café", { $type: "app.bsky.richtext.facet#link", uri: "https://example.com/cafe" })]));
+  expect(element.textContent).toBe("🌎 *literal* and café");
+  expect(element.querySelector("a")?.textContent).toBe("*literal");
+  expect(element.querySelector("strong a")?.textContent).toBe("café");
+});
+
+it("recognizes emphasis after an even backslash run and keeps malformed syntax literal", () => {
+  const element = documentFor(html(String.raw`*italic\\* and \*literal and **unfinished`));
+  expect(element.querySelector("em")?.textContent).toBe("italic\\");
+  expect(element.textContent).toBe("italic\\ and *literal and **unfinished");
+  expect(documentFor(html("* spaced * and **unfinished")).querySelector("em, strong")).toBeNull();
+});
+
+it("does not consume a closing emphasis delimiter from inside a native URL facet", () => {
+  const text = "*unfinished https://example.com/a*b";
+  const element = documentFor(html(text, [facet(text, "https://example.com/a*b", { $type: "app.bsky.richtext.facet#link", uri: "https://example.com/a*b" })]));
+  expect(element.querySelector("em")).toBeNull();
+  expect(element.textContent).toBe(text);
+});

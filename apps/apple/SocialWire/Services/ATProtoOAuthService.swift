@@ -87,7 +87,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview",
         "rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview",
         "repo:app.bsky.actor.profile?action=create&action=update",
-        "repo:app.bsky.feed.post?action=create",
+        "repo:app.bsky.feed.post?action=create&action=delete",
         "repo:app.bsky.graph.list?action=create&action=update&action=delete",
         "repo:app.bsky.graph.listitem?action=create&action=delete",
         "repo:app.bsky.feed.like?action=create&action=delete",

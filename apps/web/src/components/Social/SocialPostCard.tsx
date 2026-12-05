@@ -24,6 +24,8 @@ import { socialHttpsUrl, socialPostUrl } from "./socialUrls";
 import { SocialProfileLink } from "./SocialProfileLink";
 import { socialReplyMetadata } from "@/lib/socialReplyMetadata";
 import { isSocialInteractionHidden } from "@/lib/socialInteractionModeration";
+import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
+import { SocialPostEditHistory } from "./SocialPostEditHistory";
 
 export function SocialPostCard({
   item,
@@ -44,9 +46,10 @@ export function SocialPostCard({
   embedded?: boolean;
   analyticsSurface?: "social-feed" | "post-viewer" | "messages";
 }) {
-  const post = item.post;
+  const post = useManagedSocialPost(item.post, moderation.userDid);
+  if (!post) return <p role="status" className="rounded-2xl border p-4 text-sm text-muted-foreground">Post Deleted</p>;
   const reply = socialReplyMetadata(item);
-  if (isSocialInteractionHidden({ ...item, reply }, moderation)) return null;
+  if (isSocialInteractionHidden({ ...item, post, reply }, moderation)) return null;
   const record = validateSocialPostRecord(post.record);
   const decision = moderateSocialPost(post, moderation);
   const content = decision.ui("contentList");
@@ -155,6 +158,7 @@ export function SocialPostCard({
       </div>
       <SocialPostLabels post={post} moderation={moderation} />
       <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={record.value} /></div>
+      <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
         media.blur || media.filter || media.noOverride ? (
           <p className="text-sm text-muted-foreground">Media withheld.</p>

@@ -11,11 +11,17 @@ export type SocialMarkdownBlock = MarkdownRange & (
   | { kind: "list"; ordered: boolean; items: { text: string; start: number }[] }
 );
 
-function emphasisEnd(text: string, marker: string, start: number): number {
+function escapedAt(text: string, index: number): boolean {
+  let count = 0;
+  for (let cursor = index - 1; cursor >= 0 && text[cursor] === "\\"; cursor--) count++;
+  return count % 2 === 1;
+}
+
+function emphasisEnd(text: string, marker: string, start: number, offset: number, protectedRanges: MarkdownRange[]): number {
   let index = text.indexOf(marker, start);
   while (index >= 0) {
     const run = new RegExp(`^\\${marker[0]}+`).exec(text.slice(index))![0].length;
-    if (text[index - 1] !== "\\") {
+    if (!escapedAt(text, index) && !protectedRanges.some(range => range.start < offset + index + run && range.end > offset + index)) {
       if (run === marker.length) return index;
       // A closing *** can close nested strong and emphasis in either order.
       if (run === 3 && marker.length < 3) return index + 3 - marker.length;
@@ -56,7 +62,8 @@ export function socialMarkdownInline(text: string, offset = 0, protectedRanges: 
       }
     }
     if (text[index] === "\\" && /[\\`*_\[\]()]/.test(text[index + 1] ?? "")) {
-      addText(index, index + 2, text[index + 1]);
+      // Keep the visible character's exact source range for native facets.
+      addText(index + 1, index + 2, text[index + 1]);
       index += 2;
       continue;
     }
@@ -80,7 +87,7 @@ export function socialMarkdownInline(text: string, offset = 0, protectedRanges: 
     if (depth < 8 && (text[index] === "*" || text[index] === "_")) {
       const marker = text.slice(index, index + Math.min(3, new RegExp(`^\\${text[index]}+`).exec(text.slice(index))![0].length));
       const contentStart = index + marker.length;
-      const end = emphasisEnd(text, marker, contentStart);
+      const end = emphasisEnd(text, marker, contentStart, offset, protectedRanges);
       const insideWord = text[index] === "_" && /[\p{L}\p{N}]/u.test(text[index - 1] ?? "");
       if (!insideWord && end > contentStart && !/\s/.test(text[contentStart]) && !/\s/.test(text[end - 1])) {
         const children = socialMarkdownInline(text.slice(contentStart, end), offset + contentStart, protectedRanges, depth + 1);

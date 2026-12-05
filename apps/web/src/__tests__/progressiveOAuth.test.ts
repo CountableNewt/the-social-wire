@@ -52,6 +52,26 @@ test("reader-only authorization and feature union never request unrelated postin
   expect(coversOAuthScope("repo:network.cosmik.connection?action=delete&action=create&action=update", "repo:network.cosmik.connection?action=create&action=update")).toBe(true);
   expect(coversOAuthScope("repo:*", "repo:network.cosmik.connection?action=delete")).toBe(true);
 });
+
+test("post deletion and atomic editing require delete consent while create-only sessions can still post", async () => {
+  const create = "repo:app.bsky.feed.post?action=create";
+  const manage = `${create}&action=delete`;
+  const createOnly = { did: owner, getTokenInfo: async () => ({ scope: `atproto ${create}` }) } as unknown as OAuthSession;
+  const authorized = { did: owner, getTokenInfo: async () => ({ scope: `atproto ${manage}` }) } as unknown as OAuthSession;
+  const deletion = { method: "POST", body: JSON.stringify({ collection: "app.bsky.feed.post" }) };
+  const edit = { method: "POST", body: JSON.stringify({ writes: [
+    { $type: "com.atproto.repo.applyWrites#delete", collection: "app.bsky.feed.post" },
+    { $type: "com.atproto.repo.applyWrites#create", collection: "app.bsky.feed.post" },
+  ] }) };
+  expect(OAUTH_FEATURE_SCOPES.posting).toContain(manage);
+  expect(coversOAuthScope(create, manage)).toBe(false);
+  expect(coversOAuthScope(manage, "repo:app.bsky.feed.post?action=update")).toBe(false);
+  await assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.createRecord", deletion);
+  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.deleteRecord", deletion)).rejects.toThrow("Allow Posting");
+  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.applyWrites", edit)).rejects.toThrow("Allow Posting");
+  await assertOAuthRequestPermissions(authorized, "/xrpc/com.atproto.repo.deleteRecord", deletion);
+  await assertOAuthRequestPermissions(authorized, "/xrpc/com.atproto.repo.applyWrites", edit);
+});
 test("background feature reads reject without starting authorization", async () => {
   const session = { did: owner, getTokenInfo: async () => ({ scope: READER_OAUTH_SCOPES }) } as unknown as OAuthSession;
   await expect(assertOAuthRequestPermissions(session, "/xrpc/app.bsky.notification.listNotifications")).rejects.toThrow("Allow Social");

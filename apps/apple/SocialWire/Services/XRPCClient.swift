@@ -70,6 +70,9 @@ final class XRPCClient {
         if let body {
             if method == "com.atproto.repo.uploadBlob" {
                 try auth.requireScopes(["blob:\(contentType)"])
+            } else if method == "com.atproto.repo.applyWrites" {
+                let required = try OAuthScopePermissions.applyWritesScopes(body)
+                try auth.requireScopes(required)
             } else if ["com.atproto.repo.createRecord", "com.atproto.repo.putRecord", "com.atproto.repo.deleteRecord"].contains(method),
                       let envelope = try JSONSerialization.jsonObject(with: body) as? [String: Any],
                       let collection = envelope["collection"] as? String {

@@ -6,7 +6,7 @@ import { atprotoScopesForNetwork, resolveAtprotoNetwork } from "@/lib/atprotoNet
 it("requests only brand publishing, engagement and moderation permissions", () => {
   const scopes = BRAND_ACCOUNT_OAUTH_SCOPES.split(" ");
   expect(scopes).toContain("atproto");
-  expect(scopes).toContain("repo:app.bsky.feed.post?action=create");
+  expect(scopes).toContain("repo:app.bsky.feed.post?action=create&action=delete");
   expect(scopes).toContain("repo:app.bsky.feed.like?action=create&action=delete");
   expect(scopes).toContain("repo:app.bsky.feed.repost?action=create&action=delete");
   expect(scopes).toContain("blob:image/*");

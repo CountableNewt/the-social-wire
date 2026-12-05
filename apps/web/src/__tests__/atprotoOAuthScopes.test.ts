@@ -130,7 +130,7 @@ describe("atprotoOAuthScopes", () => {
       "com.thesocialwire.entryReadState"
     );
     expect(AT_PROTO_OAUTH_SCOPES).not.toContain("repo:com.thesocialwire.");
-    expect(AT_PROTO_OAUTH_SCOPES).toContain("repo:app.bsky.feed.post?action=create");
+    expect(AT_PROTO_OAUTH_SCOPES).toContain("repo:app.bsky.feed.post?action=create&action=delete");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("app.bsky.feed.like");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("app.bsky.feed.repost");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("link.latr.saved.external");
@@ -162,7 +162,7 @@ describe("atprotoOAuthScopes", () => {
     expect(AT_PROTO_OAUTH_SCOPES).not.toMatch(/wireFeedback|finance\.selection|sports\.selection/);
     expect(BLUESKY_SOCIAL_REPO_SCOPES).toEqual([
       "repo:app.bsky.actor.profile?action=create&action=update",
-      "repo:app.bsky.feed.post?action=create",
+      "repo:app.bsky.feed.post?action=create&action=delete",
       "repo:app.bsky.graph.list?action=create&action=update&action=delete",
       "repo:app.bsky.graph.listitem?action=create&action=delete",
       "repo:app.bsky.feed.like?action=create&action=delete",

@@ -46,6 +46,18 @@ export class SkejSchedulingError extends Error {
 }
 type Method = typeof SKEJ_SCHEDULING_METHODS[number];
 export type SkejSchedulingActor = { session: OAuthSession; assertCurrentActor: () => void };
+export type SkejScheduleSharing = { scheduleUri: string; operatorDid: string; mirrorEventUri: string; mirrorEventCid?: string; sharingStatus: "shared" | "pending" };
+
+/** Authenticate as the operator: this mirrors an event, never creates another schedule. */
+export async function shareSkejSchedule(operator: SkejSchedulingActor, scheduleUri: string): Promise<SkejScheduleSharing> {
+  if (!/^at:\/\/did:[^/?#]+\/at\.skej\.schedule\/[^/?#]+$/.test(scheduleUri)) throw new Error("Invalid Schedule Reference.");
+  const result = await request(operator, "at.skej.schedule.share", { scheduleUri }) as Partial<SkejScheduleSharing> | null;
+  if (!result || result.scheduleUri !== scheduleUri || result.operatorDid !== operator.session.did
+    || typeof result.mirrorEventUri !== "string" || !result.mirrorEventUri.startsWith(`at://${operator.session.did}/community.lexicon.calendar.event/`)
+    || !["shared", "pending"].includes(result.sharingStatus ?? "")
+    || (result.sharingStatus === "shared" && (typeof result.mirrorEventCid !== "string" || !result.mirrorEventCid))) throw new Error("Invalid Calendar Sharing Response.");
+  return result as SkejScheduleSharing;
+}
 
 async function request(actor: SkejSchedulingActor, method: Method, input?: unknown, signal?: AbortSignal): Promise<unknown> {
   assertPostSchedulingEnabled();

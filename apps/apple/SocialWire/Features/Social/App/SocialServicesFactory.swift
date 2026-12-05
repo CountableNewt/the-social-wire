@@ -26,12 +26,15 @@ enum SocialServicesFactory {
         let subscribedLabelers = SubscribedLabelersStore(includesBluesky: true, additionalDIDs: []) {
             try await pdsGet("app.bsky.actor.getPreferences", [:])
         }
+        let postManagement = PostManagementStore()
         let appViewGet: AppServices.AppViewRequest = { method, query in
             let labelers = (try? await subscribedLabelers.dids()) ?? []
-            return try await mapScopeErrors {
+            let data = try await mapScopeErrors {
                 try await xrpc.socialServiceGetData(method: method, service: appViewService, query: query,
                                                     labelers: labelers, expectedViewer: did)
             }
+            await postManagement.ingest(data)
+            return data
         }
         let appViewPost: AppServices.AppViewProcedure = { method, body in
             try await mapScopeErrors {
@@ -97,7 +100,7 @@ enum SocialServicesFactory {
                 tangledResolver: { await tangledStringCache.metadata(for: $0) },
                 atmoResolver: { await atmoRsvpCache.metadata(for: $0) }
             ),
-            postActionSource: ATProtoPostActionSource(
+            postActionSource: MarkdownPostActionSource(
                 sessionDID: { did },
                 procedure: pdsPost,
                 blobUpload: blobUpload
@@ -157,7 +160,10 @@ enum SocialServicesFactory {
                 }
                 await atmoRsvpCache.update(eventURI: eventURI, status: status, rkey: rkey)
                 return rkey
-            }
+            },
+            postManagement: postManagement,
+            postPDSRequest: pdsGet,
+            postPDSProcedure: pdsPost
         )
     }
 
