@@ -267,7 +267,7 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
     writeTaskArchive(archive, schemaTaskConfiguration(context, challengeHash, expiresAt));
     assertCurrentBranch(context, readGit); guardProject(); guardDomains(); guardPointers();
     phase = 'task-deployment';
-    const args = [...deploymentArguments(context, target), '--skip-domain', '--meta', `schemaTask=${task}`, '--meta', `schemaTaskChallengeHash=${challengeHash}`];
+    const args = [...deploymentArguments(context, target), '--meta', `schemaTask=${task}`, '--meta', `schemaTaskChallengeHash=${challengeHash}`];
     const deployTimeout = deadline - now() - 300_000 - 285_000 - 45_000;
     if (deployTimeout < 60_000) throw new Error('Insufficient CI deadline to deploy, drain, and initialize safely.');
     const output = execute('vercel', args, { cwd: archive, environment: cliEnvironment, capture: true, timeout: deployTimeout });
