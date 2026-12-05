@@ -41,7 +41,7 @@ function fullFlow(branch = 'dev', options = {}) {
       if (args[0] === 'remote' && args[1] === 'get-url') return 'https://tangled.org/samclemente.me/the-social-wire';
       if (args[0] === 'ls-remote') return `${revision}\trefs/heads/${branch}`;
       if (args[0] === 'show') return 'identical initializer source';
-      if (args[0] === 'clone') { const archive = args.at(-1); directories.push(archive.slice(0, -'/source'.length)); mkdirSync(archive, { recursive: true }); writeFileSync(join(archive, 'vercel.ts'), 'removed by task archive'); }
+      if (args[0] === 'clone') { if (options.failSourceArchive) throw Object.assign(new Error('opaque'), { code: 'ENOENT' }); const archive = args.at(-1); directories.push(archive.slice(0, -'/source'.length)); mkdirSync(archive, { recursive: true }); writeFileSync(join(archive, 'vercel.ts'), 'removed by task archive'); }
       return '';
     }
     assert.equal(name, 'vercel');
@@ -158,4 +158,10 @@ test('snapshot HTTP failure records its exact phase/status/code before pause and
 });
 test('already inactive maintenance restoration performs no redundant state mutation', async () => {
   const f = fullFlow('dev', { inactive: true }); await f.run(); assert.equal(f.calls.some(call => call.args[0] === 'schedule-http' && ['disable', 'enable'].includes(call.args[1])), false); assert.equal(f.state().state, 'inactive');
+});
+
+
+test('source archive failures retain a precise phase and whitelisted code without private diagnostics', async () => {
+  const f = fullFlow('dev', { failSourceArchive: true }); await assert.rejects(f.run());
+  const receipt = f.reports.at(-1); assert.equal(receipt.failedPhase, 'source-archive'); assert.deepEqual(receipt.failure, { category: 'filesystem-or-system-failed', code: 'ENOENT' }); assert.equal(receipt.mutationAttempted, false); assert.equal(receipt.restorationRequired, false); assert.equal(JSON.stringify(receipt).includes('opaque'), false);
 });

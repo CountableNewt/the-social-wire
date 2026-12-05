@@ -85,8 +85,12 @@ export async function requestSchemaSchedule(action, context, creatorUID, { token
 }
 function safeTaskFailure(error) {
   if (error instanceof SchemaScheduleError) return error.safeFailure;
-  const command = /^vercel (api|curl|deploy|redeploy) failed \(exit ([0-9]+|unknown), code ([A-Z0-9_]+|unavailable)\); deployment stopped\.$/.exec(error?.message ?? '');
-  return command ? { category: 'cli-command-failed', command: command[1], exitStatus: command[2], code: command[3] } : { category: 'guard-or-operation-failed' };
+  const command = /^(vercel|git) (api|curl|deploy|redeploy|clone|checkout|update-ref|symbolic-ref|remote|fetch|rev-parse|status|ls-remote) failed \(exit ([0-9]+|unknown), code ([A-Z0-9_]+|unavailable)\); deployment stopped\.$/.exec(error?.message ?? '');
+  if (command) return { category: 'cli-command-failed', command: `${command[1]} ${command[2]}`, exitStatus: command[3], code: command[4] };
+  const systemCodes = new Set(['ENOENT', 'EACCES', 'EPERM', 'ENOTDIR', 'ELOOP', 'ENOSPC', 'EPIPE', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH']);
+  if (systemCodes.has(error?.code)) return { category: 'filesystem-or-system-failed', code: error.code };
+  if (error?.message === 'Task archive contains a symbolic link.') return { category: 'source-archive-symlink' };
+  return { category: 'guard-or-operation-failed' };
 }
 
 export function schemaContext(env) {
