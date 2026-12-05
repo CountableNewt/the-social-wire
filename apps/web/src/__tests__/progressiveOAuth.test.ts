@@ -33,7 +33,7 @@ function fixture(sub = owner, scope = unionOAuthScopes(READER_OAUTH_SCOPES, OAUT
   const deleted = mock(async () => { record = undefined; });
   const stored = mock(async (_did: string, value: unknown) => { record = value; });
   const readStored = mock(async () => record);
-  Object.defineProperty(client, "sessionGetter", { value: { getStored: readStored, setStored: stored, store: { del: deleted } } });
+  Object.defineProperty(client, "sessionGetter", { value: { getStored: readStored, setStored: stored, delStored: deleted } });
   const revokeAccount = spyOn(client, "revoke").mockResolvedValue(undefined);
   cleanups.push(() => revokeAccount.mockRestore());
   const create = spyOn(client as unknown as {

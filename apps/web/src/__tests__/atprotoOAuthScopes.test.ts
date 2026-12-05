@@ -152,7 +152,7 @@ describe("atprotoOAuthScopes", () => {
             scope.startsWith("repo:") ||
             scope.startsWith("include:") ||
             scope.startsWith("rpc:") ||
-            scope.startsWith("blob:")
+            scope.startsWith("blob:") || scope.startsWith("space:")
         )
     ).toBe(true);
     expect(SOCIAL_WIRE_REPO_SCOPES).toHaveLength(4);

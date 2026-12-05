@@ -387,8 +387,8 @@ export async function getOAuthClient(): Promise<BrowserOAuthClient> {
       plcDirectoryUrl: getAtprotoNetwork().plcDirectory,
       fetch: createFetchWithDeadline(OAUTH_FETCH_DEADLINE_MS),
       responseMode: resolveOAuthResponseMode(),
-      onDelete: (did, cause) => invalidateOAuthSession(did, cause),
-      onUpdate: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
+      onSessionDeleted: (did, cause) => invalidateOAuthSession(did, cause),
+      onSessionUpdated: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
     }, getStoredOAuthDid);
     _clientPromise = raceWithTimeout(
       load,
@@ -412,8 +412,8 @@ export async function getOAuthClientForScopes(scopes: string): Promise<BrowserOA
     promise = BrandAwareOAuthClient.loadForAccounts({ clientId,
       handleResolver: getAtprotoNetwork().handleResolver, plcDirectoryUrl: getAtprotoNetwork().plcDirectory,
       fetch: createFetchWithDeadline(OAUTH_FETCH_DEADLINE_MS), responseMode: resolveOAuthResponseMode(),
-      onDelete: (did, cause) => invalidateOAuthSession(did, cause),
-      onUpdate: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
+      onSessionDeleted: (did, cause) => invalidateOAuthSession(did, cause),
+      onSessionUpdated: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
     }, getStoredOAuthDid).catch(error => { scopedClientPromises.delete(clientId); throw error; });
     scopedClientPromises.set(clientId, promise);
   }
