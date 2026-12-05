@@ -14,7 +14,7 @@ export function isMissingOAuthScope(error: unknown): boolean {
 
 function missingScopeCause(error: unknown, depth: number): boolean {
   if (error instanceof MissingFeaturePermissions) return true;
-  if (typeof error === "string") return /missing required scope|insufficient_scope|invalid_scope/i.test(error);
+  if (typeof error === "string") return /missing required scope|insufficient_?scope|invalid_?scope/i.test(error);
   if (!error || typeof error !== "object") return false;
   const value = error as { message?: unknown; error?: unknown; code?: unknown; cause?: unknown };
   return [value.message, value.error, value.code].some(value => typeof value === "string" && missingScopeCause(value, depth))
@@ -54,9 +54,16 @@ export function observeOAuthScopeErrors(session: OAuthSession): OAuthSession {
       }
       return response;
     } catch (error) {
-      // Components may offer feature-specific recovery, but a background
-      // preflight rejection must not open the global permission dialog.
-      if (error instanceof MissingFeaturePermissions) throw error;
+      // Automatic personal-data migration is a required reader prerequisite.
+      // Existing sessions need a visible recovery action when its new grant is
+      // missing. The dialog never starts OAuth until the user chooses Continue.
+      // Other optional background features keep their own permission gates.
+      if (error instanceof MissingFeaturePermissions) {
+        if (error.feature === "personalSpace" && !isNonProd(getAppEnv())) {
+          listeners.forEach(listener => listener(session.did, error.feature));
+        }
+        throw error;
+      }
       if (!isNonProd(getAppEnv()) && isMissingOAuthScope(error)) {
         listeners.forEach(listener => listener(session.did, featureForOAuthRequest(url, init)));
         throw new Error(SCOPE_RECOVERY_MESSAGE);

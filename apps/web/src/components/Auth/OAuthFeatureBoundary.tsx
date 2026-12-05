@@ -6,7 +6,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { Button } from "@/components/ui/button";
 import { ensureFeatureScopes } from "@/lib/auth";
 import { useAuth } from "@/hooks/useAuth";
-import { hasFeatureScopes, oauthFeatureForPath, OAUTH_FEATURE_LABELS, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
+import { hasSessionFeatureScopes, oauthFeatureForPath, OAUTH_FEATURE_LABELS, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 /** Feature routes do not hydrate their background queries before consent. */
 export function OAuthFeatureBoundary({ children, session, revision, requiredFeature }: {
   children: ReactNode;
@@ -31,8 +31,8 @@ export function OAuthFeatureBoundary({ children, session, revision, requiredFeat
     generation.current += 1;
     let current = true;
     if (session && feature)
-      void Promise.resolve().then(() => session.getTokenInfo()).then(info => { if (current)
-        setChecked({ session, feature, revision, allowed: hasFeatureScopes(info.scope, feature) }); }).catch(() => { if (current)
+      void Promise.resolve().then(() => hasSessionFeatureScopes(session, feature)).then(allowed => { if (current)
+        setChecked({ session, feature, revision, allowed }); }).catch(() => { if (current)
         setChecked({ session, feature, revision, allowed: false }); });
     return () => { current = false; generation.current += 1; };
   }, [session, feature, revision]);
@@ -51,9 +51,8 @@ export function OAuthFeatureBoundary({ children, session, revision, requiredFeat
     setStatus({session,feature,revision,pending:true,error:null});
     try {
       await ensureFeatureScopes(session, feature);
-      const info = await session.getTokenInfo();
+      const allowed = await hasSessionFeatureScopes(session, feature);
       if (generation.current !== startedGeneration) return;
-      const allowed = hasFeatureScopes(info.scope, feature);
       setChecked({ session, feature, revision, allowed });
       setStatus({ session, feature, revision, pending: false, error: allowed ? null : "The Requested Permissions Were Not Granted." });
     } catch {

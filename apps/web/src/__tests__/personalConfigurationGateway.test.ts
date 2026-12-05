@@ -5,8 +5,9 @@ import * as Upstream from "@/lib/latrGatewayUpstreamDpop";
 import * as Attestation from "@/lib/pdsSessionAttestation";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 
+const originalFetch = globalThis.fetch;
 const restores: (() => void)[] = [];
-afterEach(() => restores.splice(0).reverse().forEach(restore => restore()));
+afterEach(() => { globalThis.fetch = originalFetch; restores.splice(0).reverse().forEach(restore => restore()); });
 
 test("private reader, bulk and list routes carry configuration credentials while recovery stays independent", async () => {
   const prepare = spyOn(Configuration,"preparePersonalConfiguration").mockResolvedValue("private-delegation");
@@ -25,4 +26,57 @@ test("private reader, bulk and list routes carry configuration credentials while
     expect(seen?.has("X-ATProto-Space-Delegation")).toBe(false);
   }
   expect(prepare).not.toHaveBeenCalled();
+});
+
+
+function manualSession(): OAuthSession {
+  const nonces = new Map<string, string>();
+  return {
+    did: "did:plc:manual",
+    getTokenSet: async () => ({ access_token: "manual-token", token_type: "DPoP" }),
+    getTokenInfo: async () => ({ aud: "https://pds.example" }),
+    server: {
+      dpopKey: { bareJwk: { kty: "EC" }, algorithms: ["ES256"], createJwt: async (_: unknown, claims: unknown) => JSON.stringify(claims) },
+      dpopNonces: { get: async (origin: string) => nonces.get(origin), set: async (origin: string, value: string) => { nonces.set(origin, value); } },
+      serverMetadata: { dpop_signing_alg_values_supported: ["ES256"] },
+    },
+  } as unknown as OAuthSession;
+}
+
+test("manual projection config reads carry delegation while raw feeds and recovery skip migration", async () => {
+  const prepare = spyOn(Configuration, "preparePersonalConfiguration").mockResolvedValue("manual-delegation");
+  const proof = spyOn(Attestation, "createPdsSessionAttestationProof").mockResolvedValue("session-proof");
+  restores.push(() => prepare.mockRestore(), () => proof.mockRestore());
+  const seen = new Map<string, Headers>();
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    seen.set(path, new Headers(init?.headers));
+    return Response.json({}, { headers: path === "/v1/auth/session" ? { [Attestation.PDS_SESSION_ATTESTATION_RECEIPT_HEADER]: "manual-receipt" } : {} });
+  }) as unknown as typeof fetch;
+  const oauth = manualSession();
+  const age = "/xrpc/app.thesocialwire.appview.getReadAgeOptions";
+  await gatewayFetch(oauth, age + "?kind=subscribed");
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(seen.get(age)?.get("X-ATProto-Space-Delegation")).toBe("manual-delegation");
+  expect(seen.get(age)?.get(Attestation.PDS_SESSION_ATTESTATION_RECEIPT_HEADER)).toBe("manual-receipt");
+  expect(seen.get(age)?.get("Authorization")).toBe("DPoP manual-token");
+  expect(seen.get("/v1/auth/session")?.has("X-ATProto-Space-Delegation")).toBe(false);
+  prepare.mockClear();
+  prepare.mockRejectedValue(new Error("irrelevant migration unavailable"));
+  for (const method of ["getFeed", "getReadStateStatus", "exportReadState", "beginSpaceReadState", "confirmSpaceReadState", "confirmReadState"]) {
+    const path = `/xrpc/app.thesocialwire.appview.${method}`;
+    expect((await gatewayFetch(oauth, path)).ok).toBe(true);
+    expect(seen.get(path)?.has("X-ATProto-Space-Delegation")).toBe(false);
+  }
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+test("failed configuration preparation blocks manual config reads before gateway network", async () => {
+  const failure = new Error("private configuration authorization unavailable");
+  const prepare = spyOn(Configuration, "preparePersonalConfiguration").mockRejectedValue(failure);
+  restores.push(() => prepare.mockRestore());
+  let requests = 0;
+  globalThis.fetch = (async () => { requests++; return Response.json({}); }) as unknown as typeof fetch;
+  await expect(gatewayFetch(manualSession(), "/xrpc/app.thesocialwire.appview.getReadAgeOptions")).rejects.toBe(failure);
+  expect(requests).toBe(0);
 });

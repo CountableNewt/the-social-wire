@@ -19,7 +19,8 @@ import {
 import { pdsSupportsPersonalSpaces, personalSpaceAwareScopes } from "@/lib/personalSpaceCapability";
 import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
-import { hasFeatureScopes, fullOAuthPermissionUpgradeScope, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
+import { hasSessionFeatureScopes, fullOAuthPermissionUpgradeScope, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
+import { sessionSupportsPersonalSpaces } from "@/lib/sessionPersonalSpaceCapability";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, saveProgressiveOAuthIntent, clearProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
 import { notifyOAuthSessionUpdated, oauthSessionRevision, isCurrentOAuthSession, assertCurrentOAuthSession, trackOAuthSession } from "@/lib/oauthSessionUpdates";
 export { onOAuthSessionUpdated, notifyOAuthSessionUpdated } from "@/lib/oauthSessionUpdates";
@@ -471,7 +472,7 @@ export function initialOAuthScopesForClient(clientId: string): string {
 /** Explicit user action: a limited session approves the full catalog without signing out. */
 export async function ensureFeatureScopes(session: OAuthSession, feature: OAuthFeature): Promise<void> {
  const { scope } = await session.getTokenInfo();
- if (hasFeatureScopes(scope, feature)) return;
+ if (await hasSessionFeatureScopes(session, feature, scope)) return;
  if (getStoredOAuthDid() !== session.did) throw new Error("Your Account Changed. Retry This Action.");
  if (readProgressiveOAuthIntent()) throw new Error("Permission Approval Is Already In Progress.");
  const declared = new Set(atprotoScopesForNetwork(AT_PROTO_OAUTH_METADATA_SCOPES).split(/\s+/));
@@ -479,8 +480,7 @@ export async function ensureFeatureScopes(session: OAuthSession, feature: OAuthF
  if (previous.some(value => !coversOAuthScope([...declared].join(" "), value))) throw new Error("This Account Has An Older Permission Grant. Its Existing Permissions Cannot Be Preserved By This Client Configuration.");
  const prior = previous.join(" ");
  const client = await getOAuthClient();
- const { pds } = await client.oauthResolver.resolveFromIdentity(session.did);
- const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
+ const supportsSpaces = await sessionSupportsPersonalSpaces(session);
  const requested = personalSpaceAwareScopes(fullOAuthPermissionUpgradeScope(prior), supportsSpaces);
  if (!supportsSpaces && prior.split(/\s+/).some(value => value.startsWith("space:"))) throw new Error("This PDS No Longer Supports Your Existing Spaces. Retry When Spaces Are Available.");
  const wireScope = authorizationScopesForClient(requested, client.clientMetadata.client_id);

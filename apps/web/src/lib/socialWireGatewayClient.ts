@@ -133,6 +133,27 @@ async function projectionRead(oauth: OAuthSession, path: string, init?: RequestI
   throw new Error("Gateway receipt refresh did not produce a response");
 }
 
+// Matches reader.usesPersonalConfiguration; raw feeds and recovery need no migration.
+const personalConfigurationRoutes = new Set([
+  "/v1/lists",
+  "/v1/lists/search",
+  "/v1/lists/resolve",
+  "/v1/lists/refresh",
+  "/v1/publications/sidebar",
+  "/v1/publications/refresh",
+  "/v1/appview/bootstrap-stream",
+  "/v1/appview/mark-all-read",
+  "/v1/appview/enroll",
+  "/xrpc/app.thesocialwire.appview.enrollSources",
+  "/xrpc/app.thesocialwire.appview.refreshFeed",
+  "/xrpc/app.thesocialwire.publication.getSidebar",
+  "/xrpc/app.thesocialwire.publication.refreshSidebar",
+  "/xrpc/app.thesocialwire.appview.getReadAgeOptions",
+  "/xrpc/app.thesocialwire.appview.markReadBefore",
+  "/xrpc/app.thesocialwire.appview.prepareReadState",
+  "/xrpc/app.thesocialwire.appview.markAllRead",
+]);
+
 export async function gatewayFetch(
   oauthSession: OAuthSession,
   path: string,
@@ -141,13 +162,17 @@ export async function gatewayFetch(
   options: { projectionPreflight?: boolean } = {}
 ): Promise<Response> {
   const gatewayPath = path.startsWith("/") ? path : `/${path}`;
-  const run = async () => {
-    const route = gatewayPath.split("?")[0];
-    const recovery = /(?:getReadStateStatus|exportReadState|beginSpaceReadState|confirmSpaceReadState|confirmReadState)$/.test(route);
-    if (!recovery && (/^\/v1\/(?:publications|appview|lists)(?:\/|$)/.test(route) || /^\/xrpc\/app\.thesocialwire\.(?:publication|appview)\./.test(route))) {
-      const token = await preparePersonalConfiguration(oauthSession);
-      if (token) { const headers = new Headers(init?.headers); headers.set("X-ATProto-Space-Delegation", token); init = { ...init, headers }; }
+  const prepareConfiguration = async () => {
+    if (!personalConfigurationRoutes.has(gatewayPath.split("?")[0])) return;
+    const token = await preparePersonalConfiguration(oauthSession);
+    if (token) {
+      const headers = new Headers(init?.headers);
+      headers.set("X-ATProto-Space-Delegation", token);
+      init = { ...init, headers };
     }
+  };
+  const run = async () => {
+    await prepareConfiguration();
     const upstream = pdsXrpcMethodForSocialWireGatewayRequest(
       init?.method ?? "GET",
       gatewayPath
@@ -211,6 +236,11 @@ export async function gatewayFetch(
   try {
     if (canManuallySignGatewayRequest(oauthSession)) {
       if (options.projectionPreflight !== false && !prepareProofPool && !pdsXrpcMethodForSocialWireGatewayRequest(init?.method ?? "GET", gatewayPath) && isProjectionRead(gatewayPath, init)) {
+        // PDS configuration operations retain nonce serialization; projection
+        // reads remain concurrent once their configuration is prepared.
+        if (personalConfigurationRoutes.has(gatewayPath.split("?")[0])) {
+          await waitForAbort(enqueueForGatewayOrigin(gatewayBaseUrl(), prepareConfiguration, { signal: init?.signal }), init?.signal);
+        }
         return await projectionRead(oauthSession, gatewayPath, init);
       }
       return await waitForAbort(enqueueForGatewayOrigin(gatewayBaseUrl(), run, { signal: init?.signal }), init?.signal);
