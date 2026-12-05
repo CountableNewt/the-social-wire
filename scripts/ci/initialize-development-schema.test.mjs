@@ -192,3 +192,27 @@ test('an initially inactive dispatcher is recorded and never enabled or unnecess
   assert.equal(result.previousState, 'inactive'); assert.equal(result.state, 'inactive');
   assert(!commands.some(args => ['enable', 'disable'].includes(args[1])));
 });
+test('maintenance diagnostics identify failing command without retaining raw errors', async () => {
+  const controller = developmentMaintenance({ api: path => path.startsWith('/v4/aliases/')
+    ? { alias: path.split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: 'dpl_old' } : oldRuntime(),
+    execute: () => { throw new Error('vercel schedules failed (exit 1, code unavailable); deployment stopped.'); },
+    now: () => 0, sleep: async () => {}, deadline: 900_000 });
+  await assert.rejects(controller.snapshot(), error => {
+    assert.equal(error.step, 'maintenance-inspect-command');
+    assert.deepEqual(error.commandFailure, { exitStatus: '1', code: 'unavailable' });
+    return true;
+  });
+  const timedOut = developmentMaintenance({ api: () => { throw new Error('vercel api failed (exit unknown, code ETIMEDOUT); deployment stopped.'); }, execute: () => '', now: () => 0, sleep: async () => {}, deadline: 900_000 });
+  await assert.rejects(timedOut.snapshot(), error => {
+    assert.equal(error.step, 'maintenance-alias-snapshot');
+    assert.deepEqual(error.commandFailure, { exitStatus: 'unknown', code: 'ETIMEDOUT' });
+    return true;
+  });
+  const secret = 'private-response-must-not-be-logged';
+  const opaque = developmentMaintenance({ api: () => { throw new Error(secret); }, execute: () => '', now: () => 0, sleep: async () => {}, deadline: 900_000 });
+  await assert.rejects(opaque.snapshot(), error => {
+    assert.equal(error.step, 'maintenance-alias-snapshot');
+    assert(!JSON.stringify(error).includes(secret)); assert(!error.message.includes(secret));
+    return true;
+  });
+});

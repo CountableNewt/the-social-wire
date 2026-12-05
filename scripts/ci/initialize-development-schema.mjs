@@ -18,6 +18,17 @@ const requiredNames = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TUR
   'APP_ENV', 'RUNTIME_MODE', 'DATABASE_BACKEND', 'JOBS_RUNNER_MODE', 'DEVELOPMENT_SCHEMA_TASK', 'SCHEMA_TASK_CHALLENGE_HASH', 'SCHEMA_TASK_REVISION', 'SCHEMA_TASK_EXPIRES_AT'];
 
 function json(raw, label) { try { return JSON.parse(raw); } catch { throw new Error(`Invalid ${label} JSON response.`); } }
+class InitializationDiagnostic extends Error {
+  constructor(step, error) {
+    super(`Initialization guard failed: ${step}.`);
+    this.step = step;
+    const commandFailure = /^vercel (?:api|schedules) failed \(exit ([0-9]+|unknown), code ([A-Z0-9_]+|unavailable)\); deployment stopped\.$/.exec(error?.message ?? '');
+    if (commandFailure) this.commandFailure = { exitStatus: commandFailure[1], code: commandFailure[2] };
+  }
+}
+function diagnosticStep(step, operation) {
+  try { return operation(); } catch (error) { throw new InitializationDiagnostic(step, error); }
+}
 export function schemaTaskContext(environment) {
   const context = deploymentContext(environment);
   if (context.branch !== 'dev' || context.target !== 'preview' || context.topology !== 'consolidated' || context.repo !== repository ||
@@ -166,15 +177,21 @@ export function developmentMaintenance({ api, execute, cwd, environment, now, sl
   };
   return {
     snapshot: async () => {
-      const bindings = aliases();
-      if (bindings[0].deploymentId !== bindings[1].deploymentId) throw new Error('Development aliases must reference one accepted runtime.');
-      identity = verifyOldDevelopmentRuntime(api(`/v13/deployments/${bindings[0].deploymentId}`));
-      const before = verifyMaintenanceSchedule(schedule(['inspect', 'maintenance']));
-      const page = schedule(['list', '--limit', '100']);
-      if (!Array.isArray(page.data) || page.cursor != null || page.pagination?.next != null || page.data.length !== 1 || page.data[0].scheduleId !== before.scheduleId) throw new Error('Development must contain only its known maintenance dispatcher before initialization.');
+      const bindings = diagnosticStep('maintenance-alias-snapshot', aliases);
+      diagnosticStep('maintenance-alias-consistency', () => {
+        if (bindings[0].deploymentId !== bindings[1].deploymentId) throw new Error('Development aliases must reference one accepted runtime.');
+      });
+      const runtime = diagnosticStep('maintenance-runtime-read', () => api(`/v13/deployments/${bindings[0].deploymentId}`));
+      identity = diagnosticStep('maintenance-runtime-identity-and-duration', () => verifyOldDevelopmentRuntime(runtime));
+      const inspected = diagnosticStep('maintenance-inspect-command', () => schedule(['inspect', 'maintenance']));
+      const before = diagnosticStep('maintenance-inspect-policy', () => verifyMaintenanceSchedule(inspected));
+      const page = diagnosticStep('maintenance-list-command', () => schedule(['list', '--limit', '100']));
+      diagnosticStep('maintenance-list-policy', () => {
+        if (!Array.isArray(page.data) || page.cursor != null || page.pagination?.next != null || page.data.length !== 1 || page.data[0].scheduleId !== before.scheduleId) throw new Error('Development must contain only its known maintenance dispatcher before initialization.');
+      });
       if (deadline - now() < 10 * 60_000) throw new Error('Insufficient CI deadline to pause and drain Development maintenance.');
-      const disabled = before.state === 'active' ? verifyMaintenanceSchedule(schedule(['disable', 'maintenance']), { inactive: true }) : before;
-      const readback = verifyMaintenanceSchedule(schedule(['inspect', 'maintenance']), { inactive: true });
+      const disabled = before.state === 'active' ? diagnosticStep('maintenance-disable-command-and-policy', () => verifyMaintenanceSchedule(schedule(['disable', 'maintenance']), { inactive: true })) : before;
+      const readback = diagnosticStep('maintenance-paused-readback', () => verifyMaintenanceSchedule(schedule(['inspect', 'maintenance']), { inactive: true }));
       if (disabled.scheduleId !== before.scheduleId || readback.scheduleId !== before.scheduleId) throw new Error('Development dispatcher identity changed while pausing.');
       return { ...identity, scheduleID: before.scheduleId, expression: '0 * * * *', path: '/internal/schedules/maintenance', namespace: 'default', state: 'inactive', previousState: before.state };
     },
@@ -296,8 +313,9 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
     return { initialized, environment: 'dev', revision: context.sha, schema, expiresAt,
       deployment: { id, url, deleted: true }, maintenancePaused, drainWaitSeconds: 300, restorationRequired: true,
       restoreMaintenanceState: dispatcher.previousState, drainMethod: 'verified-300-second-runtime-bound-after-static-dispatcher-removal', dispatcher };
-  } catch {
-    report({ ...publicState(), failed: true, mutationResultUncertain: phase === 'initialize' && !initialized });
+  } catch (error) {
+    report({ ...publicState(), failed: true, mutationResultUncertain: phase === 'initialize' && !initialized,
+      ...(error instanceof InitializationDiagnostic ? { guard: error.step, commandFailure: error.commandFailure } : {}) });
     throw new Error(`Development schema task stopped during ${phase}; restore Development maintenance after inspection.`);
   } finally {
     try {
