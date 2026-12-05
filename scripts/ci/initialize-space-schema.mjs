@@ -156,7 +156,7 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
   mkdirSync(join(control, '.vercel'), { recursive: true }); writeFileSync(join(control, '.vercel/project.json'), JSON.stringify({ orgId: team, projectId: project }), { mode: 0o600 });
   const cliEnv = { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: team, VERCEL_PROJECT_ID: project };
   const run = (args, options = {}) => execute('vercel', args, { cwd: control, environment: cliEnv, capture: true, timeout: 30_000, ...options });
-  const api = (path, method = 'GET') => { const output = run(['api', `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method, ...(method === 'DELETE' ? ['--dangerously-skip-permissions'] : [])]); return output ? parse(output) : undefined; };
+  const api = (path, method = 'GET', bodyFile) => { const output = run(['api', `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method, ...(method === 'DELETE' ? ['--dangerously-skip-permissions'] : []), ...(bodyFile ? ['--input', bodyFile] : [])]); return output ? parse(output) : undefined; };
   const guardProject = () => {
     const value = api(`/v9/projects/${project}`);
     if (value?.id !== project || value.accountId !== team || value.name !== 'the-social-wire-web' || (value.rootDirectory ?? null) !== null || !['all', 'all_except_custom_domains'].includes(value.ssoProtection?.deploymentType)) throw new Error('Canonical project identity/root/protection did not verify.');
@@ -184,9 +184,27 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
       if (!values.length) {
         // A cron-free task can remove a static schedule. Re-register only the
         // exact retained source, never deploy the new application implicitly.
-        const output = run(['redeploy', deploymentURL(`https://${accepted.url}`), '--target', context.target, ...(context.target === 'production' ? ['--skip-domain'] : []), '--yes', '--scope', team], { timeout: 10 * 60_000 });
-        const restoredURL = deploymentURL(output.trim().split(/\s+/).at(-1)); const restored = api(`/v13/deployments/${new URL(restoredURL).hostname}`); verifyRuntime(restored, acceptedCommit);
-        if (restored.creator.uid !== accepted.creator.uid) throw new Error('Restored schedule creator changed.');
+        // Match the pinned CLI's redeploy body and deploy --skip-domain mapping.
+        // Redeploy itself has no domain-suppression flag; never move live aliases.
+        const bodyFile = join(directory, 'restore-runtime.json');
+        writeFileSync(bodyFile, JSON.stringify({ deploymentId: accepted.id, name: 'the-social-wire-web', meta: { action: 'redeploy' }, ...(context.target === 'production' ? { target: 'production' } : {}), autoAssignCustomDomains: false }), { mode: 0o600, flag: 'wx' });
+        const created = api('/v13/deployments?forceNew=1', 'POST', bodyFile);
+        if (!/^dpl_[A-Za-z0-9]+$/.test(created?.id ?? '') || created.id === accepted.id || created.id === candidate?.id) throw new Error('Invalid retained runtime deployment ID.');
+        const deadline = Math.min(end, now() + 10 * 60_000);
+        let restored;
+        while (true) {
+          guardAliases();
+          restored = api(`/v13/deployments/${created.id}`);
+          if (restored?.id !== created.id || restored.projectId !== project || (restored.teamId ?? restored.ownerId) !== team || restored.creator?.uid !== accepted.creator.uid || (restored.gitMetadata?.commitSha ?? restored.meta?.gitCommitSha) !== acceptedCommit) throw new Error('Restored runtime identity/source changed.');
+          if (restored.readyState === 'READY') break;
+          if (!['QUEUED', 'INITIALIZING', 'BUILDING'].includes(restored.readyState) || now() >= deadline) throw new Error('Retained runtime did not become ready within its bound.');
+          await sleep(Math.min(15_000, deadline - now()));
+        }
+        verifyRuntime(restored, acceptedCommit);
+        deploymentURL(`https://${restored.url}`);
+        const restoredAliases = api(`/v2/deployments/${created.id}/aliases`);
+        if (!Array.isArray(restoredAliases?.aliases) || restoredAliases.aliases.length) throw new Error('Retained recovery runtime unexpectedly acquired aliases.');
+        guardAliases();
         values = await list(); reRegistered = true;
       }
       if (values.length !== 1 || !reRegistered && values[0].scheduleId !== snapshot.scheduleId) throw new Error('Maintenance static configuration could not be restored.');

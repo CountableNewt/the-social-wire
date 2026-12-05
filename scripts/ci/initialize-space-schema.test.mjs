@@ -21,7 +21,7 @@ function fullFlow(branch = 'dev', options = {}) {
   const reports = [], calls = [], directories = [], oldURL = 'the-social-wire-web-accepted12-sam-clemente-s-team.vercel.app';
   const taskURL = 'the-social-wire-web-task12345-sam-clemente-s-team.vercel.app';
   const restoredURL = 'the-social-wire-web-restored12-sam-clemente-s-team.vercel.app';
-  let clock = Date.UTC(2026, 11, 5), config, state = options.inactive ? 'inactive' : 'active', present = true, scheduleID = 'original-schedule', taskDeleted = false, mutated = 0, inspectedPause = false;
+  let clock = Date.UTC(2026, 11, 5), config, state = options.inactive ? 'inactive' : 'active', present = true, scheduleID = 'original-schedule', taskDeleted = false, mutated = 0, inspectedPause = false, restorePolls = 0;
   const services = [{ name: 'web' }, ...['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'].map(name => ({ name, root: 'services/appview', functions: { [`cmd/${name}/main.go`]: { maxDuration: 300 } } }))];
   const runtime = (id, url) => ({ id, url, projectId: project, teamId: team, readyState: 'READY', target: branch === 'main' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: acceptedCommit }, services });
   const schedule = () => ({ name: 'maintenance', ownerId: team, projectId: project, namespace: 'default', source: 'static', timezone: 'UTC', expression: { type: 'cron', cron: branch === 'main' ? '*/15 * * * *' : '0 * * * *' }, jitter: 15, target: { type: 'path', path: '/internal/schedules/maintenance', requestMethod: 'GET' }, scheduleId: scheduleID, state });
@@ -52,11 +52,20 @@ function fullFlow(branch = 'dev', options = {}) {
       if (path === `/v9/projects/${project}`) return stringify({ id: project, accountId: options.badProject ? 'other-team' : team, name: 'the-social-wire-web', rootDirectory: null, ssoProtection: { deploymentType: 'all_except_custom_domains' } });
       if (path.startsWith(`/v9/projects/${project}/domains/`)) return stringify({ name: path.split('/').at(-1), projectId: project, verified: true, gitBranch: options.badDomain ? 'dev' : 'chore/remove-editorial-feeds' });
       if (path.startsWith('/v4/aliases/')) return stringify({ alias: path.split('/').at(-1), projectId: project, deploymentId: options.concurrentRelease && mutated ? 'dpl_newrelease' : 'dpl_accepted' });
+      if (path === '/v13/deployments' && method === 'POST') {
+        assert.equal(new URL(args[1], 'https://api.vercel.com').searchParams.get('forceNew'), '1');
+        const body = JSON.parse(readFileSync(args[args.indexOf('--input') + 1], 'utf8'));
+        assert.deepEqual(body, { deploymentId: 'dpl_accepted', name: 'the-social-wire-web', meta: { action: 'redeploy' }, ...(branch === 'main' ? { target: 'production' } : {}), autoAssignCustomDomains: false });
+        present = true; scheduleID = 'restored-schedule'; state = 'active';
+        return stringify({ id: 'dpl_restored' });
+      }
+      if (path === '/v13/deployments/dpl_restored') { restorePolls++; return stringify({ ...runtime('dpl_restored', restoredURL), ...(options.restoredIdentity ?? {}), ...(options.restoreNeverReady || options.restoreQueued && restorePolls === 1 ? { readyState: 'BUILDING' } : {}) }); }
+      if (path === '/v2/deployments/dpl_restored/aliases') return stringify({ aliases: options.restoredAliases ? ['unexpected.example'] : [] });
       if (path === '/v13/deployments/dpl_accepted') return stringify(runtime('dpl_accepted', oldURL));
       if (path === `/v13/deployments/${restoredURL}`) return stringify(runtime('dpl_restored', restoredURL));
       if (path === `/v13/deployments/${taskURL}` || path === '/v13/deployments/dpl_task' && method === 'GET') return stringify({ id: 'dpl_task', url: taskURL, projectId: project, teamId: team, readyState: 'READY', target: context.target === 'production' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: revision }, meta: { tangledCommitSha: revision, tangledPipelineId: context.pipeline, tangledVerificationPipelineId: context.verificationPipeline, spaceSchemaTask: 'appview-spaces-v1', spaceSchemaChallengeHash: config.env.SPACE_SCHEMA_CHALLENGE_HASH }, services: [config.services['space-schema-initializer']].map(service => ({ ...service, name: 'space-schema-initializer' })), env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'], ...(path === '/v13/deployments/dpl_task' ? options.cleanupIdentity ?? {} : {}) });
       if (path === '/v2/deployments/dpl_task/aliases') return stringify({ aliases: options.cleanupAliases && mutated ? ['unexpected.example'] : [] });
-      if (path === '/v13/deployments/dpl_task' && method === 'DELETE') { if (options.failDelete) throw new Error('opaque deletion failure'); taskDeleted = true; return options.emptyDelete ? '' : stringify(options.deleteReceipt ?? { uid: 'dpl_task', state: 'DELETED' }); }
+      if (path === '/v13/deployments/dpl_task' && method === 'DELETE') { if (options.failDelete) throw new Error('opaque deletion failure'); taskDeleted = true; if (options.deleteRemovesSchedule) present = false; return options.emptyDelete ? '' : stringify(options.deleteReceipt ?? { uid: 'dpl_task', state: 'DELETED' }); }
       throw new Error(`Unexpected API ${path}`);
     }
     if (args[0] === 'schedules') assert.fail('Schedule CLI user discovery must never run');
@@ -69,12 +78,7 @@ function fullFlow(branch = 'dev', options = {}) {
       if (options.reactivate) state = 'active';
       return `https://${taskURL}`;
     }
-    if (args[0] === 'redeploy') {
-      assert.equal(args[1], `https://${oldURL}`);
-      assert.equal(args.includes('--skip-domain'), branch === 'main', 'skip-domain is Production-only on redeploy');
-      present = true; scheduleID = 'restored-schedule'; state = 'active';
-      return `https://${restoredURL}`;
-    }
+    if (args[0] === 'redeploy') assert.fail('Redeploy CLI has no supported domain-suppression flag');
     if (args[0] === 'curl') {
       const file = args[args.indexOf('--data-binary') + 1].slice(1), body = JSON.parse(readFileSync(file, 'utf8'));
       if (body.action === 'initialize') { mutated++; if (options.failSQL) throw new Error('SQL result uncertain'); }
@@ -105,7 +109,7 @@ for (const branch of ['dev', 'main']) test(`full ${branch} task preserves dispat
   const f = fullFlow(branch), receipt = await f.run(); assert.equal(receipt.initialized, true); assert.equal(f.state().mutated, 1); assert.equal(f.state().taskDeleted, true); assert.equal(f.state().state, 'active'); assert.equal(f.calls.some(call => call.args[0] === 'redeploy'), false); for (const path of f.state().directories) assert.equal(existsSync(path), false);
 });
 for (const branch of ['dev', 'main']) test(`full ${branch} task restores retained source when static schedule disappears`, async () => {
-  const f = fullFlow(branch, { disappear: true, inactive: true }); await f.run(); assert.equal(f.state().state, 'inactive'); assert.equal(f.state().present, true); assert.equal(f.calls.filter(call => call.args[0] === 'redeploy').length, 1); assert.equal(f.state().taskDeleted, true);
+  const f = fullFlow(branch, { disappear: true, inactive: true }); await f.run(); assert.equal(f.state().state, 'inactive'); assert.equal(f.state().present, true); assert.equal(f.calls.filter(call => call.args[0] === 'api' && call.args.includes('POST')).length, 1); assert.equal(f.state().taskDeleted, true);
 });
 for (const failure of ['failSQL', 'failDeploy', 'failPauseReadback']) test(`full task restores maintenance after ${failure} without SQL replay`, async () => {
   const f = fullFlow('dev', { [failure]: true }); await assert.rejects(f.run()); assert.equal(f.state().state, 'active'); assert.equal(f.state().mutated, failure === 'failSQL' ? 1 : 0); if (failure === 'failSQL') assert.equal(f.state().taskDeleted, true); for (const path of f.state().directories) assert.equal(existsSync(path), false);
@@ -190,4 +194,22 @@ test('cleanup refuses tasks that acquired aliases', async () => {
   await assert.rejects(f.run());
   assert.equal(f.calls.some(call => call.args.includes('DELETE')), false);
   assert.equal(f.reports.at(-1).restored, true);
+});
+
+for (const options of [{ restoredIdentity: { creator: { uid: 'other' } } }, { restoredIdentity: { gitMetadata: { commitRef: 'dev', commitSha: '0'.repeat(40) } } }, { restoredIdentity: { services: [] } }, { restoredIdentity: { readyState: 'ERROR' } }, { restoreNeverReady: true }, { restoredAliases: true }]) test(`retained runtime recovery rejects unsafe or unready result: ${JSON.stringify(options)}`, async () => {
+  const f = fullFlow('main', { disappear: true, ...options });
+  await assert.rejects(f.run());
+  assert.equal(f.reports.at(-1).restored, false);
+  assert.equal(f.reports.at(-1).restorationRequired, true);
+  assert.equal(f.state().mutated, 1);
+  assert.equal(f.calls.filter(call => call.args[0] === 'api' && call.args.includes('POST')).length, 1);
+});
+
+for (const branch of ['dev', 'main']) test(`task deletion removes dispatcher and recovery waits for readiness without alias movement: ${branch}`, async () => {
+  const f = fullFlow(branch, { deleteRemovesSchedule: true, restoreQueued: true, inactive: true });
+  await f.run();
+  assert.equal(f.reports.at(-1).restored, true);
+  assert.equal(f.state().state, 'inactive');
+  assert.equal(f.calls.filter(call => call.args[0] === 'api' && call.args.includes('POST')).length, 1);
+  assert.equal(f.calls.filter(call => call.args[1]?.startsWith('/v13/deployments/dpl_restored?')).length, 2);
 });
