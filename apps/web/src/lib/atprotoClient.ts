@@ -8,7 +8,7 @@ import { Agent } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 
 import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
-import { documentContentLabels } from "@/lib/articleContentLabels";
+import { articleContentLabelFields, documentContentLabels } from "@/lib/articleContentLabels";
 import { normalizeAppViewPublishedAt } from "@/lib/appViewPublishedAt";
 
 import {
@@ -66,7 +66,7 @@ export interface DiscoveredPublication {
 }
 
 export interface EntryListItem {
-  /** Recognized publisher self-labels; presentation only, never a content filter. */
+  /** Recognized publisher self-labels used for badges and viewer moderation. */
   contentLabels?: string[];
   /** AT-URI of the entry record. */
   entryId: string;
@@ -94,7 +94,7 @@ export interface EntryListItem {
 }
 
 export interface EntryDetail {
-  /** Recognized publisher self-labels; presentation only, never a content filter. */
+  /** Recognized publisher self-labels used for badges and viewer moderation. */
   contentLabels?: string[];
   entryId: string;
   title: string;
@@ -115,6 +115,7 @@ export interface EntryDetail {
 }
 
 export interface NativeSavedSubjectPreview {
+  contentLabels?: string[];
   url: string;
   title?: string;
   excerpt?: string;
@@ -934,6 +935,7 @@ export async function resolveNativeSavedSubjectPreview(
   if (!embedResolved) return null;
 
   return {
+    ...articleContentLabelFields(fields.contentLabels),
     url: normalizeHttpUrlToHttps(embedResolved),
     ...(fields.title ? { title: fields.title } : {}),
     ...(fields.summary ? { excerpt: fields.summary } : {}),

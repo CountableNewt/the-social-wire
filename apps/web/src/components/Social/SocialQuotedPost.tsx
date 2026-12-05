@@ -4,6 +4,8 @@ import { AppBskyEmbedRecord, type AppBskyFeedDefs, type ModerationOpts, moderate
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
 import { moderateSocialPost } from "./socialModeration";
+import { socialModerationScope } from "@/lib/socialQueryScope";
+import { SocialContentWarning } from "./SocialContentWarning";
 import { SocialPostEmbed } from "./SocialPostEmbed";
 import { SocialRichText } from "./SocialRichText";
 import { SocialPostEditHistory } from "./SocialPostEditHistory";
@@ -28,7 +30,7 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
     );
   const decision = moderateSocialPost(post, moderation);
   const content = decision.ui("contentList");
-  if (content.filter || content.blur || content.noOverride)
+  if (content.filter)
     return (
       <p className="rounded-xl border p-3 text-sm text-muted-foreground">
         Quoted content withheld.
@@ -40,6 +42,7 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
   const media = decision.ui("contentMedia");
   const href = socialPostUrl(quote.uri);
   return (
+    <SocialContentWarning key={`${post.uri}:${post.cid}:${JSON.stringify([post.labels, post.author.labels, post.author.viewer])}:${socialModerationScope(moderation)}`} decision={content} label="Quoted Post">
     <blockquote className="flex flex-col gap-2 rounded-xl border p-3" onClick={onOpenPost ? event => {
       const target = event.target;
       if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, video, audio') && !window.getSelection()?.toString()) {
@@ -63,10 +66,8 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
       )}
       <SocialRichText record={record.value} />
       <SocialPostEditHistory record={post.record} />
-      {media.blur || media.filter || media.noOverride ? (
-        <p className="text-sm text-muted-foreground">Media withheld.</p>
-      ) : (
-        quote.embeds?.map((child, index) => (
+      {quote.embeds?.length ? <SocialContentWarning decision={media} label="Media">
+        {quote.embeds.map((child, index) => (
           <SocialPostEmbed
             key={index}
             embed={child}
@@ -74,8 +75,8 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
             onOpenPost={onOpenPost}
             depth={depth + 1}
           />
-        ))
-      )}
+        ))}
+      </SocialContentWarning> : null}
       {href ? (
         <a
           href={href}
@@ -88,5 +89,6 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
         </a>
       ) : null}
     </blockquote>
+    </SocialContentWarning>
   );
 }

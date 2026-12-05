@@ -5,6 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class AppServices {
+    nonisolated static let requiredLabelerDID = "did:plc:ar7c4by46qjdydhdevvrndac"
     typealias AppViewRequest = @Sendable (_ nsid: String, _ parameters: [String: String]) async throws -> Data
     typealias AppViewProcedure = @Sendable (_ nsid: String, _ body: Data) async throws -> Data
     typealias ChatProcedure = @Sendable (_ nsid: String, _ body: Data) async throws -> Data
@@ -27,7 +28,7 @@ final class AppServices {
     typealias LabelerConfigurationUpdate = @Sendable (
         _ includesBluesky: Bool,
         _ additionalDIDs: [String]
-    ) async -> Void
+    ) async throws -> Void
     typealias PreferencesUpdate = @Sendable (_ body: Data) async throws -> Void
 
     let timelineSource: any TimelineSource
@@ -50,6 +51,7 @@ final class AppServices {
     let currentProfile: CurrentProfileModel
     let accountBadgeProfiles: AccountBadgeProfileStore
     let remoteVerifications = RemoteVerificationStore()
+    let moderation = SocialModerationStore()
     let notificationBadge: NotificationBadgeModel
     let updateFollow: FollowUpdate
     let resolveLinkPreview: LinkPreviewResolver

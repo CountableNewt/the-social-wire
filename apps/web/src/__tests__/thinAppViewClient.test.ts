@@ -1,3 +1,4 @@
+import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
 import * as ReadStateRuntime from "@/lib/pdsReadStateRuntime";
 import { describe, expect, it, mock, spyOn, beforeEach, afterEach } from "bun:test";
 
@@ -6,6 +7,7 @@ const ORIG_FETCH = globalThis.fetch;
 
 describe("thinAppViewClient", () => {
   beforeEach(() => {
+    spyOn(PersonalConfiguration,"preparePersonalConfiguration").mockResolvedValue(undefined);
     process.env.NEXT_PUBLIC_SOCIALWIRE_API_URL = "https://api.example.test";
     globalThis.fetch = ORIG_FETCH;
     spyOn(ReadStateRuntime, "usesPDSReadState").mockResolvedValue(false);

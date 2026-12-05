@@ -18,12 +18,13 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     }
 
     static let featureScopeCatalog = [
-        "repo:app.thesocialwire.readState?action=create&action=update",
+        "repo:app.thesocialwire.readState?action=create&action=update&action=delete",
         "repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete",
+        "space:app.thesocialwire.personal?manage=create",
         "atproto",
         "repo:app.thesocialwire.folder?action=create&action=update&action=delete",
         "repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
-        "repo:app.thesocialwire.preferences?action=create&action=update",
+        "repo:app.thesocialwire.preferences?action=create&action=update&action=delete",
         "repo:app.thesocialwire.liveEvent?action=create&action=update",
         "repo:site.standard.document?action=create&action=update&action=delete",
         "repo:app.offprint.document.article?action=create&action=update&action=delete",
@@ -143,7 +144,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
 
     // Existing sessions remain usable until the viewer explicitly opts into PDS history.
     static let pdsReadStateScopes: Set<String> = [
-        "repo:app.thesocialwire.readState?action=create&action=update",
+        "repo:app.thesocialwire.readState?action=create&action=update&action=delete",
         "repo:app.thesocialwire.readStateChunk?action=create&action=update",
     ]
 
@@ -306,6 +307,8 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         let pdsURL = try await resolver.resolvePDSURL(did: did)
         Self.logger.debug("OAuth identity resolved; PDS origin is \(pdsURL.scheme ?? "unknown", privacy: .public)://\(pdsURL.host ?? "unknown", privacy: .public)")
         let asMetadata = try await Self.fetchAuthorizationServerMetadata(pdsURL: pdsURL)
+        let supportsSpaces = try await Self.pdsSupportsPersonalSpaces(pdsURL: pdsURL)
+        let requestedScopes = Self.personalSpaceAwareScopes(requestedScopes, supported: supportsSpaces)
         Self.logger.debug("OAuth authorization metadata loaded from issuer \(asMetadata.issuer, privacy: .public)")
 
         guard sessionRevision == revision else { throw CancellationError() }
@@ -656,6 +659,34 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
             return "\(label) HTTP \(status): \(trimmed)"
         }
         return "\(label) HTTP \(status) (\(url.absoluteString))"
+    }
+
+    static func personalSpaceAwareScopes(_ scopes: String, supported: Bool) -> String {
+        guard !supported else { return scopes }
+        return scopes.split(separator: " ").filter { $0 != "space:app.thesocialwire.personal?manage=create" }.joined(separator: " ")
+    }
+
+    static func personalSpaceCapability(status: Int, data: Data) throws -> Bool {
+        guard data.count <= 64 * 1024,
+              let body = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SocialWireError.badResponse("Could Not Determine Whether This PDS Supports Spaces. Retry Sign-In.")
+        }
+        if (200..<300).contains(status), body["spaces"] is [Any] { return true }
+        let code = body["error"] as? String
+        if [400, 404, 501].contains(status), code == "MethodNotImplemented" { return false }
+        if [401, 403].contains(status), ["AuthRequired", "AuthenticationRequired", "InsufficientScope"].contains(code ?? "") { return true }
+        throw SocialWireError.badResponse("Could Not Determine Whether This PDS Supports Spaces. Retry Sign-In.")
+    }
+
+    private static func pdsSupportsPersonalSpaces(pdsURL: URL) async throws -> Bool {
+        var request = URLRequest(url: pdsURL.appending(path: "xrpc/com.atproto.space.listSpaces"))
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await PDSNoRedirectSession.session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SocialWireError.badResponse("Could Not Determine Whether This PDS Supports Spaces.")
+        }
+        return try personalSpaceCapability(status: http.statusCode, data: data)
     }
 
     private static func fetchAuthorizationServerMetadata(pdsURL: URL) async throws -> AuthorizationServerMetadata {

@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "literal:self",
-      "description": "Public canonical read/unread manifest. V1 uses head; V2 requires revision and compactionVersion=1 with separate state/device/legacy-receipt roots. Every root must be fully CID-verified before atomic activation. Maintenance revisions never invent user-action sequences.",
+      "description": "Public canonical read/unread manifest. V1 uses head; V2 requires revision and compactionVersion=1 with separate state/device/legacy-receipt roots. Every root must be fully CID-verified before atomic activation. Maintenance revisions never invent user-action sequences. V3 freezes the final public generation before automatic migration into the personal Space; source retains its verified original envelope and spaceUri identifies the destination. V1/V2 clients must reject this fence.",
       "record": {
         "type": "object",
         "required": [
@@ -17,7 +17,7 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 2
+            "maximum": 3
           },
           "generation": {
             "type": "string",
@@ -52,6 +52,31 @@
           "legacyReceiptsHead": {
             "type": "ref",
             "ref": "com.atproto.repo.strongRef"
+          },
+          "spaceUri": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "uri",
+              "cid",
+              "value"
+            ],
+            "properties": {
+              "uri": {
+                "type": "string",
+                "format": "at-uri"
+              },
+              "cid": {
+                "type": "string",
+                "format": "cid"
+              },
+              "value": {
+                "type": "unknown"
+              }
+            }
           }
         }
       }

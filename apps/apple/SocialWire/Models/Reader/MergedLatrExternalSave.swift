@@ -21,4 +21,5 @@ struct MergedLatrExternalSave: Codable, Equatable, Hashable, Sendable {
     var linkedWebUrl: String?
     var rowSubtitle: String?
     var tags: [String]? = nil
+    var contentLabels: [String]? = nil
 }

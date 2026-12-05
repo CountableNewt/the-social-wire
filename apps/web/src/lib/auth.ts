@@ -16,6 +16,7 @@ import {
   TokenRefreshError,
   TokenRevokedError,
 } from "@atproto/oauth-client-browser";
+import { pdsSupportsPersonalSpaces, personalSpaceAwareScopes } from "@/lib/personalSpaceCapability";
 import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { hasFeatureScopes, fullOAuthPermissionUpgradeScope, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
@@ -386,8 +387,8 @@ export async function getOAuthClient(): Promise<BrowserOAuthClient> {
       plcDirectoryUrl: getAtprotoNetwork().plcDirectory,
       fetch: createFetchWithDeadline(OAUTH_FETCH_DEADLINE_MS),
       responseMode: resolveOAuthResponseMode(),
-      onDelete: (did, cause) => invalidateOAuthSession(did, cause),
-      onUpdate: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
+      onSessionDeleted: (did, cause) => invalidateOAuthSession(did, cause),
+      onSessionUpdated: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
     }, getStoredOAuthDid);
     _clientPromise = raceWithTimeout(
       load,
@@ -411,8 +412,8 @@ export async function getOAuthClientForScopes(scopes: string): Promise<BrowserOA
     promise = BrandAwareOAuthClient.loadForAccounts({ clientId,
       handleResolver: getAtprotoNetwork().handleResolver, plcDirectoryUrl: getAtprotoNetwork().plcDirectory,
       fetch: createFetchWithDeadline(OAUTH_FETCH_DEADLINE_MS), responseMode: resolveOAuthResponseMode(),
-      onDelete: (did, cause) => invalidateOAuthSession(did, cause),
-      onUpdate: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
+      onSessionDeleted: (did, cause) => invalidateOAuthSession(did, cause),
+      onSessionUpdated: (did, stored) => notifyOAuthSessionUpdated(did, stored.dpopKey),
     }, getStoredOAuthDid).catch(error => { scopedClientPromises.delete(clientId); throw error; });
     scopedClientPromises.set(clientId, promise);
   }
@@ -453,9 +454,11 @@ export async function signIn(handle: string): Promise<void> {
   }
 
   const client = await getOAuthClient();
+  const { pds } = await client.oauthResolver.resolveFromIdentity(handle);
+  const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
   await client.signInRedirect(handle, {
-    // Provider scope validation compares literal strings with client metadata.
-    scope: initialOAuthScopesForClient(client.clientMetadata.client_id),
+    // Unsupported PDSes must never receive a scope their authorization server cannot parse.
+    scope: personalSpaceAwareScopes(initialOAuthScopesForClient(client.clientMetadata.client_id), supportsSpaces),
   });
   // Browser is redirected — execution stops here.
 }
@@ -475,8 +478,11 @@ export async function ensureFeatureScopes(session: OAuthSession, feature: OAuthF
  const previous = scope.split(/\s+/).filter(Boolean);
  if (previous.some(value => !coversOAuthScope([...declared].join(" "), value))) throw new Error("This Account Has An Older Permission Grant. Its Existing Permissions Cannot Be Preserved By This Client Configuration.");
  const prior = previous.join(" ");
- const requested = fullOAuthPermissionUpgradeScope(prior);
  const client = await getOAuthClient();
+ const { pds } = await client.oauthResolver.resolveFromIdentity(session.did);
+ const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
+ const requested = personalSpaceAwareScopes(fullOAuthPermissionUpgradeScope(prior), supportsSpaces);
+ if (!supportsSpaces && prior.split(/\s+/).some(value => value.startsWith("space:"))) throw new Error("This PDS No Longer Supports Your Existing Spaces. Retry When Spaces Are Available.");
  const wireScope = authorizationScopesForClient(requested, client.clientMetadata.client_id);
  const intent = { nonce: crypto.randomUUID(), did: session.did, scope: wireScope,
   returnPath: safePermissionReturnPath(window.location.pathname + window.location.search + window.location.hash), createdAt: Date.now() };

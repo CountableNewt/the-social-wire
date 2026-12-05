@@ -709,6 +709,20 @@
       "method": "GET",
       "path": "/oauth/scheduling/callback",
       "classification": "oauth-metadata"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/app.thesocialwire.appview.beginSpaceReadState",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.appview.beginSpaceReadState"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/app.thesocialwire.appview.confirmSpaceReadState",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.appview.confirmSpaceReadState"
     }
   ]
 }

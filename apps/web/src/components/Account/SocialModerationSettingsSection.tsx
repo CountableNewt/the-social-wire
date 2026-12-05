@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { moderateProfile } from "@atproto/api";
+import { LABELS, moderateProfile } from "@atproto/api";
 import { ActorTypeaheadInput } from "@/components/ActorTypeaheadInput";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { useSocialModerationSettings } from "@/hooks/useSocialModerationSettings";
-import { localizedSocialLabel, socialLabelVisibility } from "@/lib/socialModerationClient";
+import { BUILTIN_SOCIAL_LABELS, localizedSocialLabel, socialLabelVisibility } from "@/lib/socialModerationClient";
 
 export function SocialModerationSettingsSection() {
   const { session } = useAuth();
@@ -52,6 +52,14 @@ function SocialModerationControls() {
         <p>Some Labelers Are Unavailable. Your subscriptions have been kept. Retry or remove an unavailable labeler to restore Social.</p>
         <Button className="mt-2" variant="outline" disabled={settings.isFetching || busy} onClick={() => { void settings.refetch(); }}>Retry Unavailable Labelers</Button>
       </div> : null}
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={data.moderation.prefs.adultContentEnabled} disabled={busy} onChange={event => change.mutate({type:"adult",enabled:event.target.checked})} />Enable Adult Content</label>
+      {(Object.entries(BUILTIN_SOCIAL_LABELS) as [keyof typeof BUILTIN_SOCIAL_LABELS,string][]).map(([label,name]) => {
+        const current = socialLabelVisibility(LABELS[label]!,data.moderation);
+        return <fieldset key={label} disabled={busy || current.disabled} className="space-y-1"><legend className="text-sm font-medium">{name}</legend>
+          <div className="flex gap-1">{(["ignore","warn","hide"] as const).map((visibility,index) => <Button key={visibility} size="sm" variant={current.visibility===visibility?"default":"outline"} aria-pressed={current.visibility===visibility} onClick={() => change.mutate({type:"builtin",label,visibility})}>{["Show","Warn","Hide"][index]}</Button>)}</div>
+          {current.disabled ? <p className="text-xs text-muted-foreground">Adult Content Is Disabled.</p> : null}
+        </fieldset>;
+      })}
       <h3 className="text-sm font-semibold">Active Labelers</h3>
       {!data.labelers.length ? <p className="text-sm text-muted-foreground">No Active Labelers</p> : null}
       {data.labelers.map(labeler => <div key={labeler.did} className="flex flex-col gap-3 rounded-xl border p-3">

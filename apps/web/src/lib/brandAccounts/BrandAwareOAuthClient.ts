@@ -78,7 +78,7 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
                   && restored.tokenSet.refresh_token === previous.tokenSet.refresh_token;
               } else if (ownRecord && this.primaryDid() !== exchanged!.sub) {
                 // Explicit logout/account switch: remove only our own record.
-                await this.sessionGetter.store.del(exchanged!.sub);
+                await this.sessionGetter.delStored(exchanged!.sub);
                 retireRejected = true;
               } else if (persisted) retireRejected = false;
             }));

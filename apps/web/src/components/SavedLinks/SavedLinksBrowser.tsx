@@ -1,5 +1,6 @@
 "use client";
 
+import { ArticleModerationGate } from "@/components/shared/ArticleModerationGate";
 import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
@@ -331,10 +332,8 @@ export function SavedLinksBrowser({ mode }: { mode: SavedLinksBrowserMode }) {
           );
 
           return (
-            <div
-              key={id}
-              className={`${articleListCardWrapperClassName} group`}
-            >
+            <ArticleModerationGate key={id} identity={row.subjectUri} contentLabels={row.contentLabels}>
+            <div className={`${articleListCardWrapperClassName} group`}>
               <ContextMenu>
                 <ContextMenuTrigger className="flex w-full min-w-0 outline-none">
                   {card}
@@ -351,6 +350,7 @@ export function SavedLinksBrowser({ mode }: { mode: SavedLinksBrowserMode }) {
                 </ContextMenuContent>
               </ContextMenu>
             </div>
+            </ArticleModerationGate>
           );
         })}
       </div>

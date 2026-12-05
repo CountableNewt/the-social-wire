@@ -182,3 +182,31 @@ describe("Social labeler preferences", () => {
     expect(socialLabelVisibility({ ...definition, configurable: false }, moderation)).toEqual({ visibility: "warn", disabled: true });
   });
 });
+
+it("updates global adult content while preserving feeds, labelers and custom label choices", async () => {
+  const context = settingsFixture();
+  const before = structuredClone(context.preferences());
+  await changeSocialLabeler(context.session, { type: "adult", enabled: false });
+  expect(context.preferences().find(item => item.$type === "app.bsky.actor.defs#adultContentPref")).toMatchObject({ enabled: false });
+  expect(context.preferences().filter(item => item.$type !== "app.bsky.actor.defs#adultContentPref"))
+    .toEqual(before.filter(item => item.$type !== "app.bsky.actor.defs#adultContentPref"));
+  expect(context.methods).not.toContain("app.bsky.labeler.getServices");
+});
+
+it("updates a built-in label without overwriting adult settings or labeler-specific preferences", async () => {
+  const context = settingsFixture();
+  const before = structuredClone(context.preferences());
+  await changeSocialLabeler(context.session, { type: "builtin", label: "porn", visibility: "warn" });
+  const preferences = context.preferences() as { $type: string; label?: string; labelerDid?: string; visibility?: string }[];
+  expect(preferences.find(item => item.$type === "app.bsky.actor.defs#contentLabelPref" && item.label === "porn")).toMatchObject({ visibility: "warn" });
+  expect(preferences.filter(item => !(item.$type === "app.bsky.actor.defs#contentLabelPref" && (item.label === "porn" || item.label === "nsfw")))).toEqual(before);
+  expect(preferences.find(item => item.label === "nsfw")).toMatchObject({ visibility: "warn" });
+  expect(preferences.find(item => item.label === "spoiler")).toMatchObject({ labelerDid: did, visibility: "hide" });
+  expect(context.methods).not.toContain("app.bsky.labeler.getServices");
+});
+
+it("refuses built-in adult overrides while adult content is disabled", async () => {
+  const context = fixture({ adult: false });
+  await expect(changeSocialLabeler(context.session, { type: "builtin", label: "porn", visibility: "ignore" })).rejects.toThrow("cannot be changed");
+  expect(context.writes).toHaveLength(0);
+});

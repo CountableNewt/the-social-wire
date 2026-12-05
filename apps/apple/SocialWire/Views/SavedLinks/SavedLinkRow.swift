@@ -7,6 +7,7 @@ struct SavedLinkRow: View {
     var isSelected: Bool = false
 
     var body: some View {
+        ArticleModerationGate(id: save.id, labels: save.contentLabels) {
         ArticleListRow(
             model: ArticleListRowModel(
                 title: save.title,
@@ -26,5 +27,6 @@ struct SavedLinkRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
     }
 }

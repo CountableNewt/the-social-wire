@@ -11,6 +11,7 @@ struct ThreadPostRow: View {
     var body: some View {
         let post = entry.post
 
+        SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
         if services.postManagement.deleted.contains(post.uri) {
             Label("Post Deleted", systemImage: "trash").foregroundStyle(.secondary)
         } else {
@@ -94,6 +95,7 @@ struct ThreadPostRow: View {
         }
         .padding(.vertical, entry.isFocused ? 10 : 4)
         .accessibilityElement(children: .contain)
+        }
         }
     }
 }

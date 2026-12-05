@@ -62,6 +62,9 @@ func TestReadStateGateRefusesProjectionReadsUntilReady(t *testing.T) {
 	for _, route := range [][2]string{
 		{http.MethodGet, readStateStatusPath},
 		{http.MethodPost, "/xrpc/app.thesocialwire.appview.exportReadState"},
+		{http.MethodPost, "/xrpc/app.thesocialwire.appview.confirmReadState"},
+		{http.MethodPost, "/xrpc/app.thesocialwire.appview.beginSpaceReadState"},
+		{http.MethodPost, "/xrpc/app.thesocialwire.appview.confirmSpaceReadState"},
 		{http.MethodPost, "/v1/publications/resolve"},
 	} {
 		if w := serveAs(router, route[0], route[1]); w.Code == http.StatusServiceUnavailable {
@@ -133,5 +136,29 @@ func TestBackoffStaysBounded(t *testing.T) {
 	}
 	if len(backoff) > readStateBackoffLimit {
 		t.Fatalf("backoff grew to %d entries", len(backoff))
+	}
+}
+
+func TestPersonalConfigurationAdmissionIsIndependentOfProjectionReadiness(t *testing.T) {
+	s := service{}
+	for _, path := range []string{"/v1/lists", "/v1/lists/refresh", "/v1/publications/sidebar", "/v1/appview/bootstrap-stream", "/xrpc/app.thesocialwire.appview.prepareReadState", "/xrpc/app.thesocialwire.appview.getReadAgeOptions", "/xrpc/app.thesocialwire.appview.markReadBefore", "/xrpc/app.thesocialwire.appview.markAllRead"} {
+		t.Run(path, func(t *testing.T) {
+			called := false
+			handler := s.requireReadState(func(http.ResponseWriter, *http.Request) error { called = true; return nil })
+			request := httptest.NewRequest(http.MethodGet, path, nil)
+			request.Header.Set("X-ATProto-Space-Delegation", "viewer-token")
+			request = request.WithContext(reqctx.WithAuth(request.Context(), &reqctx.Auth{DID: testViewer}))
+			if err := handler(httptest.NewRecorder(), request); httpx.StatusOf(err) != http.StatusBadRequest || called {
+				t.Fatalf("configuration authorization ignored: %v called=%v", err, called)
+			}
+		})
+	}
+	// A public-list request with no personal configuration credential never waits
+	// behind unrelated history recovery. Any private enrichment checks its own scope.
+	called := false
+	request := httptest.NewRequest(http.MethodGet, "/v1/lists", nil)
+	request = request.WithContext(reqctx.WithAuth(request.Context(), &reqctx.Auth{DID: testViewer}))
+	if err := s.requireReadState(func(http.ResponseWriter, *http.Request) error { called = true; return nil })(httptest.NewRecorder(), request); err != nil || !called {
+		t.Fatalf("list unnecessarily gated: %v", err)
 	}
 }

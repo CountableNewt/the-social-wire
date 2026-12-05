@@ -1,5 +1,6 @@
+import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
 import * as ReadStateRuntime from "@/lib/pdsReadStateRuntime";
-import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { beforeEach, afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { InfiniteQueryObserver, QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -27,6 +28,7 @@ import { socialWireXrpc } from "@/lib/socialWireXrpc";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
 import { PublicationSourceRefreshError } from "@/lib/publicationSourceRefreshError";
 
+beforeEach(() => { spyOn(PersonalConfiguration,"preparePersonalConfiguration").mockResolvedValue(undefined); });
 function deferred() {
   let resolve!: () => void;
   let reject!: (error: unknown) => void;

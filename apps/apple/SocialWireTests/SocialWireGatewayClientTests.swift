@@ -5,6 +5,21 @@ import Testing
 @Suite("SocialWireGatewayClient")
 @MainActor
 struct SocialWireGatewayClientTests {
+    @Test("Reader and list actions delegate private configuration while recovery stays reachable")
+    func privateConfigurationPaths() {
+        for path in ["/v1/appview/bootstrap-stream", "/v1/lists", "/v1/lists/refresh",
+                     SocialWireXRPCMethod.getSidebar, SocialWireXRPCMethod.getReadAgeOptions,
+                     SocialWireXRPCMethod.markReadBefore, SocialWireXRPCMethod.markAllRead,
+                     SocialWireXRPCMethod.prepareReadState] {
+            #expect(SocialWireGatewayClient.needsConfigurationDelegation(path: path))
+        }
+        for path in [SocialWireXRPCMethod.getReadStateStatus, SocialWireXRPCMethod.exportReadState,
+                     SocialWireXRPCMethod.confirmReadState, SocialWireXRPCMethod.beginSpaceReadState,
+                     SocialWireXRPCMethod.confirmSpaceReadState, "/v1/analytics/summary"] {
+            #expect(!SocialWireGatewayClient.needsConfigurationDelegation(path: path))
+        }
+    }
+
     @Test("Post-write preference reads bypass both gateway and conditional caches")
     func postWritePreferencesRequireFreshSnapshot() {
         let request = SocialWireGatewayClient.preferencesSyncRequest(

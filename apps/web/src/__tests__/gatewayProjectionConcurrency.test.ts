@@ -1,10 +1,13 @@
-import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
+import { beforeEach, afterEach, expect, it, mock, spyOn } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { PDS_SESSION_ATTESTATION_RECEIPT_HEADER as RECEIPT, PDS_SESSION_ATTESTATION_REQUIRED_HEADER as REQUIRED } from "@/lib/pdsSessionAttestation";
+beforeEach(() => { spyOn(PersonalConfiguration,"preparePersonalConfiguration").mockResolvedValue(undefined); });
 const originalFetch = globalThis.fetch;
 const originalOrigin = process.env.NEXT_PUBLIC_SOCIALWIRE_API_URL;
 afterEach(() => {
+  mock.restore();
   globalThis.fetch = originalFetch;
   if (originalOrigin === undefined) delete process.env.NEXT_PUBLIC_SOCIALWIRE_API_URL;
   else process.env.NEXT_PUBLIC_SOCIALWIRE_API_URL = originalOrigin;

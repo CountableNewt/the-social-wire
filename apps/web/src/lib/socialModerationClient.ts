@@ -1,4 +1,4 @@
-import { AppBskyLabelerDefs, interpretLabelValueDefinitions, type AppBskyActorDefs, type InterpretedLabelValueDefinition, type LabelPreference, type ModerationOpts } from "@atproto/api";
+import { LABELS, AppBskyLabelerDefs, interpretLabelValueDefinitions, type AppBskyActorDefs, type InterpretedLabelValueDefinition, type LabelPreference, type ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { createAuthenticatedAppViewAgent, socialErrorMessage } from "@/lib/blueskySocialClient";
 import { isTerminalOAuthSessionError } from "@/lib/auth";
@@ -80,11 +80,20 @@ export function socialLabelVisibility(definition: InterpretedLabelValueDefinitio
   };
 }
 
-export type SocialLabelerChange = { type: "subscribe"; did: string } | { type: "unsubscribe"; did: string } | { type: "label"; did: string; label: string; visibility: LabelPreference };
+export const BUILTIN_SOCIAL_LABELS = { porn: "Adult Content", sexual: "Sexually Suggestive", nudity: "Non-Sexual Nudity", "graphic-media": "Graphic Media" } as const;
+
+export type SocialLabelerChange = { type: "adult"; enabled: boolean } | { type: "builtin"; label: keyof typeof BUILTIN_SOCIAL_LABELS; visibility: LabelPreference } | { type: "subscribe"; did: string } | { type: "unsubscribe"; did: string } | { type: "label"; did: string; label: string; visibility: LabelPreference };
 
 export async function changeSocialLabeler(session: OAuthSession, change: SocialLabelerChange) {
   const agent = createAuthenticatedAppViewAgent(session);
-  if (change.type === "unsubscribe") {
+  if (change.type === "adult") {
+    await agent.setAdultContentEnabled(change.enabled);
+  } else if (change.type === "builtin") {
+    const preferences = await agent.getPreferences();
+    const definition = LABELS[change.label];
+    if (!Object.hasOwn(BUILTIN_SOCIAL_LABELS,change.label) || !["ignore","warn","hide"].includes(change.visibility) || !definition || socialLabelVisibility(definition,{userDid:session.did,prefs:preferences.moderationPrefs}).disabled) throw new Error("This content preference cannot be changed.");
+    await agent.setContentLabelPref(change.label,change.visibility);
+  } else if (change.type === "unsubscribe") {
     if (agent.appLabelers.includes(change.did)) throw new Error("This labeler is required by The Social Wire.");
     await agent.removeLabeler(change.did);
   } else {

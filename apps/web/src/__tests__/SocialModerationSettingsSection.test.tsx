@@ -28,9 +28,9 @@ it("loads settings only when opened and writes explicit Show/Warn/Hide actions",
   expect(screen.queryByText("Helpful Labels")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Manage Labelers" }));
   expect(screen.getByText("Contains Spoilers")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Warn" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(screen.getByRole("group",{name:"Spoiler"})).getByRole("button", { name: "Warn" }).getAttribute("aria-pressed")).toBe("true");
   expect(mutate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Show" }));
+  fireEvent.click(within(screen.getByRole("group",{name:"Spoiler"})).getByRole("button", { name: "Show" }));
   expect(mutate).toHaveBeenCalledWith({ type: "label", did, label: "spoiler", visibility: "ignore" });
 });
 

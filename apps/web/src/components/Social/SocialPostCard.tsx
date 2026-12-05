@@ -14,6 +14,8 @@ import {
   type ModerationOpts,
 } from "@atproto/api";
 import { moderateSocialPost } from "./socialModeration";
+import { socialModerationScope } from "@/lib/socialQueryScope";
+import { SocialContentWarning } from "./SocialContentWarning";
 import { SocialPostEmbed } from "./SocialPostEmbed";
 import { SocialRichText } from "./SocialRichText";
 import { SocialReplyLabel } from "./SocialReplyLabel";
@@ -54,12 +56,6 @@ export function SocialPostCard({
   const decision = moderateSocialPost(post, moderation);
   const content = decision.ui("contentList");
   if (content.filter) return null;
-  if (content.blur || content.noOverride)
-    return (
-      <article className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
-        Post withheld by your moderation settings.
-      </article>
-    );
   if (!record.success)
     return (
       <article className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
@@ -70,6 +66,7 @@ export function SocialPostCard({
   const avatar = author.ui("avatar");
   const identity = author.ui("displayName");
   const media = decision.ui("contentMedia");
+  const warningKey = `${post.uri}:${post.cid}:${JSON.stringify([post.labels, post.author.labels, post.author.viewer])}:${socialModerationScope(moderation)}`;
   const href = socialPostUrl(post.uri);
   const image =
     avatar.blur || avatar.filter || avatar.noOverride
@@ -97,6 +94,7 @@ export function SocialPostCard({
   const timestamp = Number.isNaN(Date.parse(record.value.createdAt)) ? post.indexedAt : record.value.createdAt;
   const date = new Date(timestamp);
   return (
+    <SocialContentWarning key={warningKey} decision={content} label="Post">
     <article data-analytics-subject={post.uri} data-analytics-surface={analyticsSurface} className={`flex min-w-0 shrink-0 flex-col gap-3 text-card-foreground ${onOpen ? "cursor-pointer" : ""} ${embedded ? "" : "rounded-2xl border bg-card p-4"}`}
       onClick={onOpen ? event => {
         const target = event.target;
@@ -160,11 +158,9 @@ export function SocialPostCard({
       <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={record.value} /></div>
       <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
-        media.blur || media.filter || media.noOverride ? (
-          <p className="text-sm text-muted-foreground">Media withheld.</p>
-        ) : (
+        <SocialContentWarning decision={media} label="Media">
           <SocialPostEmbed embed={post.embed} moderation={moderation} onOpenPost={onOpenPost} />
-        )
+        </SocialContentWarning>
       }</div> : null}
       {detailedTimestamp && !Number.isNaN(date.getTime()) ? (
         <time className="text-xs text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString()}</time>
@@ -172,5 +168,6 @@ export function SocialPostCard({
       {href ? <a href={href} aria-label="Open Post" onClick={onOpen ? event => { event.preventDefault(); onOpen(); } : undefined} className="sr-only focus:not-sr-only focus:rounded focus:px-2 focus:text-primary">Open Post</a> : null}
       {actions ? <div data-social-feed-section="actions" className="min-w-0">{actions}</div> : null}
     </article>
+    </SocialContentWarning>
   );
 }

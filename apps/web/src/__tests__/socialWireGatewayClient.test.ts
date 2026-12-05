@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { TokenRefreshError } from "@atproto/oauth-client-browser";
 import { onOAuthSessionInvalidated } from "@/lib/auth";
 import {
@@ -14,6 +15,7 @@ const ORIG_ENV = { ...process.env };
 const ORIG_FETCH = globalThis.fetch;
 
 beforeEach(() => {
+  spyOn(PersonalConfiguration,"preparePersonalConfiguration").mockResolvedValue(undefined);
   process.env.NEXT_PUBLIC_SOCIALWIRE_API_URL = "https://api.testing.thesocialwire.app";
 });
 

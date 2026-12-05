@@ -152,13 +152,13 @@ describe("atprotoOAuthScopes", () => {
             scope.startsWith("repo:") ||
             scope.startsWith("include:") ||
             scope.startsWith("rpc:") ||
-            scope.startsWith("blob:")
+            scope.startsWith("blob:") || scope.startsWith("space:")
         )
     ).toBe(true);
     expect(SOCIAL_WIRE_REPO_SCOPES).toHaveLength(4);
     expect(SOCIAL_WIRE_REPO_SCOPES.filter(scope => scope.includes("liveEvent"))).toEqual(["repo:app.thesocialwire.liveEvent?action=create&action=update"]);
-    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("repo:app.thesocialwire.preferences?action=create&action=update");
-    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("repo:app.thesocialwire.readState?action=create&action=update");
+    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("repo:app.thesocialwire.preferences?action=create&action=update&action=delete");
+    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("repo:app.thesocialwire.readState?action=create&action=update&action=delete");
     expect(AT_PROTO_OAUTH_SCOPES).not.toMatch(/wireFeedback|finance\.selection|sports\.selection/);
     expect(BLUESKY_SOCIAL_REPO_SCOPES).toEqual([
       "repo:app.bsky.actor.profile?action=create&action=update",
@@ -233,6 +233,6 @@ it("declares both installed and new native clients during the scope transition",
   const permissions = new ScopePermissions(nativeScopes.filter(isAtprotoOauthScope));
   expect(permissions.allowsRepo({ collection: "network.cosmik.connection", action: "delete" })).toBe(true);
   expect(permissions.allowsRepo({ collection: "network.cosmik.card", action: "delete" })).toBe(false);
-  expect(nativeScopes).toContain("repo:app.thesocialwire.readState?action=create&action=update");
+  expect(nativeScopes).toContain("repo:app.thesocialwire.readState?action=create&action=update&action=delete");
   expect(nativeScopes).toContain("repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete");
 });

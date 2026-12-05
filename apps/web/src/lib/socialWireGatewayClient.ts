@@ -1,3 +1,4 @@
+import { preparePersonalConfiguration } from "@/lib/personalConfigurationRepository";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { LATR_UPSTREAM_DPOP_HEADER } from "latr-packages/gateway-client";
 
@@ -141,6 +142,12 @@ export async function gatewayFetch(
 ): Promise<Response> {
   const gatewayPath = path.startsWith("/") ? path : `/${path}`;
   const run = async () => {
+    const route = gatewayPath.split("?")[0];
+    const recovery = /(?:getReadStateStatus|exportReadState|beginSpaceReadState|confirmSpaceReadState|confirmReadState)$/.test(route);
+    if (!recovery && (/^\/v1\/(?:publications|appview|lists)(?:\/|$)/.test(route) || /^\/xrpc\/app\.thesocialwire\.(?:publication|appview)\./.test(route))) {
+      const token = await preparePersonalConfiguration(oauthSession);
+      if (token) { const headers = new Headers(init?.headers); headers.set("X-ATProto-Space-Delegation", token); init = { ...init, headers }; }
+    }
     const upstream = pdsXrpcMethodForSocialWireGatewayRequest(
       init?.method ?? "GET",
       gatewayPath

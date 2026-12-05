@@ -7,9 +7,20 @@ struct TimelinePostCardView: View {
     var threadPosition: (position: Int, total: Int)? = nil
     var onOpenThread: (() -> Void)? = nil
     var showsReplyAttribution = true
+    var isModeratedByParent = false
     @ScaledMetric(relativeTo: .body) private var avatarSize = 44.0
 
     var body: some View {
+        if isModeratedByParent {
+            postContent
+        } else {
+            SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
+                postContent
+            }
+        }
+    }
+
+    private var postContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let repostedBy = post.repostedBy {
                 ProfileAttributionChip(

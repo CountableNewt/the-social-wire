@@ -13,6 +13,7 @@ import (
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/isotime"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
@@ -23,6 +24,7 @@ import (
 type EnrollFunc func(context.Context, *reqctx.Auth, thinstore.EnrollRequest) (int, error)
 
 type service struct {
+	spaceReader       spaceReaderFactory
 	db                *sqlitedb.DB
 	publications      *publications.Service
 	lists             *standardLists
@@ -64,6 +66,9 @@ func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Se
 		registerLists(group, s.lists)
 		repo := publications.Repository()
 		s.generationFetcher = readstate.NewLiveRecordFetcher(readstate.NewHTTPRecordGetter(repo.HTTPClient(), strictPDSResolver{repo.Resolver()}))
+		s.spaceReader = func(ctx context.Context, viewer, token string) (readstate.SpaceJournalRepository, error) {
+			return personalspace.NewReader(ctx, repo.Resolver(), viewer, token)
+		}
 	}
 	for _, route := range []struct {
 		method, path, xrpc string
@@ -94,6 +99,8 @@ func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Se
 	group.Post("/xrpc/app.thesocialwire.appview.exportReadState", authenticated(s.exportReadState))
 	group.Post("/xrpc/app.thesocialwire.appview.prepareReadState", authenticated(s.prepareReadState))
 	group.Post("/xrpc/app.thesocialwire.appview.confirmReadState", authenticated(s.confirmReadState))
+	group.Post("/xrpc/app.thesocialwire.appview.beginSpaceReadState", authenticated(s.beginSpaceReadState))
+	group.Post("/xrpc/app.thesocialwire.appview.confirmSpaceReadState", authenticated(s.confirmSpaceReadState))
 	return s.requireReadState
 }
 

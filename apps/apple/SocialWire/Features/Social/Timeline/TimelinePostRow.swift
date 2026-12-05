@@ -13,12 +13,14 @@ struct TimelinePostRow: View {
 
     var body: some View {
         if !services.postManagement.deleted.contains(post.uri) {
+            SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
             VStack(alignment: .leading, spacing: 8) {
                 TimelinePostCardView(
                     post: post,
                     threadPosition: threadPositions.position(for: post.uri),
                     onOpenThread: openThreadAction,
-                    showsReplyAttribution: showsReplyAttribution
+                    showsReplyAttribution: showsReplyAttribution,
+                    isModeratedByParent: true
                 )
 
                 PostActionsView(post: post)
@@ -30,6 +32,7 @@ struct TimelinePostRow: View {
             .accessibilityElement(children: .contain)
             .task(id: post.uri) {
                 await threadPositions.load(for: post)
+            }
             }
         }
     }
