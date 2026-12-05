@@ -1,0 +1,36 @@
+# Explicit one-off Development schema task. Existing project Secrets stay on Vercel.
+# The hourly Development dispatcher is intentionally paused and must be restored
+# to its prior active/inactive state by the subsequent accepted Development
+# release. This task never enables a schedule. Production is never targeted.
+when:
+  - event: manual
+    branch: [dev]
+
+engine: microvm
+image: nixos
+dependencies: [nodejs_24, git]
+
+environment:
+  CI: "true"
+  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  TANGLED_VERCEL_TOPOLOGY: consolidated
+  TANGLED_SCHEMA_TASK_WORKFLOW: initialize-development-schema.yml
+  VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
+  VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
+
+steps:
+  - name: Verify isolated Development task guards without credentials
+    command: env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" node --test scripts/ci/initialize-development-schema.test.mjs
+  - name: Install existing pinned JavaScript Vercel CLI without deployment credentials
+    command: |
+      env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" npm install --global --prefix "$HOME/.local" vercel@65.16.0
+      mkdir -p "$HOME/.local/share/social-wire-vercel/bin"
+      cat > "$HOME/.local/share/social-wire-vercel/bin/vercel" <<'SH'
+      #!/bin/sh
+      exec node "$HOME/.local/lib/node_modules/vercel/node_modules/@vercel/cli-support/dist/vc.js" "$@"
+      SH
+      chmod +x "$HOME/.local/share/social-wire-vercel/bin/vercel"
+  - name: Verify the pinned CLI before exposing existing project credentials
+    command: env -i PATH="$PATH" HOME="$HOME" "$HOME/.local/share/social-wire-vercel/bin/vercel" --version
+  - name: Pause Development maintenance and initialize through an expiring protected task
+    command: PATH="$HOME/.local/share/social-wire-vercel/bin:$PATH" node scripts/ci/initialize-development-schema.mjs
