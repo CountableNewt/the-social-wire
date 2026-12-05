@@ -16,6 +16,79 @@ export const sourceFiles = ['services/appview', 'scripts/ci', `.tangled/workflow
 const sha = /^[a-f0-9]{40}$/;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const parse = raw => JSON.parse(raw);
+const maximumBytes = 2 * 1024 * 1024;
+const knownCodes = new Set(['bad_request', 'forbidden', 'not_found', 'rate_limited', 'feature_blocked', 'service_unavailable', 'static_schedule', 'schedule_already_active']);
+
+export class SchemaScheduleError extends Error {
+  constructor(category, status, code) {
+    super('Schema schedule request failed.');
+    this.name = 'SchemaScheduleError';
+    this.safeFailure = { category, ...(Number.isInteger(status) && { status }), ...(knownCodes.has(code) && { code }) };
+  }
+}
+
+async function boundedJSON(response) {
+  const length = response.headers.get('content-length');
+  if (length && Number(length) > maximumBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new SchemaScheduleError('response-too-large');
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new SchemaScheduleError('invalid-response');
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maximumBytes) {
+        await reader.cancel().catch(() => {});
+        throw new SchemaScheduleError('response-too-large');
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  let value;
+  try { value = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new SchemaScheduleError('invalid-response'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new SchemaScheduleError('invalid-response');
+  return value;
+}
+
+/** Fixed provider/track bindings match Vercel's SchedulesClient request API. */
+export async function requestSchemaSchedule(action, context, creatorUID, { token, request = fetch } = {}) {
+  const production = context?.branch === 'main' && context.target === 'production';
+  const development = context?.branch === 'dev' && context.target === 'preview';
+  if ((!production && !development) || !['inspect', 'list', 'disable', 'enable'].includes(action)
+    || typeof creatorUID !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(creatorUID)
+    || typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) throw new SchemaScheduleError('invalid-configuration');
+  const path = action === 'list' ? '/v1/schedules' : `/v1/schedules/maintenance${['disable', 'enable'].includes(action) ? `/${action}` : ''}`;
+  const url = new URL(path, 'https://vercel-schedules.com');
+  const track = production ? { env: 'production' } : { branch: 'dev', user: creatorUID };
+  for (const [key, value] of Object.entries({ teamId: team, projectId: project, namespace: 'default', ...track })) url.searchParams.set(key, value);
+  if (action === 'list') url.searchParams.set('limit', '100');
+  try {
+    const response = await request(url, { method: ['disable', 'enable'].includes(action) ? 'POST' : 'GET', redirect: 'error',
+      headers: { Authorization: `Bearer ${token}`, 'x-vss-client': 'cli' }, signal: AbortSignal.timeout(30_000) });
+    if (response.status !== 200) {
+      let code; try { code = (await boundedJSON(response)).error?.code; } catch { /* Provider payloads are never exposed. */ }
+      throw new SchemaScheduleError('http-error', response.status, code);
+    }
+    return await boundedJSON(response);
+  } catch (error) {
+    if (error instanceof SchemaScheduleError) throw error;
+    throw new SchemaScheduleError(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'request-timeout' : 'request-failed');
+  }
+}
+function safeTaskFailure(error) {
+  if (error instanceof SchemaScheduleError) return error.safeFailure;
+  const command = /^vercel (api|curl|deploy|redeploy) failed \(exit ([0-9]+|unknown), code ([A-Z0-9_]+|unavailable)\); deployment stopped\.$/.exec(error?.message ?? '');
+  return command ? { category: 'cli-command-failed', command: command[1], exitStatus: command[2], code: command[3] } : { category: 'guard-or-operation-failed' };
+}
+
 export function schemaContext(env) {
   const value = deploymentContext(env);
   if (env.CI !== 'true' || env.TANGLED_SCHEMA_TASK_WORKFLOW !== workflow || value.repo !== repo || value.topology !== 'consolidated' || env.VERCEL_ORG_ID !== team || env.VERCEL_WEB_PROJECT_ID !== project || !env.VERCEL_WEB_TOKEN || !sha.test(value.sha) || !/^[a-f0-9]{64}$/.test(env.TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256 ?? '')) throw new Error('Canonical manual schema workflow and retained database fingerprint are required.');
@@ -85,41 +158,42 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
     if (value?.id !== project || value.accountId !== team || value.name !== 'the-social-wire-web' || (value.rootDirectory ?? null) !== null || !['all', 'all_except_custom_domains'].includes(value.ssoProtection?.deploymentType)) throw new Error('Canonical project identity/root/protection did not verify.');
   };
   const guardDomains = () => verifyPreviewDomainStaging({ name: 'consolidated', project, domains: ['testing.thesocialwire.app', 'api.testing.thesocialwire.app'] }, context, cliEnv, execute, control);
-  guardProject(); guardDomains();
+  recovery.phase = 'project-identity'; guardProject(); recovery.phase = 'development-domain-staging'; guardDomains();
   const domains = context.branch === 'main' ? ['thesocialwire.app', 'api.thesocialwire.app'] : ['testing.thesocialwire.app', 'api.testing.thesocialwire.app'];
   const aliases = () => domains.map(domain => { const alias = api(`/v4/aliases/${domain}?projectId=${project}`); if (alias.alias !== domain || alias.projectId !== project || !/^dpl_[A-Za-z0-9]+$/.test(alias.deploymentId ?? '')) throw new Error('Invalid stable alias.'); return alias; });
+  recovery.phase = 'accepted-alias-snapshot';
   const bindings = aliases(); if (bindings[0].deploymentId !== bindings[1].deploymentId) throw new Error('Stable domains do not share one accepted runtime.');
+  recovery.phase = 'accepted-runtime-identity';
   const accepted = api(`/v13/deployments/${bindings[0].deploymentId}`);
   const verifyRuntime = (value, commit) => { if (!/^dpl_[A-Za-z0-9]+$/.test(value?.id ?? '') || value.projectId !== project || (value.teamId ?? value.ownerId) !== team || value.readyState !== 'READY' || (value.gitMetadata?.commitRef ?? value.meta?.gitCommitRef) !== context.branch || (value.gitMetadata?.commitSha ?? value.meta?.gitCommitSha) !== commit || context.branch === 'main' && value.target !== 'production' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.creator?.uid ?? '') || !Array.isArray(value.services) || value.services.length !== 7 || value.services.filter(service => service.name === 'web').length !== 1 || ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'].some(name => value.services.filter(service => service.name === name && service.root === 'services/appview' && Object.values(service.functions ?? {}).length === 1 && Object.values(service.functions)[0].maxDuration === 300).length !== 1)) throw new Error('Accepted runtime/source/duration verification failed.'); };
   const acceptedCommit = accepted.gitMetadata?.commitSha ?? accepted.meta?.gitCommitSha; if (!sha.test(acceptedCommit ?? '')) throw new Error('Invalid accepted runtime revision.'); verifyRuntime(accepted, acceptedCommit);
   const guardAliases = () => { guardProject(); guardDomains(); if (aliases().some(alias => alias.deploymentId !== accepted.id)) { recovery.concurrentRelease = true; throw new Error('Stable release changed during schema task.'); } };
-  const scope = context.branch === 'main' ? ['--environment', 'production'] : ['--git-branch', 'dev', '--user', accepted.creator.uid];
-  const schedules = args => parse(run(['schedules', ...args, '--namespace', 'default', ...scope, '--json', '--non-interactive', '--scope', team]));
-  const list = () => { const page = schedules(['list', '--limit', '100']); if (!Array.isArray(page.data) || page.cursor != null || page.pagination?.next != null || page.data.some(item => item.name !== 'maintenance') || page.data.length > 1) throw new Error('Ambiguous maintenance schedule catalog.'); return page.data; };
+  const schedules = args => requestSchemaSchedule(args[0], context, accepted.creator.uid, { token: environment.VERCEL_WEB_TOKEN, request });
+  const list = async () => { const page = await schedules(['list']); if (!Array.isArray(page.data) || page.cursor != null || page.pagination?.next != null || page.data.some(item => item.name !== 'maintenance') || page.data.length > 1) throw new Error('Ambiguous maintenance schedule catalog.'); return page.data; };
   const maintenance = {
-    snapshot: async () => { const values = list(); if (values.length !== 1) throw new Error('Maintenance dispatcher missing before task.'); const value = verifySchedule(values[0], context); recovery.maintenance = { scheduleID: value.scheduleId, priorState: value.state, acceptedDeploymentID: accepted.id, acceptedCommit, creatorUID: accepted.creator.uid, branch: context.branch }; return value; },
-    pause: async snapshot => { recovery.phase = 'maintenance-pause'; if (snapshot.state === 'active') verifySchedule(schedules(['disable', 'maintenance']), context, true); verifySchedule(schedules(['inspect', 'maintenance']), context, true); },
-    drain: async () => { recovery.phase = 'maintenance-drain'; guardAliases(); const until = now() + 300_000; while (now() < until) await sleep(Math.min(30_000, until - now())); guardAliases(); const values = list(); if (values.length) verifySchedule(values[0], context, true); },
+    snapshot: async () => { recovery.phase = 'maintenance-snapshot'; const values = await list(); if (values.length !== 1) throw new Error('Maintenance dispatcher missing before task.'); const value = verifySchedule(values[0], context); recovery.maintenance = { scheduleID: value.scheduleId, priorState: value.state, acceptedDeploymentID: accepted.id, acceptedCommit, creatorUID: accepted.creator.uid, branch: context.branch }; return value; },
+    pause: async snapshot => { recovery.phase = 'maintenance-pause'; if (snapshot.state === 'active') verifySchedule(await schedules(['disable', 'maintenance']), context, true); verifySchedule(await schedules(['inspect', 'maintenance']), context, true); },
+    drain: async () => { recovery.phase = 'maintenance-drain'; guardAliases(); const until = now() + 300_000; while (now() < until) await sleep(Math.min(30_000, until - now())); guardAliases(); const values = await list(); if (values.length) verifySchedule(values[0], context, true); },
     restore: async snapshot => {
       recovery.phase = 'maintenance-restore'; recovery.restorationAttempted = true;
-      guardAliases(); let values = list(); let reRegistered = false;
+      guardAliases(); let values = await list(); let reRegistered = false;
       if (!values.length) {
         // A cron-free task can remove a static schedule. Re-register only the
         // exact retained source, never deploy the new application implicitly.
         const output = run(['redeploy', deploymentURL(`https://${accepted.url}`), '--target', context.target, ...(context.target === 'production' ? ['--skip-domain'] : []), '--yes', '--scope', team], { timeout: 10 * 60_000 });
         const restoredURL = deploymentURL(output.trim().split(/\s+/).at(-1)); const restored = api(`/v13/deployments/${new URL(restoredURL).hostname}`); verifyRuntime(restored, acceptedCommit);
         if (restored.creator.uid !== accepted.creator.uid) throw new Error('Restored schedule creator changed.');
-        values = list(); reRegistered = true;
+        values = await list(); reRegistered = true;
       }
       if (values.length !== 1 || !reRegistered && values[0].scheduleId !== snapshot.scheduleId) throw new Error('Maintenance static configuration could not be restored.');
       verifySchedule(values[0], context);
-      verifySchedule(schedules([snapshot.state === 'active' ? 'enable' : 'disable', 'maintenance']), context, snapshot.state === 'inactive');
-      const final = verifySchedule(schedules(['inspect', 'maintenance']), context); if (final.state !== snapshot.state) throw new Error('Maintenance state restoration failed.'); guardAliases(); recovery.restored = true;
+      if (values[0].state !== snapshot.state) verifySchedule(await schedules([snapshot.state === 'active' ? 'enable' : 'disable', 'maintenance']), context, snapshot.state === 'inactive');
+      const final = verifySchedule(await schedules(['inspect', 'maintenance']), context); if (final.state !== snapshot.state) throw new Error('Maintenance state restoration failed.'); guardAliases(); recovery.restored = true;
     },
   };
-    prepareSourceArchive(cwd, archive, context, clean, execute);
+    recovery.phase = 'source-archive'; prepareSourceArchive(cwd, archive, context, clean, execute);
     const challenge = randomBytes(32).toString('hex'), challengeHash = digest(challenge), expiresAt = new Date(now() + 19 * 60_000).toISOString();
-    sourceArchive(archive, taskConfiguration(context, environment.TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256, challengeHash, expiresAt, developmentRevision));
+    recovery.phase = 'task-configuration'; sourceArchive(archive, taskConfiguration(context, environment.TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256, challengeHash, expiresAt, developmentRevision));
     return await withMaintenanceRestoration(maintenance, async () => {
       try {
         guardAliases(); recovery.phase = 'task-deployment';
@@ -133,25 +207,25 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
         if (![401, 403].includes(anonymous.status)) throw new Error('Deployment protection must deny anonymous task access.');
         // Preserve the static dispatcher across deploys, but never assume its
         // inactive state survived platform reconciliation.
-        const afterDeploy = list();
+        const afterDeploy = await list();
         if (afterDeploy.length) {
           const observed = verifySchedule(afterDeploy[0], context);
-          if (observed.state === 'active') verifySchedule(schedules(['disable', 'maintenance']), context, true);
-          verifySchedule(schedules(['inspect', 'maintenance']), context, true);
+          if (observed.state === 'active') verifySchedule(await schedules(['disable', 'maintenance']), context, true);
+          verifySchedule(await schedules(['inspect', 'maintenance']), context, true);
         }
         await maintenance.drain();
         const invoke = action => { if (now() + 270_000 >= Math.min(end, Date.parse(expiresAt))) throw new Error('Insufficient task lifetime.'); const path = join(directory, `${action}.json`); writeFileSync(path, JSON.stringify({ action, revision: context.sha, challenge }), { mode: 0o600, flag: 'wx' }); const body = parse(run(['curl', '/_internal/space-schema-initialize', '--deployment', url, '--', '--request', 'POST', '--header', 'Content-Type: application/json', '--data-binary', `@${path}`, '--fail', '--silent', '--show-error', '--max-time', '270', '--max-redirs', '0', '--retry', '0'], { timeout: 285_000 })); if (body.environment !== context.appEnv || body.revision !== context.sha || body.schema !== schema || body.ready !== true || body.initialized !== (action === 'initialize')) throw new Error('Schema task receipt did not verify.'); };
         recovery.phase = 'preflight'; invoke('preflight'); guardTask(); assertCurrentBranch(context, readGit); verifyCheckout(context.sha, { cwd, readGit });
         recovery.phase = 'initialize'; recovery.mutationAttempted = true; invoke('initialize'); recovery.mutationConfirmed = true; guardTask();
         return { environment: context.appEnv, revision: context.sha, schema, initialized: true, developmentRevision };
-      } catch (error) { recovery.failedPhase ??= recovery.phase; throw error; } finally {
+      } catch (error) { recovery.failedPhase ??= recovery.phase; recovery.failure ??= safeTaskFailure(error); throw error; } finally {
         recovery.phase = 'task-cleanup';
         if (candidate) { guardAliases(); const page = api(`/v2/deployments/${candidate.id}/aliases`); if (!Array.isArray(page.aliases) || page.aliases.length) throw new Error('Aliased task cleanup refused.'); api(`/v13/deployments/${candidate.id}`, 'DELETE'); }
       }
     });
-  } catch { recovery.failedPhase ??= recovery.phase; throw new Error(`Space schema task stopped during ${recovery.failedPhase}; inspect its structured recovery receipt.`); } finally {
-    report({ ...recovery, taskDeploymentID: candidate?.id, mutationResultUncertain: recovery.mutationAttempted && !recovery.mutationConfirmed, restorationRequired: Boolean(recovery.maintenance) && !recovery.restored });
-    rmSync(directory, { recursive: true, force: true });
+  } catch (error) { recovery.failedPhase ??= recovery.phase; recovery.failure ??= safeTaskFailure(error); throw new Error(`Space schema task stopped during ${recovery.failedPhase}; inspect its structured recovery receipt.`); } finally {
+    try { report({ ...recovery, taskDeploymentID: candidate?.id, mutationResultUncertain: recovery.mutationAttempted && !recovery.mutationConfirmed, restorationRequired: Boolean(recovery.maintenance) && !recovery.restored }); }
+    finally { rmSync(directory, { recursive: true, force: true }); }
   }
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) initializeSpaceSchema().then(receipt => console.log(`SPACE_SCHEMA_RECEIPT ${JSON.stringify(receipt)}`)).catch(() => { console.error('Space schema task stopped. Inspect schema receipt and maintenance restoration; no automatic SQL mutation retry occurred.'); process.exitCode = 1; });

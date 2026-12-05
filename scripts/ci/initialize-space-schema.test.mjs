@@ -13,7 +13,7 @@ for (const fail of ['pause', 'mutation', 'none']) test(`maintenance restoration 
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { initializeSpaceSchema } from './initialize-space-schema.mjs';
+import { initializeSpaceSchema, requestSchemaSchedule, SchemaScheduleError } from './initialize-space-schema.mjs';
 
 function fullFlow(branch = 'dev', options = {}) {
   const env = { ...environment(branch), PATH: process.env.PATH, HOME: process.env.HOME };
@@ -26,6 +26,13 @@ function fullFlow(branch = 'dev', options = {}) {
   const runtime = (id, url) => ({ id, url, projectId: project, teamId: team, readyState: 'READY', target: branch === 'main' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: acceptedCommit }, services });
   const schedule = () => ({ name: 'maintenance', ownerId: team, projectId: project, namespace: 'default', source: 'static', timezone: 'UTC', expression: { type: 'cron', cron: branch === 'main' ? '*/15 * * * *' : '0 * * * *' }, jitter: 15, target: { type: 'path', path: '/internal/schedules/maintenance', requestMethod: 'GET' }, scheduleId: scheduleID, state });
   const stringify = value => JSON.stringify(value);
+  const handleSchedule = action => {
+      if (action === 'list') return stringify({ data: present ? [schedule()] : [] });
+      if (action === 'inspect') { if (options.failPauseReadback && !inspectedPause && state === 'inactive') { inspectedPause = true; throw new Error('Pause result uncertain'); } if (!present) throw new Error('Schedule missing'); return stringify({ schedule: schedule() }); }
+      if (action === 'disable' || action === 'enable') { state = action === 'disable' ? 'inactive' : 'active'; return stringify({ schedule: schedule() }); }
+      throw new Error(`Unexpected schedule action ${action}`);
+
+  };
   const execute = (name, args, settings = {}) => {
     calls.push({ name, args: [...args] });
     if (name === 'git') {
@@ -51,13 +58,7 @@ function fullFlow(branch = 'dev', options = {}) {
       if (path === '/v13/deployments/dpl_task' && method === 'DELETE') { taskDeleted = true; return ''; }
       throw new Error(`Unexpected API ${path}`);
     }
-    if (args[0] === 'schedules') {
-      const action = args[1];
-      if (action === 'list') return stringify({ data: present ? [schedule()] : [] });
-      if (action === 'inspect') { if (options.failPauseReadback && !inspectedPause && state === 'inactive') { inspectedPause = true; throw new Error('Pause result uncertain'); } if (!present) throw new Error('Schedule missing'); return stringify({ schedule: schedule() }); }
-      if (action === 'disable' || action === 'enable') { state = action === 'disable' ? 'inactive' : 'active'; return stringify({ schedule: schedule() }); }
-      throw new Error(`Unexpected schedule action ${action}`);
-    }
+    if (args[0] === 'schedules') assert.fail('Schedule CLI user discovery must never run');
     if (args[0] === 'deploy') {
       config = JSON.parse(readFileSync(join(settings.cwd, 'vercel.json'), 'utf8'));
       if (branch === 'dev') assert.equal(args.includes('--skip-domain'), false, 'Preview deploy must not receive unsupported skip-domain');
@@ -83,6 +84,13 @@ function fullFlow(branch = 'dev', options = {}) {
   };
   const request = async raw => {
     const url = new URL(raw);
+    if (url.origin === 'https://vercel-schedules.com') {
+      const suffix = url.pathname.split('/').at(-1);
+      const action = suffix === 'schedules' ? 'list' : suffix === 'maintenance' ? 'inspect' : suffix;
+      calls.push({ name: 'schedule-http', args: ['schedule-http', action] });
+      if (options.scheduleHTTPStatus) return Response.json({ error: { code: 'forbidden', message: 'opaque' } }, { status: options.scheduleHTTPStatus });
+      return new Response(handleSchedule(action), { status: 200 });
+    }
     if (url.pathname === '/_internal/space-schema-initialize') return new Response(null, { status: 403 });
     const id = url.searchParams.get('pipeline');
     if (id === context.verificationPipeline) return Response.json({ id, repo, commit: revision, trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: `refs/heads/${branch}`, commit: revision }, workflows: ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml'].map(id => ({ id, status: 'success', definition: { id, source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: revision, path: `.tangled/workflows/${id}` } } })) });
@@ -102,10 +110,10 @@ for (const failure of ['failSQL', 'failDeploy', 'failPauseReadback']) test(`full
   const f = fullFlow('dev', { [failure]: true }); await assert.rejects(f.run()); assert.equal(f.state().state, 'active'); assert.equal(f.state().mutated, failure === 'failSQL' ? 1 : 0); if (failure === 'failSQL') assert.equal(f.state().taskDeleted, true); for (const path of f.state().directories) assert.equal(existsSync(path), false);
 });
 for (const invalid of ['badProject', 'badDomain']) test(`full task blocks ${invalid} before pausing or deploying`, async () => {
-  const f = fullFlow('dev', { [invalid]: true }); await assert.rejects(f.run()); assert.equal(f.calls.some(call => ['deploy', 'redeploy', 'schedules'].includes(call.args[0])), false); assert.equal(f.state().mutated, 0);
+  const f = fullFlow('dev', { [invalid]: true }); await assert.rejects(f.run()); assert.equal(f.calls.some(call => ['deploy', 'redeploy', 'schedule-http'].includes(call.args[0])), false); assert.equal(f.state().mutated, 0);
 });
 test('full task re-pauses a dispatcher reactivated during platform deployment reconciliation', async () => {
-  const f = fullFlow('dev', { reactivate: true }); await f.run(); assert.equal(f.calls.filter(call => call.args[0] === 'schedules' && call.args[1] === 'disable').length, 2); assert.equal(f.state().state, 'active');
+  const f = fullFlow('dev', { reactivate: true }); await f.run(); assert.equal(f.calls.filter(call => call.args[0] === 'schedule-http' && call.args[1] === 'disable').length, 2); assert.equal(f.state().state, 'active');
 });
 
 
@@ -116,4 +124,38 @@ test('full failed SQL task emits sanitized recovery receipt with exact maintenan
 test('concurrent release refuses unsafe restoration but records the exact paused dispatcher for recovery', async () => {
   const f = fullFlow('main', { concurrentRelease: true }); await assert.rejects(f.run());
   const receipt = f.reports.at(-1); assert.equal(receipt.concurrentRelease, true); assert.equal(receipt.restorationRequired, true); assert.equal(receipt.restorationAttempted, true); assert.equal(receipt.maintenance.scheduleID, 'original-schedule'); assert.equal(receipt.maintenance.acceptedCommit, 'd'.repeat(40)); assert.equal(f.state().state, 'inactive');
+});
+
+
+for (const branch of ['dev', 'main']) for (const action of ['inspect', 'list', 'disable', 'enable']) test(`${branch} ${action} transport binds exact authenticated provider and track without CLI discovery`, async () => {
+  const context = schemaContext(environment(branch)); let calls = 0;
+  await requestSchemaSchedule(action, context, 'creator_123', { token: 'private-token', request: async (input, options) => {
+    calls++; const url = new URL(input);
+    assert.equal(url.origin, 'https://vercel-schedules.com');
+    assert.equal(url.pathname, action === 'list' ? '/v1/schedules' : `/v1/schedules/maintenance${['disable', 'enable'].includes(action) ? `/${action}` : ''}`);
+    assert.deepEqual(Object.fromEntries(url.searchParams), { teamId: team, projectId: project, namespace: 'default', ...(branch === 'main' ? { env: 'production' } : { branch: 'dev', user: 'creator_123' }), ...(action === 'list' ? { limit: '100' } : {}) });
+    assert.equal(options.method, ['disable', 'enable'].includes(action) ? 'POST' : 'GET'); assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, 'Bearer private-token'); assert.equal(options.headers['x-vss-client'], 'cli'); assert.ok(options.signal instanceof AbortSignal); assert.equal(options.body, undefined);
+    return Response.json({ state: 'inactive' });
+  } }); assert.equal(calls, 1);
+});
+test('schedule transport exposes only whitelisted HTTP error codes and never credentials or provider text', async () => {
+  const context = schemaContext(environment('dev'));
+  for (const code of ['forbidden', 'private-token']) await assert.rejects(requestSchemaSchedule('disable', context, 'creator', { token: 'private-token', request: async () => Response.json({ error: { code, message: 'private-token' } }, { status: 403 }) }), error => {
+    assert.ok(error instanceof SchemaScheduleError); assert.deepEqual(error.safeFailure, { category: 'http-error', status: 403, ...(code === 'forbidden' ? { code } : {}) }); assert.equal(`${error.stack}${JSON.stringify(error)}`.includes('private-token'), false); return true;
+  });
+});
+test('schedule network timeout is bounded/sanitized and mutations are never retried', async () => {
+  let calls = 0; await assert.rejects(requestSchemaSchedule('disable', schemaContext(environment('main')), 'creator', { token: 'private-token', request: async () => { calls++; throw new DOMException('private-token', 'TimeoutError'); } }), error => error.safeFailure.category === 'request-timeout' && !JSON.stringify(error).includes('private-token')); assert.equal(calls, 1);
+});
+test('schedule transport rejects oversized, malformed and non-object bodies', async () => {
+  const context = schemaContext(environment('dev'));
+  for (const response of [new Response('bad-json'), Response.json([]), new Response('small', { headers: { 'content-length': '2097153' } }), new Response(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(2097153)); controller.close(); } }))]) await assert.rejects(requestSchemaSchedule('list', context, 'creator', { token: 'private-token', request: async () => response }), error => error instanceof SchemaScheduleError);
+});
+test('snapshot HTTP failure records its exact phase/status/code before pause and SQL', async () => {
+  const f = fullFlow('dev', { scheduleHTTPStatus: 403 }); await assert.rejects(f.run()); const receipt = f.reports.at(-1);
+  assert.equal(receipt.failedPhase, 'maintenance-snapshot'); assert.deepEqual(receipt.failure, { category: 'http-error', status: 403, code: 'forbidden' }); assert.equal(receipt.restorationRequired, false); assert.equal(receipt.mutationAttempted, false); assert.equal(f.state().state, 'active'); assert.equal(JSON.stringify(receipt).includes('opaque'), false);
+});
+test('already inactive maintenance restoration performs no redundant state mutation', async () => {
+  const f = fullFlow('dev', { inactive: true }); await f.run(); assert.equal(f.calls.some(call => call.args[0] === 'schedule-http' && ['disable', 'enable'].includes(call.args[1])), false); assert.equal(f.state().state, 'inactive');
 });
