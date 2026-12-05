@@ -5,6 +5,7 @@ import { AT_PROTO_OAUTH_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOP
 import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { LATR_PERSONAL_SPACE_OAUTH_SCOPE } from "latr-packages/gateway-client";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
+import { sessionSupportsPersonalSpaces } from "@/lib/sessionPersonalSpaceCapability";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { USER_INPUT_OAUTH_SCOPE, USER_INPUT_UPVOTE_OAUTH_SCOPE, USER_INPUT_BLOB_OAUTH_SCOPE } from "@/lib/userInputFeedback";
 export const READER_OAUTH_SCOPES = ["atproto", STANDARD_SITE_SUBSCRIPTION_SCOPE, ...SOCIAL_WIRE_REPO_SCOPES.filter(scope => !scope.startsWith("repo:app.thesocialwire.liveEvent?")), ...PDS_READ_STATE_REPO_SCOPES, ...SKYREADER_REPO_SCOPES].join(" ");
@@ -64,6 +65,15 @@ export function coversOAuthScope(granted: string, required: string): boolean {
 }
 export function hasFeatureScopes(granted: string, feature: OAuthFeature): boolean {
   return atprotoScopesForNetwork(OAUTH_FEATURE_SCOPES[feature].join(" ")).split(/\s+/).filter(Boolean).every(scope => coversOAuthScope(granted, scope));
+}
+/** Unsupported PDSes intentionally omit the L@tr Space grant at authorization. */
+export async function hasSessionFeatureScopes(session: OAuthSession, feature: OAuthFeature, granted?: string): Promise<boolean> {
+  const scope = granted ?? (await session.getTokenInfo()).scope;
+  if (hasFeatureScopes(scope, feature)) return true;
+  if (feature !== "readLater") return false;
+  const publicScopes = OAUTH_FEATURE_SCOPES.readLater.filter(value => value !== LATR_PERSONAL_SPACE_OAUTH_SCOPE);
+  if (!atprotoScopesForNetwork(publicScopes.join(" ")).split(/\s+/).filter(Boolean).every(value => coversOAuthScope(scope, value))) return false;
+  return !(await sessionSupportsPersonalSpaces(session));
 }
 export function oauthFeatureForPath(path: string): OAuthFeature | null {
   if (/^\/social\/drafts(?:\/|$)/.test(path))

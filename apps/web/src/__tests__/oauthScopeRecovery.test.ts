@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { XRPCError } from "@atproto/api";
+import { PersonalSpaceClient } from "@/lib/personalSpaceClient";
 import { MissingFeaturePermissions, READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 import { consumeOAuthReturnPath, isMissingOAuthScope, observeOAuthScopeErrors, onOAuthScopeRecovery, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 
@@ -84,4 +85,53 @@ it("restores only same-origin reader navigation once, not attacker URLs", () => 
   for (const value of ["//evil.example", "/\\evil.example", "/callback", "https://evil.example"]) {
     window.sessionStorage.setItem("the-social-wire.oauth-return-path.v1",value); expect(consumeOAuthReturnPath()).toBe("/read");
   }
+});
+
+it("offers Personal Data recovery for an existing reader grant without sending the blocked mutation", async () => {
+  process.env.NEXT_PUBLIC_APP_ENV = "prod";
+  const features: string[] = [];
+  let requests = 0;
+  const remove = onOAuthScopeRecovery((_did, feature) => { if (feature) features.push(feature); });
+  const session = fakeSession(async () => { requests++; return Response.json({}); });
+  Object.assign(session, { getTokenInfo: async () => ({ scope: READER_OAUTH_SCOPES }) });
+  try {
+    observeOAuthScopeErrors(session);
+    await expect(session.fetchHandler("/xrpc/com.atproto.space.createSpace", {
+      method: "POST", body: JSON.stringify({ spaceType: "app.thesocialwire.personal", skey: "self" }),
+    })).rejects.toMatchObject({ feature: "personalSpace" });
+    expect(features).toEqual(["personalSpace"]);
+    expect(requests).toBe(0);
+  } finally { remove(); }
+});
+
+it("recognizes ATProto camel-case scope errors and offers recovery on an authenticated Space probe", async () => {
+  process.env.NEXT_PUBLIC_APP_ENV = "prod";
+  expect(isMissingOAuthScope({ error: "InsufficientScope" })).toBe(true);
+  expect(isMissingOAuthScope({ error: "InvalidScope" })).toBe(true);
+  const features: string[] = [];
+  const remove = onOAuthScopeRecovery((_did, feature) => { if (feature) features.push(feature); });
+  try {
+    const session = observeOAuthScopeErrors(fakeSession(async () => Response.json({ error: "InsufficientScope" }, { status: 403 })));
+    await expect(session.fetchHandler("/xrpc/com.atproto.space.getSpace?space=personal")).rejects.toThrow(SCOPE_RECOVERY_MESSAGE);
+    expect(features).toEqual(["personalSpace"]);
+  } finally { remove(); }
+});
+
+it("recovers an automatic Space bootstrap for an existing account whose personal Space is not created yet", async () => {
+  process.env.NEXT_PUBLIC_APP_ENV = "prod";
+  const features: string[] = [];
+  const requests: string[] = [];
+  const remove = onOAuthScopeRecovery((_did, feature) => { if (feature) features.push(feature); });
+  const session = fakeSession(async url => {
+    requests.push(url);
+    return Response.json({ error: "SpaceNotFound" }, { status: 400 });
+  });
+  Object.assign(session, { getTokenInfo: async () => ({ scope: READER_OAUTH_SCOPES }) });
+  try {
+    const client = new PersonalSpaceClient(observeOAuthScopeErrors(session));
+    await expect(client.ensure()).rejects.toMatchObject({ feature: "personalSpace" });
+    expect(features).toEqual(["personalSpace"]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain("com.atproto.space.getSpace?");
+  } finally { remove(); }
 });
