@@ -25,7 +25,7 @@ const scheduleSystemCodes = new Set(['ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECO
 const scheduleHttpStatuses = new Set([400, 401, 402, 403, 404, 408, 409, 410, 413, 415, 422, 429, 500, 502, 503, 504]);
 
 /** Classify captured CLI output without returning any message, raw JSON, or stderr. */
-export function classifyScheduleFailure(error) {
+export function classifyScheduleFailure(error, environment) {
   const text = value => typeof value === 'string' || Buffer.isBuffer(value) ? String(value).slice(0, 65_536).trim() : '';
   const stdout = text(error?.stdout);
   const stderr = text(error?.stderr);
@@ -51,6 +51,21 @@ export function classifyScheduleFailure(error) {
     else if (/unknown or unexpected option:/i.test(routine)) safe.category = 'unsupported-cli-option';
     else if (/Failed to connect to the Schedules API\. Check your connection and try again\./.test(routine)) safe.category = 'schedules-api-connection-failure';
   }
+  if (safe.category === 'unclassified-cli-failure' && typeof environment?.VERCEL_TOKEN === 'string' && environment.VERCEL_TOKEN.length > 0) {
+    // This command receives public schedule selectors and the CI token only. Keep
+    // a bounded operational error when the CLI has no recognized machine reason.
+    const message = payload?.message ?? payload?.error?.message;
+    let detail = typeof message === 'string' ? message : String(error?.stderr || error?.stdout || error?.message || '');
+    detail = detail.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '').replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/g, '');
+    for (const [key, value] of Object.entries(environment)) {
+      if (typeof value !== 'string' || value.length === 0 || !/TOKEN|SECRET|PASSWORD|KEY/i.test(key)) continue;
+      for (const form of [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)]) detail = detail.split(form).join('[redacted]');
+    }
+    detail = detail.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').replace(/(https?:\/\/[^\s?]+)\?\S+/g, '$1?[redacted]');
+    const lines = detail.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const line = lines.find(value => /^Error:/i.test(value)) ?? lines.at(-1) ?? '';
+    if (line) safe.detail = line.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 400);
+  }
   return safe;
 }
 class ScheduleCommandFailure extends Error {
@@ -60,7 +75,7 @@ export function scheduleCommand(commandName, args, { cwd, environment, timeout =
   if (commandName !== 'vercel' || args[0] !== 'schedules') throw new Error('Only bounded Vercel schedule commands use this runner.');
   try {
     return execute(commandName, args, { cwd, env: environment, encoding: 'utf8', timeout, maxBuffer: 2 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  } catch (error) { throw new ScheduleCommandFailure(classifyScheduleFailure(error)); }
+  } catch (error) { throw new ScheduleCommandFailure(classifyScheduleFailure(error, environment)); }
 }
 class InitializationDiagnostic extends Error {
   constructor(step, error) {

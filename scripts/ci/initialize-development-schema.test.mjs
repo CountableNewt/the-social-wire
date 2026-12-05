@@ -273,3 +273,21 @@ test('schedule machine diagnostics survive guard wrapping without surfacing mess
     assert.equal(error.commandFailure.httpStatus, 403); assert(!JSON.stringify(error).includes('private-details')); return true;
   });
 });
+test('unclassified schedule command errors include bounded operational detail with credentials redacted', () => {
+  const token = 'private/token+value';
+  const environment = { VERCEL_TOKEN: token, ANOTHER_SECRET: 'another-private-value' };
+  const result = classifyScheduleFailure({ status: 1, stderr: `Retrieving project…\nError: provider rejected ${token} ${encodeURIComponent(token)} another-private-value Bearer opaque-value https://example.test/path?token=opaque-value` }, environment);
+  assert.match(result.detail, /^Error: provider rejected/);
+  for (const value of [token, encodeURIComponent(token), 'another-private-value', 'opaque-value']) assert(!JSON.stringify(result).includes(value));
+  assert(result.detail.length <= 400);
+  const structured = classifyScheduleFailure({ status: 1, stderr: JSON.stringify({ message: `Error: ${token} ${'x'.repeat(600)}` }) }, environment);
+  assert(!structured.detail.includes(token)); assert(structured.detail.length <= 400);
+  const spawn = classifyScheduleFailure({ status: 1, message: 'Error: execution unavailable' }, environment);
+  assert.equal(spawn.detail, 'Error: execution unavailable');
+  for (const separator of ['\u001b[31m', '\u0008']) {
+    const decorated = classifyScheduleFailure({ status: 1, stderr: `Error: rejected private/${separator}token+value\u001b[0m` }, environment);
+    assert(!decorated.detail.includes(token));
+    assert.match(decorated.detail, /\[redacted\]/);
+  }
+  assert.equal(classifyScheduleFailure({ status: 1, stderr: token }).detail, undefined);
+});
