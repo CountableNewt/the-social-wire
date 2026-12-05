@@ -213,3 +213,36 @@ for (const branch of ['dev', 'main']) test(`task deletion removes dispatcher and
   assert.equal(f.calls.filter(call => call.args[0] === 'api' && call.args.includes('POST')).length, 1);
   assert.equal(f.calls.filter(call => call.args[1]?.startsWith('/v13/deployments/dpl_restored?')).length, 2);
 });
+
+test('missing Development proof commit is fetched once by validated SHA from canonical origin before tree comparison', () => {
+  const context = schemaContext(environment('main')), receipt = pipeline('dev-task', 'dev', dev, 'success'), calls = [];
+  let fetched = false;
+  const readGit = args => {
+    calls.push(args);
+    if (args[0] === 'cat-file') { if (!fetched) throw new Error('missing shallow object'); return ''; }
+    if (args[0] === 'remote') return 'https://tangled.org/samclemente.me/the-social-wire';
+    if (args[0] === 'fetch') { assert.deepEqual(args, ['fetch', '--no-tags', 'origin', dev]); fetched = true; return ''; }
+    assert.equal(fetched, true); return 'e'.repeat(40);
+  };
+  assert.equal(verifyDevelopmentReceipt(receipt, context, readGit), dev);
+  assert.equal(calls.filter(args => args[0] === 'fetch').length, 1);
+  assert.equal(calls.filter(args => args[0] === 'cat-file').length, 2);
+});
+for (const bad of [pipeline('dev-task', 'dev', '--upload-pack=unsafe', 'success'), pipeline('other', 'dev', dev, 'success'), pipeline('dev-task', 'main', dev, 'success'), pipeline('dev-task', 'dev', dev, 'failed'), { ...pipeline('dev-task', 'dev', dev, 'success'), repo: 'other' }]) test(`invalid Development proof cannot trigger Git reads or fetch: ${bad.id}/${bad.commit}/${bad.trigger.ref}/${bad.workflows[0].status}/${bad.repo}`, () => {
+  assert.throws(() => verifyDevelopmentReceipt(bad, schemaContext(environment('main')), () => assert.fail('invalid proof must not reach Git')));
+});
+test('missing Development proof refuses a substituted Git origin', () => {
+  const calls = [];
+  assert.throws(() => verifyDevelopmentReceipt(pipeline('dev-task', 'dev', dev, 'success'), schemaContext(environment('main')), args => {
+    calls.push(args);
+    if (args[0] === 'cat-file') throw new Error('missing');
+    if (args[0] === 'remote') return 'https://example.com/other';
+    assert.fail('substituted origin must not be fetched');
+  }), /canonical Tangled origin/);
+  assert.equal(calls.some(args => args[0] === 'fetch'), false);
+});
+test('present Development proof objects need no fetch', () => {
+  const calls = [];
+  verifyDevelopmentReceipt(pipeline('dev-task', 'dev', dev, 'success'), schemaContext(environment('main')), args => { calls.push(args); return 'e'.repeat(40); });
+  assert.equal(calls.some(args => args[0] === 'fetch'), false);
+});

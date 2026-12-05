@@ -108,6 +108,13 @@ export function verifyWorkflow(pipeline, context, status, branch = context.branc
 export function verifyDevelopmentReceipt(pipeline, context, readGit) {
   if (pipeline?.id !== context.developmentPipeline || !sha.test(pipeline?.commit ?? '')) throw new Error('Invalid Development revision.');
   verifyWorkflow(pipeline, context, 'success', 'dev', pipeline.commit);
+  try { readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]); }
+  catch {
+    const remote = readGit(['remote', 'get-url', 'origin']).trim();
+    if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`].includes(remote)) throw new Error('Development proof fetch requires canonical Tangled origin.');
+    readGit(['fetch', '--no-tags', 'origin', pipeline.commit]);
+    readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]);
+  }
   for (const path of sourceFiles) {
     const development = readGit(['rev-parse', '--verify', `${pipeline.commit}:${path}`]).trim();
     const production = readGit(['rev-parse', '--verify', `${context.sha}:${path}`]).trim();
