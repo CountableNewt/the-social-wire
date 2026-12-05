@@ -55,7 +55,8 @@ export function classifyScheduleFailure(error, environment) {
     // This command receives public schedule selectors and the CI token only. Keep
     // a bounded operational error when the CLI has no recognized machine reason.
     const message = payload?.message ?? payload?.error?.message;
-    let detail = typeof message === 'string' ? message : String(error?.stderr || error?.stdout || error?.message || '');
+    const output = [error?.stderr, error?.stdout, error?.message].map(value => value == null ? '' : String(value)).find(value => value.trim()) ?? '';
+    let detail = typeof message === 'string' && message.trim() ? message : output;
     detail = detail.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '').replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/g, '');
     for (const [key, value] of Object.entries(environment)) {
       if (typeof value !== 'string' || value.length === 0 || !/TOKEN|SECRET|PASSWORD|KEY/i.test(key)) continue;
@@ -63,7 +64,7 @@ export function classifyScheduleFailure(error, environment) {
     }
     detail = detail.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').replace(/(https?:\/\/[^\s?]+)\?\S+/g, '$1?[redacted]');
     const lines = detail.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    const line = lines.find(value => /^Error:/i.test(value)) ?? lines.at(-1) ?? '';
+    const line = lines.find(value => /\b(?:error|fatal)\b/i.test(value)) ?? lines.at(-1) ?? '';
     if (line) safe.detail = line.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 400);
   }
   return safe;

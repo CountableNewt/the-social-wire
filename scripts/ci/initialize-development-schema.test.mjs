@@ -284,6 +284,8 @@ test('unclassified schedule command errors include bounded operational detail wi
   assert(!structured.detail.includes(token)); assert(structured.detail.length <= 400);
   const spawn = classifyScheduleFailure({ status: 1, message: 'Error: execution unavailable' }, environment);
   assert.equal(spawn.detail, 'Error: execution unavailable');
+  const empty = classifyScheduleFailure({ status: 1, stderr: Buffer.alloc(0), stdout: Buffer.alloc(0), message: 'Error [ERR_EXECUTION]: process failed\n    at internal\nNode.js v24' }, environment);
+  assert.equal(empty.detail, 'Error [ERR_EXECUTION]: process failed');
   for (const separator of ['\u001b[31m', '\u0008']) {
     const decorated = classifyScheduleFailure({ status: 1, stderr: `Error: rejected private/${separator}token+value\u001b[0m` }, environment);
     assert(!decorated.detail.includes(token));
