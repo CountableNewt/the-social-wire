@@ -15,9 +15,10 @@ import {
 import { latrGatewayErrorMessage } from "@/lib/latrGatewayErrors";
 import {
   bookmarkUpstreamProofPlanForGatewayRequest,
-  createBookmarkUpstreamDpopProofPool,
+  createUpstreamDpopProofPool,
   createUpstreamDpopProof,
 } from "latr-packages/gateway-client";
+import { pdsSupportsPersonalSpaces } from "@/lib/personalSpaceCapability";
 import { latrGatewayProxyPath } from "@/lib/latrGatewayProxyPath";
 import {
   buildLatrGatewayUserAuthHeaders,
@@ -49,6 +50,18 @@ function shouldRetryLatrGatewayDpopNonce(res: Response): boolean {
   return Boolean(res.headers.get("DPoP-Nonce")?.trim());
 }
 
+const storageModes = new WeakMap<object, Promise<"space" | "public">>();
+
+async function latrStorageMode(session: OAuthSession): Promise<"space" | "public"> {
+  const existing = storageModes.get(session);
+  if (existing) return existing;
+  const work = session.getTokenInfo().then(async info =>
+    await pdsSupportsPersonalSpaces(new URL(info.aud)) ? "space" as const : "public" as const
+  ).catch(error => { storageModes.delete(session); throw error; });
+  storageModes.set(session, work);
+  return work;
+}
+
 async function buildUpstreamDpopHeader(
   oauthSession: OAuthSession,
   method: string,
@@ -56,11 +69,9 @@ async function buildUpstreamDpopHeader(
 ): Promise<string | undefined> {
   const bookmarkPlan = bookmarkUpstreamProofPlanForGatewayRequest(method, gatewayPath);
   if (bookmarkPlan?.transport === "header") {
-    return createBookmarkUpstreamDpopProofPool(
-      oauthSession,
-      method,
-      gatewayPath
-    );
+    const mode = await latrStorageMode(oauthSession);
+    const plan = bookmarkUpstreamProofPlanForGatewayRequest(method, gatewayPath, mode)!;
+    return createUpstreamDpopProofPool(oauthSession, [...plan.specs]);
   }
   if (bookmarkPlan?.transport === "body") return undefined;
 

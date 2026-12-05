@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { personalSpaceAwareScopes, pdsSupportsPersonalSpaces } from "@/lib/personalSpaceCapability";
+import { LATR_PERSONAL_SPACE_OAUTH_SCOPE } from "latr-packages/gateway-client";
 import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const mockFetch = (result: Response) => (async () => result) as unknown as typeof fetch;
 describe("PDS Space capability before OAuth", () => {
   it("removes only the optional Space permission from unsupported PDS consent", () => {
-    const scopes = `atproto repo:app.thesocialwire.preferences ${PERSONAL_SPACE_SCOPE}`;
+    const scopes = `atproto repo:app.thesocialwire.preferences ${PERSONAL_SPACE_SCOPE} ${LATR_PERSONAL_SPACE_OAUTH_SCOPE}`;
     expect(personalSpaceAwareScopes(scopes, false)).toBe("atproto repo:app.thesocialwire.preferences");
     expect(personalSpaceAwareScopes(scopes, true)).toBe(scopes);
   });

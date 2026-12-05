@@ -125,6 +125,7 @@ describe("latrGatewayFetch", () => {
 
     const fetchMock = mock(async (...args: Parameters<typeof fetch>) => {
       const [url] = args;
+      if (String(url).endsWith("/xrpc/com.atproto.space.listSpaces")) return new Response(JSON.stringify({ error: "AuthRequired" }), { status: 401 });
       if (String(url).includes("/xrpc/link.latr.bookmarks.saveBookmark")) {
         proxyCalls += 1;
         if (proxyCalls === 1) {
@@ -178,8 +179,8 @@ describe("latrGatewayFetch", () => {
 
     expect(res.status).toBe(200);
     expect(proxyCalls).toBe(2);
-    // Each attempt obtains the published eleven bookmark proofs.
-    expect(nonceCounter).toBe(22);
+    // Each attempt obtains the published twelve bookmark proofs.
+    expect(nonceCounter).toBe(24);
 
     const saveCall = fetchMock.mock.calls.find(([url]) =>
       String(url).includes("/xrpc/link.latr.bookmarks.saveBookmark")
@@ -208,8 +209,9 @@ describe("latrGatewayFetch", () => {
     let pdsNonceCounter = 0;
 
     const fetchMock = mock(async (_url: string, init?: RequestInit) => {
+      if (String(_url).endsWith("/xrpc/com.atproto.space.listSpaces")) return new Response(JSON.stringify({ error: "AuthRequired" }), { status: 401 });
       const headers = new Headers(init?.headers);
-      expect(headers.get(LATR_UPSTREAM_DPOP_HEADER)?.split(",")).toHaveLength(9);
+      expect(headers.get(LATR_UPSTREAM_DPOP_HEADER)?.split(",")).toHaveLength(10);
       return new Response(JSON.stringify({ records: [] }), { status: 200 });
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -236,7 +238,7 @@ describe("latrGatewayFetch", () => {
           algorithms: ["ES256"],
           createJwt: async (_header: unknown, claims: Record<string, string | number>) => {
             dpopClaims.push(claims);
-            return String(claims.htu).endsWith("/xrpc/com.atproto.repo.listRecords")
+            return String(claims.htu).endsWith("/xrpc/com.atproto.space.listRecords")
               ? "list-records-proof"
               : "latr-dpop-proof";
           },
@@ -252,7 +254,7 @@ describe("latrGatewayFetch", () => {
     await latrGatewayFetch(oauthSession, "/xrpc/link.latr.bookmarks.listBookmarks", { method: "GET" });
 
     const upstreamClaims = dpopClaims.filter((claims) =>
-      String(claims.htu).endsWith("/xrpc/com.atproto.repo.listRecords")
+      String(claims.htu).endsWith("/xrpc/com.atproto.space.listRecords")
     );
     expect(upstreamClaims).toHaveLength(9);
     expect(
@@ -260,7 +262,7 @@ describe("latrGatewayFetch", () => {
         (claims) =>
           claims.htm === "GET" &&
           claims.htu ===
-            "https://jellybaby.us-east.host.bsky.network/xrpc/com.atproto.repo.listRecords"
+            "https://jellybaby.us-east.host.bsky.network/xrpc/com.atproto.space.listRecords"
       )
     ).toBe(true);
     expect(new Set(upstreamClaims.map((claims) => claims.nonce)).size).toBe(9);
@@ -280,10 +282,11 @@ describe("bookmark state transport compatibility", () => {
       let calls = 0;
       const body = JSON.stringify({ bookmarkUri: "at://did:plc:viewer/community.lexicon.bookmarks.bookmark/one", state });
       globalThis.fetch = mock(async (_url: string, init?: RequestInit) => {
+        if (String(_url).endsWith("/xrpc/com.atproto.space.listSpaces")) return new Response(JSON.stringify({ error: "AuthRequired" }), { status: 401 });
         calls += 1;
         expect(init?.method).toBe("PATCH");
         expect(init?.body).toBe(body);
-        expect(new Headers(init?.headers).get(LATR_UPSTREAM_DPOP_HEADER)?.split(",")).toHaveLength(3);
+        expect(new Headers(init?.headers).get(LATR_UPSTREAM_DPOP_HEADER)?.split(",")).toHaveLength(4);
         return calls === 1
           ? new Response("{}", { status: 401, headers: { "DPoP-Nonce": "fresh-nonce" } })
           : new Response("{}", { status: 200 });
@@ -313,7 +316,35 @@ describe("bookmark state transport compatibility", () => {
       expect(gatewayClaims.every(c => c.htm === "PATCH")).toBe(true);
       const pdsClaims = claims.filter(c => String(c.htu).startsWith("https://pds.example/"));
       expect(pdsClaims.filter(c => c.htm === "GET")).toHaveLength(4);
-      expect(pdsClaims.filter(c => c.htm === "POST")).toHaveLength(2);
+      expect(pdsClaims.filter(c => c.htm === "POST")).toHaveLength(4);
     });
   }
+});
+
+
+describe("unsupported PDS bookmark proof compatibility", () => {
+  it("mints public repository proofs only after a confirmed unsupported response", async () => {
+    Object.defineProperty(globalThis, "location", { configurable: true, value: new URL("https://testing.thesocialwire.app/saved") });
+    const claims: Array<Record<string, string | number>> = [];
+    let probes = 0;
+    globalThis.fetch = mock(async (url: string) => {
+      if (String(url).endsWith("/xrpc/com.atproto.space.listSpaces")) {
+        probes++;
+        return new Response(JSON.stringify({ error: "MethodNotImplemented" }), { status: 501 });
+      }
+      return new Response(JSON.stringify({ bookmarks: [] }));
+    }) as unknown as typeof fetch;
+    const session = {
+      did: "did:plc:viewer",
+      getTokenSet: async () => ({ access_token: "access-token", token_type: "DPoP" }),
+      getTokenInfo: async () => ({ aud: "https://pds.example" }),
+      fetchHandler: async () => new Response("{}", { headers: { "DPoP-Nonce": "pds-nonce" } }),
+      server: { dpopKey: { bareJwk: { kty: "EC", crv: "P-256", x: "x", y: "y" }, algorithms: ["ES256"], createJwt: async (_: unknown, value: Record<string, string | number>) => { claims.push(value); return `proof-${claims.length}`; } }, dpopNonces: { get: async () => undefined, set: async () => {} }, serverMetadata: { dpop_signing_alg_values_supported: ["ES256"] } },
+    } as never;
+    await latrGatewayFetch(session, "/xrpc/link.latr.bookmarks.listBookmarks");
+    await latrGatewayFetch(session, "/xrpc/link.latr.bookmarks.listBookmarks");
+    expect(probes).toBe(1);
+    expect(claims.filter(value => String(value.htu).endsWith("/com.atproto.repo.listRecords"))).toHaveLength(18);
+    expect(claims.some(value => String(value.htu).endsWith("/com.atproto.space.createSpace"))).toBe(false);
+  });
 });

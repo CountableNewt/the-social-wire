@@ -309,3 +309,17 @@ test("actual insufficient Space scope responses recover Personal Data rather tha
     remove(); if (previous === undefined) delete process.env.NEXT_PUBLIC_APP_ENV; else process.env.NEXT_PUBLIC_APP_ENV = previous;
   }
 });
+
+
+test("L@tr private records require Read Later rather than Social Wire Personal Data", async () => {
+  const scope = OAUTH_FEATURE_SCOPES.readLater.find(value => value.startsWith("space:link.latr.personal"))!;
+  expect(scope).toBeDefined();
+  const space = "at:space/did:plc:viewer/link.latr.personal/self";
+  const path = `/xrpc/com.atproto.space.listRecords?space=${encodeURIComponent(space)}`;
+  expect(featureForOAuthRequest(path)).toBe("readLater");
+  expect(featureForOAuthRequest("/xrpc/com.atproto.space.createSpace", { method: "POST", body: JSON.stringify({ spaceType: "link.latr.personal", skey: "self" }) })).toBe("readLater");
+  const session = { getTokenInfo: async () => ({ scope: `atproto ${scope}` }) } as unknown as OAuthSession;
+  await expect(assertOAuthRequestPermissions(session, path)).resolves.toBeUndefined();
+  const withoutLatr = { getTokenInfo: async () => ({ scope: `atproto ${PERSONAL_SPACE_SCOPE}` }) } as unknown as OAuthSession;
+  await expect(assertOAuthRequestPermissions(withoutLatr, path)).rejects.toMatchObject({ feature: "readLater" });
+});

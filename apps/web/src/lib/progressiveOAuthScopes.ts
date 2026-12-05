@@ -3,6 +3,7 @@ import { atprotoScopesForNetwork } from "@/lib/atprotoNetwork";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { AT_PROTO_OAUTH_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, CALENDAR_RSVP_REPO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
 import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
+import { LATR_PERSONAL_SPACE_OAUTH_SCOPE } from "latr-packages/gateway-client";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { USER_INPUT_OAUTH_SCOPE, USER_INPUT_UPVOTE_OAUTH_SCOPE, USER_INPUT_BLOB_OAUTH_SCOPE } from "@/lib/userInputFeedback";
@@ -117,7 +118,17 @@ function repoRequestPermission(collection: unknown, actions: RepoAction[]): OAut
 /** Alternatives describe the actual wire operation, never the entire feature. */
 function oauthRequestPermissions(pathname: string, init?: RequestInit): OAuthRequestPermission[] {
   const method = pathname.split("?")[0].split("/xrpc/").pop() ?? "";
-  if (method.startsWith("com.atproto.space.")) return [{ feature: "personalSpace", scopes: [PERSONAL_SPACE_SCOPE] }];
+  if (method.startsWith("com.atproto.space.")) {
+    let space = new URL(pathname, "https://pds.invalid").searchParams.get("space");
+    let spaceType: unknown;
+    if (typeof init?.body === "string") {
+      try { const body = JSON.parse(init.body); space = body.space ?? space; spaceType = body.spaceType; } catch { /* malformed bodies remain PDS errors */ }
+    }
+    const latrSpace = spaceType === "link.latr.personal" || (typeof space === "string" && /^at:space\/[^/]+\/link\.latr\.personal\/[^/]+$/.test(space));
+    return latrSpace
+      ? [{ feature: "readLater", scopes: [LATR_PERSONAL_SPACE_OAUTH_SCOPE] }]
+      : [{ feature: "personalSpace", scopes: [PERSONAL_SPACE_SCOPE] }];
+  }
   if (/^com\.atproto\.repo\.(createRecord|putRecord|deleteRecord|applyWrites)$/.test(method)) {
     if (typeof init?.body !== "string") return [];
     let body: { collection?: unknown; writes?: unknown };
