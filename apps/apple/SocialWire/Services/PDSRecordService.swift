@@ -17,7 +17,7 @@ final class PDSRecordService {
     nonisolated static let legacyPublicationPrefs = "com.thesocialwire.publicationPrefs"
     nonisolated static let legacyPreferences = "com.thesocialwire.preferences"
 
-    nonisolated static let preferencesRKey = "self"
+    nonisolated private static let preferencesRKey = "self"
 
     private let xrpc: XRPCClient
 
@@ -162,14 +162,7 @@ final class PDSRecordService {
     }
 
     func getPreferences() async throws -> RepoRecord<PreferencesRecord>? {
-        let client = try await xrpc.personalSpaceClient()
-        let result = try await client.getMigratedRecord(collection: Self.preferences, rkey: Self.preferencesRKey)
-        if result.supported {
-            guard let record = result.record else { return nil }
-            let value = try JSONDecoder().decode(PreferencesRecord.self, from: JSONEncoder().encode(record.value))
-            return RepoRecord(uri: record.uri, cid: record.cid, value: value)
-        }
-        return try await xrpc.authorizedRepoGetRecord(collection: Self.preferences, rkey: Self.preferencesRKey, expectedViewer: client.did)
+        try await xrpc.authorizedRepoGetRecord(collection: Self.preferences, rkey: Self.preferencesRKey)
     }
 
     func upsertReadLaterServicePreference(_ serviceId: String) async throws {
@@ -180,7 +173,6 @@ final class PDSRecordService {
         serviceID: String,
         sembleCollection: SembleCollectionSummary?
     ) async throws {
-        let expectedViewer = try await xrpc.currentDID()
         let current = try await getPreferences()
         let prev = current?.value
         let now = DateFormatters.string()
@@ -210,17 +202,13 @@ final class PDSRecordService {
             feedsWithUnreadCounts: prev?.feedsWithUnreadCounts,
             rssArticleOpenMode: prev?.rssArticleOpenMode,
             automaticallyMarkAsRead: prev?.automaticallyMarkAsRead,
-            articleLabelPreferences: prev?.articleLabelPreferences,
-            appleAppearance: prev?.appleAppearance,
-            webAppearance: prev?.webAppearance,
             createdAt: prev?.createdAt ?? now,
             updatedAt: now
         )
-        try await xrpc.putRecord(collection: Self.preferences, rkey: Self.preferencesRKey, record: record, expectedViewer: expectedViewer)
+        try await xrpc.putRecord(collection: Self.preferences, rkey: Self.preferencesRKey, record: record)
     }
 
     func upsertFeedDisplayPreferences(_ preferences: ReaderFeedPreferences) async throws {
-        let expectedViewer = try await xrpc.currentDID()
         let current = try await getPreferences()
         let prev = current?.value
         let now = DateFormatters.string()
@@ -242,21 +230,17 @@ final class PDSRecordService {
             feedsWithUnreadCounts: preferences.feedsWithUnreadCounts.map(\.preferenceKey),
             rssArticleOpenMode: preferences.articleOpenMode.rawValue,
             automaticallyMarkAsRead: prev?.automaticallyMarkAsRead,
-            articleLabelPreferences: prev?.articleLabelPreferences,
-            appleAppearance: prev?.appleAppearance,
-            webAppearance: prev?.webAppearance,
             createdAt: prev?.createdAt ?? now,
             updatedAt: now
         )
         try await xrpc.putRecord(
             collection: Self.preferences,
             rkey: Self.preferencesRKey,
-            record: record, expectedViewer: expectedViewer
+            record: record
         )
     }
 
     func upsertArticleOpenMode(_ mode: ArticleOpenMode) async throws {
-        let expectedViewer = try await xrpc.currentDID()
         let current = try await getPreferences()
         let prev = current?.value
         let now = DateFormatters.string()
@@ -278,52 +262,14 @@ final class PDSRecordService {
             feedsWithUnreadCounts: prev?.feedsWithUnreadCounts,
             rssArticleOpenMode: mode.rawValue,
             automaticallyMarkAsRead: prev?.automaticallyMarkAsRead,
-            articleLabelPreferences: prev?.articleLabelPreferences,
-            appleAppearance: prev?.appleAppearance,
-            webAppearance: prev?.webAppearance,
             createdAt: prev?.createdAt ?? now,
             updatedAt: now
         )
         try await xrpc.putRecord(
             collection: Self.preferences,
             rkey: Self.preferencesRKey,
-            record: record, expectedViewer: expectedViewer
+            record: record
         )
-    }
-
-    func upsertArticleLabelPreference(_ visibility: String, label: String) async throws -> PreferencesRecord {
-        let expectedViewer = try await xrpc.currentDID()
-        let current = try await getPreferences()
-        let now = DateFormatters.string()
-        var record = current?.value ?? PreferencesRecord(
-            type: Self.preferences, readLaterService: nil, readLaterConnections: nil,
-            visibleFeeds: nil, showWire: nil, showCircle: nil,
-            showTopLevelFeedUnreadCounts: nil, feedsWithUnreadCounts: nil,
-            rssArticleOpenMode: nil, createdAt: now, updatedAt: now
-        )
-        var preferences = record.articleLabelPreferences ?? [:]
-        preferences[label] = visibility
-        record.articleLabelPreferences = preferences
-        record.updatedAt = now
-        try await xrpc.putRecord(collection: Self.preferences, rkey: Self.preferencesRKey, record: record, expectedViewer: expectedViewer)
-        return record
-    }
-
-    func upsertAppleAppearance(_ values: [String: JSONValue], onlyIfAbsent: Bool) async throws -> PreferencesRecord {
-        let expectedViewer = try await xrpc.currentDID()
-        let current = try await getPreferences()
-        let now = DateFormatters.string()
-        var record = current?.value ?? PreferencesRecord(
-            type: Self.preferences, readLaterService: nil, readLaterConnections: nil,
-            visibleFeeds: nil, showWire: nil, showCircle: nil,
-            showTopLevelFeedUnreadCounts: nil, feedsWithUnreadCounts: nil,
-            rssArticleOpenMode: nil, createdAt: now, updatedAt: now
-        )
-        if onlyIfAbsent, record.appleAppearance != nil { return record }
-        record.appleAppearance = AppleAppearancePreferences(values: values).values
-        record.updatedAt = now
-        try await xrpc.putRecord(collection: Self.preferences, rkey: Self.preferencesRKey, record: record, expectedViewer: expectedViewer)
-        return record
     }
 
     func listMergedLatrSaves(

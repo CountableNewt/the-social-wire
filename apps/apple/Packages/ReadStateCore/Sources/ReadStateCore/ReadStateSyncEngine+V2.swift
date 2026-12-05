@@ -3,7 +3,7 @@ import Foundation
 extension ReadStateSyncEngine {
   /// Initial migration remains v1. This separate step requires server-confirmed PDS authority.
   public func upgradeToV2() async throws {
-    guard outbox.spaceMigration == nil, !flushing, transport.putV2Chunk != nil else { throw ReadStateSyncFailure.conflict }
+    guard !flushing, transport.putV2Chunk != nil else { throw ReadStateSyncFailure.conflict }
     flushing = true; defer { flushing = false }
     guard let current = try await transport.readManifest() else { throw ReadStateError.incompleteGeneration }
     if current.manifest.version == 1 && !outbox.jobs.isEmpty { throw ReadStateSyncFailure.conflict }
@@ -17,7 +17,7 @@ extension ReadStateSyncEngine {
 
   /// Explicit semantic compaction; no record deletion occurs here.
   public func compactV2() async throws {
-    guard outbox.spaceMigration == nil, !flushing, outbox.jobs.isEmpty, transport.putV2Chunk != nil else { throw ReadStateSyncFailure.conflict }
+    guard !flushing, outbox.jobs.isEmpty, transport.putV2Chunk != nil else { throw ReadStateSyncFailure.conflict }
     flushing = true; defer { flushing = false }
     guard let current = try await transport.readManifest(), current.manifest.version == 2 else { throw ReadStateError.incompleteGeneration }
     try await transport.confirm(current.cid, nil)

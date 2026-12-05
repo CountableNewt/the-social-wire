@@ -25,7 +25,7 @@ enum DelegatedAccountScopes {
         }
         return ([
             "atproto",
-            "repo:app.bsky.feed.post?action=create&action=delete",
+            "repo:app.bsky.feed.post?action=create",
             "repo:app.bsky.feed.like?action=create&action=delete",
             "repo:app.bsky.feed.repost?action=create&action=delete",
             "blob:image/*",

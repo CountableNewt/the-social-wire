@@ -48,10 +48,10 @@ export const STREAMPLACE_REPO_SCOPES = [
   "repo:place.stream.chat.message?action=create",
 ] as const;
 
-/** Use exact record permissions rather than broader published Bluesky bundles. */
+/** Published Bluesky bundles grant unused gate/post-delete powers. */
 export const BLUESKY_SOCIAL_REPO_SCOPES = [
   "repo:app.bsky.actor.profile?action=create&action=update",
-  "repo:app.bsky.feed.post?action=create&action=delete",
+  "repo:app.bsky.feed.post?action=create",
   "repo:app.bsky.graph.list?action=create&action=update&action=delete",
   "repo:app.bsky.graph.listitem?action=create&action=delete",
   "repo:app.bsky.feed.like?action=create&action=delete",
@@ -198,7 +198,6 @@ export const AT_PROTO_OAUTH_SCOPES = [
 // Preserve scopes from the previous published Web request for existing sessions.
 // These are declarations only; initial sign-in and feature defaults omit them.
 export const LEGACY_WEB_OAUTH_SCOPES = [
-  "repo:app.bsky.feed.post?action=create",
   "repo:app.bsky.graph.follow?action=create",
   "repo:network.cosmik.connection?action=create&action=update",
   "rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler",

@@ -88,10 +88,10 @@ export async function refreshReaderFeeds({
     ) ?? []
   ));
   const addedIds = new Set<string>();
-  const failures: unknown[] = [];
   let nextIndex = 0;
+  let failed = false;
   const refreshNext = async () => {
-    while (nextIndex < activeQueries.length) {
+    while (!failed && nextIndex < activeQueries.length) {
       assertSession();
       const query = activeQueries[nextIndex++];
       const scope = feedScope(query.queryKey)!;
@@ -126,10 +126,8 @@ export async function refreshReaderFeeds({
           if (!previousIds.has(entry.entryId)) addedIds.add(entry.entryId);
         }
       } catch (error) {
-        // Cancellation or an account change retires all queued work. An
-        // individual feed failure must not starve independent mounted feeds.
-        assertSession();
-        failures.push(error);
+        failed = true;
+        throw error;
       }
     }
   };
@@ -143,6 +141,5 @@ export async function refreshReaderFeeds({
   }
   assertSession();
   onNewArticleIds?.([...addedIds]);
-  if (failures.length) throw failures[0];
   return { newArticleCount: addedIds.size };
 }

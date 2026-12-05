@@ -9,7 +9,7 @@ import (
 
 // Bump this version whenever serving requires a schema change; remote startup
 // deliberately cannot repair schema drift by applying migrations.
-const remoteSchemaVersion = "scheduling-turso-v2-calendar-mirrors"
+const remoteSchemaVersion = "scheduling-turso-v1"
 
 var errRemoteVault = errors.New("scheduling snapshot requires local encrypted-vault migration and secure cleanup before Turso import")
 

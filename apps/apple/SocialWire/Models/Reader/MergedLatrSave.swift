@@ -4,13 +4,6 @@ enum MergedLatrSave: Identifiable, Codable, Equatable, Hashable, Sendable {
     case external(MergedLatrExternalSave)
     case native(MergedLatrNativeSave)
 
-    var contentLabels: [String]? {
-        switch self {
-        case .external(let save): save.contentLabels
-        case .native(let save): save.contentLabels
-        }
-    }
-
     var needsPreview: Bool {
         switch self {
         case .external(let save):

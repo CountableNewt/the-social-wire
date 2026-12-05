@@ -2,12 +2,17 @@ package ingest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
-	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
-	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 	"testing"
+
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
 
 type subscriptionRepoFunc func(context.Context, *reqctx.Auth, atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error)
@@ -86,6 +91,127 @@ func TestRSSRefreshRejectsCyclicOrTruncatedSubscriptionPagination(t *testing.T) 
 			}
 			if cycle && calls != 2 || !cycle && calls != 20 {
 				t.Fatalf("unexpected page bound %d", calls)
+			}
+		})
+	}
+}
+
+type privateSubscriptionRepoFunc func(context.Context, string, string) (readstate.SpaceJournalPage, error)
+
+func (f privateSubscriptionRepoFunc) ListRecords(ctx context.Context, collection, cursor string) (readstate.SpaceJournalPage, error) {
+	return f(ctx, collection, cursor)
+}
+func (f privateSubscriptionRepoFunc) GetRecord(context.Context, string, string) (*readstate.FetchedRecord, error) {
+	return nil, errors.New("unexpected get")
+}
+
+func TestRSSPrivateSubscriptionsAreAuthoritativeAndPreparedOnce(t *testing.T) {
+	auth := &reqctx.Auth{DID: "did:plc:viewer"}
+	calls := 0
+	service := Service{Repo: subscriptionRepoFunc(func(context.Context, *reqctx.Auth, atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error) {
+		t.Fatal("read public subscriptions after private selection")
+		return nil, "", nil
+	})}
+	private := privateSubscriptionRepoFunc(func(_ context.Context, collection, cursor string) (readstate.SpaceJournalPage, error) {
+		calls++
+		if collection != subscriptionCollection {
+			t.Fatalf("wrong collection %s", collection)
+		}
+		value, _ := json.Marshal(map[string]any{"$type": subscriptionCollection, "feedUrl": "https://private.example/feed"})
+		return readstate.SpaceJournalPage{Records: []readstate.FetchedRecord{{JSON: value}}}, nil
+	})
+	ctx, err := service.PrepareRSSRefresh(personalspace.WithReader(t.Context(), auth.DID, private), auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 8 {
+		feeds, err := service.rssSubscriptions(ctx, auth)
+		if err != nil || !feeds["https://private.example/feed"] || len(feeds) != 1 {
+			t.Fatalf("feeds=%v err=%v", feeds, err)
+		}
+		delete(feeds, "https://private.example/feed")
+	}
+	if calls != 1 {
+		t.Fatalf("private reads=%d", calls)
+	}
+}
+
+func TestRSSPrivateReadFailuresDoNotFallBack(t *testing.T) {
+	failure := errors.New("private credential expired")
+	for _, test := range []struct {
+		name string
+		page readstate.SpaceJournalPage
+		err  error
+	}{
+		{name: "remote", err: failure},
+		{name: "malformed", page: readstate.SpaceJournalPage{Records: []readstate.FetchedRecord{{JSON: []byte(`{"$type":"other"}`)}}}, err: nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := Service{Repo: subscriptionRepoFunc(func(context.Context, *reqctx.Auth, atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error) {
+				t.Fatal("public fallback")
+				return nil, "", nil
+			})}
+			private := privateSubscriptionRepoFunc(func(context.Context, string, string) (readstate.SpaceJournalPage, error) { return test.page, test.err })
+			auth := &reqctx.Auth{DID: "did:plc:viewer"}
+			ctx := personalspace.WithReader(t.Context(), auth.DID, private)
+			_, err := service.PrepareRSSRefresh(ctx, auth)
+			expected := failure
+			if test.name == "malformed" {
+				expected = atproto.ErrRepoMalformedResponse
+			}
+			if !errors.Is(err, expected) {
+				t.Fatalf("error=%v", err)
+			}
+			if _, err := service.Enroll(ctx, auth, thinstore.EnrollRequest{FeedURLs: []string{"https://private.example/feed"}}); !errors.Is(err, expected) {
+				t.Fatalf("enroll error=%v", err)
+			}
+		})
+	}
+}
+
+func TestRSSPrivateModeRequiresMatchingRequestCredential(t *testing.T) {
+	db, err := sqlitedb.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Writer().ExecContext(t.Context(), `CREATE TABLE appview_personal_configuration(viewer_did TEXT PRIMARY KEY); INSERT INTO appview_personal_configuration VALUES('did:plc:viewer')`); err != nil {
+		t.Fatal(err)
+	}
+	service := Service{HistoryDB: db, Repo: subscriptionRepoFunc(func(context.Context, *reqctx.Auth, atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error) {
+		t.Fatal("public fallback for migrated viewer")
+		return nil, "", nil
+	})}
+	for _, ctx := range []context.Context{t.Context(), personalspace.WithReader(t.Context(), "did:plc:other", privateSubscriptionRepoFunc(func(context.Context, string, string) (readstate.SpaceJournalPage, error) {
+		t.Fatal("other viewer credential used")
+		return readstate.SpaceJournalPage{}, nil
+	}))} {
+		if _, err := service.PrepareRSSRefresh(ctx, &reqctx.Auth{DID: "did:plc:viewer"}); err == nil {
+			t.Fatal("missing credential accepted")
+		}
+	}
+}
+
+func TestRSSPrivatePaginationIsBounded(t *testing.T) {
+	for _, cycle := range []bool{false, true} {
+		t.Run(fmt.Sprint(cycle), func(t *testing.T) {
+			calls := 0
+			private := privateSubscriptionRepoFunc(func(context.Context, string, string) (readstate.SpaceJournalPage, error) {
+				calls++
+				cursor := fmt.Sprint(calls)
+				if cycle {
+					cursor = "repeat"
+				}
+				return readstate.SpaceJournalPage{Cursor: cursor}, nil
+			})
+			auth := &reqctx.Auth{DID: "did:plc:viewer"}
+			service := Service{}
+			_, err := service.PrepareRSSRefresh(personalspace.WithReader(t.Context(), auth.DID, private), auth)
+			if !errors.Is(err, atproto.ErrRepoMalformedResponse) {
+				t.Fatalf("error=%v", err)
+			}
+			if cycle && calls != 2 || !cycle && calls != 400 {
+				t.Fatalf("pages=%d", calls)
 			}
 		})
 	}

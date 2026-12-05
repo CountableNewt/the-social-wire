@@ -141,7 +141,7 @@ func TestBackoffStaysBounded(t *testing.T) {
 
 func TestPersonalConfigurationAdmissionIsIndependentOfProjectionReadiness(t *testing.T) {
 	s := service{}
-	for _, path := range []string{"/v1/lists", "/v1/lists/refresh", "/v1/publications/sidebar", "/v1/appview/bootstrap-stream", "/xrpc/app.thesocialwire.appview.prepareReadState", "/xrpc/app.thesocialwire.appview.getReadAgeOptions", "/xrpc/app.thesocialwire.appview.markReadBefore", "/xrpc/app.thesocialwire.appview.markAllRead"} {
+	for _, path := range []string{"/v1/appview/enroll", "/xrpc/app.thesocialwire.appview.enrollSources", "/xrpc/app.thesocialwire.appview.refreshFeed", "/v1/lists", "/v1/lists/refresh", "/v1/publications/sidebar", "/v1/appview/bootstrap-stream", "/xrpc/app.thesocialwire.appview.prepareReadState", "/xrpc/app.thesocialwire.appview.getReadAgeOptions", "/xrpc/app.thesocialwire.appview.markReadBefore", "/xrpc/app.thesocialwire.appview.markAllRead"} {
 		t.Run(path, func(t *testing.T) {
 			called := false
 			handler := s.requireReadState(func(http.ResponseWriter, *http.Request) error { called = true; return nil })

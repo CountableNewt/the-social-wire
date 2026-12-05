@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { interpretLabelValueDefinition, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
+import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
 import { moderateSocialPost } from "@/components/Social/socialModeration";
 import { SocialRichText } from "@/components/Social/SocialRichText";
@@ -46,27 +45,6 @@ function card(value: AppBskyFeedDefs.FeedViewPost, prefs = moderation) {
 }
 
 describe("Social Post Rendering", () => {
-  it("reveals warned post content without changing preferences and resets on a new label", () => {
-    const warningPrefs: ModerationOpts = { ...moderation, labelDefs: { "did:plc:labeler": [interpretLabelValueDefinition({ identifier: "spoiler", severity: "alert", blurs: "content", defaultSetting: "warn", locales: [{ lang: "en", name: "Spoiler", description: "Plot Details" }] }, "did:plc:labeler")] } };
-    const value = item({ labels: [{ src: "did:plc:labeler", uri: item().post.uri, val: "spoiler", cts: "2026-10-09T10:00:00Z" }] });
-    const view = render(<SocialPostCard item={value} moderation={warningPrefs} />);
-    try {
-      expect(screen.queryByText("Visible post")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Show Post" }));
-      expect(screen.getByText("Visible post")).toBeTruthy();
-      view.rerender(<SocialPostCard item={{ post: { ...value.post, labels: [...value.post.labels!, { ...value.post.labels![0], cts: "2026-10-10T10:00:00Z" }] } }} moderation={warningPrefs} />);
-      expect(screen.queryByText("Visible post")).toBeNull();
-      const source = value.post;
-      view.rerender(<SocialPostCard item={item({ embed: { $type: "app.bsky.embed.record#view", record: {
-        $type: "app.bsky.embed.record#viewRecord", uri: source.uri, cid: source.cid, author: source.author,
-        value: { ...source.record as object, text: "Warned Quoted Body" }, indexedAt: source.indexedAt, labels: source.labels,
-      } } })} moderation={warningPrefs} />);
-      expect(Boolean(screen.queryByText("Warned Quoted Body"))).toBe(false);
-      fireEvent.click(screen.getByRole("button", { name: "Show Quoted Post" }));
-      expect(Boolean(screen.queryByText("Warned Quoted Body"))).toBe(true);
-    } finally { cleanup(); }
-  });
-
   it("renders the complete body and trailing facets after upstream post text limits", () => {
     const prefix = "🦋".repeat(1100) + "\n\n", text = prefix + "Complete Tail";
     const value = item({ record: { $type: "app.bsky.feed.post", text, createdAt: "2026-10-09T10:00:00.000Z", facets: [{ index: { byteStart: new TextEncoder().encode(prefix).length, byteEnd: new TextEncoder().encode(text).length }, features: [{ $type: "app.bsky.richtext.facet#link", uri: "https://example.com/tail" }] }] } });

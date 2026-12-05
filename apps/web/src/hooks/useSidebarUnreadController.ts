@@ -8,7 +8,7 @@ import type { DiscoveredPublication } from "@/lib/atprotoClient";
 import {
   effectivePublicationUnreadCount,
   findUnreadCountInMap,
-  completeUnreadTotalForPublications,
+  sumUnreadForPublications,
 } from "@/lib/unreadCounts";
 
 export type SidebarUnreadControllerOptions = {
@@ -44,10 +44,7 @@ export function useSidebarUnreadController(
       const knownServerCount = unreadCountsByPublicationId
         ? findUnreadCountInMap(unreadCountsByPublicationId, pub.publicationId)
         : undefined;
-      // A cached article page is only a lower bound, never a publication total.
-      // Leave unknown counts absent until bootstrap or count recovery supplies one.
-      if (knownServerCount == null) continue;
-      const serverCount = knownServerCount;
+      const serverCount = knownServerCount ?? 0;
       map.set(
         pub.publicationId,
         isEntryRead && viewerDid
@@ -87,9 +84,9 @@ export function useSidebarUnreadController(
 export function useSidebarSectionUnreadSum(
   publications: DiscoveredPublication[],
   publicationUnreadCounts: Map<string, number>
-): number | undefined {
+): number {
   return useMemo(
-    () => completeUnreadTotalForPublications(publications, publicationUnreadCounts),
+    () => sumUnreadForPublications(publications, publicationUnreadCounts),
     [publications, publicationUnreadCounts]
   );
 }

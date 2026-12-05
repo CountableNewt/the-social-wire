@@ -1,6 +1,5 @@
 "use client";
 
-import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { moderateProfile } from "@atproto/api";
@@ -99,7 +98,6 @@ function SocialExploreViewer() {
         {error ? <section aria-label="Explore Unavailable" className={`${floatingGlassClasses} p-3 sm:p-4`}>
           <div role="alert" className="flex flex-col items-start gap-3 py-4">
             <h2 className="text-lg font-semibold">Explore Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
-            <SocialModerationRecovery error={error} />
             {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>}
           </div>
         </section> : <>

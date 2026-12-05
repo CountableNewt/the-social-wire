@@ -1,6 +1,4 @@
-"use client";
 /* eslint-disable @next/next/no-img-element -- Preserve publisher image formats. */
-import { ArticleModerationGate } from "@/components/shared/ArticleModerationGate";
 import { ArticleContentLabels } from "@/components/shared/ArticleContentLabels";
 import type { ReactNode } from "react";
 import { BookOpen, Newspaper } from "lucide-react";
@@ -10,7 +8,7 @@ import { socialHttpsUrl } from "./socialUrls";
 export function StandardSiteArticleCard({ metadata, thumb, children, anchorUrl = metadata.articleUrl }: { metadata: StandardSiteEmbed; thumb?: string; children?: ReactNode; anchorUrl?: string }) {
   const image = socialHttpsUrl(thumb);
   const linkStyle = "inline-flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
-  return <ArticleModerationGate identity={metadata.articleUrl} contentLabels={metadata.contentLabels}><section aria-label="Article Preview" className="overflow-hidden rounded-xl border bg-muted/30" onClick={event => event.stopPropagation()}>
+  return <section aria-label="Article Preview" className="overflow-hidden rounded-xl border bg-muted/30" onClick={event => event.stopPropagation()}>
     <a href={metadata.articleUrl} target="_blank" rel="noopener noreferrer" className="block hover:bg-muted/60">
       {image ? <div data-social-feed-section={JSON.stringify([anchorUrl, "preview-image"])} className="relative h-48 w-full bg-muted sm:h-60"><img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-contain" /></div> : null}
       <div data-social-feed-section={JSON.stringify([anchorUrl, "preview-body"])} className="space-y-2 p-3">
@@ -27,5 +25,5 @@ export function StandardSiteArticleCard({ metadata, thumb, children, anchorUrl =
       <a className={linkStyle} href={metadata.publicationUrl} target="_blank" rel="noopener noreferrer">View Publication</a>
       {children}
     </div>
-  </section></ArticleModerationGate>;
+  </section>;
 }

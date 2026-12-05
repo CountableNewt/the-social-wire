@@ -20,7 +20,6 @@ final class PDSReadStateSyncService {
     private var viewerDid: String?
     private var epoch = UUID()
     private var engine: ReadStateSyncEngine?
-    private var spaceRuntime: SpaceReadStateRuntime?
     private var wakeup: Task<Void, Never>?
     private var maintenanceWarning: String?
     private(set) var pendingCount = 0
@@ -36,12 +35,7 @@ final class PDSReadStateSyncService {
         get { Set(defaults.stringArray(forKey: "the-social-wire.pds-read-state-viewers.v1") ?? []) }
         set { defaults.set(Array(newValue), forKey: "the-social-wire.pds-read-state-viewers.v1") }
     }
-    private var knownPersonalSpaceViewers: Set<String> {
-        get { Set(defaults.stringArray(forKey: "the-social-wire.personal-space-read-state-viewers.v1") ?? []) }
-        set { defaults.set(Array(newValue), forKey: "the-social-wire.personal-space-read-state-viewers.v1") }
-    }
-    var isUsingPersonalSpace: Bool { spaceRuntime != nil }
-    var isPDSAuthoritative: Bool { spaceRuntime != nil || authority == .pds || viewerDid.map(knownPDSViewers.contains) == true }
+    var isPDSAuthoritative: Bool { authority == .pds || viewerDid.map(knownPDSViewers.contains) == true }
 
     init(xrpc: XRPCClient, gateway: SocialWireGatewayClient, defaults: UserDefaults = .standard,
          currentViewer: (() async throws -> String?)? = nil,
@@ -58,7 +52,7 @@ final class PDSReadStateSyncService {
     func reset() {
         epoch = UUID()
         wakeup?.cancel(); wakeup = nil
-        engine = nil; spaceRuntime = nil; viewerDid = nil; pendingCount = 0; statusMessage = nil; maintenanceWarning = nil
+        engine = nil; viewerDid = nil; pendingCount = 0; statusMessage = nil; maintenanceWarning = nil
         authority = nil; projectionReady = true; isMigrating = false; requiresReauthentication = false
         pendingExactOverrides = [:]
     }
@@ -81,10 +75,6 @@ final class PDSReadStateSyncService {
         try await check(viewer, epoch: expected)
         if authority == nil { try await refreshStatus(viewer: viewer) }
         try await check(viewer, epoch: expected)
-        if let spaceRuntime {
-            try await updatePending(spaceRuntime, viewer: viewer, epoch: expected)
-            return true
-        }
         if isPDSAuthoritative {
             let engine = try engineForViewer(viewer)
             try await engine.discardVerifiedMigration()
@@ -98,38 +88,7 @@ final class PDSReadStateSyncService {
         bind(viewer)
         let expected = epoch
         do {
-            if engineProvider == nil, spaceRuntime == nil, knownPersonalSpaceViewers.contains(viewer) {
-                let client = try await xrpc.personalSpaceClient()
-                let runtime = SpaceReadStateRuntime(xrpc: xrpc, gateway: gateway, client: client, viewer: viewer,
-                    space: "at:space/\(viewer)/app.thesocialwire.personal/self") { [weak self] in
-                    guard let self else { throw ReadStateSyncFailure.accountChanged }
-                    try await self.check(viewer, epoch: expected)
-                }
-                try runtime.restoreVerifiedReceipt()
-                spaceRuntime = runtime; authority = .pds
-            }
             let status = try await checkedStatus(viewer, epoch: expected)
-            if engineProvider == nil {
-                let client = try await xrpc.personalSpaceClient()
-                if let space = try await client.ensure() {
-                    try await check(viewer, epoch: expected)
-                    if spaceRuntime == nil {
-                        spaceRuntime = SpaceReadStateRuntime(xrpc: xrpc, gateway: gateway, client: client, viewer: viewer, space: space) { [weak self] in
-                            guard let self else { throw ReadStateSyncFailure.accountChanged }
-                            try await self.check(viewer, epoch: expected)
-                        }
-                    }
-                    guard let runtime = spaceRuntime else { throw ReadStateSyncFailure.conflict }
-                    let confirmed = try await runtime.bootstrap(status: status, legacyEngine: engineForViewer(viewer))
-                    try await check(viewer, epoch: expected)
-                    authority = confirmed.authority; projectionReady = confirmed.projectionReady
-                    knownPersonalSpaceViewers.insert(viewer)
-                    knownPDSViewers.insert(viewer); statusMessage = runtime.cleanupPending ? "Private History Is Active. Sign In Again To Remove The Remaining Public Copy." : nil; requiresReauthentication = false
-                    try await updatePending(runtime, viewer: viewer, epoch: expected)
-                    return
-                }
-                if status.storage == "space" { throw ReadStateSyncFailure.projectionNotReady }
-            }
             authority = status.authority
             projectionReady = status.projectionReady
             if !projectionReady { statusMessage = Self.restoringMessage }
@@ -148,32 +107,18 @@ final class PDSReadStateSyncService {
             }
         } catch SocialWireError.appViewUnavailable {
             try await check(viewer, epoch: expected)
-            if let spaceRuntime, spaceRuntime.hasDurableOutbox {
-                projectionReady = false; statusMessage = Self.restoringMessage
-                try await updatePending(spaceRuntime, viewer: viewer, epoch: expected)
-                return
-            }
             guard !isPDSAuthoritative else { throw SocialWireError.appViewUnavailable }
             authority = .appview
         } catch {
             guard epoch == expected else { throw ReadStateSyncFailure.accountChanged }
             show(error)
-            if let spaceRuntime, spaceRuntime.hasDurableOutbox, error is URLError {
-                projectionReady = false
-                try await updatePending(spaceRuntime, viewer: viewer, epoch: expected)
-                return
-            }
-            if spaceRuntime != nil || !isPDSAuthoritative { throw error }
+            if !isPDSAuthoritative { throw error }
             // Known PDS users can queue offline; failures never restore legacy authority.
         }
     }
 
     func publishReadHistory(viewer: String) async throws {
         bind(viewer)
-        if engineProvider == nil {
-            try await refreshStatus(viewer: viewer)
-            if spaceRuntime != nil { await onSynchronized?(viewer); return }
-        }
         guard !isMigrating else { return }
         let expected = epoch
         isMigrating = true
@@ -229,10 +174,6 @@ final class PDSReadStateSyncService {
     }
 
     func flush() async {
-        if let spaceRuntime, let viewer = viewerDid {
-            await flushSpace(spaceRuntime, viewer: viewer)
-            return
-        }
         guard let engine, let viewer = viewerDid, isPDSAuthoritative else { return }
         let expected = epoch
         let previousCount = await engine.pendingCount
@@ -265,16 +206,6 @@ final class PDSReadStateSyncService {
     private func enqueue(viewer: String, operations: [ReadStateOperation], localOverlay: [ReadStateOperation]? = nil) async throws {
         let expected = epoch
         try await check(viewer, epoch: expected)
-        if let spaceRuntime {
-            try await spaceRuntime.enqueue(operations, localOverlay: localOverlay)
-            try await updatePending(spaceRuntime, viewer: viewer, epoch: expected)
-            Task { [weak self] in
-                await Task.yield()
-                guard self?.epoch == expected else { return }
-                await self?.flush()
-            }
-            return
-        }
         guard isPDSAuthoritative, let engine else { throw ReadStateSyncFailure.conflict }
         try await engine.enqueue(operations, localOverlay: localOverlay)
         try await updatePending(engine, viewer: viewer, epoch: expected)
@@ -283,38 +214,6 @@ final class PDSReadStateSyncService {
         Task { [weak self] in
             await Task.yield()
             guard self?.epoch == expected else { return }
-            await self?.flush()
-        }
-    }
-
-    private func updatePending(_ runtime: SpaceReadStateRuntime, viewer: String, epoch expected: UUID) async throws {
-        let count = await runtime.pendingCount, operations = await runtime.pendingLocalOperations
-        try await check(viewer, epoch: expected)
-        pendingCount = count
-        var overrides: [String: ReadStateOperation.State] = [:]
-        for operation in operations { for uri in operation.subjectUris ?? [] { overrides[uri] = operation.state } }
-        pendingExactOverrides = overrides; onPendingChanged?(viewer)
-    }
-
-    private func flushSpace(_ runtime: SpaceReadStateRuntime, viewer: String) async {
-        let expected = epoch, previousCount = await runtime.pendingCount
-        do {
-            try await runtime.flush()
-            try await updatePending(runtime, viewer: viewer, epoch: expected)
-            requiresReauthentication = false
-            statusMessage = projectionReady ? (runtime.cleanupPending ? "Private History Is Active. Sign In Again To Remove The Remaining Public Copy." : nil) : Self.restoringMessage
-        } catch {
-            guard epoch == expected else { return }
-            show(error); try? await updatePending(runtime, viewer: viewer, epoch: expected)
-        }
-        guard epoch == expected, viewerDid == viewer else { return }
-        if previousCount > 0 && pendingCount == 0 { await onSynchronized?(viewer) }
-        guard pendingCount > 0, !requiresReauthentication else { return }
-        let deadline = await runtime.retryAfter ?? Date().addingTimeInterval(2)
-        wakeup?.cancel()
-        wakeup = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(1, deadline.timeIntervalSinceNow)))
-            guard !Task.isCancelled, self?.epoch == expected else { return }
             await self?.flush()
         }
     }
@@ -333,7 +232,7 @@ final class PDSReadStateSyncService {
     private func show(_ error: Error) {
         if case ReadStateSyncFailure.reauthorizationRequired = error {
             requiresReauthentication = true
-            statusMessage = "Sign In Again to Sync Read History. Pending Changes Remain on This Device."
+            statusMessage = "Sign In Again to Sync Public Read History. Pending Changes Remain on This Device."
         } else if case ReadStateSyncFailure.migrationScopeConflict = error {
             statusMessage = Self.scopeConflictMessage
         } else if case ReadStateSyncFailure.projectionNotReady = error {

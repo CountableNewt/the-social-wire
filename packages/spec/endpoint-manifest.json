@@ -687,13 +687,6 @@
     },
     {
       "surface": "openapi",
-      "method": "POST",
-      "path": "/xrpc/at.skej.schedule.share",
-      "classification": "foreign-xrpc",
-      "xrpcNsid": "at.skej.schedule.share"
-    },
-    {
-      "surface": "openapi",
       "method": "GET",
       "path": "/oauth/scheduling/client-metadata.json",
       "classification": "oauth-metadata"

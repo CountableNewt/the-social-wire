@@ -34,11 +34,6 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) RunWorkerOnce(ctx context.Context) error { return s.tick(ctx) }
 
 func (s *Service) tick(ctx context.Context) error {
-	defer func() {
-		mirrorCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		s.retryCalendarMirrors(mirrorCtx)
-	}()
 	now := time.Now()
 	stamp := scheduling.ScheduleTimestamp(now)
 	if pending, err := s.store.NextPendingScheduleSubmission(ctx, stamp,

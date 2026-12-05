@@ -25,7 +25,7 @@ const ORIG_ENV = { ...process.env };
 const ORIG_FETCH = globalThis.fetch;
 
 const mockFetchHandler = mock(async (url: string) => {
-  if (url.includes("/v1/auth/session")) {
+  if (new URL(url).pathname === "/v1/auth/session") {
     expect(new URL(url).searchParams.size).toBe(0);
     return new Response("{}", { headers: { [PDS_SESSION_ATTESTATION_RECEIPT_HEADER]: "viewer-receipt" } });
   }

@@ -92,7 +92,6 @@ final class SocialWireAppModel {
     /// Next AppView page cursor for the active publication entry list (`nil` when exhausted).
     private var entriesNextCursor: String?
     /// Lexical account preferences returned by **`app.thesocialwire.sync.getPreferences`** (optional read-later hints).
-    var personalSpaceCleanupPending = false
     var preferencesFromGateway: PreferencesRecord?
     var feedPreferences: ReaderFeedPreferences = .defaults
     private(set) var primaryTabFeeds = NewsPrimaryFeed.defaultFeeds
@@ -219,7 +218,7 @@ final class SocialWireAppModel {
         sembleRecords = SembleRecordService(xrpc: xrpc)
         publicationsService = PublicationService(xrpc: xrpc)
         userInputFeedbackService = UserInputFeedbackService(auth: authService, xrpc: xrpc)
-        gateway = SocialWireGatewayClient(auth: authService, urlSession: gatewayURLSession, transport: gatewayTransport, xrpc: xrpc)
+        gateway = SocialWireGatewayClient(auth: authService, urlSession: gatewayURLSession, transport: gatewayTransport)
         readerSessionIdentity = ReaderSessionIdentity(session: authService.session, loginIdentity: authService.loginIdentity)
         standardReaderLists = StandardReaderListsModel(gateway: gateway, xrpc: xrpc)
         readStateSync = PDSReadStateSyncService(xrpc: xrpc, gateway: gateway)
@@ -2135,18 +2134,7 @@ final class SocialWireAppModel {
             preferencesFromGateway = nil
             return
         }
-        if let space = envelope.space {
-            guard let viewerDID,
-                  space == "at:space/\(viewerDID)/app.thesocialwire.personal/self",
-                  envelope.uri == "\(space)/\(viewerDID)/app.thesocialwire.preferences/self" else { return }
-        }
-        personalSpaceCleanupPending = envelope.cleanupPending ?? false
         preferencesFromGateway = envelope.record
-        if let appearance = envelope.record?.appleAppearance {
-            AppleAppearancePreferences(values: appearance).apply()
-        } else {
-            Task { await synchronizeAppleAppearance(onlyIfAbsent: true) }
-        }
         feedPreferences = ReaderFeedPreferences(record: envelope.record)
         if let viewerDID {
             ReaderFeedPreferencesStorage.save(feedPreferences, viewerDid: viewerDID)
@@ -3610,9 +3598,6 @@ final class SocialWireAppModel {
                 showTopLevelFeedUnreadCounts: previous?.showTopLevelFeedUnreadCounts,
                 feedsWithUnreadCounts: previous?.feedsWithUnreadCounts,
                 rssArticleOpenMode: previous?.rssArticleOpenMode,
-                articleLabelPreferences: previous?.articleLabelPreferences,
-                appleAppearance: previous?.appleAppearance,
-                webAppearance: previous?.webAppearance,
                 createdAt: previous?.createdAt ?? now,
                 updatedAt: now
             )

@@ -9,7 +9,6 @@ import * as Catalog from "@/hooks/useBlueskySocialCatalog";
 import * as Client from "@/lib/blueskyPostClient";
 import * as Bookmarks from "@/lib/blueskyBookmarksClient";
 import * as ThreadNavigation from "@/hooks/useSocialThreadNavigation";
-import * as DraftStorage from "@/lib/composerDraftStorage";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import SocialPostPage from "@/app/social/post/page";
 import { safeSocialPostReturnPath, socialPostPageHref } from "@/lib/socialPostNavigation";
@@ -29,10 +28,6 @@ let catalogError: Error | undefined;
 const restores: (() => void)[] = [];
 let cache: QueryClient;
 beforeEach(() => {
-  // This suite checks conversation actions; persisted drafts are tested separately.
-  const loadDraft = spyOn(DraftStorage, "loadComposerDraft").mockResolvedValue(undefined);
-  const saveDraft = spyOn(DraftStorage, "saveComposerDraft").mockResolvedValue(undefined);
-  restores.push(() => loadDraft.mockRestore(), () => saveDraft.mockRestore());
   const media = Object.getOwnPropertyDescriptor(window, "matchMedia");
   Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   restores.push(() => { if (media) Object.defineProperty(window, "matchMedia", media); else Reflect.deleteProperty(window, "matchMedia"); });

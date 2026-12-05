@@ -24,6 +24,12 @@ func TestRuntimeReadinessRequiresCompletedInitializationAndMatchingFeatures(t *t
 	if err := markRuntimeSchema(ctx, db, false); err != nil {
 		t.Fatal(err)
 	}
+	if err := verifyRuntimeSchema(ctx, db, false); err == nil {
+		t.Fatal("base readiness marker accepted without Spaces schema")
+	}
+	if err := initialize(ctx, db, false); err != nil {
+		t.Fatal(err)
+	}
 	if err := verifyRuntimeSchema(ctx, db, false); err != nil {
 		t.Fatal(err)
 	}

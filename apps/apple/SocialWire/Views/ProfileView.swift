@@ -5,7 +5,6 @@ struct ProfileView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showPurgeIndexedDataConfirm = false
     @State private var showPublicReadHistoryConfirm = false
-    @State private var checkingHistorySupport = true
     var settingsRoute: NewsRoute? = nil
 
     var body: some View {
@@ -85,10 +84,8 @@ struct ProfileView: View {
 
             if PDSReadStateSyncService.isEnabled {
                 Section {
-                    if checkingHistorySupport {
-                        ProgressView("Checking Read History Storage…")
-                    } else if appModel.readStateSync.isPDSAuthoritative {
-                        Label(appModel.readStateSync.isUsingPersonalSpace ? "Personal Space Read History" : "Public Read History Enabled", systemImage: "checkmark.circle")
+                    if appModel.readStateSync.isPDSAuthoritative {
+                        Label("Public Read History Enabled", systemImage: "checkmark.circle")
                     } else {
                         Button(appModel.readStateSync.isMigrating ? "Publishing Read History…" : "Enable Public Read History") {
                             showPublicReadHistoryConfirm = true
@@ -102,11 +99,9 @@ struct ProfileView: View {
                         Button("Retry Sync") { Task { await appModel.readStateSync.flush() } }
                     }
                 } header: {
-                    Text(appModel.readStateSync.isUsingPersonalSpace ? "Personal Space Read History" : "Read History")
+                    Text("Public Read History")
                 } footer: {
-                    Text(appModel.readStateSync.isUsingPersonalSpace
-                         ? "Read history syncs automatically through your personal ATProto Space. Access is controlled by your PDS."
-                         : PDSReadStateSyncService.publicHistoryNotice)
+                    Text(PDSReadStateSyncService.publicHistoryNotice)
                 }
             }
 
@@ -129,11 +124,7 @@ struct ProfileView: View {
                 }
             }
         }
-        .task(id: appModel.viewerDID) {
-            checkingHistorySupport = true
-            await appModel.refreshPublicReadHistoryStatus()
-            checkingHistorySupport = false
-        }
+        .task(id: appModel.viewerDID) { await appModel.refreshPublicReadHistoryStatus() }
         .alert("Enable Public Read History?", isPresented: $showPublicReadHistoryConfirm) {
             Button("Enable Public Read History") { Task { await appModel.enablePublicReadHistory() } }
             Button("Cancel", role: .cancel) {}

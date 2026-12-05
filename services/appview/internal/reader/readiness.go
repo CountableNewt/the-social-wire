@@ -52,7 +52,8 @@ func usesPersonalConfiguration(path string) bool {
 	switch path {
 	case "/v1/lists", "/v1/lists/search", "/v1/lists/resolve", "/v1/lists/refresh",
 		"/v1/publications/sidebar", "/v1/publications/refresh", "/v1/appview/bootstrap-stream",
-		"/v1/appview/mark-all-read",
+		"/v1/appview/mark-all-read", "/v1/appview/enroll",
+		"/xrpc/app.thesocialwire.appview.enrollSources", "/xrpc/app.thesocialwire.appview.refreshFeed",
 		"/xrpc/app.thesocialwire.publication.getSidebar", "/xrpc/app.thesocialwire.publication.refreshSidebar",
 		"/xrpc/app.thesocialwire.appview.getReadAgeOptions", "/xrpc/app.thesocialwire.appview.markReadBefore",
 		"/xrpc/app.thesocialwire.appview.prepareReadState", "/xrpc/app.thesocialwire.appview.markAllRead":

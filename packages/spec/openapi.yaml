@@ -61,15 +61,6 @@ components:
         apps should not rely on Social Wire production API hosts without an explicit arrangement.
 
   schemas:
-    ScheduleCalendarShareResult:
-      type: object
-      required: [scheduleUri, operatorDid, mirrorEventUri, sharingStatus]
-      properties:
-        scheduleUri: { type: string }
-        operatorDid: { type: string }
-        mirrorEventUri: { type: string, description: Stable operator-owned calendar event URI, also returned while delivery is pending. }
-        mirrorEventCid: { type: string }
-        sharingStatus: { type: string, enum: [shared, pending] }
     AuthenticatedSession:
       type: object
       additionalProperties: false
@@ -1269,43 +1260,6 @@ paths:
         "403": { description: Account mismatch. }
         "409": { description: Scheduling connection or record state requires attention. }
         "404": { description: Scheduling is unavailable or the record is missing. }
-
-  /xrpc/at.skej.schedule.share:
-    post:
-      summary: Share a schedule calendar hold with the operator
-      description: Shares the canonical publishing-account calendar hold to the verified caller's calendar, including historical published or canceled schedules. The original event stays authoritative; repeated requests reuse the same operator projection. A caller who owns the source receives the existing primary event instead. No operator identity is accepted from the request body. Both successful statuses return the canonical schedule URI for deduplication.
-      security:
-        - ATProtoOAuthDPoP: []
-      x-lexicon: "../lexicons/at/skej/schedule/share.json"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [scheduleUri]
-              properties:
-                scheduleUri:
-                  type: string
-                  description: Canonical at.skej.schedule AT-URI belonging to the publishing account.
-      responses:
-        "200":
-          description: Calendar projection shared to the verified operator.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ScheduleCalendarShareResult" }
-        "202":
-          description: Sharing request persisted; calendar projection delivery will be retried.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ScheduleCalendarShareResult" }
-        "400": { description: Invalid schedule URI or wrong source collection. }
-        "401": { description: Verified operator authentication is required. }
-        "404": { description: The canonical schedule does not exist. }
-        "409": { description: Operator/source scheduling consent or the canonical calendar event requires attention. }
-        "415": { description: The request must use application/json. }
-        "502": { description: Canonical source validation or scheduling storage is unavailable. }
 
   /oauth/scheduling/client-metadata.json:
     get:

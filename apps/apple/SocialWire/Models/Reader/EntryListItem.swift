@@ -10,7 +10,6 @@ struct EntryListItem: Identifiable, Codable, Equatable, Sendable {
     var thumbnailFallbackUrl: String?
     var originalUrl: String?
     var publicationId: String?
-    var contentLabels: [String]?
     var isRead: Bool
 
     var id: String { entryId }
@@ -42,8 +41,7 @@ struct EntryListItem: Identifiable, Codable, Equatable, Sendable {
         thumbnailFallbackUrl: String?,
         originalUrl: String? = nil,
         publicationId: String? = nil,
-        isRead: Bool = false,
-        contentLabels: [String]? = nil
+        isRead: Bool = false
     ) {
         self.entryId = entryId
         self.title = title
@@ -55,7 +53,6 @@ struct EntryListItem: Identifiable, Codable, Equatable, Sendable {
         self.originalUrl = originalUrl
         self.publicationId = publicationId
         self.isRead = isRead
-        self.contentLabels = contentLabels
     }
 
     enum CodingKeys: String, CodingKey {
@@ -69,7 +66,6 @@ struct EntryListItem: Identifiable, Codable, Equatable, Sendable {
         case originalUrl
         case publicationId
         case isRead
-        case contentLabels
     }
 
     init(from decoder: Decoder) throws {
@@ -84,7 +80,6 @@ struct EntryListItem: Identifiable, Codable, Equatable, Sendable {
         thumbnailFallbackUrl = try container.decodeIfPresent(String.self, forKey: .thumbnailFallbackUrl)
         originalUrl = try container.decodeIfPresent(String.self, forKey: .originalUrl)
         publicationId = try container.decodeIfPresent(String.self, forKey: .publicationId)
-        contentLabels = try container.decodeIfPresent([String].self, forKey: .contentLabels)
         isRead = try container.decodeIfPresent(Bool.self, forKey: .isRead) ?? false
     }
 
@@ -100,7 +95,6 @@ struct EntryListItem: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(originalUrl, forKey: .originalUrl)
         try container.encodeIfPresent(publicationId, forKey: .publicationId)
         try container.encode(isRead, forKey: .isRead)
-        try container.encodeIfPresent(contentLabels, forKey: .contentLabels)
     }
 
     static func formatDisplayPublishedAt(_ raw: String) -> String {

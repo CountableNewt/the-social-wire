@@ -81,7 +81,7 @@ beforeEach(() => {
   restores.push(() => pending.mockRestore());
   restores.push(() => load.mockRestore(), () => save.mockRestore());
   linkedAvailable = true;
-  const scheduler = spyOn(scheduling, "useSkejScheduling").mockReturnValue({ calendarSharingStatus: () => "shared", operatorReadiness: { data: { accountDid: oauth.did, connected: true }, isPending: false, isError: false, refetch: async () => ({}) }, operatorConnectUrl: "https://skej.test/personal", readiness: { data: { accountDid: oauth.did, connected: true }, isPending: false, isError: false, refetch: async () => ({}) }, schedules: {}, pending: false, schedule: async () => ({}), cancel: async () => {}, reschedule: async () => {}, connectUrl: "https://skej.test/connect" } as unknown as ReturnType<typeof scheduling.useSkejScheduling>); restores.push(() => scheduler.mockRestore());
+  const scheduler = spyOn(scheduling, "useSkejScheduling").mockReturnValue({ readiness: { data: { accountDid: oauth.did, connected: true }, isPending: false, isError: false, refetch: async () => ({}) }, schedules: {}, pending: false, schedule: async () => ({}), cancel: async () => {}, reschedule: async () => {}, connectUrl: "https://skej.test/connect" } as unknown as ReturnType<typeof scheduling.useSkejScheduling>); restores.push(() => scheduler.mockRestore());
   const stored = spyOn(storedAuth, "getStoredOAuthDid").mockReturnValue(oauth.did); restores.push(() => stored.mockRestore());
   const linked = spyOn(brands, "useBrandAccounts").mockReturnValue([]); restores.push(() => linked.mockRestore());
   const profile = spyOn(profiles, "getBrandAccountPublicProfile").mockImplementation(async did => ({ did, handle: did === oauth.did ? "viewer.test" : "brand.test", displayName: did === oauth.did ? "Personal" : "Brand" })); restores.push(() => profile.mockRestore());
@@ -346,9 +346,8 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
   fireEvent.change(picker, { target: { value: brand.did } });
   const field = await screen.findByRole("textbox", { name: "Delegated Post Text" });
   if (flag === "false") expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
-  fireEvent.focus(field);
   fireEvent.change(field, { target: { value: "Hi @person", selectionStart: 10 } });
-  fireEvent.click(await screen.findByRole("option", { name: /@person\.test$/ }));
+  fireEvent.click(await screen.findByRole("option", { name: "@person.test" }));
   expect(people.mock.calls[0][0].session).toBe(brand);
   allowed = false;
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
@@ -362,7 +361,7 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
   expect(auth.useAuth().getOAuthSession()).toBe(oauth);
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
   expect(((await screen.findByRole("combobox", { name: "Post As" })) as HTMLSelectElement).value).toBe(oauth.did);
-  const schedule = mockSchedule("pending");
+  const schedule = mockSchedule();
   fireEvent.change(await screen.findByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   fireEvent.change(await screen.findByRole("textbox", { name: "Delegated Post Text" }), { target: { value: "Brand Scheduled" } });
   if (flag === "false") {
@@ -375,9 +374,7 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
   const value = localDateTimeValue(new Date(Math.ceil((Date.now() + 3_600_000) / 900_000) * 900_000));
   fireEvent.change(screen.getByLabelText("Publish At"), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule Post" }));
-  await screen.findByText(/Post Scheduled; Calendar Sharing Needs Attention/);
-  expect(screen.getByRole("link", { name: "Open Content Calendar to Retry Sharing" }).getAttribute("href")).toBe("/content-calendar");
-  expect(schedule).toHaveBeenCalledTimes(1);
+  await screen.findByText("Post Scheduled");
   expect(schedule).toHaveBeenCalledWith("Brand Scheduled", new Date(value).toISOString(), undefined);
   expect(scheduling.useSkejScheduling).toHaveBeenCalledWith(oauth.did, brand.did, { includeSchedules: false });
   expect(post).toHaveBeenCalledTimes(1);
@@ -404,10 +401,10 @@ it("isolates personal drafts and pending guards when the owner changes", async (
   expect(screen.queryByText("Post Published")).toBeNull();
 });
 
-function mockSchedule(sharingStatus: "shared" | "pending" | "failed" = "shared") {
+function mockSchedule() {
   const schedule = mock(async () => ({}));
   const previous = scheduling.useSkejScheduling(oauth.did, oauth.did);
-  spyOn(scheduling, "useSkejScheduling").mockReturnValue({ ...previous, schedule, calendarSharingStatus: () => sharingStatus } as unknown as ReturnType<typeof scheduling.useSkejScheduling>);
+  spyOn(scheduling, "useSkejScheduling").mockReturnValue({ ...previous, schedule } as unknown as ReturnType<typeof scheduling.useSkejScheduling>);
   return schedule;
 }
 it("queues personal posts in Skej rather than publishing immediately", async () => {

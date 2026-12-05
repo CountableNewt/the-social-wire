@@ -2,4 +2,4 @@ package main
 
 import "github.com/CountableNewt/the-social-wire/services/appview/internal/appviewruntime"
 
-func main() { appviewruntime.DevelopmentSchemaTaskMain() }
+func main() { appviewruntime.SpaceSchemaTaskMain() }

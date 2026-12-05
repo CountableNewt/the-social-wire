@@ -1,6 +1,7 @@
 import ATProtoCore
 import Feeds
 import SwiftUI
+import UIKit
 
 struct RichPostTextView: View {
     let text: String
@@ -88,7 +89,7 @@ struct RichPostTextView: View {
                 }
             }
         }
-        result = PostMarkdownFormatting.render(result)
+        styleInlineCode(in: &result, source: value)
         return result
     }
 
@@ -107,4 +108,22 @@ struct RichPostTextView: View {
         return start..<end
     }
 
+    // Compiled once because attributedText runs on every body evaluation.
+    private static let inlineCodeExpression = try? NSRegularExpression(pattern: #"`([^`\n]+)`"#)
+
+    private func styleInlineCode(in result: inout AttributedString, source: String) {
+        guard let expression = Self.inlineCodeExpression else { return }
+        for match in expression.matches(in: source, range: NSRange(source.startIndex..., in: source)).reversed() {
+            guard let whole = Range(match.range(at: 0), in: source),
+                  let contents = Range(match.range(at: 1), in: source),
+                  let attributedWhole = Range(whole, in: result) else { continue }
+            var replacement = AttributedString(String(source[contents]))
+            let bodyPointSize = UIFont.preferredFont(forTextStyle: .body).pointSize
+            replacement.font = Font(
+                UIFont.monospacedSystemFont(ofSize: bodyPointSize, weight: .regular)
+            )
+            replacement.backgroundColor = .secondary.opacity(0.15)
+            result.replaceSubrange(attributedWhole, with: replacement)
+        }
+    }
 }

@@ -2,24 +2,6 @@ import Foundation
 
 /// Recognize exact grants and bounded, published bundle permissions without opening consent.
 enum OAuthScopePermissions {
-    /// Each operation in an atomic batch needs its own collection/action grant.
-    static func applyWritesScopes(_ body: Data) throws -> Set<String> {
-        guard let envelope = try JSONSerialization.jsonObject(with: body) as? [String: Any],
-              let writes = envelope["writes"] as? [[String: Any]] else {
-            throw SocialWireError.badResponse("Invalid Post Write Batch.")
-        }
-        return try Set(writes.map { write in
-            guard let collection = write["collection"] as? String, !collection.isEmpty,
-                  let type = write["$type"] as? String,
-                  let action = type.split(separator: "#").last,
-                  ["create", "update", "delete"].contains(String(action)),
-                  type == "com.atproto.repo.applyWrites#\(action)" else {
-                throw SocialWireError.badResponse("Invalid Post Write Batch.")
-            }
-            return "repo:\(collection)?action=\(action)"
-        })
-    }
-
     static func grants(_ raw: String?, contain required: Set<String>) -> Bool {
         let tokens = Set((raw ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
         return required.allSatisfy { wanted in
