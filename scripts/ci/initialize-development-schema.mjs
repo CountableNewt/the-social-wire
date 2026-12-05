@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,10 +19,49 @@ const requiredNames = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TUR
   'APP_ENV', 'RUNTIME_MODE', 'DATABASE_BACKEND', 'JOBS_RUNNER_MODE', 'DEVELOPMENT_SCHEMA_TASK', 'SCHEMA_TASK_CHALLENGE_HASH', 'SCHEMA_TASK_REVISION', 'SCHEMA_TASK_EXPIRES_AT'];
 
 function json(raw, label) { try { return JSON.parse(raw); } catch { throw new Error(`Invalid ${label} JSON response.`); } }
+const scheduleReasons = new Set(['missing_scope', 'login_required', 'plan_upgrade_required', 'schedules_not_enabled', 'permission_denied', 'project_not_found', 'not_found', 'rate_limited', 'api_error', 'invalid_arguments']);
+const scheduleErrorCodes = new Set([...scheduleReasons, 'missing_team_param', 'not_enabled', 'unauthorized', 'forbidden', 'schedule_not_found', 'invalid_request', 'invalid_token', 'token_expired']);
+const scheduleSystemCodes = new Set(['ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'ERR_TLS_CERT_ALTNAME_INVALID', 'CERT_HAS_EXPIRED', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
+const scheduleHttpStatuses = new Set([400, 401, 402, 403, 404, 408, 409, 410, 413, 415, 422, 429, 500, 502, 503, 504]);
+
+/** Classify captured CLI output without returning any message, raw JSON, or stderr. */
+export function classifyScheduleFailure(error) {
+  const text = value => typeof value === 'string' || Buffer.isBuffer(value) ? String(value).slice(0, 65_536).trim() : '';
+  const stdout = text(error?.stdout);
+  let payload;
+  try { payload = JSON.parse(stdout); } catch { /* Older early CLI failures are unstructured. */ }
+  const reason = typeof payload?.reason === 'string' ? payload.reason.toLowerCase() : undefined;
+  const errorCode = typeof payload?.error?.code === 'string' ? payload.error.code.toLowerCase() : undefined;
+  const status = payload?.data?.httpStatus ?? payload?.error?.httpStatus ?? payload?.error?.status ?? payload?.httpStatus;
+  const safe = { category: 'unclassified-cli-failure', exitStatus: Number.isInteger(error?.status) && error.status >= 0 && error.status <= 255 ? String(error.status) : 'unknown', code: scheduleSystemCodes.has(error?.code) ? error.code : 'unavailable' };
+  if (scheduleReasons.has(reason)) { safe.reason = reason; safe.category = 'structured-cli-error'; }
+  if (scheduleErrorCodes.has(errorCode)) { safe.errorCode = errorCode; safe.category = 'structured-cli-error'; }
+  if (scheduleHttpStatuses.has(status)) { safe.httpStatus = status; safe.category = 'structured-cli-error'; }
+  if (safe.code === 'ETIMEDOUT') safe.category = 'command-timeout';
+  else if (safe.code !== 'unavailable') safe.category = 'network-or-tls-failure';
+  else if (safe.category === 'unclassified-cli-failure') {
+    const routine = `${stdout}\n${text(error?.stderr)}`;
+    if (/Schedules API authentication failed\.|(?:^|\n)(?:Error: )?No existing credentials found\./.test(routine)) safe.category = 'authentication-failure';
+    else if (/Your codebase isn't linked to a project on Vercel\./.test(routine)) safe.category = 'missing-project-context';
+    else if (/unknown or unexpected option:/i.test(routine)) safe.category = 'unsupported-cli-option';
+    else if (/Failed to connect to the Schedules API\. Check your connection and try again\./.test(routine)) safe.category = 'schedules-api-connection-failure';
+  }
+  return safe;
+}
+class ScheduleCommandFailure extends Error {
+  constructor(safeFailure) { super('Vercel schedule command failed.'); this.safeFailure = safeFailure; }
+}
+export function scheduleCommand(commandName, args, { cwd, environment, timeout = 30_000 } = {}, execute = execFileSync) {
+  if (commandName !== 'vercel' || args[0] !== 'schedules') throw new Error('Only bounded Vercel schedule commands use this runner.');
+  try {
+    return execute(commandName, args, { cwd, env: environment, encoding: 'utf8', timeout, maxBuffer: 2 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  } catch (error) { throw new ScheduleCommandFailure(classifyScheduleFailure(error)); }
+}
 class InitializationDiagnostic extends Error {
   constructor(step, error) {
     super(`Initialization guard failed: ${step}.`);
     this.step = step;
+    if (error instanceof ScheduleCommandFailure) this.commandFailure = error.safeFailure;
     const commandFailure = /^vercel (?:api|schedules) failed \(exit ([0-9]+|unknown), code ([A-Z0-9_]+|unavailable)\); deployment stopped\.$/.exec(error?.message ?? '');
     if (commandFailure) this.commandFailure = { exitStatus: commandFailure[1], code: commandFailure[2] };
   }
@@ -163,13 +203,13 @@ export function stableDevelopmentAliases(api) {
 }
 
 /** Schedules history has no active-invocation API. Drain uses the verified 300s runtime bound. */
-export function developmentMaintenance({ api, execute, cwd, environment, now, sleep, deadline }) {
+export function developmentMaintenance({ api, execute, scheduleExecute = execute, cwd, environment, now, sleep, deadline }) {
   let identity;
   const aliases = () => stableDevelopmentAliases(api);
   const assertStableAliases = () => {
     if (!identity || aliases().some(alias => alias.deploymentId !== identity.deploymentID)) throw new Error('Stable Development aliases changed during the schema task.');
   };
-  const schedule = args => json(execute('vercel', ['schedules', ...args, '--namespace', 'default', '--git-branch', 'dev', '--user', identity.creatorUID, '--json'],
+  const schedule = args => json(scheduleExecute('vercel', ['schedules', ...args, '--namespace', 'default', '--git-branch', 'dev', '--user', identity.creatorUID, '--json', '--non-interactive', '--scope', team],
     { cwd, environment, capture: true, timeout: 30_000 }), 'Development schedules');
   const removed = () => {
     const page = schedule(['list', '--limit', '100']);
@@ -212,7 +252,7 @@ export function developmentMaintenance({ api, execute, cwd, environment, now, sl
 export async function initializeDevelopmentSchema({ cwd = process.cwd(), environment = process.env, execute = command, request = fetch,
   wait = waitForVerification, verifyWorkflow = verifyInitializationWorkflow, prepare = prepareSourceArchive,
   checkout, now = () => Date.now(), nonce = () => randomBytes(32).toString('hex'),
-  maintenance, report = event => console.log(JSON.stringify(event)), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), createDirectory = () => mkdtempSync(join(tmpdir(), 'social-wire-dev-schema-')),
+  maintenance, scheduleExecute, report = event => console.log(JSON.stringify(event)), sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), createDirectory = () => mkdtempSync(join(tmpdir(), 'social-wire-dev-schema-')),
   removeDirectory = path => rmSync(path, { recursive: true, force: true }),
 } = {}) {
   const context = schemaTaskContext(environment);
@@ -256,7 +296,7 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
     const control = join(directory, 'control');
     mkdirSync(join(control, '.vercel'), { recursive: true, mode: 0o700 });
     writeFileSync(join(control, '.vercel/project.json'), JSON.stringify({ orgId: team, projectId: projectID }), { mode: 0o600, flag: 'wx' });
-    controller = maintenance ?? developmentMaintenance({ api, execute, cwd: control, environment: cliEnvironment, now, sleep, deadline });
+    controller = maintenance ?? developmentMaintenance({ api, execute, scheduleExecute: scheduleExecute ?? (execute === command ? scheduleCommand : execute), cwd: control, environment: cliEnvironment, now, sleep, deadline });
     dispatcher = await controller.snapshot({ context, api, request });
     report({ ...publicState(), phase: 'maintenance-paused' });
     const archive = join(directory, 'source');

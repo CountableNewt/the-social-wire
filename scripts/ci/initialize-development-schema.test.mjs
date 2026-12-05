@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { initializeDevelopmentSchema, schemaTaskContext, schemaTaskConfiguration, uniqueDeploymentURL, verifyProject,
-  verifyTaskDeployment, verifyTaskResponse, verifyOldDevelopmentRuntime, verifyMaintenanceSchedule, developmentMaintenance, verifyInitializationWorkflow, writeTaskArchive, team, projectID, repository, workflow, schema } from './initialize-development-schema.mjs';
+  verifyTaskDeployment, verifyTaskResponse, classifyScheduleFailure, scheduleCommand, verifyOldDevelopmentRuntime, verifyMaintenanceSchedule, developmentMaintenance, verifyInitializationWorkflow, writeTaskArchive, team, projectID, repository, workflow, schema } from './initialize-development-schema.mjs';
 const sha = 'a'.repeat(40), tree = 'b'.repeat(40), challenge = 'c'.repeat(64);
 const challengeHash = createHash('sha256').update(challenge).digest('hex');
 const url = 'https://the-social-wire-web-abc123456-sam-clemente-s-team.vercel.app';
@@ -156,6 +156,7 @@ test('maintenance disables only old creator dev track, proves removal, and waits
     assert.equal(name, 'vercel'); commands.push(args);
     assert.equal(args[args.indexOf('--user') + 1], 'creatorUID'); assert.equal(args[args.indexOf('--git-branch') + 1], 'dev');
     assert.equal(args[args.indexOf('--namespace') + 1], 'default'); assert(!args.includes('--environment'));
+    assert(args.includes('--non-interactive')); assert.equal(args[args.indexOf('--scope') + 1], team);
     if (args[1] === 'disable') disabled = true;
     if (args[1] === 'list') return JSON.stringify({ data: removed ? [] : [dispatcher()], cursor: null });
     return JSON.stringify({ status: 'ok', schedule: { ...dispatcher(), state: disabled ? 'inactive' : 'active' } });
@@ -214,5 +215,47 @@ test('maintenance diagnostics identify failing command without retaining raw err
     assert.equal(error.step, 'maintenance-alias-snapshot');
     assert(!JSON.stringify(error).includes(secret)); assert(!error.message.includes(secret));
     return true;
+  });
+});
+test('schedule failures expose only finite machine reasons, error codes, and HTTP statuses', () => {
+  const reasons = ['missing_scope', 'login_required', 'plan_upgrade_required', 'schedules_not_enabled', 'permission_denied', 'project_not_found', 'not_found', 'rate_limited', 'api_error', 'invalid_arguments'];
+  for (const reason of reasons) {
+    assert.equal(classifyScheduleFailure({ status: 1, stdout: JSON.stringify({ status: 'error', reason, message: 'never print this private response', data: { httpStatus: 403 } }) }).reason, reason);
+  }
+  assert.deepEqual(classifyScheduleFailure({ status: 2, stdout: JSON.stringify({ reason: 'PERMISSION_DENIED', error: { code: 'missing_team_param', message: 'secret' }, data: { httpStatus: 401 } }) }), {
+    category: 'structured-cli-error', exitStatus: '2', code: 'unavailable', reason: 'permission_denied', errorCode: 'missing_team_param', httpStatus: 401,
+  });
+  const secret = 'unknown-private-value';
+  const unknown = classifyScheduleFailure({ status: 9999, code: secret, stdout: JSON.stringify({ reason: secret, error: { code: secret }, message: secret, data: { httpStatus: secret } }), stderr: secret });
+  assert.deepEqual(unknown, { category: 'unclassified-cli-failure', exitStatus: 'unknown', code: 'unavailable' });
+  assert(!JSON.stringify(unknown).includes(secret));
+});
+test('bounded schedule runner classifies timeouts and known routine errors without retaining captured output', () => {
+  const secret = 'runtime-token-value';
+  const metadata = classifyScheduleFailure({ status: null, code: 'ETIMEDOUT', stdout: secret, stderr: secret });
+  assert.deepEqual(metadata, { category: 'command-timeout', exitStatus: 'unknown', code: 'ETIMEDOUT' });
+  for (const [message, category] of [
+    ['Error: No existing credentials found. Please login.', 'authentication-failure'],
+    ["Your codebase isn't linked to a project on Vercel.", 'missing-project-context'],
+    ['Error: unknown or unexpected option: --some-option', 'unsupported-cli-option'],
+    ['Failed to connect to the Schedules API. Check your connection and try again.', 'schedules-api-connection-failure'],
+  ]) assert.equal(classifyScheduleFailure({ status: 1, stderr: message }).category, category);
+  assert.throws(() => scheduleCommand('vercel', ['schedules', 'inspect', 'maintenance'], { cwd: '/private/task', environment: { VERCEL_TOKEN: secret } }, (_command, _args, options) => {
+    assert.equal(options.timeout, 30_000); assert.deepEqual(options.stdio, ['ignore', 'pipe', 'pipe']); assert.equal(options.env.VERCEL_TOKEN, secret);
+    throw { status: 1, stdout: JSON.stringify({ reason: 'login_required', message: secret, error: { code: secret } }), stderr: secret };
+  }), error => {
+    assert.equal(error.safeFailure.reason, 'login_required'); assert(!JSON.stringify(error).includes(secret)); assert(!error.message.includes(secret));
+    assert.equal(error.stdout, undefined); assert.equal(error.stderr, undefined); assert.equal(error.cause, undefined); return true;
+  });
+});
+test('schedule machine diagnostics survive guard wrapping without surfacing messages', async () => {
+  const controller = developmentMaintenance({ api: path => path.startsWith('/v4/aliases/')
+    ? { alias: path.split('/v4/aliases/')[1].split('?')[0], projectId: projectID, deploymentId: 'dpl_old' } : oldRuntime(),
+    execute: () => assert.fail('Unexpected generic command runner'),
+    scheduleExecute: (name, args, options) => scheduleCommand(name, args, options, () => { throw { status: 1, stdout: Buffer.from(JSON.stringify({ reason: 'permission_denied', data: { httpStatus: 403 }, message: 'private-details' })) }; }),
+    now: () => 0, sleep: async () => {}, deadline: 900_000 });
+  await assert.rejects(controller.snapshot(), error => {
+    assert.equal(error.step, 'maintenance-inspect-command'); assert.equal(error.commandFailure.reason, 'permission_denied');
+    assert.equal(error.commandFailure.httpStatus, 403); assert(!JSON.stringify(error).includes('private-details')); return true;
   });
 });
