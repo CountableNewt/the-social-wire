@@ -6,6 +6,7 @@ import {
   AT_PROTO_OAUTH_SCOPES,
   AT_PROTO_OAUTH_METADATA_SCOPES,
   LEGACY_WEB_OAUTH_SCOPES,
+  LEGACY_READER_OAUTH_SCOPES,
   BLUESKY_DRAFT_RPC_SCOPES,
   BLUESKY_VIDEO_SCOPES,
   ARTICLE_PUBLISHING_SCOPES,
@@ -227,7 +228,7 @@ it("declares both installed and new native clients during the scope transition",
   expect(legacyScopes).toHaveLength(93);
   expect(legacyScopes).toContain("blob:*/*");
   expect(legacyScopes).toContain("include:app.userinput.authFull");
-  expect(metadata.scope.split(" ")).toEqual([...new Set([...AT_PROTO_OAUTH_SCOPES.split(" "), ...legacyScopes])]);
+  expect(metadata.scope.split(" ")).toEqual([...new Set([...AT_PROTO_OAUTH_SCOPES.split(" "), ...legacyScopes, ...LEGACY_READER_OAUTH_SCOPES])]);
   for (const scope of legacyScopes) expect(metadata.scope.split(" ")).toContain(scope);
   const metadataPermissions = new ScopePermissions(metadata.scope.split(" ").filter(isAtprotoOauthScope));
   for (const scope of nativeScopes.filter(scope => scope.startsWith("repo:"))) {
@@ -243,4 +244,21 @@ it("declares both installed and new native clients during the scope transition",
   expect(permissions.allowsRepo({ collection: "network.cosmik.card", action: "delete" })).toBe(false);
   expect(metadataPermissions.allowsRepo({ collection: "app.thesocialwire.readState", action: "delete" })).toBe(true);
   expect(nativeScopes).toContain("repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete");
+});
+
+
+it("declares every literal in an existing reader grant upgrade for both clients", () => {
+  const oldGrant = ["atproto", ...LEGACY_READER_OAUTH_SCOPES].join(" ");
+  const upgraded = fullOAuthPermissionUpgradeScope(oldGrant).split(/\s+/);
+  for (const file of ["client-metadata.json", "ios-client-metadata.json"]) {
+    const metadata = JSON.parse(readFileSync(join(import.meta.dir, "../../public", file), "utf8")) as { scope: string };
+    const declared = new Set(metadata.scope.split(/\s+/));
+    for (const token of upgraded) expect(declared.has(token)).toBe(true);
+    for (const old of LEGACY_READER_OAUTH_SCOPES) {
+      expect(declared.has(old)).toBe(true);
+      expect(upgraded).toContain(old);
+      expect(AT_PROTO_OAUTH_SCOPES.split(" ")).not.toContain(old);
+      expect(READER_OAUTH_SCOPES.split(" ")).not.toContain(old);
+    }
+  }
 });
