@@ -1,0 +1,36 @@
+# Explicit additive preparation only. Existing Vercel DB credentials never
+# leave the selected Vercel target. Main additionally requires a successful
+# Development task with identical initializer source. Both paths restore the
+# exact maintenance configuration/state in finally, including SQL failure.
+# Manual inputs: VERIFICATION_PIPELINE_ID, APPVIEW_DATABASE_ORIGIN_SHA256,
+# and on main DEVELOPMENT_SCHEMA_PIPELINE_ID. The fingerprint is SHA256 of the
+# normalized retained AppView HTTPS origin; never supply the database token.
+when:
+  - event: manual
+    branch: [dev, main]
+engine: microvm
+image: nixos
+dependencies: [nodejs_24, git]
+environment:
+  CI: "true"
+  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  TANGLED_VERCEL_TOPOLOGY: consolidated
+  TANGLED_SCHEMA_TASK_WORKFLOW: initialize-space-schema.yml
+  VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
+  VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
+steps:
+  - name: Verify additive schema task guards without deployment credentials
+    command: env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" node --test scripts/ci/initialize-space-schema.test.mjs
+  - name: Install pinned existing Vercel CLI without deployment credentials
+    command: |
+      env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" npm install --global --prefix "$HOME/.local" vercel@65.16.0
+      mkdir -p "$HOME/.local/share/social-wire-vercel/bin"
+      cat > "$HOME/.local/share/social-wire-vercel/bin/vercel" <<'SH'
+      #!/bin/sh
+      exec node "$HOME/.local/lib/node_modules/vercel/node_modules/@vercel/cli-support/dist/vc.js" "$@"
+      SH
+      chmod +x "$HOME/.local/share/social-wire-vercel/bin/vercel"
+  - name: Verify pinned CLI before exposing existing project credentials
+    command: env -i PATH="$PATH" HOME="$HOME" "$HOME/.local/share/social-wire-vercel/bin/vercel" --version
+  - name: Prepare retained AppView Spaces schema and restore maintenance
+    command: PATH="$HOME/.local/share/social-wire-vercel/bin:$PATH" node scripts/ci/initialize-space-schema.mjs
