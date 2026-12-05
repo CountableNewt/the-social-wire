@@ -213,7 +213,7 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
   const [target] = deploymentTargets(context, environment, { cwd });
   const cliEnvironment = { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: team, VERCEL_PROJECT_ID: projectID };
   const api = (path, method = 'GET', options = {}) => {
-    const raw = execute('vercel', ['api', `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method], { cwd, environment: cliEnvironment, capture: true, ...options });
+    const raw = execute('vercel', ['api', `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method], { cwd, environment: cliEnvironment, capture: true, timeout: 30_000, ...options });
     return method === 'DELETE' && !raw ? undefined : json(raw, 'Vercel');
   };
   const guardProject = () => verifyProject(api(`/v9/projects/${projectID}`));
