@@ -91,7 +91,7 @@ function harness(patch = {}) {
       if (args[1].startsWith('/v13/deployments/')) return JSON.stringify({ ...deployment(), ...(patch.deployment ?? {}), ...(patch.cleanupAlias && initialized ? { alias: ['testing.thesocialwire.app'] } : {}) });
     }
     if (args[0] === 'deploy') {
-      assert(!args.includes('--skip-domain'), 'Preview rejects the Production-only skip-domain flag'); assert(args.includes('preview')); assert(!args.includes('--prod')); assert(!args.includes('--prebuilt'));
+      assert(args.includes('--skip-domain')); assert(args.includes('preview')); assert(!args.includes('--prod')); assert(!args.includes('--prebuilt'));
       assert.equal(JSON.parse(readFileSync(join(options.cwd, 'vercel.json'))).services['schema-initializer'].framework, 'go');
       deployed = true; return patch.url ?? url;
     }
