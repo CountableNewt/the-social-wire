@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 )
@@ -29,10 +30,14 @@ type reconcileState struct {
 }
 
 // readsProjection reports whether a route serves the viewer's read-state
-// projection. Export stays available while the projection rebuilds.
+// projection. Export and authenticated repair controls remain available while
+// the projection rebuilds; gating confirmation would prevent recovery itself.
 func readsProjection(path string) bool {
 	switch path {
-	case "/xrpc/app.thesocialwire.appview.exportReadState":
+	case "/xrpc/app.thesocialwire.appview.exportReadState",
+		"/xrpc/app.thesocialwire.appview.beginSpaceReadState",
+		"/xrpc/app.thesocialwire.appview.confirmSpaceReadState",
+		"/xrpc/app.thesocialwire.appview.confirmReadState":
 		return false
 	case "/v1/publications/sidebar", "/v1/publications/refresh",
 		"/xrpc/app.thesocialwire.publication.getSidebar", "/xrpc/app.thesocialwire.publication.refreshSidebar":
@@ -41,12 +46,44 @@ func readsProjection(path string) bool {
 	return strings.HasPrefix(path, "/v1/appview/") || strings.HasPrefix(path, "/xrpc/app.thesocialwire.appview.")
 }
 
+// Configuration credentials are independent of history readiness. Public list
+// metadata can be served while history rebuilds, with private sidebar enrichment.
+func usesPersonalConfiguration(path string) bool {
+	switch path {
+	case "/v1/lists", "/v1/lists/search", "/v1/lists/resolve", "/v1/lists/refresh",
+		"/v1/publications/sidebar", "/v1/publications/refresh", "/v1/appview/bootstrap-stream",
+		"/v1/appview/mark-all-read", "/v1/appview/enroll",
+		"/xrpc/app.thesocialwire.appview.enrollSources", "/xrpc/app.thesocialwire.appview.refreshFeed",
+		"/xrpc/app.thesocialwire.publication.getSidebar", "/xrpc/app.thesocialwire.publication.refreshSidebar",
+		"/xrpc/app.thesocialwire.appview.getReadAgeOptions", "/xrpc/app.thesocialwire.appview.markReadBefore",
+		"/xrpc/app.thesocialwire.appview.prepareReadState", "/xrpc/app.thesocialwire.appview.markAllRead":
+		return true
+	}
+	return false
+}
+
 // requireReadState runs after authentication and before cached bootstrap/feed
 // responses begin. Status still answers while the projection is not ready.
 func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		auth := reqctx.AuthFrom(r.Context())
-		if auth == nil || !readsProjection(r.URL.Path) {
+		if auth == nil {
+			return next(w, r)
+		}
+		if token := r.Header.Get("X-ATProto-Space-Delegation"); token != "" && usesPersonalConfiguration(r.URL.Path) {
+			if len(token) > 32768 || s.publications == nil || s.publications.Repository() == nil {
+				return httpx.Status(http.StatusBadRequest)
+			}
+			reader, err := personalspace.NewReader(r.Context(), s.publications.Repository().Resolver(), auth.DID, token)
+			if err != nil {
+				return httpx.Errorf(http.StatusBadGateway, "Personal configuration authorization failed")
+			}
+			r = r.WithContext(personalspace.WithReader(r.Context(), auth.DID, reader))
+			if _, err := s.db.Writer().ExecContext(r.Context(), "INSERT OR IGNORE INTO appview_personal_configuration VALUES(?)", auth.DID); err != nil {
+				return err
+			}
+		}
+		if !readsProjection(r.URL.Path) {
 			return next(w, r)
 		}
 		status, err := pdsStatusFromPool(r.Context(), s.db.Reader(), auth.DID)
@@ -66,7 +103,7 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 // background: promptly while the projection is not ready, and at most once a
 // minute while it is, so PDS writes whose confirmation never arrived converge.
 func (s *service) reconcile(viewer string, status readstate.Status) {
-	if status.ManifestCID == nil || s.generationFetcher == nil || !s.claimReconcile(viewer, status.ProjectionReady, time.Now()) {
+	if status.Storage == "space" || status.ManifestCID == nil || s.generationFetcher == nil || !s.claimReconcile(viewer, status.ProjectionReady, time.Now()) {
 		return
 	}
 	go func() {
@@ -149,7 +186,7 @@ func (s *service) reconcileForRequest(ctx context.Context, viewer string, status
 		s.reconcile(viewer, status)
 		return
 	}
-	if status.ManifestCID == nil || s.generationFetcher == nil {
+	if status.Storage == "space" || status.ManifestCID == nil || s.generationFetcher == nil {
 		return
 	}
 	if err := enqueueRecovery(ctx, s.db, viewer, time.Now()); err != nil {

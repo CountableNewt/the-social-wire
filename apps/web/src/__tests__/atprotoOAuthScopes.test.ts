@@ -6,6 +6,7 @@ import {
   AT_PROTO_OAUTH_SCOPES,
   AT_PROTO_OAUTH_METADATA_SCOPES,
   LEGACY_WEB_OAUTH_SCOPES,
+  LEGACY_READER_OAUTH_SCOPES,
   BLUESKY_DRAFT_RPC_SCOPES,
   BLUESKY_VIDEO_SCOPES,
   ARTICLE_PUBLISHING_SCOPES,
@@ -157,8 +158,8 @@ describe("atprotoOAuthScopes", () => {
     ).toBe(true);
     expect(SOCIAL_WIRE_REPO_SCOPES).toHaveLength(4);
     expect(SOCIAL_WIRE_REPO_SCOPES.filter(scope => scope.includes("liveEvent"))).toEqual(["repo:app.thesocialwire.liveEvent?action=create&action=update"]);
-    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("repo:app.thesocialwire.preferences?action=create&action=update");
-    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("repo:app.thesocialwire.readState?action=create&action=update");
+    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("repo:app.thesocialwire.preferences?action=create&action=update&action=delete");
+    expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("repo:app.thesocialwire.readState?action=create&action=update&action=delete");
     expect(AT_PROTO_OAUTH_SCOPES).not.toMatch(/wireFeedback|finance\.selection|sports\.selection/);
     expect(BLUESKY_SOCIAL_REPO_SCOPES).toEqual([
       "repo:app.bsky.actor.profile?action=create&action=update",
@@ -220,19 +221,44 @@ it("declares both installed and new native clients during the scope transition",
   const scopeArray = native.split("static let featureScopeCatalog = [")[1]?.split("].joined(separator:")[0];
   expect(scopeArray).toBeDefined();
   const nativeScopes = [...scopeArray!.matchAll(/^\s*"([^"\n]+)"/gm)].map(match => match[1]);
-  expect(nativeScopes.join(" ")).toBe(AT_PROTO_OAUTH_SCOPES);
+  // Hosted metadata can expand before the next native client release.
+  expect(nativeScopes.length).toBeGreaterThan(0);
   expect(native).toContain("static let scopes = featureScopeCatalog");
   const legacyScopes = readFileSync(join(import.meta.dir, "../../../../services/appview/internal/edge/legacy_ios_scopes.txt"), "utf8").trim().split(/\s+/);
   expect(legacyScopes).toHaveLength(93);
   expect(legacyScopes).toContain("blob:*/*");
   expect(legacyScopes).toContain("include:app.userinput.authFull");
-  expect(metadata.scope.split(" ")).toEqual([...new Set([...nativeScopes, ...legacyScopes])]);
-  for (const scope of [...nativeScopes, ...legacyScopes]) expect(metadata.scope.split(" ")).toContain(scope);
+  expect(metadata.scope.split(" ")).toEqual([...new Set([...AT_PROTO_OAUTH_SCOPES.split(" "), ...legacyScopes, ...LEGACY_READER_OAUTH_SCOPES])]);
+  for (const scope of legacyScopes) expect(metadata.scope.split(" ")).toContain(scope);
+  const metadataPermissions = new ScopePermissions(metadata.scope.split(" ").filter(isAtprotoOauthScope));
+  for (const scope of nativeScopes.filter(scope => scope.startsWith("repo:"))) {
+    const [collection, query] = scope.slice(5).split("?");
+    for (const action of new URLSearchParams(query).getAll("action")) {
+      expect(metadataPermissions.allowsRepo({ collection, action: action as "create" | "update" | "delete" })).toBe(true);
+    }
+  }
   expect(nativeScopes).not.toContain("blob:*/*");
   expect(nativeScopes).not.toContain("include:app.userinput.authFull");
   const permissions = new ScopePermissions(nativeScopes.filter(isAtprotoOauthScope));
   expect(permissions.allowsRepo({ collection: "network.cosmik.connection", action: "delete" })).toBe(true);
   expect(permissions.allowsRepo({ collection: "network.cosmik.card", action: "delete" })).toBe(false);
-  expect(nativeScopes).toContain("repo:app.thesocialwire.readState?action=create&action=update");
+  expect(metadataPermissions.allowsRepo({ collection: "app.thesocialwire.readState", action: "delete" })).toBe(true);
   expect(nativeScopes).toContain("repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete");
+});
+
+
+it("declares every literal in an existing reader grant upgrade for both clients", () => {
+  const oldGrant = ["atproto", ...LEGACY_READER_OAUTH_SCOPES].join(" ");
+  const upgraded = fullOAuthPermissionUpgradeScope(oldGrant).split(/\s+/);
+  for (const file of ["client-metadata.json", "ios-client-metadata.json"]) {
+    const metadata = JSON.parse(readFileSync(join(import.meta.dir, "../../public", file), "utf8")) as { scope: string };
+    const declared = new Set(metadata.scope.split(/\s+/));
+    for (const token of upgraded) expect(declared.has(token)).toBe(true);
+    for (const old of LEGACY_READER_OAUTH_SCOPES) {
+      expect(declared.has(old)).toBe(true);
+      expect(upgraded).toContain(old);
+      expect(AT_PROTO_OAUTH_SCOPES.split(" ")).not.toContain(old);
+      expect(READER_OAUTH_SCOPES.split(" ")).not.toContain(old);
+    }
+  }
 });

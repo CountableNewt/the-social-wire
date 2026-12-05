@@ -74,3 +74,23 @@ func TestFollowPermissionLiteralCompatibility(t *testing.T) {
 		t.Fatal("new requests must use the complete current follow permission")
 	}
 }
+
+func TestReaderLiteralUpgradeCompatibility(t *testing.T) {
+	for _, old := range strings.Fields(legacyReaderScopes) {
+		current := old + "&action=delete"
+		for name, declaration := range map[string]string{"web": webScopes, "native": nativeScopes} {
+			tokens := map[string]bool{}
+			for _, token := range strings.Fields(declaration) {
+				tokens[token] = true
+			}
+			if !tokens[old] || !tokens[current] {
+				t.Errorf("%s rejects reader upgrade literal %s", name, old)
+			}
+		}
+		for _, token := range strings.Fields(webRequestScopes) {
+			if token == old {
+				t.Errorf("legacy literal newly requested: %s", old)
+			}
+		}
+	}
+}

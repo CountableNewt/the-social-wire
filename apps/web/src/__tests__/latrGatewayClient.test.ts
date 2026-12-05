@@ -126,6 +126,7 @@ describe("latrGatewayFetch", () => {
     const fetchMock = mock(async (...args: Parameters<typeof fetch>) => {
       const [url] = args;
       if (String(url).endsWith("/xrpc/com.atproto.space.listSpaces")) return new Response(JSON.stringify({ error: "AuthRequired" }), { status: 401 });
+      if (String(url).endsWith("/xrpc/com.atproto.space.getSpace")) return Response.json({ error: "InvalidRequest", message: 'Invalid com.atproto.space.getSpace params: Missing required key "space"' }, { status: 400 });
       if (String(url).includes("/xrpc/link.latr.bookmarks.saveBookmark")) {
         proxyCalls += 1;
         if (proxyCalls === 1) {
@@ -210,6 +211,7 @@ describe("latrGatewayFetch", () => {
 
     const fetchMock = mock(async (_url: string, init?: RequestInit) => {
       if (String(_url).endsWith("/xrpc/com.atproto.space.listSpaces")) return new Response(JSON.stringify({ error: "AuthRequired" }), { status: 401 });
+      if (String(_url).endsWith("/xrpc/com.atproto.space.getSpace")) return Response.json({ error: "InvalidRequest", message: 'Invalid com.atproto.space.getSpace params: Missing required key "space"' }, { status: 400 });
       const headers = new Headers(init?.headers);
       expect(headers.get(LATR_UPSTREAM_DPOP_HEADER)?.split(",")).toHaveLength(10);
       return new Response(JSON.stringify({ records: [] }), { status: 200 });
@@ -283,6 +285,7 @@ describe("bookmark state transport compatibility", () => {
       const body = JSON.stringify({ bookmarkUri: "at://did:plc:viewer/community.lexicon.bookmarks.bookmark/one", state });
       globalThis.fetch = mock(async (_url: string, init?: RequestInit) => {
         if (String(_url).endsWith("/xrpc/com.atproto.space.listSpaces")) return new Response(JSON.stringify({ error: "AuthRequired" }), { status: 401 });
+        if (String(_url).endsWith("/xrpc/com.atproto.space.getSpace")) return Response.json({ error: "InvalidRequest", message: 'Invalid com.atproto.space.getSpace params: Missing required key "space"' }, { status: 400 });
         calls += 1;
         expect(init?.method).toBe("PATCH");
         expect(init?.body).toBe(body);

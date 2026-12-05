@@ -61,6 +61,12 @@ components:
         apps should not rely on Social Wire production API hosts without an explicit arrangement.
 
   schemas:
+    AuthenticatedSession:
+      type: object
+      additionalProperties: false
+      required: [did]
+      properties:
+        did: {type: string, description: DID verified by the existing OAuth and DPoP admission middleware.}
     MaintenanceJobResult:
       type: object
       additionalProperties: false
@@ -1826,6 +1832,28 @@ paths:
               schema: { $ref: '#/components/schemas/StandardReaderListsResponse' }
         '401':
           description: Authentication required
+
+  /v1/auth/session:
+    get:
+      operationId: getAuthenticatedSession
+      summary: Verify the authenticated viewer session
+      description: Completes normal OAuth/DPoP admission and its existing optional attestation receipt ceremony without accessing article projections or read-state databases. No additional scopes are required.
+      security: [{ATProtoOAuthDPoP: []}]
+      tags: [Authentication]
+      responses:
+        "200":
+          description: Authenticated viewer identity only.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: "private, no-store"}
+            X-ATProto-Session-Attestation-Receipt:
+              description: Existing short-lived session receipt when issued by the configured authentication method.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AuthenticatedSession"}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /health:
     get:
@@ -3611,6 +3639,74 @@ paths:
                   type: "integer"
                   minimum: 0
                   maximum: 9007199254740991
+
+  /xrpc/app.thesocialwire.appview.beginSpaceReadState:
+    post:
+      operationId: beginSpaceReadState
+      summary: "Freeze Legacy Read State"
+      description: "Authorize access to the viewer personal Space and freeze the legacy AppView read-state revision for automatic migration. Repeated calls resume the same frozen export. The delegation credential is request-scoped and is never persisted."
+      tags: [AppView]
+      security: [{ATProtoOAuthDPoP: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delegationToken]
+              properties:
+                delegationToken:
+                  type: string
+                  maxLength: 32768
+                  writeOnly: true
+      responses:
+        "200":
+          description: Verified read-state status
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["authority", "migrationState", "legacyRevision", "projectionReady"], "properties": {"authority": {"type": "string", "enum": ["appview", "pds"]}, "migrationState": {"type": "string", "enum": ["notStarted", "verified"]}, "legacyRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "projectionReady": {"type": "boolean"}, "manifestCid": {"type": "string", "maxLength": 256}, "storage": {"type": "string", "enum": ["space"]}, "spaceUri": {"type": "string", "maxLength": 4096}}}
+        "400":
+          description: Missing or invalid Space delegation credential
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "409":
+          description: Incomplete journal, changed legacy revision, failed parity or missing previously accepted commit
+        "502":
+          description: Personal Space authorization or PDS unavailable
+
+  /xrpc/app.thesocialwire.appview.confirmSpaceReadState:
+    post:
+      operationId: confirmSpaceReadState
+      summary: "Confirm Personal Space Read State"
+      description: "Fetch the complete authenticated Space journal from the viewer PDS and verify scoped CIDs, shards, action payloads and deterministic ordering. First activation verifies the frozen legacy baseline; later confirmations must retain every previously accepted commit. Install the rebuildable projection atomically. The delegation credential is request-scoped and is never persisted."
+      tags: [AppView]
+      security: [{ATProtoOAuthDPoP: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delegationToken]
+              properties:
+                delegationToken:
+                  type: string
+                  maxLength: 32768
+                  writeOnly: true
+      responses:
+        "200":
+          description: Verified read-state status
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["authority", "migrationState", "legacyRevision", "projectionReady", "storage", "spaceUri", "manifestCid"], "properties": {"authority": {"type": "string", "enum": ["appview", "pds"]}, "migrationState": {"type": "string", "enum": ["notStarted", "verified"]}, "legacyRevision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "projectionReady": {"type": "boolean"}, "manifestCid": {"type": "string", "maxLength": 256}, "storage": {"type": "string", "enum": ["space"]}, "spaceUri": {"type": "string", "maxLength": 4096}}}
+        "400":
+          description: Missing or invalid Space delegation credential
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "409":
+          description: Incomplete journal, changed legacy revision, failed parity or missing previously accepted commit
+        "502":
+          description: Personal Space authorization or PDS unavailable
 
 tags:
   - name: Health

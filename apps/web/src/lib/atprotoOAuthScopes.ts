@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import {
@@ -27,7 +28,7 @@ import {
 export const SOCIAL_WIRE_REPO_SCOPES = [
   "repo:app.thesocialwire.folder?action=create&action=update&action=delete",
   "repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
-  "repo:app.thesocialwire.preferences?action=create&action=update",
+  "repo:app.thesocialwire.preferences?action=create&action=update&action=delete",
   "repo:app.thesocialwire.liveEvent?action=create&action=update",
 ] as const;
 
@@ -155,7 +156,7 @@ export const SEMBLE_REPO_OAUTH_SCOPES = [
 ] as const;
 
 export const PDS_READ_STATE_REPO_SCOPES = [
-  "repo:app.thesocialwire.readState?action=create&action=update",
+  "repo:app.thesocialwire.readState?action=create&action=update&action=delete",
   "repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete",
 ] as const;
 
@@ -170,6 +171,7 @@ export const BLUESKY_VIDEO_SCOPES = [
 
 export const AT_PROTO_OAUTH_SCOPES = [
   ...PDS_READ_STATE_REPO_SCOPES,
+  PERSONAL_SPACE_SCOPE,
   "atproto",
   ...SOCIAL_WIRE_REPO_SCOPES,
   ...ARTICLE_PUBLISHING_SCOPES,
@@ -193,9 +195,16 @@ export const AT_PROTO_OAUTH_SCOPES = [
   ...BLUESKY_VIDEO_SCOPES,
 ].join(" ");
 
+// Exact pre-Spaces literals remain declared when an existing grant is upgraded.
+export const LEGACY_READER_OAUTH_SCOPES = [
+  "repo:app.thesocialwire.readState?action=create&action=update",
+  "repo:app.thesocialwire.preferences?action=create&action=update",
+] as const;
+
 // Preserve scopes from the previous published Web request for existing sessions.
 // These are declarations only; initial sign-in and feature defaults omit them.
 export const LEGACY_WEB_OAUTH_SCOPES = [
+  ...LEGACY_READER_OAUTH_SCOPES,
   "repo:app.bsky.graph.follow?action=create",
   "repo:network.cosmik.connection?action=create&action=update",
   "rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler",

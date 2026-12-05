@@ -2,12 +2,13 @@ package edge
 
 // webRequestScopes mirrors the current feature catalog in atprotoOAuthScopes.ts.
 // Published metadata additionally retains the previous literal connection grant.
-const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=update " +
+const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=update&action=delete " +
 	"repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete " +
+	"space:app.thesocialwire.personal?manage=create " +
 	"atproto " +
 	"repo:app.thesocialwire.folder?action=create&action=update&action=delete " +
 	"repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete " +
-	"repo:app.thesocialwire.preferences?action=create&action=update " +
+	"repo:app.thesocialwire.preferences?action=create&action=update&action=delete " +
 	"repo:app.thesocialwire.liveEvent?action=create&action=update " +
 	"repo:site.standard.document?action=create&action=update&action=delete " +
 	"repo:app.offprint.document.article?action=create&action=update&action=delete " +
@@ -102,8 +103,12 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"rpc:com.atproto.repo.uploadBlob?aud=* " +
 	"rpc:app.bsky.video.getUploadLimits?aud=*"
 
+// Exact pre-Spaces reader literals must remain declared for existing-grant unions.
+const legacyReaderScopes = "repo:app.thesocialwire.readState?action=create&action=update " +
+	"repo:app.thesocialwire.preferences?action=create&action=update"
+
 // Retain previous published Web grants for existing-session upgrades.
-const webScopes = webRequestScopes + " " +
+const webScopes = webRequestScopes + " " + legacyReaderScopes + " " +
 	"repo:app.bsky.graph.follow?action=create " +
 	"repo:network.cosmik.connection?action=create&action=update " +
 	"rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler " +

@@ -23,7 +23,10 @@ func Migrate(ctx context.Context, db *sqlitedb.DB) error {
 				viewer_did TEXT PRIMARY KEY, legacy_revision INTEGER NOT NULL DEFAULT 0,
 				manifest TEXT, manifest_cid TEXT, projection_ready INTEGER NOT NULL DEFAULT 1,
 				last_accessed_at REAL NOT NULL DEFAULT 0);
-			CREATE TABLE IF NOT EXISTS appview_pds_projection_write(
+			CREATE TABLE IF NOT EXISTS appview_personal_configuration(viewer_did TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS appview_space_read_state_migration(viewer_did TEXT PRIMARY KEY, legacy_revision INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS appview_space_journal_commits(viewer_did TEXT NOT NULL, uri TEXT NOT NULL, cid TEXT NOT NULL, PRIMARY KEY(viewer_did,uri));
+            CREATE TABLE IF NOT EXISTS appview_pds_projection_write(
 				singleton INTEGER PRIMARY KEY CHECK(singleton=1), active INTEGER NOT NULL);
 			INSERT OR IGNORE INTO appview_pds_projection_write VALUES(1,0);
 			CREATE TABLE IF NOT EXISTS appview_pds_read_state_exact(
@@ -58,6 +61,12 @@ func Migrate(ctx context.Context, db *sqlitedb.DB) error {
 					WHEN (SELECT active FROM appview_pds_projection_write WHERE singleton=1)=0
 						AND EXISTS(SELECT 1 FROM appview_pds_read_state_authority WHERE viewer_did=`+row+`.viewer_did AND manifest_cid IS NOT NULL)
 					BEGIN SELECT RAISE(ABORT,'PDSReadStateAlreadyMigrated'); END;`); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `CREATE TRIGGER IF NOT EXISTS space_fence_`+table+"_"+op+" BEFORE "+op+" ON "+table+`
+                  WHEN (SELECT active FROM appview_pds_projection_write WHERE singleton=1)=0
+                    AND EXISTS(SELECT 1 FROM appview_space_read_state_migration WHERE viewer_did=`+row+`.viewer_did)
+                  BEGIN SELECT RAISE(ABORT,'SpaceReadStateMigrationInProgress'); END;`); err != nil {
 					return err
 				}
 				if _, err := tx.ExecContext(ctx, `CREATE TRIGGER IF NOT EXISTS pds_revision_`+table+"_"+op+" AFTER "+op+" ON "+table+`
@@ -143,6 +152,13 @@ func migrateReadStateProjectionTriggers(ctx context.Context, tx *sql.Tx) error {
 }
 
 func requireLegacyWrite(ctx context.Context, db rowsQueryer, viewer string) error {
+	var frozen bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM appview_space_read_state_migration WHERE viewer_did=?)", viewer).Scan(&frozen); err != nil {
+		return err
+	}
+	if frozen {
+		return httpx.Errorf(http.StatusConflict, "SpaceReadStateRequired: Continue personal Space migration before changing history")
+	}
 	migrated, err := readAuthority(ctx, db, viewer)
 	if migrated {
 		return httpx.Errorf(http.StatusConflict, "PDSReadStateRequired: Update your client to change PDS read state")

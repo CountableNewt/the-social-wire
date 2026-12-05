@@ -267,6 +267,7 @@ describe("latrSaveMetadataBackfill", () => {
     const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
     const fetcher = mock(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith("/xrpc/com.atproto.space.listSpaces")) return new Response(JSON.stringify({ error: "AuthRequired" }), { status: 401 });
+      if (String(url).endsWith("/xrpc/com.atproto.space.getSpace")) return Response.json({ error: "InvalidRequest", message: 'Invalid com.atproto.space.getSpace params: Missing required key "space"' }, { status: 400 });
       if (String(url).startsWith("https://pds.example/xrpc/")) {
         return new Response("{}", {
           status: 400,

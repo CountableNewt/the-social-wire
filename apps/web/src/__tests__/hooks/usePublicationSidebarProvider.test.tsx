@@ -1,11 +1,12 @@
+import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
 import * as ReadStateRuntime from "@/lib/pdsReadStateRuntime";
-import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { beforeEach, afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { InfiniteQueryObserver, QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import type { ReactNode } from "react";
 
-import { PublicationSidebarProvider, useSidebarBootstrap } from "@/contexts/PublicationSidebarContext";
+import { PublicationSidebarProvider, useSidebarBootstrap, useSidebarProjection } from "@/contexts/PublicationSidebarContext";
 import { ReadStateProvider, useReadState } from "@/contexts/ReadStateContext";
 import type { EntriesPage } from "@/hooks/useEntries";
 import { READ_STATE_STORAGE_KEY } from "@/lib/entryReadStateStorage";
@@ -27,6 +28,7 @@ import { socialWireXrpc } from "@/lib/socialWireXrpc";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
 import { PublicationSourceRefreshError } from "@/lib/publicationSourceRefreshError";
 
+beforeEach(() => { spyOn(PersonalConfiguration,"preparePersonalConfiguration").mockResolvedValue(undefined); });
 function deferred() {
   let resolve!: () => void;
   let reject!: (error: unknown) => void;
@@ -76,7 +78,7 @@ function mountProvider(options: { initialError?: boolean; initialGate?: ReturnTy
       </QueryClientProvider>
     );
   }
-  return { ...renderHook(() => ({ ...useSidebarBootstrap(), readState: useReadState() }), { wrapper }), did, projection, queryClient, stream, post, sources, feeds, unread, oauthSession, changeOAuthSession };
+  return { ...renderHook(() => ({ ...useSidebarBootstrap(), readState: useReadState(), sidebarProjection: useSidebarProjection() }), { wrapper }), did, projection, queryClient, stream, post, sources, feeds, unread, oauthSession, changeOAuthSession };
 }
 
 const observers: (() => void)[] = [];
@@ -495,7 +497,7 @@ describe("PublicationSidebarProvider", () => {
     const requests: { path: string; signal: AbortSignal | null | undefined }[] = [];
     spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
-      if (path === socialWireXrpc.listEntries) {
+      if (path === "/v1/auth/session") {
         return Response.json({ entries: [] }, { headers: { "X-ATProto-Session-Attestation-Receipt": "receipt" } });
       }
       requests.push({ path, signal: init?.signal });

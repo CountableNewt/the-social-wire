@@ -2,6 +2,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 
 import type { PreferencesRecord, RepoRecord } from "@/lib/pdsClient";
 import { COLLECTION_PREFERENCES } from "@/lib/pdsClient";
+import { personalSpaceClient } from "@/lib/personalSpaceClient";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { socialWireXrpc } from "@/lib/socialWireXrpc";
 
@@ -49,6 +50,10 @@ export async function fetchSyncPreferences(
   ifNoneMatch?: string | null,
   forceRefresh = false,
 ): Promise<RepoRecord<PreferencesRecord> | null> {
+  if (oauthSession.did !== viewerDid) throw new Error("The signed-in account changed. Refresh before reading preferences.");
+  const personal = await personalSpaceClient(oauthSession).getMigratedRecord<PreferencesRecord>(COLLECTION_PREFERENCES, "self");
+  if (oauthSession.did !== viewerDid) throw new Error("The signed-in account changed. Refresh before reading preferences.");
+  if (personal !== undefined) return personal;
   const path = syncPreferencesPath(forceRefresh);
   const res = await gatewayFetch(oauthSession, path, {
     method: "GET",

@@ -1,0 +1,31 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.migrationRecord",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "Private preserved source record when automatic migration finds an existing, different destination. Never written to a public repository.",
+      "record": {
+        "type": "object",
+        "required": [
+          "source",
+          "value"
+        ],
+        "properties": {
+          "source": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef"
+          },
+          "value": {
+            "type": "unknown"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "An intentional private configuration deletion. Migration must not restore the public source when this marker is present and the private destination is absent."
+          }
+        }
+      }
+    }
+  }
+}

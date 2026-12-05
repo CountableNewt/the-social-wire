@@ -16,7 +16,7 @@ import (
 const subscriptionCollection = "app.skyreader.feed.subscription"
 
 type Repo interface {
-	ListAllRecords(context.Context, *reqctx.Auth, string, string, int, int) ([]atproto.RepoRecord, error)
+	ListRecords(context.Context, *reqctx.Auth, atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error)
 }
 
 type Store interface {
@@ -45,17 +45,9 @@ func (s *Service) Enroll(ctx context.Context, auth *reqctx.Auth, input thinstore
 	if err != nil || len(input.FeedURLs) == 0 {
 		return total, err
 	}
-	rows, err := s.Repo.ListAllRecords(ctx, auth, auth.DID, subscriptionCollection, 100, 20)
+	allowed, err := s.rssSubscriptions(ctx, auth)
 	if err != nil {
 		return total, err
-	}
-	allowed := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		if raw, ok := row.Value["feedUrl"].(string); ok {
-			if feed, ok := thinstore.NormalizeFeedURL(raw); ok {
-				allowed[feed] = true
-			}
-		}
 	}
 	partial := &thinstore.EnrollmentPartialFailure{}
 	for _, raw := range input.FeedURLs {

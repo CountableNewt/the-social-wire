@@ -4,7 +4,9 @@ import { type OAuthSession } from "@atproto/oauth-client-browser";
 import { atprotoLoopbackClientMetadata, buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { indexedDB } from "fake-indexeddb";
 import { BrandAwareOAuthClient } from "@/lib/brandAccounts/BrandAwareOAuthClient";
-import { READER_OAUTH_SCOPES, OAUTH_FEATURE_SCOPES, hasFeatureScopes, coversOAuthScope, unionOAuthScopes, assertOAuthRequestPermissions, featureForOAuthRequest, oauthFeatureForPath } from "@/lib/progressiveOAuthScopes";
+import { READER_OAUTH_SCOPES, OAUTH_FEATURE_SCOPES, hasFeatureScopes, coversOAuthScope, unionOAuthScopes, assertOAuthRequestPermissions, featureForOAuthRequest, oauthFeatureForPath, OAUTH_FEATURE_LABELS, MissingFeaturePermissions } from "@/lib/progressiveOAuthScopes";
+import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
+import { observeOAuthScopeErrors, onOAuthScopeRecovery, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { saveProgressiveOAuthIntent, readProgressiveOAuthIntent, clearProgressiveOAuthIntent, PROGRESSIVE_OAUTH_STATE_PREFIX, permissionCallbackErrorPath } from "@/lib/progressiveOAuthIntent";
 const owner = "did:plc:owner", other = "did:plc:other";
 const clients: BrandAwareOAuthClient[] = [];
@@ -52,6 +54,7 @@ test("reader-only authorization and feature union never request unrelated postin
   expect(coversOAuthScope("repo:network.cosmik.connection?action=delete&action=create&action=update", "repo:network.cosmik.connection?action=create&action=update")).toBe(true);
   expect(coversOAuthScope("repo:*", "repo:network.cosmik.connection?action=delete")).toBe(true);
 });
+
 test("background feature reads reject without starting authorization", async () => {
   const session = { did: owner, getTokenInfo: async () => ({ scope: READER_OAUTH_SCOPES }) } as unknown as OAuthSession;
   await expect(assertOAuthRequestPermissions(session, "/xrpc/app.bsky.notification.listNotifications")).rejects.toThrow("Allow Social");
@@ -229,6 +232,66 @@ test("the published LATR bundle grants only bookmark metadata CRUD and recovers 
   await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.deleteRecord", request)).rejects.toThrow("Allow Read Later");
 });
 
+
+test("Personal Data recovery requires its own Space grant without changing unsupported reader login", () => {
+  expect(OAUTH_FEATURE_SCOPES.personalSpace).toEqual([PERSONAL_SPACE_SCOPE]);
+  expect(OAUTH_FEATURE_LABELS.personalSpace).toBe("Personal Data");
+  expect(READER_OAUTH_SCOPES).not.toContain("space:");
+  expect(hasFeatureScopes(READER_OAUTH_SCOPES, "reader")).toBe(true);
+  expect(hasFeatureScopes(READER_OAUTH_SCOPES, "personalSpace")).toBe(false);
+  expect(hasFeatureScopes(unionOAuthScopes(READER_OAUTH_SCOPES, [PERSONAL_SPACE_SCOPE]), "personalSpace")).toBe(true);
+});
+
+test("Space capability probes reach the PDS without locally requiring permission", async () => {
+  const getTokenInfo = mock(async () => { throw new Error("Probe must not inspect grants"); });
+  const session = { did: owner, getTokenInfo } as unknown as OAuthSession;
+  for (const method of ["getSpace", "listSpaces"]) {
+    const path = `/xrpc/com.atproto.space.${method}?space=at%3Aspace%2Fself`;
+    expect(featureForOAuthRequest(path)).toBe("personalSpace");
+    await assertOAuthRequestPermissions(session, path);
+  }
+  expect(getTokenInfo).not.toHaveBeenCalled();
+});
+
+test("private Space reads and writes reject typed Personal Data permissions before network calls", async () => {
+  for (const method of ["getRecord", "listRecords", "createSpace", "createRecord", "putRecord", "deleteRecord", "applyWrites", "getDelegationToken"]) {
+    const path = `/xrpc/com.atproto.space.${method}`;
+    expect(featureForOAuthRequest(path)).toBe("personalSpace");
+    const failure = await assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), path).catch(error => error);
+    expect(failure).toBeInstanceOf(MissingFeaturePermissions);
+    expect(failure.feature).toBe("personalSpace");
+    expect(failure.message).toContain("Allow Personal Data");
+    await assertOAuthRequestPermissions(wireSession(`atproto ${PERSONAL_SPACE_SCOPE}`), path);
+  }
+  expect(readProgressiveOAuthIntent()).toBeNull();
+});
+
+test("an unsupported PDS capability probe remains reachable on an old reader-only session", async () => {
+  const requests = mock(async () => Response.json({ error: "MethodNotImplemented" }, { status: 501 }));
+  const session = { did: owner, getTokenInfo: async () => ({ scope: READER_OAUTH_SCOPES }), fetchHandler: requests } as unknown as OAuthSession;
+  observeOAuthScopeErrors(session);
+  const response = await session.fetchHandler("/xrpc/com.atproto.space.getSpace?space=unsupported");
+  expect(response.status).toBe(501); expect(await response.json()).toEqual({ error: "MethodNotImplemented" });
+  expect(requests).toHaveBeenCalledTimes(1);
+});
+
+test("actual insufficient Space scope responses recover Personal Data rather than Reader", async () => {
+  const previous = process.env.NEXT_PUBLIC_APP_ENV;
+  process.env.NEXT_PUBLIC_APP_ENV = "prod";
+  const recovered: string[] = [], remove = onOAuthScopeRecovery((_did, feature) => { if (feature) recovered.push(feature); });
+  const requests = mock(async () => Response.json({ error: "insufficient_scope" }, { status: 403 }));
+  try {
+    // The probe is allowed to reach the PDS despite the old reader-only grant.
+    const session = { did: owner, getTokenInfo: async () => ({ scope: READER_OAUTH_SCOPES }), fetchHandler: requests } as unknown as OAuthSession;
+    observeOAuthScopeErrors(session);
+    await expect(session.fetchHandler("/xrpc/com.atproto.space.getSpace?space=personal")).rejects.toThrow(SCOPE_RECOVERY_MESSAGE);
+    expect(recovered).toEqual(["personalSpace"]); expect(requests).toHaveBeenCalledTimes(1);
+  } finally {
+    remove(); if (previous === undefined) delete process.env.NEXT_PUBLIC_APP_ENV; else process.env.NEXT_PUBLIC_APP_ENV = previous;
+  }
+});
+
+
 test("L@tr private records require Read Later rather than Social Wire Personal Data", async () => {
   const scope = OAUTH_FEATURE_SCOPES.readLater.find(value => value.startsWith("space:link.latr.personal"))!;
   expect(scope).toBeDefined();
@@ -238,6 +301,6 @@ test("L@tr private records require Read Later rather than Social Wire Personal D
   expect(featureForOAuthRequest("/xrpc/com.atproto.space.createSpace", { method: "POST", body: JSON.stringify({ spaceType: "link.latr.personal", skey: "self" }) })).toBe("readLater");
   const session = { getTokenInfo: async () => ({ scope: `atproto ${scope}` }) } as unknown as OAuthSession;
   await expect(assertOAuthRequestPermissions(session, path)).resolves.toBeUndefined();
-  const withoutLatr = { getTokenInfo: async () => ({ scope: `atproto space:app.thesocialwire.personal?manage=create` }) } as unknown as OAuthSession;
+  const withoutLatr = { getTokenInfo: async () => ({ scope: `atproto ${PERSONAL_SPACE_SCOPE}` }) } as unknown as OAuthSession;
   await expect(assertOAuthRequestPermissions(withoutLatr, path)).rejects.toMatchObject({ feature: "readLater" });
 });
