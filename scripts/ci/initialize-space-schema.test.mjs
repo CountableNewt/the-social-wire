@@ -48,14 +48,15 @@ function fullFlow(branch = 'dev', options = {}) {
     if (args[0] === 'api') {
       const path = new URL(args[1], 'https://api.vercel.com').pathname;
       const method = args[args.indexOf('--method') + 1];
+      assert.equal(args.includes('--dangerously-skip-permissions'), method === 'DELETE', 'permission bypass is restricted to DELETE');
       if (path === `/v9/projects/${project}`) return stringify({ id: project, accountId: options.badProject ? 'other-team' : team, name: 'the-social-wire-web', rootDirectory: null, ssoProtection: { deploymentType: 'all_except_custom_domains' } });
       if (path.startsWith(`/v9/projects/${project}/domains/`)) return stringify({ name: path.split('/').at(-1), projectId: project, verified: true, gitBranch: options.badDomain ? 'dev' : 'chore/remove-editorial-feeds' });
       if (path.startsWith('/v4/aliases/')) return stringify({ alias: path.split('/').at(-1), projectId: project, deploymentId: options.concurrentRelease && mutated ? 'dpl_newrelease' : 'dpl_accepted' });
       if (path === '/v13/deployments/dpl_accepted') return stringify(runtime('dpl_accepted', oldURL));
       if (path === `/v13/deployments/${restoredURL}`) return stringify(runtime('dpl_restored', restoredURL));
-      if (path === `/v13/deployments/${taskURL}`) return stringify({ id: 'dpl_task', url: taskURL, projectId: project, teamId: team, readyState: 'READY', target: context.target === 'production' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: revision }, meta: { tangledCommitSha: revision, tangledPipelineId: context.pipeline, tangledVerificationPipelineId: context.verificationPipeline, spaceSchemaTask: 'appview-spaces-v1', spaceSchemaChallengeHash: config.env.SPACE_SCHEMA_CHALLENGE_HASH }, services: [config.services['space-schema-initializer']].map(service => ({ ...service, name: 'space-schema-initializer' })), env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'] });
-      if (path === '/v2/deployments/dpl_task/aliases') return stringify({ aliases: [] });
-      if (path === '/v13/deployments/dpl_task' && method === 'DELETE') { taskDeleted = true; return ''; }
+      if (path === `/v13/deployments/${taskURL}` || path === '/v13/deployments/dpl_task' && method === 'GET') return stringify({ id: 'dpl_task', url: taskURL, projectId: project, teamId: team, readyState: 'READY', target: context.target === 'production' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: revision }, meta: { tangledCommitSha: revision, tangledPipelineId: context.pipeline, tangledVerificationPipelineId: context.verificationPipeline, spaceSchemaTask: 'appview-spaces-v1', spaceSchemaChallengeHash: config.env.SPACE_SCHEMA_CHALLENGE_HASH }, services: [config.services['space-schema-initializer']].map(service => ({ ...service, name: 'space-schema-initializer' })), env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'], ...(path === '/v13/deployments/dpl_task' ? options.cleanupIdentity ?? {} : {}) });
+      if (path === '/v2/deployments/dpl_task/aliases') return stringify({ aliases: options.cleanupAliases && mutated ? ['unexpected.example'] : [] });
+      if (path === '/v13/deployments/dpl_task' && method === 'DELETE') { if (options.failDelete) throw new Error('opaque deletion failure'); taskDeleted = true; return options.emptyDelete ? '' : stringify(options.deleteReceipt ?? { uid: 'dpl_task', state: 'DELETED' }); }
       throw new Error(`Unexpected API ${path}`);
     }
     if (args[0] === 'schedules') assert.fail('Schedule CLI user discovery must never run');
@@ -164,4 +165,29 @@ test('already inactive maintenance restoration performs no redundant state mutat
 test('source archive failures retain a precise phase and whitelisted code without private diagnostics', async () => {
   const f = fullFlow('dev', { failSourceArchive: true }); await assert.rejects(f.run());
   const receipt = f.reports.at(-1); assert.equal(receipt.failedPhase, 'source-archive'); assert.deepEqual(receipt.failure, { category: 'filesystem-or-system-failed', code: 'ENOENT' }); assert.equal(receipt.mutationAttempted, false); assert.equal(receipt.restorationRequired, false); assert.equal(JSON.stringify(receipt).includes('opaque'), false);
+});
+
+for (const options of [{ failDelete: true }, { emptyDelete: true }, { deleteReceipt: { uid: 'dpl_other', state: 'DELETED' } }, { deleteReceipt: { uid: 'dpl_task', state: 'READY' } }]) test(`cleanup failure preserves its phase after restoration: ${JSON.stringify(options)}`, async () => {
+  const f = fullFlow('dev', options);
+  await assert.rejects(f.run(), /task-cleanup/);
+  const receipt = f.reports.at(-1);
+  assert.equal(receipt.failedPhase, 'task-cleanup');
+  assert.equal(receipt.mutationConfirmed, true);
+  assert.equal(receipt.restored, true);
+  assert.equal(receipt.restorationRequired, false);
+  assert.equal(f.state().mutated, 1);
+  assert.equal(f.state().state, 'active');
+});
+for (const cleanupIdentity of [{ projectId: 'other' }, { teamId: 'other' }, { creator: { uid: 'other' } }, { id: 'dpl_other' }, { url: 'other.example' }, { meta: {} }]) test(`cleanup revalidates task ownership and provenance: ${JSON.stringify(cleanupIdentity)}`, async () => {
+  const f = fullFlow('dev', { cleanupIdentity });
+  await assert.rejects(f.run(), /task-cleanup/);
+  assert.equal(f.calls.some(call => call.args.includes('DELETE')), false);
+  assert.equal(f.reports.at(-1).restored, true);
+});
+test('cleanup refuses tasks that acquired aliases', async () => {
+  // The post-initialize alias guard fails first; cleanup must still refuse deletion.
+  const f = fullFlow('dev', { cleanupAliases: true });
+  await assert.rejects(f.run());
+  assert.equal(f.calls.some(call => call.args.includes('DELETE')), false);
+  assert.equal(f.reports.at(-1).restored, true);
 });

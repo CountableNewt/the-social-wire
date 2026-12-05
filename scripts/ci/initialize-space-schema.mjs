@@ -156,7 +156,7 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
   mkdirSync(join(control, '.vercel'), { recursive: true }); writeFileSync(join(control, '.vercel/project.json'), JSON.stringify({ orgId: team, projectId: project }), { mode: 0o600 });
   const cliEnv = { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: team, VERCEL_PROJECT_ID: project };
   const run = (args, options = {}) => execute('vercel', args, { cwd: control, environment: cliEnv, capture: true, timeout: 30_000, ...options });
-  const api = (path, method = 'GET') => { const output = run(['api', `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method]); return output ? parse(output) : undefined; };
+  const api = (path, method = 'GET') => { const output = run(['api', `${path}${path.includes('?') ? '&' : '?'}teamId=${team}`, '--method', method, ...(method === 'DELETE' ? ['--dangerously-skip-permissions'] : [])]); return output ? parse(output) : undefined; };
   const guardProject = () => {
     const value = api(`/v9/projects/${project}`);
     if (value?.id !== project || value.accountId !== team || value.name !== 'the-social-wire-web' || (value.rootDirectory ?? null) !== null || !['all', 'all_except_custom_domains'].includes(value.ssoProtection?.deploymentType)) throw new Error('Canonical project identity/root/protection did not verify.');
@@ -198,12 +198,15 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
     recovery.phase = 'source-archive'; prepareSourceArchive(cwd, archive, context, clean, execute);
     const challenge = randomBytes(32).toString('hex'), challengeHash = digest(challenge), expiresAt = new Date(now() + 19 * 60_000).toISOString();
     recovery.phase = 'task-configuration'; sourceArchive(archive, taskConfiguration(context, environment.TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256, challengeHash, expiresAt, developmentRevision));
+    const verifyTaskDeployment = deployment => {
+      if (deployment.projectId !== project || (deployment.teamId ?? deployment.ownerId) !== team || deployment.readyState !== 'READY' || deployment.creator?.uid !== accepted.creator.uid || deployment.meta?.tangledCommitSha !== context.sha || deployment.meta?.tangledPipelineId !== context.pipeline || deployment.meta?.tangledVerificationPipelineId !== context.verificationPipeline || deployment.meta?.spaceSchemaTask !== schema || (deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef) !== context.branch || (deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha) !== context.sha || deployment.meta?.spaceSchemaChallengeHash !== challengeHash || (context.target === 'production' ? deployment.target !== 'production' : deployment.target != null && deployment.target !== 'preview') || deployment.services?.length !== 1 || deployment.services[0].name !== 'space-schema-initializer' || deployment.services[0].root !== 'services/appview' || deployment.services[0].framework !== 'go' || deployment.services[0].entrypoint !== 'cmd/space-schema-initialize/main.go' || Object.keys(deployment.services[0].functions ?? {}).length !== 1 || deployment.services[0].functions?.['cmd/space-schema-initialize/main.go']?.maxDuration !== 300 || !['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'].every(key => deployment.env?.includes(key))) throw new Error('Task deployment provenance/environment verification failed.');
+    };
     return await withMaintenanceRestoration(maintenance, async () => {
       try {
         guardAliases(); recovery.phase = 'task-deployment';
         const output = execute('vercel', [...deploymentArguments(context, { project }), '--meta', `spaceSchemaTask=${schema}`, '--meta', `spaceSchemaChallengeHash=${challengeHash}`], { cwd: archive, environment: cliEnv, capture: true, timeout: 5 * 60_000 });
         const url = deploymentURL(output.trim().split(/\s+/).at(-1)), deployment = api(`/v13/deployments/${new URL(url).hostname}`);
-        if (deployment.projectId !== project || (deployment.teamId ?? deployment.ownerId) !== team || deployment.readyState !== 'READY' || deployment.creator?.uid !== accepted.creator.uid || deployment.meta?.tangledCommitSha !== context.sha || deployment.meta?.tangledPipelineId !== context.pipeline || deployment.meta?.tangledVerificationPipelineId !== context.verificationPipeline || deployment.meta?.spaceSchemaTask !== schema || (deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef) !== context.branch || (deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha) !== context.sha || deployment.meta?.spaceSchemaChallengeHash !== challengeHash || (context.target === 'production' ? deployment.target !== 'production' : deployment.target != null && deployment.target !== 'preview') || deployment.services?.length !== 1 || deployment.services[0].name !== 'space-schema-initializer' || deployment.services[0].root !== 'services/appview' || deployment.services[0].framework !== 'go' || deployment.services[0].entrypoint !== 'cmd/space-schema-initialize/main.go' || Object.keys(deployment.services[0].functions ?? {}).length !== 1 || deployment.services[0].functions?.['cmd/space-schema-initialize/main.go']?.maxDuration !== 300 || !['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'].every(key => deployment.env?.includes(key))) throw new Error('Task deployment provenance/environment verification failed.');
+        verifyTaskDeployment(deployment);
         candidate = { id: deployment.id, url }; if (!/^dpl_[A-Za-z0-9]+$/.test(candidate.id)) throw new Error('Invalid deployment ID.');
         const guardTask = () => { guardAliases(); const page = api(`/v2/deployments/${candidate.id}/aliases`); if (!Array.isArray(page.aliases) || page.aliases.length) throw new Error('Task must remain alias-free.'); };
         guardTask();
@@ -224,7 +227,18 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
         return { environment: context.appEnv, revision: context.sha, schema, initialized: true, developmentRevision };
       } catch (error) { recovery.failedPhase ??= recovery.phase; recovery.failure ??= safeTaskFailure(error); throw error; } finally {
         recovery.phase = 'task-cleanup';
-        if (candidate) { guardAliases(); const page = api(`/v2/deployments/${candidate.id}/aliases`); if (!Array.isArray(page.aliases) || page.aliases.length) throw new Error('Aliased task cleanup refused.'); api(`/v13/deployments/${candidate.id}`, 'DELETE'); }
+        try {
+          if (candidate) {
+            guardAliases();
+            const page = api(`/v2/deployments/${candidate.id}/aliases`);
+            if (!Array.isArray(page.aliases) || page.aliases.length) throw new Error('Aliased task cleanup refused.');
+            const actual = api(`/v13/deployments/${candidate.id}`);
+            verifyTaskDeployment(actual);
+            if (actual.id !== candidate.id || deploymentURL(`https://${actual.url}`) !== candidate.url) throw new Error('Task cleanup identity changed.');
+            const receipt = api(`/v13/deployments/${candidate.id}`, 'DELETE');
+            if (receipt?.uid !== candidate.id || receipt.state !== 'DELETED') throw new Error('Task deletion receipt did not verify.');
+          }
+        } catch (error) { recovery.failedPhase ??= recovery.phase; recovery.failure ??= safeTaskFailure(error); throw error; }
       }
     });
   } catch (error) { recovery.failedPhase ??= recovery.phase; recovery.failure ??= safeTaskFailure(error); throw new Error(`Space schema task stopped during ${recovery.failedPhase}; inspect its structured recovery receipt.`); } finally {
