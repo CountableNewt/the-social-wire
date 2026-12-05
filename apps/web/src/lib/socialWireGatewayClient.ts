@@ -133,17 +133,14 @@ async function projectionRead(oauth: OAuthSession, path: string, init?: RequestI
   throw new Error("Gateway receipt refresh did not produce a response");
 }
 
-// Matches reader.usesPersonalConfiguration; raw feeds and recovery need no migration.
+// Canonical client routes consuming personal configuration. Foreign list APIs
+// and the bootstrap stream retain their REST contracts; raw feeds need no migration.
 const personalConfigurationRoutes = new Set([
   "/v1/lists",
   "/v1/lists/search",
   "/v1/lists/resolve",
   "/v1/lists/refresh",
-  "/v1/publications/sidebar",
-  "/v1/publications/refresh",
   "/v1/appview/bootstrap-stream",
-  "/v1/appview/mark-all-read",
-  "/v1/appview/enroll",
   "/xrpc/app.thesocialwire.appview.enrollSources",
   "/xrpc/app.thesocialwire.appview.refreshFeed",
   "/xrpc/app.thesocialwire.publication.getSidebar",
