@@ -6,6 +6,14 @@ import {
 } from "@/lib/latrBookmarks";
 
 describe("bookmarkViewToRow", () => {
+  it("preserves private space identity for archive, tag, and delete mutations", () => {
+    const uri = "at:space/did:plc:viewer/link.latr.personal/self/did:plc:viewer/community.lexicon.bookmarks.bookmark/private";
+    const row = bookmarkViewToRow({ uri, cid: "bafy-private", value: {
+      $type: "community.lexicon.bookmarks.bookmark", subject: "https://example.com/private", createdAt: "2026-12-04T00:00:00Z",
+    } });
+    expect(row.itemUri).toBe(uri);
+    expect(row.itemRkey).toBe(uri);
+  });
   it("maps gateway preview and archive metadata without a wrapper", () => {
     const row = bookmarkViewToRow({
       uri: "at://did:plc:viewer/community.lexicon.bookmarks.bookmark/one",

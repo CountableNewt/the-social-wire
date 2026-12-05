@@ -1,3 +1,4 @@
+import { pdsSupportsPersonalSpaces, personalSpaceAwareScopes } from "@/lib/personalSpaceCapability";
 /**
  * ATProto OAuth client setup and session management.
  *
@@ -453,9 +454,11 @@ export async function signIn(handle: string): Promise<void> {
   }
 
   const client = await getOAuthClient();
+  const { pds } = await client.oauthResolver.resolveFromIdentity(handle);
+  const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
   await client.signInRedirect(handle, {
     // Provider scope validation compares literal strings with client metadata.
-    scope: initialOAuthScopesForClient(client.clientMetadata.client_id),
+    scope: personalSpaceAwareScopes(initialOAuthScopesForClient(client.clientMetadata.client_id), supportsSpaces),
   });
   // Browser is redirected — execution stops here.
 }
@@ -475,8 +478,11 @@ export async function ensureFeatureScopes(session: OAuthSession, feature: OAuthF
  const previous = scope.split(/\s+/).filter(Boolean);
  if (previous.some(value => !coversOAuthScope([...declared].join(" "), value))) throw new Error("This Account Has An Older Permission Grant. Its Existing Permissions Cannot Be Preserved By This Client Configuration.");
  const prior = previous.join(" ");
- const requested = fullOAuthPermissionUpgradeScope(prior);
  const client = await getOAuthClient();
+ const { pds } = await client.oauthResolver.resolveFromIdentity(session.did);
+ const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
+ const requested = personalSpaceAwareScopes(fullOAuthPermissionUpgradeScope(prior), supportsSpaces);
+ if (!supportsSpaces && prior.split(/\s+/).some(value => value.startsWith("space:"))) throw new Error("This PDS No Longer Supports Your Existing Spaces. Retry When Spaces Are Available.");
  const wireScope = authorizationScopesForClient(requested, client.clientMetadata.client_id);
  const intent = { nonce: crypto.randomUUID(), did: session.did, scope: wireScope,
   returnPath: safePermissionReturnPath(window.location.pathname + window.location.search + window.location.hash), createdAt: Date.now() };

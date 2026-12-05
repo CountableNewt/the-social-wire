@@ -228,3 +228,16 @@ test("the published LATR bundle grants only bookmark metadata CRUD and recovers 
   await assertOAuthRequestPermissions(wireSession(grant), "/xrpc/com.atproto.repo.deleteRecord", request);
   await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.deleteRecord", request)).rejects.toThrow("Allow Read Later");
 });
+
+test("L@tr private records require Read Later rather than Social Wire Personal Data", async () => {
+  const scope = OAUTH_FEATURE_SCOPES.readLater.find(value => value.startsWith("space:link.latr.personal"))!;
+  expect(scope).toBeDefined();
+  const space = "at:space/did:plc:viewer/link.latr.personal/self";
+  const path = `/xrpc/com.atproto.space.listRecords?space=${encodeURIComponent(space)}`;
+  expect(featureForOAuthRequest(path)).toBe("readLater");
+  expect(featureForOAuthRequest("/xrpc/com.atproto.space.createSpace", { method: "POST", body: JSON.stringify({ spaceType: "link.latr.personal", skey: "self" }) })).toBe("readLater");
+  const session = { getTokenInfo: async () => ({ scope: `atproto ${scope}` }) } as unknown as OAuthSession;
+  await expect(assertOAuthRequestPermissions(session, path)).resolves.toBeUndefined();
+  const withoutLatr = { getTokenInfo: async () => ({ scope: `atproto space:app.thesocialwire.personal?manage=create` }) } as unknown as OAuthSession;
+  await expect(assertOAuthRequestPermissions(withoutLatr, path)).rejects.toMatchObject({ feature: "readLater" });
+});

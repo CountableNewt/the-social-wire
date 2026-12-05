@@ -20,7 +20,7 @@
     "turbo": "2.9.14"
   },
   "dependencies": {
-    "latr-packages": "github:CountableNewt/latr-packages#e959a47750a50de0f50a8b40820a027328ebf37d"
+    "latr-packages": "github:CountableNewt/latr-packages#c91b07d2d422999f3d030579436d0f18ae4e9c28"
   },
   "packageManager": "bun@1.3.14"
 }

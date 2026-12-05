@@ -95,6 +95,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "repo:app.bsky.graph.block?action=create&action=delete",
         "repo:app.bsky.graph.follow?action=create&action=delete",
         "repo:community.lexicon.calendar.rsvp?action=create&action=update&action=delete",
+        "space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences",
         "repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete",
         "include:link.latr.authFull",
         "repo:link.latr.saved.external?action=delete",
