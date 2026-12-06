@@ -381,7 +381,13 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       let containerOutput, platformImport;
       if (artifact) {
         execute('vercel', ['pull', '--yes', '--environment', context.target, ...(context.branch === 'dev' ? ['--git-branch', 'dev'] : [])], options);
-        execute('vercel', ['build', '--environment', context.target], options);
+        // This FROM-only wrapper reuses the verified software image. Suppress
+        // duplicate default BuildKit attestations only for this packaging step;
+        // canonical artifact publication and import verification keep their env.
+        execute('vercel', ['build', '--environment', context.target], {
+          ...options,
+          environment: { ...deployEnvironment, BUILDX_NO_DEFAULT_ATTESTATIONS: '1' },
+        });
         const outputDirectory = join(archive, '.vercel/output');
         containerOutput = verifyContainerBuildOutput(outputDirectory);
         platformImport = verifyImport(integrationsArtifactReceipt(artifact), containerOutput.handler, { cwd: archive, environment, releaseSource: artifactSource });
