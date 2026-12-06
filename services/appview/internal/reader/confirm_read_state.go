@@ -190,18 +190,20 @@ func verifyLegacyParity(ctx context.Context, tx *sql.Tx, viewer string, projecti
 		return err
 	}
 	var overlaps bool
-	if err := tx.QueryRowContext(ctx, `WITH scopes AS (
+	if err := tx.QueryRowContext(ctx, retainedLegacyFloors+`, scopes AS (
 		SELECT viewer_did,publication_id,author_did,scope_keys FROM appview_publication_scopes WHERE viewer_did=?
 		UNION ALL
 		SELECT ?, value->>'$.publicationId', value->>'$.authorDid', value->'$.publicationSiteKeys' FROM json_each(?)
 	) SELECT EXISTS (
-		SELECT 1 FROM scopes a JOIN appview_publication_read_floors af
+		SELECT 1 FROM scopes a JOIN retained_floors af
 			ON af.viewer_did=a.viewer_did AND af.publication_id=a.publication_id
 		JOIN scopes b ON b.viewer_did=a.viewer_did AND b.author_did=a.author_did AND b.publication_id<>a.publication_id
-		LEFT JOIN appview_publication_read_floors bf ON bf.viewer_did=b.viewer_did AND bf.publication_id=b.publication_id
-		WHERE a.viewer_did=? AND (json_array_length(a.scope_keys)=0 OR json_array_length(b.scope_keys)=0
+		LEFT JOIN retained_floors bf ON bf.viewer_did=b.viewer_did AND bf.publication_id=b.publication_id
+		WHERE a.viewer_did=? AND (
+            NOT (SELECT ready FROM sidebar_ready) OR b.publication_id IN (SELECT publication_id FROM current_publications)
+        ) AND (json_array_length(a.scope_keys)=0 OR json_array_length(b.scope_keys)=0
 			OR EXISTS(SELECT 1 FROM json_each(a.scope_keys) ak JOIN json_each(b.scope_keys) bk ON ak.value=bk.value))
-			AND (af.read_floor_at IS NOT bf.read_floor_at OR af.read_floor_uri IS NOT bf.read_floor_uri))`, viewer, viewer, missing, viewer).Scan(&overlaps); err != nil {
+			AND (af.read_floor_at IS NOT bf.read_floor_at OR af.read_floor_uri IS NOT bf.read_floor_uri))`, viewer, viewer, viewer, missing, viewer).Scan(&overlaps); err != nil {
 		return err
 	}
 	if overlaps {

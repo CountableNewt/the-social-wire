@@ -67,11 +67,11 @@ func pdsJSON(w http.ResponseWriter, body any) error {
 	return httpx.OK(w, body)
 }
 
-const legacyReadStateCTE = `WITH baseline AS (
+const legacyReadStateCTE = retainedLegacyFloors + `, baseline AS (
 	SELECT 0 AS phase, f.publication_id AS key, f.updated_at AS acted_at,
 		f.read_floor_at AS boundary_at, f.read_floor_uri AS boundary_uri, ps.author_did, ps.scope_keys
-	FROM appview_publication_read_floors f LEFT JOIN appview_publication_scopes ps
-		ON ps.viewer_did=f.viewer_did AND ps.publication_id=f.publication_id WHERE f.viewer_did=?
+	FROM retained_floors f LEFT JOIN appview_publication_scopes ps
+		ON ps.viewer_did=f.viewer_did AND ps.publication_id=f.publication_id
 	UNION ALL SELECT 1,subject_uri,created_at,NULL,NULL,NULL,NULL FROM appview_unread_overrides WHERE viewer_did=?
 	UNION ALL SELECT 2,subject_uri,created_at,NULL,NULL,NULL,NULL FROM read_marks WHERE viewer_did=?
 )`

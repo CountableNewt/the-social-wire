@@ -50,4 +50,22 @@ func TestLegacyFloorWithoutSidebarScope(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Name != "ReadStateLegacyScopeUnavailable" {
 		t.Fatalf("ambiguous historical aliases: %v", err)
 	}
+
+	for _, kind := range []string{"subscribed", "following"} {
+		if _, err := db.Writer().Exec("INSERT INTO appview_viewer_feeds VALUES(?,?, '',?)", testViewer, kind, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Read(ctx, func(tx *sql.Tx) error { return verifyLegacyParity(ctx, tx, testViewer, &readstate.Projection{}) }); err != nil {
+		t.Fatalf("obsolete floors blocked confirmation: %v", err)
+	}
+	for kind, id := range map[string]string{"subscribed": rss, "following": testAuthor} {
+		if _, err := db.Writer().Exec("INSERT INTO appview_feed_publications(viewer_did,feed_kind,feed_id,publication_id) VALUES(?,?,'',?)", testViewer, kind, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err = legacyRows(ctx, db.Reader(), testViewer, 100, 0)
+	if err != nil || len(rows) != 2 || rows[0].Boundary.Scope.PublicationID != testAuthor || rows[1].Boundary.Scope.PublicationID != rss {
+		t.Fatalf("expected only subscribed and following floors: %v %v", rows, err)
+	}
 }
