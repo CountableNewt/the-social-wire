@@ -201,10 +201,50 @@ export const LEGACY_READER_OAUTH_SCOPES = [
   "repo:app.thesocialwire.preferences?action=create&action=update",
 ] as const;
 
+// Frozen exact literals from published Web metadata, May–November 2026.
+// First-publication commit/date evidence lives in historicalWebOAuthScopes.json.
+// Declaration only: upgrades retain existing literals; new requests omit them.
+export const HISTORICAL_WEB_OAUTH_SCOPES = [
+  "repo:com.thesocialwire.folder?action=create&action=update&action=delete",
+  "repo:com.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
+  "repo:com.thesocialwire.preferences?action=create&action=update&action=delete",
+  "repo:com.latr.saved.external?action=create&action=update&action=delete",
+  "repo:com.latr.saved.item?action=create&action=update&action=delete",
+  "repo:site.standard.graph.subscription?action=create&action=update&action=delete",
+  "repo:com.thesocialwire.entryReadState?action=create&action=update&action=delete",
+  "repo:app.thesocialwire.entryReadState?action=create&action=update&action=delete",
+  "repo:link.latr.saved.external?action=create&action=update&action=delete",
+  "repo:link.latr.saved.item?action=create&action=update&action=delete",
+  "repo:app.bsky.feed.post?action=create&action=delete",
+  "repo:site.standard.graph.recommend?action=create&action=delete",
+  "include:app.bsky.authCreatePosts?aud=did:web:api.bsky.app%23bsky_appview",
+  "include:app.bsky.authDeleteContent?aud=did:web:api.bsky.app%23bsky_appview",
+  "repo:app.bsky.feed.like?action=create",
+  "repo:app.bsky.feed.repost?action=create",
+  "include:app.userinput.authFull",
+  "blob:*/*",
+  "repo:link.latr.bookmarks.metadata?action=create&action=update&action=delete",
+  "repo:app.thesocialwire.wireFeedback?action=create&action=update&action=delete",
+  "repo:network.cosmik.card?action=create&action=update&action=delete",
+  "repo:network.cosmik.collection?action=create&action=update&action=delete",
+  "repo:network.cosmik.collectionLink?action=create&action=update&action=delete",
+  "repo:network.cosmik.collectionLinkRemoval?action=create&action=update&action=delete",
+  "repo:app.thesocialwire.finance.selection?action=create&action=update&action=delete",
+  "repo:app.thesocialwire.sports.selection?action=create&action=update&action=delete",
+  "repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete",
+  "repo:site.standard.document?action=create&action=update",
+  "repo:app.offprint.document.article?action=create&action=update",
+  "repo:site.standard.document?action=create",
+  "repo:app.offprint.document.article?action=create",
+  "repo:blog.pckt.document?action=create",
+  "rpc:app.bsky.video.getUploadLimits?aud=did:web:video.bsky.app",
+] as const;
+
 // Preserve scopes from the previous published Web request for existing sessions.
 // These are declarations only; initial sign-in and feature defaults omit them.
 export const LEGACY_WEB_OAUTH_SCOPES = [
   ...LEGACY_READER_OAUTH_SCOPES,
+  ...HISTORICAL_WEB_OAUTH_SCOPES,
   "repo:app.bsky.graph.follow?action=create",
   "repo:network.cosmik.connection?action=create&action=update",
   "rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler",

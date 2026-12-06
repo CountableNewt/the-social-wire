@@ -21,6 +21,7 @@ import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { hasSessionFeatureScopes, fullOAuthPermissionUpgradeScope, coversOAuthScope, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 import { sessionSupportsPersonalSpaces } from "@/lib/sessionPersonalSpaceCapability";
+import { PermissionApprovalError, providerPermissionApprovalError } from "@/lib/permissionApprovalError";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, saveProgressiveOAuthIntent, clearProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
 import { notifyOAuthSessionUpdated, oauthSessionRevision, isCurrentOAuthSession, assertCurrentOAuthSession, trackOAuthSession } from "@/lib/oauthSessionUpdates";
 export { onOAuthSessionUpdated, notifyOAuthSessionUpdated } from "@/lib/oauthSessionUpdates";
@@ -471,26 +472,40 @@ export function initialOAuthScopesForClient(clientId: string): string {
 
 /** Explicit user action: a limited session approves the full catalog without signing out. */
 export async function ensureFeatureScopes(session: OAuthSession, feature: OAuthFeature): Promise<void> {
- const { scope } = await session.getTokenInfo();
- if (await hasSessionFeatureScopes(session, feature, scope)) return;
- if (getStoredOAuthDid() !== session.did) throw new Error("Your Account Changed. Retry This Action.");
- if (readProgressiveOAuthIntent()) throw new Error("Permission Approval Is Already In Progress.");
+ let scope: string;
+ try { ({ scope } = await session.getTokenInfo()); }
+ catch (cause) { throw new PermissionApprovalError("session_unavailable", { cause }); }
+ try { if (await hasSessionFeatureScopes(session, feature, scope)) return; }
+ catch (cause) { throw new PermissionApprovalError("pds_capability_unavailable", { cause }); }
+ if (getStoredOAuthDid() !== session.did) throw new PermissionApprovalError("account_changed");
+ if (readProgressiveOAuthIntent()) throw new PermissionApprovalError("approval_in_progress");
  const declared = new Set(atprotoScopesForNetwork(AT_PROTO_OAUTH_METADATA_SCOPES).split(/\s+/));
  const previous = scope.split(/\s+/).filter(Boolean);
- if (previous.some(value => !coversOAuthScope([...declared].join(" "), value))) throw new Error("This Account Has An Older Permission Grant. Its Existing Permissions Cannot Be Preserved By This Client Configuration.");
+ if (previous.some(value => !coversOAuthScope([...declared].join(" "), value))) throw new PermissionApprovalError("legacy_grant_unsupported");
  const prior = previous.join(" ");
- const client = await getOAuthClient();
- const supportsSpaces = await sessionSupportsPersonalSpaces(session);
+ let client: BrowserOAuthClient;
+ try { client = await getOAuthClient(); }
+ catch (cause) { throw new PermissionApprovalError("provider_metadata_rejected", { cause }); }
+ let supportsSpaces: boolean;
+ try { supportsSpaces = await sessionSupportsPersonalSpaces(session); }
+ catch (cause) { throw new PermissionApprovalError("pds_capability_unavailable", { cause }); }
  const requested = personalSpaceAwareScopes(fullOAuthPermissionUpgradeScope(prior), supportsSpaces);
- if (!supportsSpaces && prior.split(/\s+/).some(value => value.startsWith("space:"))) throw new Error("This PDS No Longer Supports Your Existing Spaces. Retry When Spaces Are Available.");
+ if (!supportsSpaces && prior.split(/\s+/).some(value => value.startsWith("space:"))) throw new PermissionApprovalError("existing_space_unavailable");
+ if (requested.split(/\s+/).some(value => !declared.has(value))) throw new PermissionApprovalError("legacy_grant_unsupported");
  const wireScope = authorizationScopesForClient(requested, client.clientMetadata.client_id);
  const intent = { nonce: crypto.randomUUID(), did: session.did, scope: wireScope,
   returnPath: safePermissionReturnPath(window.location.pathname + window.location.search + window.location.hash), createdAt: Date.now() };
  cancelBrandLinkIntent();
- saveProgressiveOAuthIntent(intent);
+ try {
+   saveProgressiveOAuthIntent(intent);
+   if (readProgressiveOAuthIntent()?.nonce !== intent.nonce) throw new Error("Approval intent was not retained");
+ } catch (cause) { throw new PermissionApprovalError("approval_storage_unavailable", { cause }); }
  try { await client.signInRedirect(session.did, { state: PROGRESSIVE_OAUTH_STATE_PREFIX + intent.nonce,
   scope: wireScope }); }
- catch(error) {clearProgressiveOAuthIntent(intent.nonce);throw error;}
+ catch(error) {
+   try { clearProgressiveOAuthIntent(intent.nonce); } catch { /* Preserve the original safe failure category. */ }
+   throw providerPermissionApprovalError(error);
+ }
 }
 
 /**
