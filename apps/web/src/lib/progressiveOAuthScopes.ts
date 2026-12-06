@@ -1,7 +1,7 @@
-import { ScopePermissionsTransition, RepoPermission, RpcPermission, BlobPermission, SpacePermission } from "@atproto/oauth-scopes";
+import { ScopePermissionsTransition, RepoPermission, RpcPermission, BlobPermission, SpacePermission, normalizeAtprotoOauthScopeValue } from "@atproto/oauth-scopes";
 import { atprotoScopesForNetwork } from "@/lib/atprotoNetwork";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { AT_PROTO_OAUTH_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, CALENDAR_RSVP_REPO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
+import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, CALENDAR_RSVP_REPO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
 import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { LATR_PERSONAL_SPACE_OAUTH_SCOPE } from "latr-packages/gateway-client";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
@@ -30,13 +30,19 @@ export function unionOAuthScopes(granted: string, required: readonly string[]): 
 /** Existing limited sessions approve the full catalog once, preserving prior grants. */
 export function fullOAuthPermissionUpgradeScope(granted: string): string {
   const current = atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES).split(/\s+/);
-  const spaces = new Set(current.map(scope => SpacePermission.fromString(scope)?.toString()).filter(Boolean));
-  // Providers may spell default Space actions explicitly. Request our declared
-  // equivalent, preserving the grant without adding an undeclared wire literal.
-  const previous = granted.split(/\s+/).filter(scope => {
-    if (current.includes(scope)) return true;
-    const space = SpacePermission.fromString(scope);
-    return !space || !spaces.has(space.toString());
+  const declared = atprotoScopesForNetwork(AT_PROTO_OAUTH_METADATA_SCOPES).split(/\s+/);
+  const spellings = new Map<string, string>();
+  for (const scope of [...current, ...declared]) {
+    const normalized = normalizeAtprotoOauthScopeValue(scope);
+    if (normalized && !spellings.has(normalized)) spellings.set(normalized, scope);
+  }
+  // Providers normalize defaults, parameter order and escaping in every scope
+  // family. Send the declared spelling of exactly the same permission; do not
+  // infer authority, expand bundles, or discard an unrecognized prior grant.
+  const previous = granted.split(/\s+/).filter(Boolean).map(scope => {
+    if (declared.includes(scope)) return scope;
+    const normalized = normalizeAtprotoOauthScopeValue(scope);
+    return normalized ? spellings.get(normalized) ?? scope : scope;
   }).join(" ");
   return unionOAuthScopes(previous, current);
 }
@@ -44,12 +50,10 @@ export function coversOAuthScope(granted: string, required: string): boolean {
   const tokens = new Set(granted.split(/\s+/));
   if (tokens.has(required))
     return true;
-  const requiredSpace = SpacePermission.fromString(required);
-  if (requiredSpace) {
-    // Exact normalized selectors only: do not infer a type's collections or
-    // resolve a different authority while checking an existing grant.
-    return [...tokens].some(scope => SpacePermission.fromString(scope)?.toString() === requiredSpace.toString());
-  }
+  const normalized = normalizeAtprotoOauthScopeValue(required);
+  if (normalized && [...tokens].some(scope => normalizeAtprotoOauthScopeValue(scope) === normalized)) return true;
+  // Space checks require exact selectors; never infer collections or authority.
+  if (SpacePermission.fromString(required)) return false;
   // The publisher documents this exact bundle as CRUD on these two records:
   // https://standard.site/docs/permissions/ . It does not grant document writes.
   let expanded = tokens.has(STANDARD_SITE_SOCIAL_PERMISSION_SCOPE)
