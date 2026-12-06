@@ -7,6 +7,7 @@ import {
   AT_PROTO_OAUTH_METADATA_SCOPES,
   LEGACY_WEB_OAUTH_SCOPES,
   LEGACY_READER_OAUTH_SCOPES,
+  HISTORICAL_WEB_OAUTH_SCOPES,
   BLUESKY_DRAFT_RPC_SCOPES,
   BLUESKY_VIDEO_SCOPES,
   ARTICLE_PUBLISHING_SCOPES,
@@ -227,8 +228,15 @@ it("declares both installed and new native clients during the scope transition",
   expect(legacyScopes).toHaveLength(93);
   expect(legacyScopes).toContain("blob:*/*");
   expect(legacyScopes).toContain("include:app.userinput.authFull");
-  expect(metadata.scope.split(" ")).toEqual([...new Set([...nativeScopes, ...legacyScopes, ...LEGACY_READER_OAUTH_SCOPES])]);
-  for (const scope of [...nativeScopes, ...legacyScopes]) expect(metadata.scope.split(" ")).toContain(scope);
+  expect(metadata.scope.split(" ")).toEqual([...new Set([...AT_PROTO_OAUTH_SCOPES.split(" "), ...legacyScopes, ...LEGACY_READER_OAUTH_SCOPES, ...HISTORICAL_WEB_OAUTH_SCOPES])]);
+  for (const scope of legacyScopes) expect(metadata.scope.split(" ")).toContain(scope);
+  const metadataPermissions = new ScopePermissions(metadata.scope.split(" ").filter(isAtprotoOauthScope));
+  for (const scope of nativeScopes.filter(scope => scope.startsWith("repo:"))) {
+    const [collection, query] = scope.slice(5).split("?");
+    for (const action of new URLSearchParams(query).getAll("action")) {
+      expect(metadataPermissions.allowsRepo({ collection, action: action as "create" | "update" | "delete" })).toBe(true);
+    }
+  }
   expect(nativeScopes).not.toContain("blob:*/*");
   expect(nativeScopes).not.toContain("include:app.userinput.authFull");
   const permissions = new ScopePermissions(nativeScopes.filter(isAtprotoOauthScope));
@@ -236,4 +244,49 @@ it("declares both installed and new native clients during the scope transition",
   expect(permissions.allowsRepo({ collection: "network.cosmik.card", action: "delete" })).toBe(false);
   expect(nativeScopes).toContain("repo:app.thesocialwire.readState?action=create&action=update&action=delete");
   expect(nativeScopes).toContain("repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete");
+});
+
+
+it("declares every literal in an existing reader grant upgrade for both clients", () => {
+  const oldGrant = ["atproto", ...LEGACY_READER_OAUTH_SCOPES].join(" ");
+  const upgraded = fullOAuthPermissionUpgradeScope(oldGrant).split(/\s+/);
+  for (const file of ["client-metadata.json", "ios-client-metadata.json"]) {
+    const metadata = JSON.parse(readFileSync(join(import.meta.dir, "../../public", file), "utf8")) as { scope: string };
+    const declared = new Set(metadata.scope.split(/\s+/));
+    for (const token of upgraded) expect(declared.has(token)).toBe(true);
+    for (const old of LEGACY_READER_OAUTH_SCOPES) {
+      expect(declared.has(old)).toBe(true);
+      expect(upgraded).toContain(old);
+      expect(AT_PROTO_OAUTH_SCOPES.split(" ")).not.toContain(old);
+      expect(READER_OAUTH_SCOPES.split(" ")).not.toContain(old);
+    }
+  }
+});
+
+
+it("preserves every historically published Web token as an exact metadata declaration", () => {
+  const history = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/historicalWebOAuthScopes.json"), "utf8")) as {
+    snapshotCount: number; tokens: { scope: string; firstPublishedCommit: string; date: string }[];
+  };
+  expect(history.snapshotCount).toBe(47);
+  expect(HISTORICAL_WEB_OAUTH_SCOPES).toHaveLength(33);
+  for (const legacy of HISTORICAL_WEB_OAUTH_SCOPES) {
+    // Development actively uses some historical permissions for its retained features.
+    expect(AT_PROTO_OAUTH_METADATA_SCOPES.split(" ")).toContain(legacy);
+    expect(history.tokens.some(item => item.scope === legacy)).toBe(true);
+  }
+  for (const file of ["client-metadata.json", "ios-client-metadata.json"]) {
+    const metadata = JSON.parse(readFileSync(join(import.meta.dir, "../../public", file), "utf8")) as { scope: string };
+    const declared = new Set(metadata.scope.split(/\s+/));
+    const historicalTokens = file === "client-metadata.json" ? history.tokens
+      : history.tokens.filter(token => new Set<string>(HISTORICAL_WEB_OAUTH_SCOPES).has(token.scope));
+    for (const token of historicalTokens) {
+      expect(token.firstPublishedCommit).toMatch(/^[a-f0-9]{40}$/);
+      expect(token.date).toMatch(/^2026-\d{2}-\d{2}$/);
+      expect(declared.has(token.scope)).toBe(true);
+      const upgrade = fullOAuthPermissionUpgradeScope(`atproto ${token.scope}`).split(/\s+/);
+      for (const scope of upgrade) expect(declared.has(scope)).toBe(true);
+    }
+    expect([...declared].some(scope => scope.startsWith("transition:"))).toBe(false);
+  }
 });

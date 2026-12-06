@@ -5,6 +5,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Auth from "@/lib/auth";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import { OAuthScopeRecoveryDialog } from "@/components/Auth/OAuthScopeRecoveryDialog";
+import { PermissionApprovalError, PERMISSION_APPROVAL_MESSAGES } from "@/lib/permissionApprovalError";
 
 const keys = ["DOMRect", "Element", "HTMLElement", "Node", "getComputedStyle", "requestAnimationFrame", "cancelAnimationFrame"] as const;
 const originals = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -34,6 +35,16 @@ it("requires an explicit tap and never exposes authorization failure details", a
   expect(starts).toBe(1);
   expect(screen.queryByText(/credentials-secret/)).toBeNull();
   expect((screen.getByRole("button",{name:"Allow Account Permissions"}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("shows a fixed, actionable approval category without rendering the underlying provider cause", async () => {
+  render(<OAuthScopeRecoveryDialog open onOpenChange={() => {}} onSignIn={async () => {
+    throw new PermissionApprovalError("legacy_grant_unsupported", { cause: new Error("credentials-secret") });
+  }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Allow Account Permissions" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(PERMISSION_APPROVAL_MESSAGES.legacy_grant_unsupported));
+  expect(screen.queryByText(/credentials-secret/)).toBeNull();
+  expect((screen.getByRole("button", { name: "Allow Account Permissions" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("keeps account and action state mounted when the shared provider prompts for a missing scope", async () => {
