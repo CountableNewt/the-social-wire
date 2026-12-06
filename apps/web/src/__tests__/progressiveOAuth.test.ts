@@ -69,14 +69,14 @@ test("post deletion and atomic editing require delete consent while create-only 
   expect(coversOAuthScope(create, manage)).toBe(false);
   expect(coversOAuthScope(manage, "repo:app.bsky.feed.post?action=update")).toBe(false);
   await assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.createRecord", deletion);
-  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.deleteRecord", deletion)).rejects.toThrow("Allow Posting");
-  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.applyWrites", edit)).rejects.toThrow("Allow Posting");
+  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.deleteRecord", deletion)).rejects.toThrow("Sign In Again To Continue.");
+  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.applyWrites", edit)).rejects.toThrow("Sign In Again To Continue.");
   await assertOAuthRequestPermissions(authorized, "/xrpc/com.atproto.repo.deleteRecord", deletion);
   await assertOAuthRequestPermissions(authorized, "/xrpc/com.atproto.repo.applyWrites", edit);
 });
 test("background feature reads reject without starting authorization", async () => {
   const session = { did: owner, getTokenInfo: async () => ({ scope: READER_OAUTH_SCOPES }) } as unknown as OAuthSession;
-  await expect(assertOAuthRequestPermissions(session, "/xrpc/app.bsky.notification.listNotifications")).rejects.toThrow("Allow Social");
+  await expect(assertOAuthRequestPermissions(session, "/xrpc/app.bsky.notification.listNotifications")).rejects.toThrow("Sign In Again To Continue.");
   expect(readProgressiveOAuthIntent()).toBeNull();
 });
 test("permission callback persists verified same-account union before retiring only old token", async () => { const f = fixture(); await f.client.callback(f.params); expect(f.stored).toHaveBeenCalledTimes(1); expect(f.stored.mock.calls[0]![0]).toBe(owner); expect(f.revoke).toHaveBeenCalledWith("old-refresh"); expect(f.revokeAccount).not.toHaveBeenCalled(); });
@@ -128,12 +128,12 @@ test("logout during deferred persistence cleans only the newly stored grant", as
 test("image-only feature grants upload images without requesting posting or video", async()=>{
  const imageSession={did:owner,getTokenInfo:async()=>({scope:"atproto blob:image/*"})}as unknown as OAuthSession;
  await assertOAuthRequestPermissions(imageSession,"/xrpc/com.atproto.repo.uploadBlob",{method:"POST",headers:{"Content-Type":"image/png"}});
- await expect(assertOAuthRequestPermissions(imageSession,"/xrpc/com.atproto.repo.uploadBlob",{method:"POST",headers:{"Content-Type":"video/mp4"}})).rejects.toThrow("Allow Posting");
+ await expect(assertOAuthRequestPermissions(imageSession,"/xrpc/com.atproto.repo.uploadBlob",{method:"POST",headers:{"Content-Type":"video/mp4"}})).rejects.toThrow("Sign In Again To Continue.");
 });
 test("mixed applyWrites checks every affected feature", async()=>{
  const grant=unionOAuthScopes(READER_OAUTH_SCOPES,OAUTH_FEATURE_SCOPES.profile);
  const mixed={did:owner,getTokenInfo:async()=>({scope:grant})}as unknown as OAuthSession;
- await expect(assertOAuthRequestPermissions(mixed,"/xrpc/com.atproto.repo.applyWrites",{method:"POST",body:JSON.stringify({writes:[{$type:"com.atproto.repo.applyWrites#update",collection:"app.bsky.actor.profile"},{$type:"com.atproto.repo.applyWrites#create",collection:"app.userinput.discussion"}]})})).rejects.toThrow("Allow Feedback");
+ await expect(assertOAuthRequestPermissions(mixed,"/xrpc/com.atproto.repo.applyWrites",{method:"POST",body:JSON.stringify({writes:[{$type:"com.atproto.repo.applyWrites#update",collection:"app.bsky.actor.profile"},{$type:"com.atproto.repo.applyWrites#create",collection:"app.userinput.discussion"}]})})).rejects.toThrow("Sign In Again To Continue.");
 });
 
 test("a concurrent grant expansion cannot be overwritten by an older approval", async()=>{
@@ -172,7 +172,7 @@ test("a delegated post-create grant does not require article publishing or unrel
   const delegated = wireSession("atproto repo:app.bsky.feed.post?action=create");
   await assertOAuthRequestPermissions(delegated, "/xrpc/com.atproto.repo.createRecord", recordOperation("createRecord", "app.bsky.feed.post"));
   expect(hasFeatureScopes("atproto repo:app.bsky.feed.post?action=create", "posting")).toBe(false);
-  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.createRecord", recordOperation("createRecord", "app.bsky.feed.post"))).rejects.toThrow("Allow Posting");
+  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.createRecord", recordOperation("createRecord", "app.bsky.feed.post"))).rejects.toThrow("Sign In Again To Continue.");
 });
 
 test("standard.site recommendations use their actual bundle grant and recover the Posting feature", async () => {
@@ -180,7 +180,7 @@ test("standard.site recommendations use their actual bundle grant and recover th
   expect(featureForOAuthRequest("/xrpc/com.atproto.repo.createRecord", request)).toBe("posting");
   await assertOAuthRequestPermissions(wireSession("atproto include:site.standard.authSocial"), "/xrpc/com.atproto.repo.createRecord", request);
   await assertOAuthRequestPermissions(wireSession("atproto repo:site.standard.graph.recommend?action=create"), "/xrpc/com.atproto.repo.createRecord", request);
-  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.createRecord", request)).rejects.toThrow("Allow Posting");
+  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.createRecord", request)).rejects.toThrow("Sign In Again To Continue.");
 });
 
 test("putRecord accepts either create or update while exact CRUD operations keep their action boundary", async () => {
@@ -189,8 +189,8 @@ test("putRecord accepts either create or update while exact CRUD operations keep
     await assertOAuthRequestPermissions(wireSession(`atproto repo:${collection}?action=${action}`), "/xrpc/com.atproto.repo.putRecord", recordOperation("putRecord", collection));
   }
   const createOnly = wireSession(`atproto repo:${collection}?action=create`);
-  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.deleteRecord", recordOperation("deleteRecord", collection))).rejects.toThrow("Allow Semble");
-  await expect(assertOAuthRequestPermissions(wireSession(`atproto repo:${collection}?action=delete`), "/xrpc/com.atproto.repo.createRecord", recordOperation("createRecord", collection))).rejects.toThrow("Allow Semble");
+  await expect(assertOAuthRequestPermissions(createOnly, "/xrpc/com.atproto.repo.deleteRecord", recordOperation("deleteRecord", collection))).rejects.toThrow("Sign In Again To Continue.");
+  await expect(assertOAuthRequestPermissions(wireSession(`atproto repo:${collection}?action=delete`), "/xrpc/com.atproto.repo.createRecord", recordOperation("createRecord", collection))).rejects.toThrow("Sign In Again To Continue.");
 });
 
 test("applyWrites checks each collection and exact action without requiring feature bundles", async () => {
@@ -200,7 +200,7 @@ test("applyWrites checks each collection and exact action without requiring feat
   ] }) };
   const allowed = "atproto repo:app.bsky.feed.post?action=create repo:network.cosmik.connection?action=delete";
   await assertOAuthRequestPermissions(wireSession(allowed), "/xrpc/com.atproto.repo.applyWrites", request);
-  await expect(assertOAuthRequestPermissions(wireSession(allowed.replace("connection?action=delete", "connection?action=update")), "/xrpc/com.atproto.repo.applyWrites", request)).rejects.toThrow("Allow Semble");
+  await expect(assertOAuthRequestPermissions(wireSession(allowed.replace("connection?action=delete", "connection?action=update")), "/xrpc/com.atproto.repo.applyWrites", request)).rejects.toThrow("Sign In Again To Continue.");
 });
 
 test("every explicitly declared write collection maps to an actual-operation grant", async () => {
@@ -227,7 +227,7 @@ test("RPC preflight requires only its catalog permission and the correct service
   const method = "app.bsky.notification.listNotifications";
   const scope = OAUTH_FEATURE_SCOPES.socialRead.find(value => value.startsWith(`rpc:${method}?`))!;
   await assertOAuthRequestPermissions(wireSession(`atproto ${scope}`), `/xrpc/${method}`);
-  await expect(assertOAuthRequestPermissions(wireSession(`atproto rpc:${method}?aud=did:web:wrong.example%23service`), `/xrpc/${method}`)).rejects.toThrow("Allow Social");
+  await expect(assertOAuthRequestPermissions(wireSession(`atproto rpc:${method}?aud=did:web:wrong.example%23service`), `/xrpc/${method}`)).rejects.toThrow("Sign In Again To Continue.");
 });
 
 test("draft routes require Posting while the dedicated scheduling calendar remains reader-accessible", () => {
@@ -248,7 +248,7 @@ test("the published LATR bundle grants only bookmark metadata CRUD and recovers 
   const request = recordOperation("deleteRecord", "link.latr.bookmarks.metadata");
   expect(featureForOAuthRequest("/xrpc/com.atproto.repo.deleteRecord", request)).toBe("readLater");
   await assertOAuthRequestPermissions(wireSession(grant), "/xrpc/com.atproto.repo.deleteRecord", request);
-  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.deleteRecord", request)).rejects.toThrow("Allow Read Later");
+  await expect(assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), "/xrpc/com.atproto.repo.deleteRecord", request)).rejects.toThrow("Sign In Again To Continue.");
 });
 
 
@@ -279,7 +279,7 @@ test("private Space reads and writes reject typed Personal Data permissions befo
     const failure = await assertOAuthRequestPermissions(wireSession(READER_OAUTH_SCOPES), path).catch(error => error);
     expect(failure).toBeInstanceOf(MissingFeaturePermissions);
     expect(failure.feature).toBe("personalSpace");
-    expect(failure.message).toContain("Allow Personal Data");
+    expect(failure.message).toContain("Sign In Again To Continue.");
     await assertOAuthRequestPermissions(wireSession(`atproto ${PERSONAL_SPACE_SCOPE}`), path);
   }
   expect(readProgressiveOAuthIntent()).toBeNull();

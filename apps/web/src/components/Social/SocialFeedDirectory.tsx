@@ -1,8 +1,6 @@
 "use client";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { useAuth } from "@/hooks/useAuth";
-import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 import { useState } from "react";
 import Link from "next/link";
 import { moderateFeedGenerator, type AppBskyFeedDefs } from "@atproto/api";
@@ -45,8 +43,8 @@ function SocialFeedDirectoryViewer() {
     <p className="text-sm text-muted-foreground">Discover custom feeds. Saved feeds appear in your Social feed navigation.</p>
     <form className="flex gap-2" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); }}><Input aria-label="Search Feeds" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search feeds" /><Button type="submit">Search</Button></form>
     {catalog.isPending || directory.isPending ? <p role="status">Loading feeds…</p> : null}
-    {catalog.error || directory.error || mutation.error ? <div role="alert" className="flex flex-col gap-2"><p>{socialErrorMessage(catalog.error ?? directory.error ?? mutation.error)}</p>{socialErrorMessage(catalog.error ?? directory.error ?? mutation.error) === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => { void catalog.refetch(); void directory.refetch(); mutation.reset(); }}>Retry</Button>}</div> : null}
-    {savedGenerators.error ? <div role="alert"><p>{socialErrorMessage(savedGenerators.error)}</p>{socialErrorMessage(savedGenerators.error) === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => { void savedGenerators.refetch(); }}>Retry</Button>}</div> : null}
+    {catalog.error || directory.error || mutation.error ? <div role="alert" className="flex flex-col gap-2"><p>{socialErrorMessage(catalog.error ?? directory.error ?? mutation.error)}</p><Button variant="outline" onClick={() => { void catalog.refetch(); void directory.refetch(); mutation.reset(); }}>Retry</Button></div> : null}
+    {savedGenerators.error ? <div role="alert"><p>{socialErrorMessage(savedGenerators.error)}</p><Button variant="outline" onClick={() => { void savedGenerators.refetch(); }}>Retry</Button></div> : null}
     {catalog.data && savedGenerators.data?.length ? <div className="flex flex-col gap-3"><h2 className="font-semibold">Saved Feeds</h2>{savedGenerators.data.map(renderFeed)}</div> : null}
     <h2 className="font-semibold">{query ? "Search Results" : "Discover Feeds"}</h2>
     {catalog.data ? feeds.map(renderFeed) : null}

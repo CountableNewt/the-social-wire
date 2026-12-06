@@ -178,14 +178,20 @@ it("clears editor on account changes and rejects late list results", async () =>
   expect(screen.queryByRole("dialog", { name: "Shared Composer" })).toBeNull();
 });
 
-it("shows permission recovery without exposing transport payloads", async () => {
-  spyOn(client, "listSocialDrafts").mockRejectedValue(new Error("missing required scope: sensitive payload"));
-  const renew = spyOn(OAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
+it("retries a scope-rejected draft request without starting OAuth or exposing transport payloads", async () => {
+  const listing = spyOn(client, "listSocialDrafts").mockRejectedValueOnce(new Error("missing required scope: sensitive payload"))
+    .mockResolvedValue({ drafts: [draft()] });
+  const renew = spyOn(OAuth, "completeOAuthSignIn").mockResolvedValue(undefined);
   restores.push(() => renew.mockRestore());
   render(view());
-  fireEvent.click(await screen.findByRole("button", { name: "Allow Posting Permissions" }));
-  await waitFor(() => expect(renew).toHaveBeenCalledWith(a, "posting"));
+  const retry = await screen.findByRole("button", { name: "Retry" });
   expect(screen.queryByText(/sensitive payload/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Allow .* Permissions/ })).toBeNull();
+  expect(listing).toHaveBeenCalledTimes(1);
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: "Open Draft: Private draft" });
+  expect(listing).toHaveBeenCalledTimes(2);
+  expect(renew).not.toHaveBeenCalled();
 });
 
 it("keeps the drafts namespace outside persisted Social queries", () => {

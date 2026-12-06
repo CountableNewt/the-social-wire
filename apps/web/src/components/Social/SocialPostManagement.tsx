@@ -17,7 +17,6 @@ import { rememberSocialPostChange } from "@/lib/socialPostManagementCache";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 import { SocialMarkdownComposer } from "./SocialMarkdownComposer";
 
 type EditablePost = Awaited<ReturnType<typeof getBlueskyPostForEdit>>;
@@ -133,7 +132,7 @@ export function SocialPostManagement({ post: source, moderation, className, chil
           <label className="flex items-start gap-2 rounded-xl border p-3 text-sm"><input type="checkbox" checked={confirmedEdit} disabled={pending} onChange={event => setConfirmedEdit(event.target.checked)} className="mt-1" /><span>I understand that editing recreates this post and resets its likes, reposts, and reply associations.</span></label>
         </> : null : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : null}
+
         <DialogFooter>
           <DialogClose disabled={pending || loading} className="rounded-xl border px-3 py-2">Cancel</DialogClose>
           <Button variant={mode === "delete" ? "destructive" : "default"} disabled={pending || loading || !owner || (mode === "edit" && (!valid || !confirmedEdit))} onClick={() => { void save(); }}>{pending ? "Saving…" : mode === "delete" ? "Delete Post" : "Save Edit"}</Button>

@@ -2,7 +2,7 @@
 
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { useAuth } from "@/hooks/useAuth";
-import { ensureFeatureScopes } from "@/lib/auth";
+import { notifyIncompleteOAuthSession, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { atprotoScopesForNetwork } from "@/lib/atprotoNetwork";
 import { coversOAuthScope, MissingFeaturePermissions, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 
@@ -25,10 +25,9 @@ export function useForegroundFeaturePermissions() {
     };
     if (await allowed()) return oauth;
     if (oauth.did !== primary.did) throw new Error("Relink This Delegated Account To Allow This Action.");
-    await ensureFeatureScopes(oauth, feature);
+    const incomplete = await notifyIncompleteOAuthSession(oauth, feature);
     assertCurrent();
-    // A redirect starts consent; it does not authorize a write with the old grant.
-    if (!await allowed()) throw new MissingFeaturePermissions(feature);
-    return oauth;
+    if (incomplete) throw new MissingFeaturePermissions(feature);
+    throw new Error(SCOPE_RECOVERY_MESSAGE);
   };
 }

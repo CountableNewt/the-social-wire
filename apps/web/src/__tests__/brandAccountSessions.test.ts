@@ -3,6 +3,8 @@ import { BrowserOAuthClient, OAuthClient, type OAuthSession } from "@atproto/oau
 import { atprotoLoopbackClientMetadata, buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
 import { indexedDB } from "fake-indexeddb";
 import * as Auth from "@/lib/auth";
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { atprotoScopesForNetwork } from "@/lib/atprotoNetwork";
 import { BrandAwareOAuthClient } from "@/lib/brandAccounts/BrandAwareOAuthClient";
 import { addBrandAccount, assertBrandAccountAvailable, BRAND_LINK_STATE_PREFIX, cancelBrandLinkIntent, completeBrandLinkIntent, createBrandLinkIntent, listBrandAccounts, onBrandAccountsChanged } from "@/lib/brandAccounts/brandAccountStorage";
 import { linkBrandAccount, restoreBrandAccount, unlinkBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
@@ -66,12 +68,12 @@ test("link nonce, expiry and corrupted registry fail closed", () => {
 test("invalidating linked brand leaves personal routing untouched", () => { Auth.invalidateOAuthSession(brand, new Error("Expired")); expect(Auth.getStoredOAuthDid()).toBe(owner); Auth.invalidateOAuthSession(owner, new Error("Expired")); expect(Auth.getStoredOAuthDid()).toBeNull(); });
 test("normal callback retains sign-in routing and brand loopback metadata is an exact least-scope client", async () => {
   const previousEnv = process.env.NEXT_PUBLIC_APP_ENV; process.env.NEXT_PUBLIC_APP_ENV = "local"; restores.push(() => { if (previousEnv === undefined) delete process.env.NEXT_PUBLIC_APP_ENV; else process.env.NEXT_PUBLIC_APP_ENV = previousEnv; });
-  const loader = spyOn(BrandAwareOAuthClient, "loadForAccounts").mockImplementation(async ({ clientId }) => ({ clientMetadata: atprotoLoopbackClientMetadata(clientId), findRedirectUrl: () => "http://127.0.0.1:3016/callback", callback: async () => ({ session: { did: "did:plc:normal" }, state: null }) }) as unknown as BrandAwareOAuthClient); restores.push(() => loader.mockRestore());
+  const loader = spyOn(BrandAwareOAuthClient, "loadForAccounts").mockImplementation(async ({ clientId }) => ({ clientMetadata: atprotoLoopbackClientMetadata(clientId), findRedirectUrl: () => "http://127.0.0.1:3016/callback", callback: async () => ({ session: { did: "did:plc:normal", getTokenInfo: async () => ({ scope: atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES) }) }, state: null }) }) as unknown as BrandAwareOAuthClient); restores.push(() => loader.mockRestore());
   window.history.replaceState(null, "", "/callback?state=normal-state&code=test-code");
   restores.push(() => window.history.replaceState(null, "", "/"));
   expect((await Auth.handleCallback()).did).toBe("did:plc:normal"); expect(Auth.getStoredOAuthDid()).toBe("did:plc:normal"); expect(Auth.consumeOAuthCallbackDestination()).toBeNull(); expect(window.location.search).toBe("");
   const { BRAND_ACCOUNT_OAUTH_SCOPES } = await import("@/lib/brandAccounts/brandAccountScopes");
-  const { authorizationScopesForClient, atprotoScopesForNetwork } = await import("@/lib/atprotoNetwork");
+  const { authorizationScopesForClient } = await import("@/lib/atprotoNetwork");
   const linked = await Auth.getOAuthClientForScopes(BRAND_ACCOUNT_OAUTH_SCOPES);
   const requested = authorizationScopesForClient(atprotoScopesForNetwork(BRAND_ACCOUNT_OAUTH_SCOPES), linked.clientMetadata.client_id);
   expect(requested.split(" ").every(scope => linked.clientMetadata.scope!.split(" ").includes(scope))).toBe(true);
@@ -164,13 +166,13 @@ test("disabled brand callbacks cannot become the personal account and stale inte
   createBrandLinkIntent(owner, "http://localhost/client");
   process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "false";
   const previousEnv = process.env.NEXT_PUBLIC_APP_ENV; process.env.NEXT_PUBLIC_APP_ENV = "local"; restores.push(() => { if (previousEnv === undefined) delete process.env.NEXT_PUBLIC_APP_ENV; else process.env.NEXT_PUBLIC_APP_ENV = previousEnv; });
-  const callback = mock(async (): Promise<{ session: { did: string }; state: string | null }> => ({ session: { did: brand }, state: BRAND_LINK_STATE_PREFIX + "validated-test-state" }));
+  const callback = mock(async (): Promise<{ session: { did: string; getTokenInfo?: () => Promise<{ scope: string }> }; state: string | null }> => ({ session: { did: brand }, state: BRAND_LINK_STATE_PREFIX + "validated-test-state" }));
   const loader = spyOn(BrandAwareOAuthClient, "loadForAccounts").mockImplementation(async ({ clientId }) => ({ clientMetadata: atprotoLoopbackClientMetadata(clientId), findRedirectUrl: () => "http://127.0.0.1:3016/callback", callback }) as unknown as BrandAwareOAuthClient); restores.push(() => loader.mockRestore());
   window.history.replaceState(null, "", "/callback?state=opaque-state&code=test-code"); restores.push(() => window.history.replaceState(null, "", "/"));
   await expect(Auth.handleCallback()).rejects.toThrow("Delegated Accounts Are Not Available");
   expect(Auth.getStoredOAuthDid()).toBe(owner); expect(Auth.consumeOAuthCallbackDestination()).toBeNull();
   expect(window.sessionStorage.getItem("the-social-wire.brand-link.v1")).toBeNull();
-  callback.mockResolvedValue({ session: { did: "did:plc:normal" }, state: null });
+  callback.mockResolvedValue({ session: { did: "did:plc:normal", getTokenInfo: async () => ({ scope: atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES) }) }, state: null });
   window.history.replaceState(null, "", "/callback?state=personal-state&code=test-code");
   expect((await Auth.handleCallback()).did).toBe("did:plc:normal"); expect(Auth.getStoredOAuthDid()).toBe("did:plc:normal");
 });

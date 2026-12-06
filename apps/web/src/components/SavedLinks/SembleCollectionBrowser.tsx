@@ -1,6 +1,5 @@
 "use client";
 
-import { OAuthFeatureGate } from "@/components/Auth/OAuthFeatureBoundary";
 import { attachFloatingGlassControlsOverlay } from "@/components/shared/floatingGlassScrollOverlay";
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
 import { useMemo, useState } from "react";
@@ -129,7 +128,7 @@ function SembleItemDetail({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-xl"><OAuthFeatureGate feature="semble">
+      <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{itemTitle(item)}</DialogTitle>
           <DialogDescription>
@@ -301,7 +300,7 @@ function SembleItemDetail({
             </Button>
           </div>
         </DialogFooter>
-      </OAuthFeatureGate></DialogContent>
+      </DialogContent>
     </Dialog>
   );
 }

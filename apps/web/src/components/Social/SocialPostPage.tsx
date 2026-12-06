@@ -14,9 +14,7 @@ import { useSocialPostNavigation } from "@/hooks/useSocialPostNavigation";
 import { useSocialThreadNavigation } from "@/hooks/useSocialThreadNavigation";
 import { isSocialPostUri } from "@/lib/socialPostNavigation";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
-import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { collectSocialThreadReplies, socialThreadReplyIndent } from "@/lib/socialThreadReplies";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 import { SocialPostCard } from "./SocialPostCard";
 import { SocialAuthorThreadIndicator } from "./SocialAuthorThreadIndicator";
 import { socialAuthorThreadRoot } from "@/lib/socialAuthorThread";
@@ -60,7 +58,7 @@ function SocialPostViewer({ uri }: { uri: string | null | undefined }) {
   return <div className="flex min-h-0 w-full flex-1 flex-col">
     <FeedHeader title="Post" subtitle="Conversation" leading={<Button variant="ghost" size="icon" aria-label="Back" title="Back" className="min-h-11 min-w-11" onClick={threadNavigation.back}><ArrowLeft aria-hidden="true" /></Button>} />
     <div ref={scrollContainer} className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><section aria-label="Post Conversation" className="relative mx-auto flex max-w-2xl flex-col gap-3 p-3 sm:p-4">
-      {!valid ? <p role="alert">This post link is invalid.</p> : error ? <div role="alert" className="flex flex-col items-start gap-3"><p>{error}</p>{error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => { if (catalog.isError) void catalog.refetch(); else void query.refetch(); }}>Retry</Button>}</div> : !moderation || query.isPending ? <p role="status">Loading conversation…</p> : !root ? <p>This conversation is unavailable.</p> : <>
+      {!valid ? <p role="alert">This post link is invalid.</p> : error ? <div role="alert" className="flex flex-col items-start gap-3"><p>{error}</p><Button variant="outline" onClick={() => { if (catalog.isError) void catalog.refetch(); else void query.refetch(); }}>Retry</Button></div> : !moderation || query.isPending ? <p role="status">Loading conversation…</p> : !root ? <p>This conversation is unavailable.</p> : <>
         <SocialAuthorThreadIndicator item={{ post: root.post }} thread={socialAuthorThreadRoot(root)} moderation={moderation} onOpen={navigation.openPost} />
         {!threadNavigation.focused ? parents.map(post => <SocialPostCard key={post.uri} item={{ post }} moderation={moderation} onOpen={() => openPost(post)} onOpenPost={openPost} actions={<SocialPostActions post={post} moderation={moderation} />} />) : null}
         <SocialPostCard analyticsSurface="post-viewer" item={{ post: root.post, reply: root.parent ? { root: { ...root.post, $type: "app.bsky.feed.defs#postView" }, parent: AppBskyFeedDefs.isThreadViewPost(root.parent) ? { ...root.parent.post, $type: "app.bsky.feed.defs#postView" } : root.parent } : undefined }} moderation={moderation} detailedTimestamp onOpenPost={openPost} actions={<SocialPostActions post={root.post} moderation={moderation} />} />

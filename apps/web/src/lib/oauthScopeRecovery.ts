@@ -1,9 +1,9 @@
 import { trackOAuthSession, assertCurrentOAuthSession } from "@/lib/oauthSessionUpdates";
 import { assertOAuthRequestPermissions, featureForOAuthRequest, MissingFeaturePermissions, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { getAppEnv, isNonProd } from "@/lib/appEnv";
+import { hasCompleteOAuthSessionScopes } from "@/lib/oauthSessionAdmission";
 
-export const SCOPE_RECOVERY_MESSAGE = "Allow the permissions for this feature, then retry this action.";
+export const SCOPE_RECOVERY_MESSAGE = "Your Account Could Not Authorize This Request. Please Try Again.";
 const listeners = new Set<(did: string, feature?: OAuthFeature) => void>();
 const wrappedSessions = new WeakSet<OAuthSession>();
 const RETURN_PATH_KEY = "the-social-wire.oauth-return-path.v1";
@@ -26,6 +26,15 @@ export function onOAuthScopeRecovery(listener: (did: string, feature?: OAuthFeat
   return () => { listeners.delete(listener); };
 }
 
+export async function notifyIncompleteOAuthSession(session: OAuthSession, feature?: OAuthFeature): Promise<boolean> {
+  let complete: boolean;
+  try { complete = await hasCompleteOAuthSessionScopes(session); }
+  catch { throw new Error(SCOPE_RECOVERY_MESSAGE); }
+  assertCurrentOAuthSession(session);
+  if (!complete) listeners.forEach(listener => listener(session.did, feature));
+  return !complete;
+}
+
 /** Observe every consumer of this session, including direct Agent/PDS writes. Never retry a mutation. */
 export function observeOAuthScopeErrors(session: OAuthSession): OAuthSession {
   trackOAuthSession(session);
@@ -46,26 +55,18 @@ export function observeOAuthScopeErrors(session: OAuthSession): OAuthSession {
         let failure: unknown = text;
         try { failure = JSON.parse(text); } catch { /* Some PDS responses are plain text. */ }
         if (isMissingOAuthScope(challenge) || isMissingOAuthScope(failure)) {
-          if (!isNonProd(getAppEnv())) {
-            listeners.forEach(listener => listener(session.did, featureForOAuthRequest(url, init)));
-            throw new Error(SCOPE_RECOVERY_MESSAGE);
-          }
+          await notifyIncompleteOAuthSession(session, featureForOAuthRequest(url, init));
+          throw new Error(SCOPE_RECOVERY_MESSAGE);
         }
       }
       return response;
     } catch (error) {
-      // Automatic personal-data migration is a required reader prerequisite.
-      // Existing sessions need a visible recovery action when its new grant is
-      // missing. The dialog never starts OAuth until the user chooses Continue.
-      // Other optional background features keep their own permission gates.
       if (error instanceof MissingFeaturePermissions) {
-        if (error.feature === "personalSpace" && !isNonProd(getAppEnv())) {
-          listeners.forEach(listener => listener(session.did, error.feature));
-        }
-        throw error;
+        if (await notifyIncompleteOAuthSession(session, error.feature)) throw error;
+        throw new Error(SCOPE_RECOVERY_MESSAGE);
       }
-      if (!isNonProd(getAppEnv()) && isMissingOAuthScope(error)) {
-        listeners.forEach(listener => listener(session.did, featureForOAuthRequest(url, init)));
+      if (isMissingOAuthScope(error)) {
+        await notifyIncompleteOAuthSession(session, featureForOAuthRequest(url, init));
         throw new Error(SCOPE_RECOVERY_MESSAGE);
       }
       throw error;

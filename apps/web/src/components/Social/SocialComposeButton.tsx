@@ -1,6 +1,5 @@
 "use client";
 
-import { OAuthFeatureGate } from "@/components/Auth/OAuthFeatureBoundary";
 import Link from "next/link";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -25,10 +24,9 @@ import { missingMediaAlt } from "@/lib/composerMedia";
 import { useAuth } from "@/hooks/useAuth";
 import { createBlueskyPost } from "@/lib/blueskyComposeClient";
 import { composerErrorMessage } from "@/lib/composerErrorMessage";
-import { isMissingOAuthScope, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
+import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 import { handlePostComposerShortcut } from "@/lib/postComposerShortcut";
 
 type SocialComposeButtonProps = {
@@ -233,7 +231,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
       {!hideTrigger ? <DialogTrigger aria-label="Compose Post" className="inline-flex size-14 items-center justify-center rounded-full border border-primary/30 bg-primary text-primary-foreground shadow-lg transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><SquarePen aria-hidden="true" className="size-6" /></DialogTrigger> : null}
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid-cols-[minmax(0,1fr)] sm:max-w-lg" showCloseButton={!pending}>
         <DialogTitle>{initialDraft ? segments.length > 1 ? "Edit Thread Draft" : "Edit Post Draft" : segments.length > 1 ? "New Thread" : "New Post"}</DialogTitle>
-        <DialogDescription>{actorDid === session.did ? "Posts and Threads Autosave Privately Across Your Devices." : "Share a Post on Bluesky"}</DialogDescription><OAuthFeatureGate feature="posting">
+        <DialogDescription>{actorDid === session.did ? "Posts and Threads Autosave Privately Across Your Devices." : "Share a Post on Bluesky"}</DialogDescription>
         {closingDraft || closeSaveFailed ? <div role="alert" className="rounded-xl border p-3 text-sm">
           <p>{closingDraft ? "The Draft Is Still Saving." : "The Draft Could Not Be Saved."} Close Without Saving? Your Latest Edits May Be Lost.</p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -255,16 +253,16 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
           {draft.completed || published ? <Button type="button" variant="outline" disabled={pending || draft.saving} onClick={() => { void retryDraftSync(); }}>Finish Draft Cleanup</Button> : null}
           {draft.hasUnavailableMedia ? <div role="alert" className="space-y-2 rounded-xl border p-3 text-sm"><p>Some Attachments Are Unavailable. Retry Loading Private Photos, Reattach Them on the Original Device, or Remove Them Here.</p><Button type="button" variant="outline" disabled={pending || closingDraft || locked} onClick={removeUnavailableAttachments}>Remove Unavailable Attachments</Button></div> : null}
           {unsupportedDraftSettings ? <p role="alert" className="text-sm text-muted-foreground">This Draft Has Quote, Language, Content Label, or Audience Settings That This Composer Cannot Publish Yet. Continue in the Original App to Keep Those Settings.</p> : null}
-          {draft.syncError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{draft.syncError}</p><Button type="button" variant="outline" disabled={draft.saving} onClick={() => { void retryDraftSync(); }}>Retry Draft Sync</Button>{(isMissingOAuthScope(new Error(draft.syncError)) || draft.syncError === SCOPE_RECOVERY_MESSAGE) ? <SocialPermissionRecovery /> : null}</div> : null}
+          {draft.syncError ? <div role="alert" className="space-y-2 text-sm text-destructive"><p>{draft.syncError}</p><Button type="button" variant="outline" disabled={draft.saving} onClick={() => { void retryDraftSync(); }}>Retry Draft Sync</Button></div> : null}
           {draft.hasConflict ? <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={pending || draft.saving || locked} onClick={() => { void draft.forkLocal().catch(() => {}); }}>Keep Local As Separate Draft</Button><Button type="button" variant="outline" disabled={pending || draft.saving || locked} onClick={() => { void draft.openRemote().catch(() => {}); }}>Open Remote Version</Button></div> : null}
           {draft.storageError ? <div role="alert" className="text-sm text-destructive">{draft.storageError}<Button type="button" variant="outline" onClick={() => void draft.checkpoint().catch(() => {})}>Retry Saving Draft</Button></div> : null}
           {mediaProgress ? <p role="status">{mediaProgress}</p> : null}
           {altWarning ? <div role="alert" className="rounded-xl border p-3 text-sm"><p>Some Attachments Have No Alt Text. Add Descriptions Before Posting.</p><Button type="button" variant="outline" onClick={() => setAltWarning(false)}>Add Descriptions</Button><Button type="button" onClick={() => void publish(true)}>Post Without Descriptions</Button></div> : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-          {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : null}
+
           <DialogFooter><DialogClose disabled={pending} className="rounded-xl border px-3 py-2">Cancel</DialogClose><Button type="submit" disabled={pending || closingDraft || !draft.loaded || !valid || (mode === "schedule") && (!scheduledInstant(scheduledAt) || !scheduler.readiness.data?.connected || segments.some(segment => segment.media))}>{pending ? (mode === "schedule") ? "Scheduling…" : segments.length > 1 ? `Publishing ${completed + 1} of ${segments.length}…` : "Publishing…" : (mode === "schedule") ? "Schedule Post" : segments.length > 1 ? locked ? "Retry Remaining Posts" : "Post Thread" : "Post"}</Button></DialogFooter>
         </form>}
-      </OAuthFeatureGate></DialogContent>
+      </DialogContent>
     </Dialog>
   </div>;
 }

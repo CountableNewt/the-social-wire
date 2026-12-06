@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Auth from "@/hooks/useAuth";
-import * as OAuth from "@/lib/auth";
+import { onOAuthScopeRecovery } from "@/lib/oauthScopeRecovery";
 import * as PDS from "@/hooks/usePDSClient";
 import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
@@ -22,22 +22,23 @@ function fixture(initial = READER_OAUTH_SCOPES) {
   const pds = {} as PDSClient;
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: primary, getOAuthSession: () => oauth, oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
   const client = spyOn(PDS, "usePDSClient").mockReturnValue(pds);
-  const approve = spyOn(OAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
-  restores.push(() => auth.mockRestore(), () => client.mockRestore(), () => approve.mockRestore());
+  const events: string[] = [];
+  const remove = onOAuthScopeRecovery(did => events.push(did));
+  restores.push(() => auth.mockRestore(), () => client.mockRestore(), remove);
   const qc = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
   function wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={qc}>{children}</QueryClientProvider>; }
-  return { wrapper, oauth, approve, grant: (next: string) => { scope = next; } };
+  return { wrapper, oauth, events, grant: (next: string) => { scope = next; } };
 }
-it("L@tr save requests Read Later on the user mutation and never sends a write before approval", async () => {
+it("L@tr save notifies central admission and never writes with a missing grant", async () => {
   const f = fixture();
   const save = spyOn(LatrBookmarksClient.prototype, "save").mockResolvedValue({} as MergedLatrSave);
   restores.push(() => save.mockRestore());
   const { result } = renderHook(() => useSaveHttpsReadLaterMutation(), { wrapper: f.wrapper });
-  expect(f.approve).not.toHaveBeenCalled();
+  expect(f.events).toEqual([]);
   await act(async () => { await expect(result.current.mutateAsync({ url: "https://example.test/article" })).rejects.toThrow(); });
-  expect(f.approve).toHaveBeenCalledWith(f.oauth, "readLater");
+  expect(f.events).toEqual([f.oauth.did]);
   expect(save).not.toHaveBeenCalled();
-  f.approve.mockImplementation(async () => { f.grant(READER_OAUTH_SCOPES + " " + LATR_REPO_OAUTH_SCOPES.join(" ")); });
+  f.grant(READER_OAUTH_SCOPES + " " + LATR_REPO_OAUTH_SCOPES.join(" "));
   await act(async () => { await result.current.mutateAsync({ url: "https://example.test/article" }); });
   expect(save).toHaveBeenCalledTimes(1);
 });
@@ -50,24 +51,24 @@ it("L@tr archive honors an existing metadata-update grant without asking for unr
   restores.push(() => archive.mockRestore());
   const { result } = renderHook(() => useArchiveHttpsReadLaterMutation(), { wrapper: f.wrapper });
   await act(async () => { await result.current.mutateAsync("at://did:plc:reader/link.latr.bookmarks.metadata/item"); });
-  expect(f.approve).not.toHaveBeenCalled();
+  expect(f.events).toEqual([]);
   expect(archive).toHaveBeenCalledTimes(1);
 });
-it("Semble save asks only from the explicit mutation and waits for its record permissions", async () => {
+it("Semble save notifies central admission and preserves exact record permission checks", async () => {
   const f = fixture();
   const save = spyOn(SemblePDSClient.prototype, "saveUrl").mockResolvedValue({ card: { uri: "card", cid: "c" }, link: { uri: "link", cid: "l" }, normalizedUrl: "https://example.test/article" });
   restores.push(() => save.mockRestore());
   const { result } = renderHook(() => useSaveToSembleMutation("at://did:plc:reader/network.cosmik.collection/read"), { wrapper: f.wrapper });
-  expect(f.approve).not.toHaveBeenCalled();
+  expect(f.events).toEqual([]);
   await act(async () => { await expect(result.current.mutateAsync({ url: "https://example.test/article" })).rejects.toThrow(); });
-  expect(f.approve).toHaveBeenCalledWith(f.oauth, "semble");
+  expect(f.events).toEqual([f.oauth.did]);
   expect(save).not.toHaveBeenCalled();
   f.grant("atproto repo:network.cosmik.card?action=create repo:network.cosmik.collectionLink?action=create");
   await act(async () => { await result.current.mutateAsync({ url: "https://example.test/article" }); });
   expect(save).toHaveBeenCalledTimes(1);
 });
 
-it("metadata-only Save still asks for canonical bookmark permission after migration", async () => {
+it("metadata-only Save still blocks missing canonical bookmark permission after migration", async () => {
   const f = fixture("atproto include:link.latr.authFull");
   const key = `the-social-wire.latr-migration.${LATR_BOOKMARK_CONTRACT_VERSION}.${f.oauth.did}`;
   window.localStorage.setItem(key, "complete");
@@ -76,7 +77,7 @@ it("metadata-only Save still asks for canonical bookmark permission after migrat
   restores.push(() => save.mockRestore());
   const { result } = renderHook(() => useSaveHttpsReadLaterMutation(), { wrapper: f.wrapper });
   await act(async () => { await expect(result.current.mutateAsync({ url: "https://example.test/article" })).rejects.toThrow(); });
-  expect(f.approve).toHaveBeenCalledWith(f.oauth, "readLater");
+  expect(f.events).toEqual([f.oauth.did]);
   expect(save).not.toHaveBeenCalled();
 });
 it("background legacy migration cannot write or open consent with a reader-only grant", async () => {
@@ -85,6 +86,6 @@ it("background legacy migration cannot write or open consent with a reader-only 
   restores.push(() => migrate.mockRestore());
   const { result } = renderHook(() => useLatrMergedHttpsSaves(), { wrapper: f.wrapper });
   await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(f.approve).not.toHaveBeenCalled();
+  expect(f.events).toEqual([]);
   expect(migrate).not.toHaveBeenCalled();
 });

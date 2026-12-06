@@ -1,5 +1,5 @@
 import * as Auth from "@/hooks/useAuth";
-import * as OAuth from "@/lib/auth";
+import { onOAuthScopeRecovery } from "@/lib/oauthScopeRecovery";
 import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
@@ -60,18 +60,19 @@ describe("useStandardSiteRecommendation", () => {
     listRecommendations.mockResolvedValue([]);
   });
 
-  it("asks for permission only after Recommend and never writes using the reader-only grant", async () => {
+  it("notifies central admission after blocked Recommend and never writes with a reader-only grant", async () => {
     oauthScope = READER_OAUTH_SCOPES;
-    const approve = spyOn(OAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
+    const events: string[] = [];
+    const remove = onOAuthScopeRecovery(did => events.push(did));
     try {
       const { useStandardSiteRecommendation } = await import("@/hooks/useStandardSiteRecommendation");
       const { result } = renderHook(() => useStandardSiteRecommendation("at://did:plc:author/site.standard.document/article"), { wrapper });
       await waitFor(() => expect(result.current.isLoading).toBe(false));
-      expect(approve).not.toHaveBeenCalled();
+      expect(events).toEqual([]);
       await act(async () => { await expect(result.current.toggleMutation.mutateAsync()).rejects.toThrow(); });
-      expect(approve).toHaveBeenCalledWith(expect.objectContaining({ did: "did:plc:viewer" }), "posting");
+      expect(events).toEqual(["did:plc:viewer"]);
       expect(createRecommendation).not.toHaveBeenCalled();
-    } finally { approve.mockRestore(); }
+    } finally { remove(); }
   });
 
   it("creates a recommendation for a standard.site document", async () => {

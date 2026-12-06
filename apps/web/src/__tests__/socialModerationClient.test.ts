@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { interpretLabelValueDefinition, type ModerationOpts } from "@atproto/api";
+import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { changeSocialLabeler, getSocialLabeler, getSocialModerationSettings, localizedSocialLabel, socialLabelVisibility } from "@/lib/socialModerationClient";
 
@@ -107,7 +108,7 @@ describe("Social labeler preferences", () => {
     expect(context.writes).toHaveLength(0);
   });
 
-  for (const failure of ["Allow the permissions for this feature, then retry this action.", "insufficient_scope"]) {
+  for (const failure of [SCOPE_RECOVERY_MESSAGE, "insufficient_scope"]) {
     it(`does not misreport an OAuth permission failure as an unavailable service: ${failure}`, async () => {
       const context = settingsFixture({ custom: "missing" });
       const original = context.session.fetchHandler.bind(context.session);
@@ -124,7 +125,7 @@ describe("Social labeler preferences", () => {
     const context = settingsFixture({ custom: "missing" });
     const original = context.session.fetchHandler.bind(context.session);
     context.session.fetchHandler = async (path, init) => {
-      if (String(path).includes("app.bsky.labeler.getServices")) throw new Error("Transport failure", { cause: new Error("Allow the permissions for this feature, then retry this action.") });
+      if (String(path).includes("app.bsky.labeler.getServices")) throw new Error("Transport failure", { cause: new Error(SCOPE_RECOVERY_MESSAGE) });
       return original(path, init);
     };
     await expect(getSocialModerationSettings(context.session)).rejects.toThrow("Transport failure");

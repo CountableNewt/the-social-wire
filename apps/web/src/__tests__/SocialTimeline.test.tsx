@@ -589,20 +589,22 @@ describe("Social timeline page", () => {
     expect(posts).toHaveBeenCalledTimes(2);
   });
 
-  it("offers account reauthorization when the OAuth grant lacks scope", async () => {
-    const authorization = spyOn(OAuthAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
+  it("retries a scope-rejected catalog request without opening OAuth", async () => {
+    const authorization = spyOn(OAuthAuth, "completeOAuthSignIn").mockResolvedValue(undefined);
     restores.push(() => authorization.mockRestore());
-    const catalog = spyOn(Client, "getBlueskySocialCatalog").mockRejectedValue(new Error(SCOPE_RECOVERY_MESSAGE));
+    const catalog = spyOn(Client, "getBlueskySocialCatalog").mockRejectedValueOnce(new Error(SCOPE_RECOVERY_MESSAGE))
+      .mockResolvedValue({ feeds: [Client.SOCIAL_FOLLOWING_FEED], moderation: safety });
     restores.push(() => catalog.mockRestore());
     const posts = servePage();
     await show();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
+    const retry = await screen.findByRole("button", { name: "Retry" });
     expect(screen.getByRole("alert").textContent).toContain(SCOPE_RECOVERY_MESSAGE);
-    fireEvent.click(screen.getByRole("button", { name: "Allow Social Permissions" }));
-    await waitFor(() => expect(authorization).toHaveBeenCalled());
-    expect(authorization.mock.calls[0][0].did).toBe(did);
-    expect(authorization.mock.calls[0][1]).toBe("socialRead");
-    expect(signIn).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Allow Social Permissions" })).toBeNull();
     expect(posts).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(catalog).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(posts).toHaveBeenCalledTimes(1));
+    expect(authorization).not.toHaveBeenCalled();
+    expect(signIn).not.toHaveBeenCalled();
   });
 });

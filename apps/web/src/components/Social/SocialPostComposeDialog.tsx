@@ -1,6 +1,5 @@
 "use client";
 
-import { OAuthFeatureGate } from "@/components/Auth/OAuthFeatureBoundary";
 import { AppBskyFeedDefs, moderateProfile, type ModerationOpts } from "@atproto/api";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,7 +21,6 @@ import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { handlePostComposerShortcut } from "@/lib/postComposerShortcut";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 import { SocialPostCard } from "./SocialPostCard";
 import { SocialComposeAccountPicker } from "./SocialComposeAccountPicker";
 import { SocialThreadSegment } from "./SocialThreadSegment";
@@ -84,11 +82,11 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
       {trigger?.(() => { if (!disabled) changeOpen(true); }, !!disabled)}
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" showCloseButton={!pending}>
         <DialogTitle>{quote ? "Quote Post" : "Reply"}</DialogTitle>
-        <DialogDescription>{quote ? "Quoting" : "Replying To"} {recipient}</DialogDescription><OAuthFeatureGate feature="posting">
+        <DialogDescription>{quote ? "Quoting" : "Replying To"} {recipient}</DialogDescription>
         {open && session ? <PostComposerAccounts ownerDid={session.did} initialActor={initialActor} post={post}
           moderation={moderation} mode={mode} pending={pending} setPending={setPending}
           finish={actorDid => finish(session.did, actorDid)} /> : null}
-      </OAuthFeatureGate></DialogContent>
+      </DialogContent>
     </Dialog>
     {published ? <p role="status" className="mt-2 text-xs text-muted-foreground">{quote ? "Quote Post Published" : "Reply Published"}</p> : null}
   </>;
@@ -258,7 +256,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, ac
         <p role="alert" className="text-sm text-destructive">The Selected Account Could Not Be Loaded.</p>
         <Button variant="outline" onClick={() => { if (connection.error) connection.retry(); else void catalog.refetch(); }}>Retry</Button>
       </div>
-      : needsActorTarget && personal && !oauth ? <><p role="alert">{SCOPE_RECOVERY_MESSAGE}</p><SocialPermissionRecovery /></>
+      : needsActorTarget && personal && !oauth ? <p role="alert">{SCOPE_RECOVERY_MESSAGE}</p>
       : actorModeration?.userDid !== actorDid || (!personal && !oauth) ? <p role="status" className="text-sm text-muted-foreground">Loading Selected Account…</p>
       : <form className="flex min-w-0 flex-col gap-3" onKeyDown={handlePostComposerShortcut} onSubmit={event => { event.preventDefault(); void publish(); }}>
         {quote ? <div className="max-h-48 overflow-y-auto rounded-xl border p-3"><SocialPostCard item={{ post }} moderation={moderation} embedded /></div> : null}
@@ -278,7 +276,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, ac
         {mediaProgress ? <p role="status">{mediaProgress}</p> : null}
         {altWarning ? <div role="alert" className="rounded-xl border p-3 text-sm"><p>A Post Has An Attachment With No Alt Text. Add A Description Before Posting.</p><Button type="button" variant="outline" onClick={() => setAltWarning(false)}>Add Description</Button><Button type="button" onClick={() => void publish(true)}>Post Without Description</Button></div> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : null}
+
         <DialogFooter>
           <DialogClose disabled={pending} className="rounded-xl border px-3 py-2">Cancel</DialogClose>
           <Button type="submit" disabled={pending || !draft.loaded || !valid}>{pending ? "Publishing…" : quote ? "Post Quote" : thread ? "Post Thread" : "Post Reply"}</Button>

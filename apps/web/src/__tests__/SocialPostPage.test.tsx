@@ -244,12 +244,13 @@ describe("on-page post viewer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(replace).toHaveBeenCalledWith("/social", { scroll: false });
   });
-  it("withholds content after catalog failure and offers permission recovery", async () => {
+  it("withholds content after catalog failure and offers a request retry", async () => {
     catalogError = new Error(SCOPE_RECOVERY_MESSAGE);
     const fetch = spyOn(Client, "getBlueskyPostThread").mockRejectedValue(new Error("Must not fetch"));
     restores.push(() => fetch.mockRestore());
     show();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Allow Social Permissions" })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
     expect(screen.queryByText("Selected Post") === null).toBe(true);
   });

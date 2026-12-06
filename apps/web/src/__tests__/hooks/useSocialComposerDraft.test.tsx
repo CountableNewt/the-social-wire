@@ -1,3 +1,4 @@
+import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { useRef, useState } from "react";
@@ -499,12 +500,12 @@ it("reconciles a pending acknowledged update after reload without treating its r
   expect(hook.result.current.status).toBe("Draft Saved"); expect(update).toHaveBeenCalledTimes(1);
 });
 
-it("preserves a local draft and exposes permission recovery from structured scope errors", async () => {
+it("preserves a local draft and exposes the account failure from structured scope errors", async () => {
   const hook = harness(); await waitFor(() => expect(hook.result.current.loaded).toBe(true));
   act(() => hook.result.current.setSegments([{ id: "private", text: "Retain across renewed authorization" }]));
   const create = spyOn(Transport, "createSocialDraft").mockRejectedValue(Object.assign(new Error("Not allowed"), { error: "insufficient_scope" })); restores.push(() => create.mockRestore());
   await act(async () => { await expect(hook.result.current.flush()).rejects.toThrow("Not allowed"); });
-  expect(hook.result.current.syncError).toBe("Allow the permissions for this feature, then retry this action.");
+  expect(hook.result.current.syncError).toBe(SCOPE_RECOVERY_MESSAGE);
   expect((await Storage.loadComposerDraft(did, "new-post"))?.segments[0].text).toBe("Retain across renewed authorization");
   expect(Transport.deleteSocialDraft).not.toHaveBeenCalled();
   expect((await Storage.loadComposerDraft(did, "new-post"))?.cloud?.createIntent).toBeUndefined();

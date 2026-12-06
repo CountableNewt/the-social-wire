@@ -9,8 +9,6 @@ import { useSocialExploreDiscovery } from "@/hooks/useSocialExploreDiscovery";
 import { safeSocialFeedAvatarUrl, socialFeedHref, type SocialFeed } from "@/lib/blueskySocialClient";
 import { socialTrendingSearch } from "@/lib/socialExploreDiscoveryClient";
 import { socialDiscoveryErrorMessage } from "@/lib/blueskySocialDiscoveryClient";
-import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 
 export function SocialExploreDiscovery({ moderation, savedFeeds, search, enabled }: { moderation?: ModerationOpts; savedFeeds: SocialFeed[]; search: (query: string) => void; enabled: boolean }) {
   const { topics, feeds, save } = useSocialExploreDiscovery(moderation, enabled);
@@ -35,7 +33,7 @@ export function SocialExploreDiscovery({ moderation, savedFeeds, search, enabled
         return <article key={feed.uri} className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4"><div className="flex min-w-0 items-center gap-3"><Avatar src={avatarSource} alt="" size={40} className="shrink-0" /><div className="min-w-0"><h3 className="break-words font-semibold">{feed.displayName}</h3><p className="break-all text-sm text-muted-foreground">By @{feed.creator.handle}</p></div></div>{feed.description ? <p className="whitespace-pre-wrap break-words text-sm">{feed.description}</p> : null}<div className="flex flex-wrap gap-2"><Link className="rounded-md border px-3 py-2 text-sm hover:bg-muted" href={socialFeedHref({ kind: "feed", uri: feed.uri, name: feed.displayName, pinned: saved?.pinned ?? false })}>Open Feed</Link><Button variant="outline" disabled={!!saved || save.isPending} onClick={() => save.mutate(feed.uri)}>{saved ? "Added" : "Add Feed"}</Button></div></article>;
       }) : <p className="text-sm text-muted-foreground">No recommended feeds to show right now.</p>}
       <Link className="self-start text-sm underline underline-offset-4" href="/social/feeds">Browse All Feeds</Link>
-      {saveError ? <div role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-muted-foreground">{saveError}</p>{saveError === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button variant="outline" onClick={() => save.reset()}>Dismiss</Button>}</div> : null}
+      {saveError ? <div role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-muted-foreground">{saveError}</p><Button variant="outline" onClick={() => save.reset()}>Dismiss</Button></div> : null}
     </section>
   </>;
 }
