@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { SquarePen } from "lucide-react";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import { useQueryClient } from "@tanstack/react-query";

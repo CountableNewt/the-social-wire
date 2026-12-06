@@ -69,17 +69,16 @@ export function SocialTimeline() {
       </Button>
     </FeedHeader>
     <div ref={scrollContainer} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-24" key={`${session?.did}:${feed.kind}:${feed.uri}`}>
+      {(error ?? refreshError)?.includes("moderation settings") ? <section aria-label="Moderation Recovery" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6"><SocialModerationRecovery error={(error ?? refreshError)!} /></section> : null}
       {catalog.data?.metadataError ? <section role="status" className="mx-auto max-w-2xl p-3 text-sm text-muted-foreground">
         Saved Feed Details Unavailable. {catalog.data.metadataError}
       </section> : null}
       {refreshError && !error ? <section role="alert" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6">
         <h2 className="text-lg font-semibold">Social Refresh Unavailable</h2><p className="text-sm text-muted-foreground">{refreshError}</p>
-        <SocialModerationRecovery error={refreshError} />
         <Button variant="outline" disabled={timeline.isRefreshing} onClick={() => { void refresh(); }}>Retry</Button>
       </section> : null}
       {error ? <section role="alert" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6">
         <h2 className="text-lg font-semibold">Social Feed Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
-        <SocialModerationRecovery error={error} />
         {!routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
       </section> : loading ? <SocialTimelineSkeleton /> : moderation ? <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
         <SocialFeedViewportBoundary container={scrollContainer} scope={`${session?.did}:${feed.kind}:${feed.uri ?? ""}`} resetKey={scrollReset}>

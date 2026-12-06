@@ -151,6 +151,7 @@ function SocialNotificationsViewer() {
     </FeedHeader>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" key={session?.did}>
       <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
+        {error?.includes("moderation settings") ? <section aria-label="Moderation Recovery" className="flex flex-col items-start gap-3 py-4"><SocialModerationRecovery error={error} /></section> : null}
         {session && brandAccounts.length ? <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" checked={includeBrands} onChange={event => changeIncludeBrands(event.target.checked)} />
           Include Delegated Accounts
@@ -160,7 +161,6 @@ function SocialNotificationsViewer() {
         {markSeen.isError || unread.isError ? <section role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-destructive">{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications")}</p><Button variant="outline" size="sm" onClick={() => { if (markSeen.isError) markSeen.mutate(new Date().toISOString()); else void unread.refetch(); }}>Retry Unread Status</Button></section> : null}
         {error ? <section role="alert" className="flex flex-col items-start gap-3 py-4">
           <h2 className="text-lg font-semibold">Notifications Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
-          <SocialModerationRecovery error={error} />
           <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>
         </section> : null}
         {combinedRows.map(({ group, content, recipient, key }) => (
