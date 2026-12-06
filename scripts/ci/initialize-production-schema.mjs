@@ -61,7 +61,7 @@ export async function initializeProduction(cwd = process.cwd(), env = process.en
   try {
     verifyProject(JSON.parse(cli(['api',`/v9/projects/${project}?teamId=${team}`,'--method','GET'])));
     command('docker',['run','--rm','--platform','linux/amd64','--mount',`type=bind,src=${cwd},dst=/src,readonly`,'--mount',`type=bind,src=${archive},dst=/out`,
-      '-w','/src/services/appview','-e','CGO_ENABLED=0','golang:1.27-bookworm','go','build','-mod=readonly','-trimpath','-ldflags=-s -w','-o','/out/AppView','./cmd/appview'],{cwd,environment:clean});
+      '-w','/src/services/appview','-e','CGO_ENABLED=0','golang:1.27-bookworm','go','build','-buildvcs=false','-mod=readonly','-trimpath','-ldflags=-s -w','-o','/out/AppView','./cmd/appview'],{cwd,environment:clean});
     const plan = {main:context.sha, dev:development.sha, tree:checked.tree, pipeline:context.pipeline, expires:Date.now()+15*60_000,
       binary:createHash('sha256').update(readFileSync(join(archive,'AppView'))).digest('hex')};
     copyFileSync(join(cwd,'scripts/ci/production-schema-build.mjs'),join(archive,'production-schema-build.mjs'));
