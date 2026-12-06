@@ -15,8 +15,7 @@ export function isSocialInteractionHidden(item: AppBskyFeedDefs.FeedViewPost, op
     if (seen.has(post.uri)) return false;
     seen.add(post.uri);
     const profile = moderateProfile(post.author, options);
-    const content = moderateSocialPost(post, options).ui("contentList");
-    return content.filter || content.noOverride ||
+    return withheld(moderateSocialPost(post, options).ui("contentList")) ||
       withheld(profile.ui("profileList")) || withheld(profile.ui("displayName")) || hiddenQuote(post);
   };
   const hiddenQuote = (post: AppBskyFeedDefs.PostView): boolean => {

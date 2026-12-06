@@ -51,7 +51,6 @@ public actor ReadStateSyncEngine {
 
   public func enqueue(_ operations: [ReadStateOperation], expectedLegacyRevision: Int64? = nil,
       localOverlay: [ReadStateOperation]? = nil) throws {
-    guard outbox.spaceMigration == nil else { throw ReadStateSyncFailure.conflict }
     guard !operations.isEmpty || expectedLegacyRevision != nil else { return }
     if outbox.v2 != nil {
       guard expectedLegacyRevision == nil else { throw ReadStateSyncFailure.conflict }
@@ -78,7 +77,6 @@ public actor ReadStateSyncEngine {
 
   /// Does not sleep through throttling. The caller schedules a wake-up at retryAfter.
   public func flush(now: Date = Date()) async throws {
-    guard outbox.spaceMigration == nil else { throw ReadStateSyncFailure.conflict }
     guard !flushing, outbox.retryAfter.map({ $0 <= now }) ?? true else { return }
     flushing = true
     defer { flushing = false }

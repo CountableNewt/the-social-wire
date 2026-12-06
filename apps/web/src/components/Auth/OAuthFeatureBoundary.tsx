@@ -6,6 +6,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { Button } from "@/components/ui/button";
 import { ensureFeatureScopes } from "@/lib/auth";
 import { useAuth } from "@/hooks/useAuth";
+import { permissionApprovalErrorMessage } from "@/lib/permissionApprovalError";
 import { hasSessionFeatureScopes, oauthFeatureForPath, OAUTH_FEATURE_LABELS, type OAuthFeature } from "@/lib/progressiveOAuthScopes";
 /** Feature routes do not hydrate their background queries before consent. */
 export function OAuthFeatureBoundary({ children, session, revision, requiredFeature }: {
@@ -55,9 +56,9 @@ export function OAuthFeatureBoundary({ children, session, revision, requiredFeat
       if (generation.current !== startedGeneration) return;
       setChecked({ session, feature, revision, allowed });
       setStatus({ session, feature, revision, pending: false, error: allowed ? null : "The Requested Permissions Were Not Granted." });
-    } catch {
+    } catch (error) {
       if (generation.current !== startedGeneration) return;
-      setStatus({ session, feature, revision, pending: false, error: "Couldn’t Open Permission Approval. Please Try Again." });
+      setStatus({ session, feature, revision, pending: false, error: permissionApprovalErrorMessage(error) });
     }
   };
   return <section className="mx-auto flex max-w-lg flex-col gap-4 p-8"><h1 className="text-xl font-semibold">Allow {OAUTH_FEATURE_LABELS[feature]}</h1><p>Approve the app’s permissions once to use all features. Your account stays signed in and your existing permissions are preserved.</p>{error && <p role="alert">{error}</p>}<Button disabled={pending} onClick={() => void authorize()}>{pending ? "Opening Permission Approval…" : "Continue To Permission Approval"}</Button><Link href="/read" className="underline">Back To Reader</Link></section>;

@@ -5,7 +5,6 @@ import Observation
 @MainActor
 @Observable
 final class AppServices {
-    nonisolated static let requiredLabelerDID = "did:plc:ar7c4by46qjdydhdevvrndac"
     typealias AppViewRequest = @Sendable (_ nsid: String, _ parameters: [String: String]) async throws -> Data
     typealias AppViewProcedure = @Sendable (_ nsid: String, _ body: Data) async throws -> Data
     typealias ChatProcedure = @Sendable (_ nsid: String, _ body: Data) async throws -> Data
@@ -28,7 +27,7 @@ final class AppServices {
     typealias LabelerConfigurationUpdate = @Sendable (
         _ includesBluesky: Bool,
         _ additionalDIDs: [String]
-    ) async throws -> Void
+    ) async -> Void
     typealias PreferencesUpdate = @Sendable (_ body: Data) async throws -> Void
 
     let timelineSource: any TimelineSource
@@ -44,14 +43,10 @@ final class AppServices {
     let feedTimelineSource: FeedTimelineSourceFactory
     let pinnedFeedsSource: any PinnedFeedsSource
     let postThreadSource: any PostThreadSource
-    let postManagement: PostManagementStore
-    let postPDSRequest: AppViewRequest
-    let postPDSProcedure: AppViewProcedure
     let postActionSource: any PostActionSource
     let currentProfile: CurrentProfileModel
     let accountBadgeProfiles: AccountBadgeProfileStore
     let remoteVerifications = RemoteVerificationStore()
-    let moderation = SocialModerationStore()
     let notificationBadge: NotificationBadgeModel
     let updateFollow: FollowUpdate
     let resolveLinkPreview: LinkPreviewResolver
@@ -80,14 +75,8 @@ final class AppServices {
         resolveLinkPreview: @escaping LinkPreviewResolver,
         updatePublicationSubscription: @escaping StandardSiteRecordUpdate,
         updateDocumentRecommend: @escaping StandardSiteRecordUpdate,
-        updateEventRsvp: @escaping EventRsvpUpdate,
-        postManagement: PostManagementStore? = nil,
-        postPDSRequest: @escaping AppViewRequest = { _, _ in throw URLError(.unsupportedURL) },
-        postPDSProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) }
+        updateEventRsvp: @escaping EventRsvpUpdate
     ) {
-        self.postManagement = postManagement ?? PostManagementStore()
-        self.postPDSRequest = postPDSRequest
-        self.postPDSProcedure = postPDSProcedure
         self.timelineSource = timelineSource
         self.appViewRequest = appViewRequest
         self.appViewProcedure = appViewProcedure

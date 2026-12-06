@@ -14,7 +14,6 @@ struct EntryDetailView: View {
     }
 
     var body: some View {
-        ArticleModerationGate(id: entry.entryId, labels: entry.contentLabels) {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -38,7 +37,6 @@ struct EntryDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle("Article")
         .platformInlineNavigationTitle()
-        }
     }
 
     @ViewBuilder

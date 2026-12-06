@@ -6,7 +6,6 @@ import * as AuthHook from "@/hooks/useAuth";
 import * as AppearanceHook from "@/hooks/useAppearance";
 import * as PDSHook from "@/hooks/usePDSClient";
 import * as PortableAppearance from "@/components/PortableAppearanceSync";
-import * as ArticleModeration from "@/contexts/ArticleModerationContext";
 import { Providers } from "@/app/providers";
 import type { PDSClient } from "@/lib/pdsClient";
 
@@ -37,8 +36,7 @@ it("restoring a signed-in viewer does not register a legacy PDS migration", asyn
     };
   });
   const portableAppearance = spyOn(PortableAppearance,"PortableAppearanceSync").mockImplementation(() => null);
-  const articleModeration = spyOn(ArticleModeration,"ArticleModerationProvider").mockImplementation(({children}: {children:ReactNode}) => <>{children}</>);
-  restorations.push(() => portableAppearance.mockRestore(),() => articleModeration.mockRestore());
+  restorations.push(() => portableAppearance.mockRestore());
   const authProvider = spyOn(AuthHook, "AuthProvider").mockImplementation(
     ({ children }: { children: ReactNode }) => <>{children}</>,
   );

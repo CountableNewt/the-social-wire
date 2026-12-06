@@ -1,5 +1,17 @@
 package edge
 
+import (
+	_ "embed"
+	"strings"
+)
+
+// Exact historically published Web literals; new authorization requests omit these.
+//
+//go:embed legacy_web_scopes.txt
+var historicalWebScopes string
+
+var historicalWebScopeDeclaration = strings.Join(strings.Fields(historicalWebScopes), " ")
+
 // webRequestScopes mirrors the current feature catalog in atprotoOAuthScopes.ts.
 // Published metadata additionally retains the previous literal connection grant.
 const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=update&action=delete " +
@@ -72,7 +84,7 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview " +
 	"rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview " +
 	"repo:app.bsky.actor.profile?action=create&action=update " +
-	"repo:app.bsky.feed.post?action=create&action=delete " +
+	"repo:app.bsky.feed.post?action=create " +
 	"repo:app.bsky.graph.list?action=create&action=update&action=delete " +
 	"repo:app.bsky.graph.listitem?action=create&action=delete " +
 	"repo:app.bsky.feed.like?action=create&action=delete " +
@@ -108,8 +120,7 @@ const legacyReaderScopes = "repo:app.thesocialwire.readState?action=create&actio
 	"repo:app.thesocialwire.preferences?action=create&action=update"
 
 // Retain previous published Web grants for existing-session upgrades.
-const webScopes = webRequestScopes + " " + legacyReaderScopes + " " +
-	"repo:app.bsky.feed.post?action=create " +
+var webScopes = webRequestScopes + " " + legacyReaderScopes + " " + historicalWebScopeDeclaration + " " +
 	"repo:app.bsky.graph.follow?action=create " +
 	"repo:network.cosmik.connection?action=create&action=update " +
 	"rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler " +

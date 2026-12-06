@@ -1,0 +1,716 @@
+{
+  "snapshotCount": 47,
+  "sourcePath": "apps/web/public/client-metadata.json",
+  "tokens": [
+    {
+      "scope": "atproto",
+      "firstPublishedCommit": "c3e06b59cde674eabb06453cd7b5890eec926e12",
+      "date": "2026-05-12"
+    },
+    {
+      "scope": "repo:com.thesocialwire.folder?action=create&action=update&action=delete",
+      "firstPublishedCommit": "6f16b46d7daea3322cef4ff0088dfc1625a3fb6f",
+      "date": "2026-05-12"
+    },
+    {
+      "scope": "repo:com.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
+      "firstPublishedCommit": "6f16b46d7daea3322cef4ff0088dfc1625a3fb6f",
+      "date": "2026-05-12"
+    },
+    {
+      "scope": "repo:com.thesocialwire.preferences?action=create&action=update&action=delete",
+      "firstPublishedCommit": "82d34df465fac08b4fbf37175784ef6088f3e220",
+      "date": "2026-05-15"
+    },
+    {
+      "scope": "repo:com.latr.saved.external?action=create&action=update&action=delete",
+      "firstPublishedCommit": "82d34df465fac08b4fbf37175784ef6088f3e220",
+      "date": "2026-05-15"
+    },
+    {
+      "scope": "repo:com.latr.saved.item?action=create&action=update&action=delete",
+      "firstPublishedCommit": "82d34df465fac08b4fbf37175784ef6088f3e220",
+      "date": "2026-05-15"
+    },
+    {
+      "scope": "repo:app.skyreader.feed.subscription?action=create&action=update&action=delete",
+      "firstPublishedCommit": "dd59e6944cf61038e842c28ccf282401581cf174",
+      "date": "2026-05-15"
+    },
+    {
+      "scope": "repo:site.standard.graph.subscription?action=create&action=update&action=delete",
+      "firstPublishedCommit": "15170f56a8d1a838d63c902775d4af0a6eb0d9db",
+      "date": "2026-05-15"
+    },
+    {
+      "scope": "repo:com.thesocialwire.entryReadState?action=create&action=update&action=delete",
+      "firstPublishedCommit": "af93a5711965c3e8e451eb694f208f25e8bc166c",
+      "date": "2026-05-15"
+    },
+    {
+      "scope": "repo:app.thesocialwire.folder?action=create&action=update&action=delete",
+      "firstPublishedCommit": "a07596fc470cb9521d1caf3bf3e20a3bd0757a90",
+      "date": "2026-06-01"
+    },
+    {
+      "scope": "repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
+      "firstPublishedCommit": "a07596fc470cb9521d1caf3bf3e20a3bd0757a90",
+      "date": "2026-06-01"
+    },
+    {
+      "scope": "repo:app.thesocialwire.preferences?action=create&action=update&action=delete",
+      "firstPublishedCommit": "a07596fc470cb9521d1caf3bf3e20a3bd0757a90",
+      "date": "2026-06-01"
+    },
+    {
+      "scope": "repo:app.thesocialwire.entryReadState?action=create&action=update&action=delete",
+      "firstPublishedCommit": "a07596fc470cb9521d1caf3bf3e20a3bd0757a90",
+      "date": "2026-06-01"
+    },
+    {
+      "scope": "repo:link.latr.saved.external?action=create&action=update&action=delete",
+      "firstPublishedCommit": "c69473ec05cb4b610bccc30f7a50b764e807ea6a",
+      "date": "2026-06-01"
+    },
+    {
+      "scope": "repo:link.latr.saved.item?action=create&action=update&action=delete",
+      "firstPublishedCommit": "c69473ec05cb4b610bccc30f7a50b764e807ea6a",
+      "date": "2026-06-01"
+    },
+    {
+      "scope": "repo:app.bsky.feed.post?action=create&action=delete",
+      "firstPublishedCommit": "8e0119fdc604d002f3e0cbc7fa628f7e4167da1f",
+      "date": "2026-06-22"
+    },
+    {
+      "scope": "repo:app.bsky.feed.like?action=create&action=delete",
+      "firstPublishedCommit": "8e0119fdc604d002f3e0cbc7fa628f7e4167da1f",
+      "date": "2026-06-22"
+    },
+    {
+      "scope": "repo:app.bsky.feed.repost?action=create&action=delete",
+      "firstPublishedCommit": "8e0119fdc604d002f3e0cbc7fa628f7e4167da1f",
+      "date": "2026-06-22"
+    },
+    {
+      "scope": "repo:site.standard.graph.recommend?action=create&action=delete",
+      "firstPublishedCommit": "4541748114d2624a2e85f18ed0fc43e657217986",
+      "date": "2026-07-29"
+    },
+    {
+      "scope": "repo:app.userinput.discussion?action=create",
+      "firstPublishedCommit": "83d4ff0649c59dfd8604cf15cec245ce9aabe462",
+      "date": "2026-08-01"
+    },
+    {
+      "scope": "repo:app.userinput.upvote?action=create&action=update",
+      "firstPublishedCommit": "83d4ff0649c59dfd8604cf15cec245ce9aabe462",
+      "date": "2026-08-01"
+    },
+    {
+      "scope": "include:app.bsky.authCreatePosts?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "9b4ef7d49c0b20605755a8ba733d3d100b3c3a3b",
+      "date": "2026-08-01"
+    },
+    {
+      "scope": "include:app.bsky.authDeleteContent?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "9b4ef7d49c0b20605755a8ba733d3d100b3c3a3b",
+      "date": "2026-08-01"
+    },
+    {
+      "scope": "repo:app.bsky.feed.like?action=create",
+      "firstPublishedCommit": "9b4ef7d49c0b20605755a8ba733d3d100b3c3a3b",
+      "date": "2026-08-01"
+    },
+    {
+      "scope": "repo:app.bsky.feed.repost?action=create",
+      "firstPublishedCommit": "9b4ef7d49c0b20605755a8ba733d3d100b3c3a3b",
+      "date": "2026-08-01"
+    },
+    {
+      "scope": "include:site.standard.authSocial",
+      "firstPublishedCommit": "9b4ef7d49c0b20605755a8ba733d3d100b3c3a3b",
+      "date": "2026-08-01"
+    },
+    {
+      "scope": "include:app.userinput.authFull",
+      "firstPublishedCommit": "9b4ef7d49c0b20605755a8ba733d3d100b3c3a3b",
+      "date": "2026-08-01"
+    },
+    {
+      "scope": "blob:*/*",
+      "firstPublishedCommit": "473766ca2e55be8559654fc322b701209c7f66c8",
+      "date": "2026-08-03"
+    },
+    {
+      "scope": "repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete",
+      "firstPublishedCommit": "fd8eb0a9a5ebd7aa7ebc2bbb54d227f10c60cb19",
+      "date": "2026-08-13"
+    },
+    {
+      "scope": "repo:link.latr.bookmarks.metadata?action=create&action=update&action=delete",
+      "firstPublishedCommit": "fd8eb0a9a5ebd7aa7ebc2bbb54d227f10c60cb19",
+      "date": "2026-08-13"
+    },
+    {
+      "scope": "repo:link.latr.saved.external?action=delete",
+      "firstPublishedCommit": "fd8eb0a9a5ebd7aa7ebc2bbb54d227f10c60cb19",
+      "date": "2026-08-13"
+    },
+    {
+      "scope": "repo:link.latr.saved.item?action=delete",
+      "firstPublishedCommit": "fd8eb0a9a5ebd7aa7ebc2bbb54d227f10c60cb19",
+      "date": "2026-08-13"
+    },
+    {
+      "scope": "repo:com.latr.saved.external?action=delete",
+      "firstPublishedCommit": "fd8eb0a9a5ebd7aa7ebc2bbb54d227f10c60cb19",
+      "date": "2026-08-13"
+    },
+    {
+      "scope": "repo:com.latr.saved.item?action=delete",
+      "firstPublishedCommit": "fd8eb0a9a5ebd7aa7ebc2bbb54d227f10c60cb19",
+      "date": "2026-08-13"
+    },
+    {
+      "scope": "rpc:app.bsky.actor.getPreferences?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "0b249fc015d7792152f8e02cfdca04f8fab6e9f8",
+      "date": "2026-08-20"
+    },
+    {
+      "scope": "rpc:app.bsky.graph.getBlocks?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "0b249fc015d7792152f8e02cfdca04f8fab6e9f8",
+      "date": "2026-08-20"
+    },
+    {
+      "scope": "rpc:app.bsky.graph.getMutes?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "0b249fc015d7792152f8e02cfdca04f8fab6e9f8",
+      "date": "2026-08-20"
+    },
+    {
+      "scope": "rpc:app.bsky.graph.getListMutes?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "0b249fc015d7792152f8e02cfdca04f8fab6e9f8",
+      "date": "2026-08-20"
+    },
+    {
+      "scope": "rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "0b249fc015d7792152f8e02cfdca04f8fab6e9f8",
+      "date": "2026-08-20"
+    },
+    {
+      "scope": "rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "0b249fc015d7792152f8e02cfdca04f8fab6e9f8",
+      "date": "2026-08-20"
+    },
+    {
+      "scope": "repo:app.thesocialwire.wireFeedback?action=create&action=update&action=delete",
+      "firstPublishedCommit": "e94a59a5add3c6fa96b85c6a4dacf02f8ae15f51",
+      "date": "2026-08-22"
+    },
+    {
+      "scope": "include:link.latr.authFull",
+      "firstPublishedCommit": "f2802b1d0a49291bca44de0b2edee1ea2399317f",
+      "date": "2026-08-30"
+    },
+    {
+      "scope": "repo:network.cosmik.card?action=create&action=update&action=delete",
+      "firstPublishedCommit": "f2802b1d0a49291bca44de0b2edee1ea2399317f",
+      "date": "2026-08-30"
+    },
+    {
+      "scope": "repo:network.cosmik.collection?action=create&action=update&action=delete",
+      "firstPublishedCommit": "f2802b1d0a49291bca44de0b2edee1ea2399317f",
+      "date": "2026-08-30"
+    },
+    {
+      "scope": "repo:network.cosmik.collectionLink?action=create&action=update&action=delete",
+      "firstPublishedCommit": "f2802b1d0a49291bca44de0b2edee1ea2399317f",
+      "date": "2026-08-30"
+    },
+    {
+      "scope": "repo:network.cosmik.collectionLinkRemoval?action=create&action=update&action=delete",
+      "firstPublishedCommit": "f2802b1d0a49291bca44de0b2edee1ea2399317f",
+      "date": "2026-08-30"
+    },
+    {
+      "scope": "repo:network.cosmik.connection?action=create&action=update&action=delete",
+      "firstPublishedCommit": "f2802b1d0a49291bca44de0b2edee1ea2399317f",
+      "date": "2026-08-30"
+    },
+    {
+      "scope": "repo:app.thesocialwire.readState?action=create&action=update&action=delete",
+      "firstPublishedCommit": "076fe5ad252b2225c7187eb0ff7bdcc94485a4c1",
+      "date": "2026-09-08"
+    },
+    {
+      "scope": "repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete",
+      "firstPublishedCommit": "076fe5ad252b2225c7187eb0ff7bdcc94485a4c1",
+      "date": "2026-09-08"
+    },
+    {
+      "scope": "repo:app.thesocialwire.finance.selection?action=create&action=update&action=delete",
+      "firstPublishedCommit": "7e4149473e132b567e97c4f1f42f8b0d76f195cc",
+      "date": "2026-10-04"
+    },
+    {
+      "scope": "repo:app.thesocialwire.sports.selection?action=create&action=update&action=delete",
+      "firstPublishedCommit": "7e4149473e132b567e97c4f1f42f8b0d76f195cc",
+      "date": "2026-10-04"
+    },
+    {
+      "scope": "repo:app.standard-reader.listSave?action=create&action=update&action=delete",
+      "firstPublishedCommit": "7e4149473e132b567e97c4f1f42f8b0d76f195cc",
+      "date": "2026-10-04"
+    },
+    {
+      "scope": "repo:app.standard-reader.list?action=create&action=delete",
+      "firstPublishedCommit": "7e4149473e132b567e97c4f1f42f8b0d76f195cc",
+      "date": "2026-10-04"
+    },
+    {
+      "scope": "repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete",
+      "firstPublishedCommit": "19ee98b6ed2040c454c7717e8bd97d6ac64ea46d",
+      "date": "2026-10-05"
+    },
+    {
+      "scope": "repo:site.standard.document?action=create&action=update",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:app.offprint.document.article?action=create&action=update",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:blog.pckt.document?action=create&action=update",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "blob:text/markdown",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "blob:application/json",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.actor.getProfile?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.bookmark.getBookmarks?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.bookmark.createBookmark?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.bookmark.deleteBookmark?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.searchPosts?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.actor.searchActors?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.actor.getSuggestions?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.notification.listNotifications?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.notification.getUnreadCount?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.notification.updateSeen?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getPosts?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.graph.getLists?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.actor.putPreferences?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getSuggestedFeeds?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getPostThread?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getAuthorFeed?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getFeed?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getFeedSkeleton?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getListFeed?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:app.bsky.labeler.getServices?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.listConvos?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.getMessages?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.getConvoForMembers?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.sendMessage?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.updateRead?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.deleteMessageForSelf?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.muteConvo?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.unmuteConvo?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:app.bsky.graph.list?action=create&action=update&action=delete",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:app.bsky.graph.listitem?action=create&action=delete",
+      "firstPublishedCommit": "554a9950d0ac7fbaf71af2b6611b6eb1b95e9a6e",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:app.thesocialwire.readState?action=create&action=update",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:app.thesocialwire.preferences?action=create&action=update",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:site.standard.document?action=create",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:app.offprint.document.article?action=create",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:blog.pckt.document?action=create",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:app.bsky.feed.post?action=create",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:network.cosmik.card?action=create&action=update",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:network.cosmik.collectionLink?action=create&action=delete",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:network.cosmik.collectionLinkRemoval?action=create",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:network.cosmik.connection?action=create&action=update",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "blob:image/*",
+      "firstPublishedCommit": "7a465aab21b032d150418aad355419e35eef1e5f",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.addReaction?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "21c19d5a926226580e98c8e5ae5f4b632238002c",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.removeReaction?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "21c19d5a926226580e98c8e5ae5f4b632238002c",
+      "date": "2026-10-10"
+    },
+    {
+      "scope": "repo:app.thesocialwire.liveEvent?action=create&action=update",
+      "firstPublishedCommit": "a3123cfd2469285ac139899d342980435143649e",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "repo:place.stream.key?action=create",
+      "firstPublishedCommit": "dd80ad7c9ce4c2d64eb2590bb87ad4db949bc7e3",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "repo:place.stream.livestream?action=create&action=update",
+      "firstPublishedCommit": "dd80ad7c9ce4c2d64eb2590bb87ad4db949bc7e3",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "repo:place.stream.chat.message?action=create",
+      "firstPublishedCommit": "dd80ad7c9ce4c2d64eb2590bb87ad4db949bc7e3",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler",
+      "firstPublishedCommit": "7c27250d914dcc0a7975b16044f863606d0d2d33",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:at.skej.schedule.list?aud=did:web:api.skej.at%23skej_scheduler",
+      "firstPublishedCommit": "7c27250d914dcc0a7975b16044f863606d0d2d33",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:at.skej.schedule.create?aud=did:web:api.skej.at%23skej_scheduler",
+      "firstPublishedCommit": "7c27250d914dcc0a7975b16044f863606d0d2d33",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:at.skej.schedule.update?aud=did:web:api.skej.at%23skej_scheduler",
+      "firstPublishedCommit": "7c27250d914dcc0a7975b16044f863606d0d2d33",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler",
+      "firstPublishedCommit": "7c27250d914dcc0a7975b16044f863606d0d2d33",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.acceptConvo?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "0803dca2eb966051bf426768722e5b283f08c609",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.leaveConvo?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "0803dca2eb966051bf426768722e5b283f08c609",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler",
+      "firstPublishedCommit": "0803dca2eb966051bf426768722e5b283f08c609",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "repo:app.bsky.graph.block?action=create&action=delete",
+      "firstPublishedCommit": "0803dca2eb966051bf426768722e5b283f08c609",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "blob:video/mp4",
+      "firstPublishedCommit": "3b55c2ed112f6f3b7cad69a97e83a876202e3312",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:com.atproto.repo.uploadBlob?aud=*",
+      "firstPublishedCommit": "3b55c2ed112f6f3b7cad69a97e83a876202e3312",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:app.bsky.video.getUploadLimits?aud=did:web:video.bsky.app",
+      "firstPublishedCommit": "3b55c2ed112f6f3b7cad69a97e83a876202e3312",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:app.bsky.video.getUploadLimits?aud=*",
+      "firstPublishedCommit": "fbeabe0867af00ea9c3041e2eae1b6a55dd5b9e4",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "repo:app.bsky.graph.follow?action=create",
+      "firstPublishedCommit": "92a40e5b3f89df8c7f50aec81c5b7b091234dfe2",
+      "date": "2026-10-11"
+    },
+    {
+      "scope": "rpc:app.bsky.draft.createDraft?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "72007bfbdaa2c471d997f9b87a70c66ffec6fe36",
+      "date": "2026-10-20"
+    },
+    {
+      "scope": "rpc:app.bsky.draft.getDrafts?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "72007bfbdaa2c471d997f9b87a70c66ffec6fe36",
+      "date": "2026-10-20"
+    },
+    {
+      "scope": "rpc:app.bsky.draft.updateDraft?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "72007bfbdaa2c471d997f9b87a70c66ffec6fe36",
+      "date": "2026-10-20"
+    },
+    {
+      "scope": "rpc:app.bsky.draft.deleteDraft?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "72007bfbdaa2c471d997f9b87a70c66ffec6fe36",
+      "date": "2026-10-20"
+    },
+    {
+      "scope": "repo:site.standard.document?action=create&action=update&action=delete",
+      "firstPublishedCommit": "5586e0258c7053833d0c9c1610319f1eec3ebce7",
+      "date": "2026-11-07"
+    },
+    {
+      "scope": "repo:app.offprint.document.article?action=create&action=update&action=delete",
+      "firstPublishedCommit": "5586e0258c7053833d0c9c1610319f1eec3ebce7",
+      "date": "2026-11-07"
+    },
+    {
+      "scope": "repo:app.bsky.actor.profile?action=create&action=update",
+      "firstPublishedCommit": "853cf8d3a7c745d2689e304fe48bb7ff8bfcf582",
+      "date": "2026-11-09"
+    },
+    {
+      "scope": "repo:site.standard.graph.subscription?action=create&action=delete",
+      "firstPublishedCommit": "c3ea2cfcb0001a9c0c178bacae30a6add51ada1c",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.getFeedGenerator?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "8595762f35cbc0b647f6749770ae0994844070bb",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "rpc:app.bsky.feed.searchFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "8595762f35cbc0b647f6749770ae0994844070bb",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "rpc:app.bsky.graph.getFollows?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "8595762f35cbc0b647f6749770ae0994844070bb",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "rpc:app.bsky.graph.getActorStarterPacks?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "8595762f35cbc0b647f6749770ae0994844070bb",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "rpc:app.bsky.unspecced.getTrends?aud=did:web:api.bsky.app%23bsky_appview",
+      "firstPublishedCommit": "8595762f35cbc0b647f6749770ae0994844070bb",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "rpc:chat.bsky.convo.getConvo?aud=did:web:api.bsky.chat%23bsky_chat",
+      "firstPublishedCommit": "8595762f35cbc0b647f6749770ae0994844070bb",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "repo:app.bsky.graph.follow?action=create&action=delete",
+      "firstPublishedCommit": "8595762f35cbc0b647f6749770ae0994844070bb",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "repo:community.lexicon.calendar.rsvp?action=create&action=update&action=delete",
+      "firstPublishedCommit": "8595762f35cbc0b647f6749770ae0994844070bb",
+      "date": "2026-11-25"
+    },
+    {
+      "scope": "space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences",
+      "firstPublishedCommit": "8df6bff031753e53d778ea817d256f0c9ad6e378",
+      "date": "2026-12-04"
+    },
+    {
+      "scope": "space:app.thesocialwire.personal?manage=create",
+      "firstPublishedCommit": "ff37e519f0ecc5394a1c8303a29cab64f9aaac0b",
+      "date": "2026-12-05"
+    }
+  ]
+}

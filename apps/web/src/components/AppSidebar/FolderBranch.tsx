@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/sidebar";
 import { SidebarSubMenuSkeletonRows } from "./SidebarSubMenuSkeletonRows";
 import { cn } from "@/lib/utils";
-import { completeUnreadTotalForPublications } from "@/lib/unreadCounts";
+import { sumUnreadForPublications } from "@/lib/unreadCounts";
 import {
   PublicationSubItem,
   type PublicationSidebarTab,
@@ -76,7 +76,7 @@ export function FolderBranch({
   const [editOpen, setEditOpen] = useState(false);
   const folderRkey = rkeyFromURI(folderUri);
   const subId = `sidebar-folder-sub-${expandKey.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-  const folderUnread = completeUnreadTotalForPublications(
+  const folderUnread = sumUnreadForPublications(
     publications,
     publicationUnreadCounts
   );
@@ -120,7 +120,7 @@ export function FolderBranch({
             className={cn(
               "flex h-8 w-full min-w-0 items-center rounded-md",
               isActive && "bg-sidebar-accent text-sidebar-accent-foreground",
-              folderUnread != null && folderUnread > 0 && "relative pr-8",
+              folderUnread > 0 && "relative pr-8",
             )}
           >
             <button
@@ -142,7 +142,6 @@ export function FolderBranch({
             <button
               type="button"
               onClick={onSelectFolder}
-              title={folderUnread == null ? "Unread Count Not Yet Available" : undefined}
               className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
             <FolderIconGlyph
@@ -156,7 +155,7 @@ export function FolderBranch({
                 {nameSuffix}
               </span>
             ) : null}
-            {folderUnread != null && folderUnread > 0 ? (
+            {folderUnread > 0 ? (
               <SidebarMenuBadge aria-label={`${folderUnread} unread`}>
                 {folderUnread}
               </SidebarMenuBadge>

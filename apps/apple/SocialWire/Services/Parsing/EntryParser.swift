@@ -12,8 +12,7 @@ enum EntryParser {
             summary: summary,
             publishedAt: publishedAt,
             thumbnailUrl: thumbnail(from: value),
-            thumbnailFallbackUrl: nil,
-            contentLabels: documentLabels(value)
+            thumbnailFallbackUrl: nil
         )
     }
 
@@ -34,24 +33,13 @@ enum EntryParser {
             originalUrl: original,
             embedUrl: embed,
             bskyPostUri: strongRef?.uri,
-            bskyPostCid: strongRef?.cid,
-            contentLabels: list.contentLabels
+            bskyPostCid: strongRef?.cid
         )
     }
 
     static func recordBelongsToPublication(_ value: JSONValue, publicationAtUri: String) -> Bool {
         guard let object = value.object else { return false }
         return firstString(object, keys: ["publication", "publicationUri", "publicationId"]) == publicationAtUri
-    }
-
-    private static func documentLabels(_ record: [String: JSONValue]) -> [String]? {
-        guard record["$type"]?.string == "site.standard.document",
-              let labels = record["labels"]?.object,
-              labels["$type"]?.string == "com.atproto.label.defs#selfLabels",
-              let values = labels["values"]?.array else { return nil }
-        let known = values.compactMap { $0.object?["val"]?.string }
-            .filter { $0 == "sexual" || $0 == "ai-generated" }
-        return known.isEmpty ? nil : Array(Set(known)).sorted()
     }
 
     private static func firstString(_ object: [String: JSONValue], keys: [String]) -> String? {

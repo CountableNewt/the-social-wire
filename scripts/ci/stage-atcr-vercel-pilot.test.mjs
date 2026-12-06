@@ -59,7 +59,7 @@ function fixture() {
       assert.equal(tool, 'vercel');
       if (args[0] === 'api') return JSON.stringify(args[1].startsWith('/v9/projects/') ? { id: project, accountId: team, rootDirectory: null, name: 'the-social-wire-web' } : { id: team, slug: 'sam-clemente-s-team' });
       if (args[0] === 'build') {
-        assert.equal(child.APP_ENV, 'dev'); assert.equal(child.VERCEL_GIT_COMMIT_REF, 'dev'); assert.equal(child.DEPLOY_SCHEMA_INITIALIZATION, 'false');
+        assert.equal(child.APP_ENV, 'dev'); assert.equal(child.VERCEL_GIT_COMMIT_REF, 'dev'); assert.equal(child.DEPLOY_SCHEMA_INITIALIZATION, 'false'); assert.equal(child.BUILDX_NO_DEFAULT_ATTESTATIONS, '1');
         assert.equal(readFileSync(join(cwd, 'services/appview/Dockerfile.integrations.accepted'), 'utf8'), `FROM ${receipt.vcrImage}\n`);
         assert.deepEqual(JSON.parse(readFileSync(join(cwd, 'vercel.json'), 'utf8')).schedules, native.schedules);
         writeOutput(join(cwd, '.vercel/output'));
@@ -112,4 +112,25 @@ test('accepts the canonical knot checkout origin used by Tangled runners', async
   options.execute = (tool, args, opts) => tool === 'git' && args[0] === 'remote'
     ? 'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n' : execute(tool, args, opts);
   assert.equal((await stagePilot(receipt, options)).aliasesActivated, false);
+});
+
+test('suppresses duplicate wrapper attestations only during the Vercel build', async () => {
+  const { options } = fixture(), execute = options.execute;
+  const originalEnvironment = { ...environment, BUILDX_NO_DEFAULT_ATTESTATIONS: '0' };
+  options.environment = originalEnvironment;
+  options.execute = (tool, args, config) => {
+    assert.equal(config.environment.BUILDX_NO_DEFAULT_ATTESTATIONS, tool === 'vercel' && args[0] === 'build' ? '1' : undefined);
+    return execute(tool, args, config);
+  };
+  options.verifyImport = (accepted, image, config) => {
+    assert.equal(accepted, receipt);
+    assert.equal(image, platformImage);
+    assert.equal(config.environment, originalEnvironment);
+    assert.equal(config.environment.BUILDX_NO_DEFAULT_ATTESTATIONS, '0');
+    return { platformImage, platformDigest: digest, platformImportVerified: true, applicationRebuilt: false };
+  };
+  const staged = await stagePilot(receipt, options);
+  assert.equal(staged.platformImportVerified, true);
+  assert.equal(staged.applicationRebuilt, false);
+  assert.equal(originalEnvironment.BUILDX_NO_DEFAULT_ATTESTATIONS, '0');
 });

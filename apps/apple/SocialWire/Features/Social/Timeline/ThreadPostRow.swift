@@ -5,16 +5,11 @@ struct ThreadPostRow: View {
     let entry: ThreadEntry
     let threadPosition: (position: Int, total: Int)?
 
-    @Environment(AppServices.self) private var services
     @ScaledMetric(relativeTo: .body) private var avatarSize = 44.0
 
     var body: some View {
         let post = entry.post
 
-        SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
-        if services.postManagement.deleted.contains(post.uri) {
-            Label("Post Deleted", systemImage: "trash").foregroundStyle(.secondary)
-        } else {
         HStack(alignment: .top, spacing: 8) {
             if entry.depth > 0 {
                 ThreadIndicatorView()
@@ -51,7 +46,7 @@ struct ThreadPostRow: View {
                             moderationLabels: post.labels
                         )
 
-                        RichPostTextView(text: services.postManagement.edits[post.uri]?.text ?? post.text, facets: services.postManagement.edits[post.uri]?.facets ?? post.facets)
+                        RichPostTextView(text: post.text, facets: post.facets)
                             .font(.body)
                             .textSelection(.enabled)
                             .padding(.trailing, threadPosition == nil ? 0 : 58)
@@ -68,8 +63,6 @@ struct ThreadPostRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-
-                if let edit = services.postManagement.edits[post.uri] { PostEditHistoryButton(edit: edit) }
 
                 CashtagCardsView(text: post.text, facets: post.facets)
 
@@ -95,7 +88,5 @@ struct ThreadPostRow: View {
         }
         .padding(.vertical, entry.isFocused ? 10 : 4)
         .accessibilityElement(children: .contain)
-        }
-        }
     }
 }

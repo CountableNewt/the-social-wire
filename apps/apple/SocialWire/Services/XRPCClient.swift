@@ -9,73 +9,17 @@ final class XRPCClient {
     private let auth: ATProtoOAuthService
     private let resolver: ATProtoResolver
     private let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    private let spaceTransport: @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    static let privateConfigurationCollections: Set<String> = [
-        "app.thesocialwire.preferences", "app.thesocialwire.folder", "app.thesocialwire.publicationPrefs",
-        "site.standard.graph.subscription", "app.skyreader.feed.subscription",
-    ]
-    private var spaces: PersonalSpaceClient?
-    private var spaceIdentity: ReaderSessionIdentity?
     private let jsonDecoder = JSONDecoder()
     private let jsonEncoder = JSONEncoder()
     private struct ReadStateRecordError: Decodable { let error: String }
 
     init(auth: ATProtoOAuthService, resolver: ATProtoResolver,
-         transport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil) {
+         transport: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
+             try await URLSession.shared.data(for: $0)
+         }) {
         self.auth = auth
         self.resolver = resolver
-        self.transport = transport ?? { try await URLSession.shared.data(for: $0) }
-        self.spaceTransport = transport ?? { try await PDSNoRedirectSession.session.data(for: $0) }
-    }
-
-    func personalSpaceClient() async throws -> PersonalSpaceClient {
-        let session = try await auth.validSession()
-        let did = session.did
-        if let spaces, spaceIdentity?.matches(session: session, loginIdentity: auth.loginIdentity) == true { return spaces }
-        let identity = ReaderSessionIdentity(session: session, loginIdentity: auth.loginIdentity)
-        let client = PersonalSpaceClient(did: did) { [weak self] method, query, body in
-            guard let self else { throw SocialWireError.notAuthenticated }
-            guard identity.matches(session: self.auth.session, loginIdentity: self.auth.loginIdentity) else {
-                throw ReadStateSyncFailure.accountChanged
-            }
-            let result = try await self.personalSpaceRequest(method: method, query: query, body: body, expectedViewer: did)
-            guard identity.matches(session: self.auth.session, loginIdentity: self.auth.loginIdentity) else {
-                throw ReadStateSyncFailure.accountChanged
-            }
-            return result
-        }
-        spaces = client
-        spaceIdentity = identity
-        return client
-    }
-
-    private func personalSpaceRequest(method: String, query: [String: String], body: Data?, expectedViewer: String) async throws -> (Data, HTTPURLResponse) {
-        try requireSocialViewer(expectedViewer)
-        // getSpace must reach old PDSes to distinguish unsupported methods from missing consent.
-        if method.hasPrefix("com.atproto.space."), method != "com.atproto.space.getSpace" {
-            try auth.requireScopes([PersonalSpaceClient.scope])
-        }
-        if method == "com.atproto.repo.deleteRecord", let body,
-           let envelope = try JSONDecoder().decode(JSONValue.self, from: body).object {
-            if let collection = envelope["collection"]?.string {
-                guard ATProtoOAuthService.grants(auth.session?.scope, contain: ["repo:\(collection)?action=delete"]) else {
-                    throw PersonalSpaceRequestError(status: 403, code: "CleanupPermissionRequired")
-                }
-            }
-        }
-        let session = try await auth.validSession()
-        guard session.did == expectedViewer else { throw ReadStateSyncFailure.accountChanged }
-        var request = URLRequest(url: try xrpcURL(base: session.pdsURL, method: method, query: query.mapValues(Optional.some)))
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 20
-        if let body {
-            request.httpMethod = "POST"
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        let response = try await sendAuthorized(request, session: session, requestTransport: spaceTransport)
-        try requireSocialViewer(expectedViewer)
-        return response
+        self.transport = transport
     }
 
     var currentViewerDID: String? { auth.session?.did }
@@ -126,9 +70,6 @@ final class XRPCClient {
         if let body {
             if method == "com.atproto.repo.uploadBlob" {
                 try auth.requireScopes(["blob:\(contentType)"])
-            } else if method == "com.atproto.repo.applyWrites" {
-                let required = try OAuthScopePermissions.applyWritesScopes(body)
-                try auth.requireScopes(required)
             } else if ["com.atproto.repo.createRecord", "com.atproto.repo.putRecord", "com.atproto.repo.deleteRecord"].contains(method),
                       let envelope = try JSONSerialization.jsonObject(with: body) as? [String: Any],
                       let collection = envelope["collection"] as? String {
@@ -244,16 +185,6 @@ final class XRPCClient {
 
     /// Signed `com.atproto.repo.getRecord` for the signed-in user's repo. Returns **`nil`** when the record does not exist (404).
     func authorizedRepoGetRecord<Value: Decodable>(collection: String, rkey: String, expectedViewer: String? = nil) async throws -> RepoRecord<Value>? {
-        if Self.privateConfigurationCollections.contains(collection) {
-            let client = try await personalSpaceClient()
-            if let expectedViewer, client.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
-            let result = try await client.getMigratedRecord(collection: collection, rkey: rkey)
-            if result.supported {
-                guard let record = result.record else { return nil }
-                let value = try JSONDecoder().decode(Value.self, from: JSONEncoder().encode(record.value))
-                return RepoRecord(uri: record.uri, cid: record.cid, value: value)
-            }
-        }
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
         let query: [String: String?] = [
@@ -287,17 +218,6 @@ final class XRPCClient {
         reverse: Bool? = nil,
         authorized: Bool
     ) async throws -> ListRecordsResponse<Value> {
-        if authorized && Self.privateConfigurationCollections.contains(collection) {
-            let client = try await personalSpaceClient()
-            if try await client.migrateCollection(collection: collection) {
-                let page = try await client.listRecords(collection: collection, cursor: cursor)
-                let records = try page.records.map { record in
-                    RepoRecord(uri: record.uri, cid: record.cid,
-                               value: try JSONDecoder().decode(Value.self, from: JSONEncoder().encode(record.value)))
-                }
-                return ListRecordsResponse(records: records, cursor: page.cursor)
-            }
-        }
         let session = authorized ? try await auth.validSession() : nil
         let effectiveRepo = authorized ? (session?.did ?? repo) : repo
         let base: URL
@@ -451,13 +371,6 @@ final class XRPCClient {
     }
 
     func putRecord<Record: Encodable>(collection: String, rkey: String, record: Record, expectedViewer: String? = nil) async throws {
-        if Self.privateConfigurationCollections.contains(collection) {
-            let personal = try await personalSpaceClient()
-            if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
-            _ = try await personal.migrateCollection(collection: collection)
-            let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(record))
-            if try await personal.putRecord(collection: collection, rkey: rkey, record: value) { return }
-        }
         try requirePutRecordPermission(collection: collection)
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
@@ -471,16 +384,6 @@ final class XRPCClient {
     }
 
     func createRecordReference<Record: Encodable>(collection: String, record: Record, expectedViewer: String? = nil) async throws -> StrongRef {
-        if Self.privateConfigurationCollections.contains(collection) {
-            let client = try await personalSpaceClient()
-            if let expectedViewer, client.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
-            if try await client.migrateCollection(collection: collection) {
-                let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(record))
-                let created = try await client.createRecord(collection: collection, rkey: DeterministicKeys.generateTID(), record: value)
-                guard let cid = created.cid else { throw SocialWireError.badResponse("Missing Personal Record CID.") }
-                return StrongRef(uri: created.uri, cid: cid)
-            }
-        }
         try auth.requireScopes(["repo:\(collection)?action=create"])
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
@@ -544,14 +447,6 @@ final class XRPCClient {
     }
 
     func deleteRecord(collection: String, rkey: String, expectedViewer: String? = nil) async throws {
-        if Self.privateConfigurationCollections.contains(collection) {
-            let client = try await personalSpaceClient()
-            if let expectedViewer, client.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
-            if try await client.migrateCollection(collection: collection) {
-                try await client.deleteRecord(collection: collection, rkey: rkey)
-                return
-            }
-        }
         try auth.requireScopes(["repo:\(collection)?action=delete"])
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
@@ -580,9 +475,7 @@ final class XRPCClient {
         return try decode(data: data, response: response)
     }
 
-    private func sendAuthorized(_ request: URLRequest, session: AuthSession,
-                                requestTransport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil) async throws -> (Data, HTTPURLResponse) {
-        let send = requestTransport ?? transport
+    private func sendAuthorized(_ request: URLRequest, session: AuthSession) async throws -> (Data, HTTPURLResponse) {
         return try await auth.dpop.withNonceSequence(for: session.pdsURL, exclusive: false, preemptsBackground: request.httpMethod != "GET") { [self] in
             guard auth.session?.did == session.did, auth.session?.accessToken == session.accessToken else {
                 throw ReadStateSyncFailure.accountChanged
@@ -595,7 +488,7 @@ final class XRPCClient {
                 try Task.checkCancellation()
                 try await sign(&currentRequest, session: currentSession)
                 for attempt in 1 ... 3 {
-                    let (data, response) = try await send(currentRequest)
+                    let (data, response) = try await transport(currentRequest)
                     guard let http = response as? HTTPURLResponse else {
                         throw SocialWireError.badResponse("Missing response.")
                     }

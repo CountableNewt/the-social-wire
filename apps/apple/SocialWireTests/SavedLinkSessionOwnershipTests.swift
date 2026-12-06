@@ -14,11 +14,7 @@ struct SavedLinkSessionOwnershipTests {
         try await restore(session, auth: auth, store: store)
         let transport = SavedLinkPreviewTransport()
         let model = SocialWireAppModel(authService: auth, gatewayTransport: { try await transport.send($0) },
-                                       xrpcTransport: { request in
-                                           guard request.url?.path == "/xrpc/com.atproto.space.getSpace" else { throw URLError(.unsupportedURL) }
-                                           return (Data(#"{"error":"MethodNotImplemented"}"#.utf8),
-                                                   HTTPURLResponse(url: request.url!, statusCode: 501, httpVersion: nil, headerFields: nil)!)
-                                       }, initialReaderListSource: .subscribed)
+                                       initialReaderListSource: .subscribed)
         return (model, auth, store, session, transport)
     }
 

@@ -9,14 +9,12 @@ final class LabelerModerationModel {
         let name: String
         let description: String?
         let defaultVisibility: String
-        var adultOnly = false
     }
 
     var profile: ActorTypeaheadResult?
     var labels: [LabelOption] = []
     var visibility: [String: String] = [:]
     var isLoading = true
-    var adultContentEnabled = false
     var errorMessage: String?
 
     private var preferences: [[String: Any]] = []
@@ -49,20 +47,13 @@ final class LabelerModerationModel {
     }
 
     func save(did: String, services: AppServices) async throws {
-        let latest = try await services.preferencesRequest()
-        let root = try JSONSerialization.jsonObject(with: latest) as? [String: Any]
-        guard let current = root?["preferences"] as? [[String: Any]] else {
-            throw CocoaError(.coderReadCorrupt)
-        }
-        preferences = current
-        let editableLabels = labels.filter { !$0.adultOnly || adultContentEnabled }
-        let labelIDs = Set(editableLabels.map(\.id))
+        let labelIDs = Set(labels.map(\.id))
         preferences.removeAll { preference in
             preference["$type"] as? String == "app.bsky.actor.defs#contentLabelPref"
                 && preference["labelerDid"] as? String == did
                 && labelIDs.contains(preference["label"] as? String ?? "")
         }
-        for label in editableLabels {
+        for label in labels {
             preferences.append([
                 "$type": "app.bsky.actor.defs#contentLabelPref",
                 "labelerDid": did,
@@ -72,7 +63,6 @@ final class LabelerModerationModel {
         }
         let body = try JSONSerialization.data(withJSONObject: ["preferences": preferences])
         try await services.preferencesUpdate(body)
-        await services.moderation.refresh(services: services)
     }
 
     private func parseLabeler(data: Data) throws {
@@ -81,14 +71,13 @@ final class LabelerModerationModel {
         let policies = view?["policies"] as? [String: Any]
         let definitions = policies?["labelValueDefinitions"] as? [[String: Any]] ?? []
         labels = definitions.compactMap { definition in
-            guard let identifier = definition["identifier"] as? String, !identifier.hasPrefix("!") else { return nil }
+            guard let identifier = definition["identifier"] as? String else { return nil }
             let locale = (definition["locales"] as? [[String: Any]])?.first
             return LabelOption(
                 id: identifier,
                 name: locale?["name"] as? String ?? identifier,
                 description: locale?["description"] as? String,
-                defaultVisibility: definition["defaultSetting"] as? String ?? "warn",
-                adultOnly: definition["adultOnly"] as? Bool ?? false
+                defaultVisibility: definition["defaultSetting"] as? String ?? "warn"
             )
         }
     }
@@ -96,17 +85,11 @@ final class LabelerModerationModel {
     private func parsePreferences(data: Data, labelerDID: String) throws {
         let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         preferences = root?["preferences"] as? [[String: Any]] ?? []
-        adultContentEnabled = preferences.last {
-            $0["$type"] as? String == "app.bsky.actor.defs#adultContentPref"
-        }?["enabled"] as? Bool ?? false
         for label in labels {
             let preference = preferences.last { item in
                 item["$type"] as? String == "app.bsky.actor.defs#contentLabelPref"
                     && item["label"] as? String == label.id
-                    && item["labelerDid"] as? String == labelerDID
-            } ?? preferences.last { item in
-                item["$type"] as? String == "app.bsky.actor.defs#contentLabelPref"
-                    && item["label"] as? String == label.id && item["labelerDid"] == nil
+                    && (item["labelerDid"] as? String == labelerDID || item["labelerDid"] == nil)
             }
             visibility[label.id] = preference?["visibility"] as? String ?? label.defaultVisibility
         }

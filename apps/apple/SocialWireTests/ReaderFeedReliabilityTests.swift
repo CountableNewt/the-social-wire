@@ -22,13 +22,7 @@ struct ReaderFeedReliabilityTests {
         await auth.restoreSession()
         let transport = ReaderFeedPendingTransport()
         let model = SocialWireAppModel(authService: auth, gatewayTransport: { try await transport.send($0) },
-            gatewayURLSession: gatewayURLSession, xrpcTransport: { request in
-                guard request.url?.path == "/xrpc/com.atproto.space.getSpace" else {
-                    throw URLError(.unsupportedURL)
-                }
-                return (Data(#"{"error":"MethodNotImplemented"}"#.utf8),
-                        HTTPURLResponse(url: request.url!, statusCode: 501, httpVersion: nil, headerFields: nil)!)
-            }, initialReaderListSource: .subscribed)
+            gatewayURLSession: gatewayURLSession, initialReaderListSource: .subscribed)
         model.feedSelection = .topLevel(.subscribed)
         model.readerFilter = .all
         return (model, transport)
@@ -284,7 +278,7 @@ struct ReaderFeedReliabilityTests {
         defer { session.invalidateAndCancel() }
         let (model, _) = try await fixture(gatewayURLSession: session)
         defer { model.signOut() }
-        let gateway = SocialWireGatewayClient(auth: model.authService, urlSession: session, xrpc: model.xrpc)
+        let gateway = SocialWireGatewayClient(auth: model.authService, urlSession: session)
         let recorder = ReaderBootstrapEventRecorder()
         let consuming = Task {
             try await gateway.consumeBootstrapStream { event in

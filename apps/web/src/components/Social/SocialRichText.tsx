@@ -4,7 +4,6 @@ import { socialHttpsUrl } from "./socialUrls";
 import { isSocialProfileActor, socialProfileActorFromUrl } from "@/lib/socialProfileNavigation";
 import { SocialProfileLink } from "./SocialProfileLink";
 import { socialMarkdownBlocks, socialMarkdownInline, type MarkdownRange, type SocialMarkdownInline } from "./socialMarkdown";
-import { markdownPostLinkUrl } from "@/lib/composePostText";
 
 type FacetRange = MarkdownRange & { href?: string; actor?: string };
 const linkClassName = "text-primary underline-offset-4 hover:underline";
@@ -53,7 +52,7 @@ export function SocialRichText({ record, markdown = true }: { record: AppBskyFee
       case "strong": return <strong key={node.start}>{renderInline(node.children, suppressLinks)}</strong>;
       case "emphasis": return <em key={node.start}>{renderInline(node.children, suppressLinks)}</em>;
       case "link": {
-        const href = socialHttpsUrl(markdownPostLinkUrl(node.href));
+        const href = socialHttpsUrl(node.href);
         const children = renderInline(node.children, true);
         return href && !suppressLinks ? anchor(href, children, node.start) : <span key={node.start}>{children}</span>;
       }

@@ -9,7 +9,6 @@ struct EntryRow: View {
     var style: ArticleFeedCardStyle = .row
 
     var body: some View {
-        ArticleModerationGate(id: entry.entryId, labels: entry.contentLabels) {
         switch style {
         case .lead:
             ArticleLeadCard(model: rowModel)
@@ -17,7 +16,6 @@ struct EntryRow: View {
             ArticleGridCard(model: rowModel)
         case .row:
             ArticleListRow(model: rowModel)
-        }
         }
     }
 

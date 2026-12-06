@@ -1,8 +1,12 @@
+import SwiftData
 import SwiftUI
 
 struct ModerationSettingsView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Query private var settings: [AppSettings]
+    @State private var includesBluesky = true
     @State private var labelerDIDs: [String] = []
     @State private var search = ""
     @State private var typeahead = ActorTypeaheadModel()
@@ -11,45 +15,16 @@ struct ModerationSettingsView: View {
     @State private var labelerProfiles: [String: ActorTypeaheadResult] = [:]
     @State private var loadError: String?
     @State private var isLoadingLabelers = true
-    @State private var contentPreferences = SocialContentPreferencesModel()
-    @State private var isSaving = false
-    @State private var saveError: String?
+    @State private var hasLoadedSettings = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Label("Bluesky Moderation Is Required", systemImage: "checkmark.shield")
+                    Toggle("Bluesky Moderation", isOn: $includesBluesky)
+                        .sensoryFeedback(.selection, trigger: includesBluesky)
                 } footer: {
-                    Text("Labeler subscriptions and label preferences are shared with Bluesky.")
-                }
-
-                Section {
-                    if contentPreferences.isLoading {
-                        ProgressView("Loading Content Preferences…")
-                    } else if let error = contentPreferences.errorMessage {
-                        Text(error).foregroundStyle(.secondary)
-                        Button("Retry Content Preferences") {
-                            Task { await contentPreferences.load(services: services) }
-                        }
-                    } else {
-                        Toggle("Adult Content", isOn: $contentPreferences.adultContentEnabled)
-                        ForEach(SocialContentPreferencesModel.labels, id: \.id) { label in
-                            Picker(label.name, selection: Binding(
-                                get: { contentPreferences.visibility[label.id] ?? "warn" },
-                                set: { contentPreferences.visibility[label.id] = $0 }
-                            )) {
-                                Text("Show").tag("ignore")
-                                Text("Warn").tag("warn")
-                                Text("Hide").tag("hide")
-                            }
-                            .disabled(label.id != "nudity" && !contentPreferences.adultContentEnabled)
-                        }
-                    }
-                } header: {
-                    Text("Content Warnings")
-                } footer: {
-                    Text("These preferences are shared with Bluesky. Labeler-specific choices take precedence. Adult content remains hidden while disabled.")
+                    Text("Turn this off to rely solely on your Content Provider and other selected labelers.")
                 }
 
                 Section("Active Labelers") {
@@ -58,13 +33,6 @@ struct ModerationSettingsView: View {
                     } else if let loadError {
                         Text(loadError)
                             .foregroundStyle(.secondary)
-                        Button("Retry Active Labelers") {
-                            Task {
-                                isLoadingLabelers = true
-                                self.loadError = nil
-                                await loadActiveLabelers()
-                            }
-                        }
                     } else if activeLabelerDIDs.isEmpty {
                         Text("No active labelers")
                             .foregroundStyle(.secondary)
@@ -111,7 +79,7 @@ struct ModerationSettingsView: View {
             }
             .onChange(of: search) { _, value in typeahead.search(value) }
             .task {
-                await contentPreferences.load(services: services)
+                loadSettings()
                 await loadActiveLabelers()
             }
             .roundedNavigationTitle("Moderation")
@@ -123,14 +91,8 @@ struct ModerationSettingsView: View {
                     Button("Save") {
                         save()
                     }
-                    .disabled(isSaving || isLoadingLabelers || loadError != nil || contentPreferences.isLoading || contentPreferences.errorMessage != nil)
                 }
             }
-            .alert("Couldn’t Save Moderation Settings", isPresented: Binding(
-                get: { saveError != nil }, set: { if !$0 { saveError = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(saveError ?? "Please Try Again.") }
             .confirmationDialog(
                 "Remove Labeler?",
                 isPresented: removalBinding,
@@ -193,7 +155,6 @@ struct ModerationSettingsView: View {
         defer { isLoadingLabelers = false }
         do {
             activeLabelerDIDs = try await services.activeLabelerDIDs()
-            labelerDIDs = activeLabelerDIDs.filter { $0 != AppServices.requiredLabelerDID }
             for did in activeLabelerDIDs {
                 guard let data = try? await services.appViewRequest(
                     "app.bsky.actor.getProfile",
@@ -208,18 +169,23 @@ struct ModerationSettingsView: View {
         }
     }
 
+    private func loadSettings() {
+        guard !hasLoadedSettings else { return }
+        hasLoadedSettings = true
+        includesBluesky = settings.first?.includesBlueskyModeration ?? true
+        labelerDIDs = settings.first?.additionalLabelerDIDs ?? []
+    }
+
     private func save() {
-        isSaving = true
+        let appSettings = settings.first ?? AppSettings()
+        if settings.first == nil { modelContext.insert(appSettings) }
+        appSettings.includesBlueskyModeration = includesBluesky
+        appSettings.additionalLabelerDIDs = labelerDIDs
+        try? modelContext.save()
+
         Task {
-            defer { isSaving = false }
-            do {
-                try await contentPreferences.save(services: services)
-                try await services.updateLabelerConfiguration(true, labelerDIDs)
-                await services.moderation.refresh(services: services)
-                dismiss()
-            } catch {
-                saveError = "The Social Wire Couldn’t Save Your Moderation Settings."
-            }
+            await services.updateLabelerConfiguration(includesBluesky, labelerDIDs)
+            dismiss()
         }
     }
 }

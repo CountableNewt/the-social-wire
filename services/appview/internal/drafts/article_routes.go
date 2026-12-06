@@ -41,16 +41,12 @@ func (s *Service) articleRoute(operation string) httpx.Handler {
 		if s == nil {
 			return draftFailure(w, errUnavailable)
 		}
-		// Reads use a consistent database snapshot and do not change object state.
-		// Only mutations need the owner lease shared with attachment transfers.
-		if operation != "get" && operation != "list" {
-			leased, release, err := s.acquire(ctx, owner)
-			if err != nil {
-				return draftFailure(w, err)
-			}
-			defer release()
-			r = r.WithContext(leased)
+		ctx, release, err := s.acquire(ctx, owner)
+		if err != nil {
+			return draftFailure(w, err)
 		}
+		defer release()
+		r = r.WithContext(ctx)
 		value, err := s.handleArticle(r, owner, operation)
 		if err != nil {
 			return draftFailure(w, err)

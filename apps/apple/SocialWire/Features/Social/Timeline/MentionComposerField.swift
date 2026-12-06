@@ -72,20 +72,6 @@ struct MentionComposerField: View {
                 }
                 .task { applyFacetStyling() }
 
-            HStack {
-                Button("Bold", systemImage: "bold") { format("**") }
-                Button("Italic", systemImage: "italic") { format("*") }
-                Button("Strikethrough", systemImage: "strikethrough") { format("~~") }
-                Button("Inline Code", systemImage: "chevron.left.forwardslash.chevron.right") { format("`") }
-                Button("Code Block", systemImage: "curlybraces") { format("\n```\n") }
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .accessibilityElement(children: .contain)
-            Text("Markdown formatting is shown in Social Wire. Other apps may show the Markdown markers.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
             if !typeahead.results.isEmpty {
                 ForEach(typeahead.results.prefix(4)) { actor in
                     Button {
@@ -117,25 +103,6 @@ struct MentionComposerField: View {
                 }
             }
         }
-    }
-
-    private func format(_ marker: String) {
-        let range: Range<AttributedString.Index>
-        switch selection.indices(in: styledText) {
-        case .insertionPoint(let index): range = index..<index
-        case .ranges(let ranges):
-            guard let first = ranges.ranges.first else { return }
-            range = first
-        }
-        let start = styledText.characters.distance(from: styledText.startIndex, to: range.lowerBound)
-        let end = styledText.characters.distance(from: styledText.startIndex, to: range.upperBound)
-        let update = PostMarkdownFormatting.toggle(String(styledText.characters), selection: start..<end, marker: marker)
-        styledText = AttributedString(update.text)
-        let lower = styledText.characters.index(styledText.startIndex, offsetBy: update.selection.lowerBound)
-        let upper = styledText.characters.index(styledText.startIndex, offsetBy: update.selection.upperBound)
-        selection = AttributedTextSelection(range: lower..<upper)
-        text = update.text
-        applyFacetStyling()
     }
 
     private func mentionQuery(in value: AttributedString) -> String? {

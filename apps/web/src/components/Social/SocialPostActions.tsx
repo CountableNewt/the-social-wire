@@ -11,14 +11,8 @@ import { formatSocialEngagementCount } from "@/lib/formatSocialEngagementCount";
 import { SocialReplyButton } from "./SocialReplyButton";
 import { SocialPostMenu } from "./SocialPostMenu";
 import { SocialRepostButton } from "./SocialRepostButton";
-import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
 
-export function SocialPostActions({ post: source, moderation }: { post: AppBskyFeedDefs.PostView; moderation: ModerationOpts }) {
-  const post = useManagedSocialPost(source, moderation.userDid);
-  return post ? <ManagedSocialPostActions post={post} moderation={moderation} /> : null;
-}
-
-function ManagedSocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.PostView; moderation: ModerationOpts }) {
+export function SocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.PostView; moderation: ModerationOpts }) {
   const { engagement, toggleLike, toggleRepost, isPending, error } = useBlueskyPostEngagement(post, moderation);
   const bookmark = useBlueskyBookmark(post, moderation);
   const button = "inline-flex min-h-8 min-w-8 items-center justify-center gap-2 rounded-lg px-1 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
@@ -31,7 +25,7 @@ function ManagedSocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.
       </div>
       <div className="grid shrink-0 grid-cols-2 items-center gap-2">
       <button className={`${button} ${bookmark.saved ? "text-primary" : ""}`} aria-label={bookmark.saved ? "Remove Bookmark" : "Bookmark Post"} aria-pressed={bookmark.saved} disabled={bookmark.isPending} onClick={bookmark.toggle}><Bookmark className={`size-4 ${bookmark.saved ? "fill-current" : ""}`} /></button>
-      <SocialPostMenu uri={post.uri} post={post} moderation={moderation} className={button} />
+      <SocialPostMenu uri={post.uri} className={button} />
       </div>
     </div>
     {error ? <p role="alert" className="mt-2 text-xs text-destructive">{socialErrorMessage(error)}</p> : null}

@@ -107,9 +107,8 @@ test("mention suggestions use the brand session and insert its selected handle",
   const people = spyOn(Discovery, "getSocialExplorePage").mockResolvedValue({ posts: [], actors: [{ did: "did:plc:person", handle: "person.test", displayName: "Person", labels: [] }] }); restores.push(() => people.mockRestore());
   await mount(); fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
   const input = screen.getByRole("textbox", { name: "Delegated Post Text" });
-  fireEvent.focus(input);
   fireEvent.change(input, { target: { value: "Hello @person", selectionStart: 13 } });
-  const option = await screen.findByRole("option", { name: /@person\.test$/ });
+  const option = await screen.findByRole("option", { name: "@person.test" });
   expect(people).toHaveBeenCalledWith(expect.objectContaining({ session: state.connection.session, moderation: expect.objectContaining({ userDid: brand }), kind: "people", query: "person" }));
   fireEvent.click(option); expect((input as HTMLTextAreaElement).value).toBe("Hello @person.test ");
 });

@@ -5,7 +5,6 @@ struct SavedLinkDetailView: View {
 
     let save: MergedLatrSave
     @State private var socialEntry: EntryDetail?
-    @State private var loadedSaveID: String?
 
     private var isArchivedView: Bool {
         appModel.readerListSource == .archive || save.state == "archived"
@@ -21,10 +20,6 @@ struct SavedLinkDetailView: View {
 
     var body: some View {
         Group {
-            if save.subjectUri?.hasPrefix("at://") == true && loadedSaveID != save.id {
-                ProgressView("Loading Article Labels…")
-            } else {
-            ArticleModerationGate(id: save.id, labels: (save.contentLabels ?? []) + (socialEntry?.contentLabels ?? [])) {
             if let url = previewURL {
                 VStack(spacing: 0) {
                     SavedLinkToolbar(
@@ -46,8 +41,6 @@ struct SavedLinkDetailView: View {
                     description: Text("This saved item does not have a readable web URL yet.")
                 )
             }
-            }
-            }
         }
         .task(id: save.id) {
             await loadSocialEntry()
@@ -55,10 +48,6 @@ struct SavedLinkDetailView: View {
     }
 
     private func loadSocialEntry() async {
-        let requestedID = save.id
-        let detail = await appModel.savedLinkSocialEntry(for: save)
-        guard !Task.isCancelled, save.id == requestedID else { return }
-        socialEntry = detail
-        loadedSaveID = requestedID
+        socialEntry = await appModel.savedLinkSocialEntry(for: save)
     }
 }
