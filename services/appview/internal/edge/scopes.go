@@ -120,12 +120,23 @@ const legacyReaderScopes = "repo:app.thesocialwire.readState?action=create&actio
 	"repo:app.thesocialwire.preferences?action=create&action=update"
 
 // Retain previous published Web grants for existing-session upgrades.
-var webScopes = webRequestScopes + " " + legacyReaderScopes + " " + historicalWebScopeDeclaration + " " +
-	"repo:app.bsky.feed.post?action=create " +
-	"repo:app.bsky.graph.follow?action=create " +
-	"repo:network.cosmik.connection?action=create&action=update " +
-	"rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler " +
-	"rpc:at.skej.schedule.create?aud=did:web:api.skej.at%23skej_scheduler " +
-	"rpc:at.skej.schedule.list?aud=did:web:api.skej.at%23skej_scheduler " +
-	"rpc:at.skej.schedule.update?aud=did:web:api.skej.at%23skej_scheduler " +
-	"rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler"
+var webScopes = func() string {
+	scopes := webRequestScopes + " repo:app.bsky.feed.post?action=create " + legacyReaderScopes + " " + historicalWebScopeDeclaration + " " +
+		"repo:app.bsky.graph.follow?action=create " +
+		"repo:network.cosmik.connection?action=create&action=update " +
+		"rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler " +
+		"rpc:at.skej.schedule.create?aud=did:web:api.skej.at%23skej_scheduler " +
+		"rpc:at.skej.schedule.list?aud=did:web:api.skej.at%23skej_scheduler " +
+		"rpc:at.skej.schedule.update?aud=did:web:api.skej.at%23skej_scheduler " +
+		"rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler"
+
+	seen := map[string]bool{}
+	result := []string{}
+	for _, scope := range strings.Fields(scopes) {
+		if !seen[scope] {
+			seen[scope] = true
+			result = append(result, scope)
+		}
+	}
+	return strings.Join(result, " ")
+}()
