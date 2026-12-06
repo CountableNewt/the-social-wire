@@ -15,7 +15,7 @@ test("scheduling uses the Social Wire edge in every environment", () => {
 });
 
 test("personal and brand consent omit external scheduler service scopes", () => {
-  expect(SKEJ_SCHEDULING_METHODS).toHaveLength(5);
+  expect(SKEJ_SCHEDULING_METHODS).toHaveLength(6);
   for (const scopes of [AT_PROTO_OAUTH_SCOPES, BRAND_ACCOUNT_OAUTH_SCOPES]) {
     expect(scopes).not.toContain("skej");
     expect(scopes).not.toContain("rpc:com.atproto.server.getServiceAuth");

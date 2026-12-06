@@ -174,8 +174,11 @@ export class SpaceReadStateSync {
       });
       // Status can change while capability discovery or another tab completes migration.
       const fresh = await this.gateway.status(); this.assertCurrent();
-      if (status.storage === "space" && fresh.storage !== "space") throw new ReadStateError("conflict");
-      status = fresh;
+      const verifiedSpace = status.storage === "space" ? status : (await this.store.read(this.oauth.did)).verifiedAuthority;
+      if ((verifiedSpace?.storage === "space" || fresh.storage === "space") && !loaded.baseline)
+        throw new ReadStateError("incomplete_generation");
+      // A restored AppView can lag behind the authenticated PDS journal.
+      status = fresh.storage !== "space" && verifiedSpace?.storage === "space" ? verifiedSpace : fresh;
       if (status.authority === "appview") status = await this.gateway.beginSpace(await personalSpaceClient(this.oauth).getDelegationToken());
       let generation: FrozenGeneration | undefined;
       if (!loaded.baseline || (await this.store.read(this.oauth.did)).entries.some(entry => entry.spaceLegacy || !entry.journalOrder)) {
@@ -208,7 +211,7 @@ export class SpaceReadStateSync {
       const confirmed = await this.gateway.confirmSpace(await personalSpaceClient(this.oauth).getDelegationToken());
       this.assertCurrent();
       if (confirmed.authority !== "pds" || confirmed.storage !== "space" || confirmed.migrationState !== "verified") throw new ReadStateError("incomplete_generation");
-      await this.store.update(this.oauth.did, state => ({ ...state, verifiedAuthority: confirmed }));
+      await this.store.update(this.oauth.did, state => ({ ...state, lastError: state.entries.length ? state.lastError : undefined, verifiedAuthority: confirmed }));
       this.initialized = true;
       await this.cleanupPublicHistory();
       return confirmed;

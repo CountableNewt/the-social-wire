@@ -355,3 +355,59 @@ func TestSpaceReadStateRestoresCanonicalJournalAfterSQLAuthorityLoss(t *testing.
 		t.Fatalf("existing authority silently replaced: %v", err)
 	}
 }
+
+type interleavedSpaceRepository struct {
+	*spaceReadStateTestRepository
+	list func(context.Context, string, string) (readstate.SpaceJournalPage, error)
+}
+
+func (r interleavedSpaceRepository) ListRecords(ctx context.Context, collection, cursor string) (readstate.SpaceJournalPage, error) {
+	return r.list(ctx, collection, cursor)
+}
+
+func TestConcurrentSpaceConfirmationUsesPDSJournal(t *testing.T) {
+	for _, stale := range []bool{false, true} {
+		name := "scan includes concurrent append"
+		if stale {
+			name = "scan predates concurrent append"
+		}
+		t.Run(name, func(t *testing.T) {
+			db := testReaderDB(t)
+			repo := newSpaceReadStateTestRepository()
+			repo.baseline(t, nil, 0, nil)
+			other := service{db: db, spaceReader: spaceReadStateTestFactory(t, repo)}
+			confirm := func(s *service) {
+				t.Helper()
+				if err := s.confirmSpaceReadState(httptest.NewRecorder(), spaceReadStateTestRequest()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			confirm(&other)
+			scans := 0
+			reader := interleavedSpaceRepository{repo, func(ctx context.Context, collection, cursor string) (readstate.SpaceJournalPage, error) {
+				scans++
+				if scans == 1 {
+					old, err := repo.ListRecords(ctx, collection, cursor)
+					if err != nil {
+						return old, err
+					}
+					repo.unread(t, "at://article/a", "2026-12-04T10:00:00Z")
+					confirm(&other)
+					if stale {
+						return old, nil
+					}
+				}
+				return repo.ListRecords(ctx, collection, cursor)
+			}}
+			first := service{db: db, spaceReader: func(context.Context, string, string) (readstate.SpaceJournalRepository, error) { return reader, nil }}
+			confirm(&first)
+			want := 1
+			if stale {
+				want = 2
+			}
+			if scans != want {
+				t.Fatalf("performed %d scans, expected %d", scans, want)
+			}
+		})
+	}
+}

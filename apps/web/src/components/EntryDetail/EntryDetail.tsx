@@ -1,5 +1,6 @@
 "use client";
 
+import { ArticleModerationGate } from "@/components/shared/ArticleModerationGate";
 import { ArticleContentLabels } from "@/components/shared/ArticleContentLabels";
 import { useMemo } from "react";
 import { ExternalLink } from "lucide-react";
@@ -67,6 +68,7 @@ export function EntryDetail({ entryId }: EntryDetailProps) {
   }
 
   return (
+    <ArticleModerationGate identity={entry.entryId} contentLabels={entry.contentLabels}>
     <article
       data-analytics-subject={entry.entryId}
       data-analytics-surface="article-reader"
@@ -123,5 +125,6 @@ export function EntryDetail({ entryId }: EntryDetailProps) {
       </div>
 
     </article>
+    </ArticleModerationGate>
   );
 }

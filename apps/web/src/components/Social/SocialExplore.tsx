@@ -1,5 +1,6 @@
 "use client";
 
+import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { moderateProfile } from "@atproto/api";
@@ -102,6 +103,7 @@ function SocialExploreViewer() {
           {renderResults("people")}
           {query ? renderResults("posts") : null}
         </>}
+        {error?.includes("moderation settings") ? <section aria-label="Moderation Recovery" className={`${floatingGlassClasses} p-3 sm:p-4`}><SocialModerationRecovery error={error} /></section> : null}
       </div>
     </div>
   </div>;

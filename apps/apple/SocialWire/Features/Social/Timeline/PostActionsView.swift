@@ -3,6 +3,13 @@ import SwiftUI
 
 struct PostActionsView: View {
     @State private var model: PostActionsModel
+    @State private var viewerDID: String?
+    @State private var accountCreatedAt: Date?
+    @State private var confirmsDelete = false
+    @State private var editsPost = false
+    @State private var managementPending = false
+    @State private var managementError: String?
+    @Environment(SocialWireAppModel.self) private var appModel
     @Environment(AppServices.self) private var services
 
     init(post: TimelinePost) {
@@ -58,6 +65,13 @@ struct PostActionsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Menu {
+                if viewerDID == model.post.author.did {
+                    if PostManagementClient.canEdit(createdAt: model.post.createdAt, updatedAt: services.postManagement.edits[model.post.uri]?.updatedAt, accountCreatedAt: accountCreatedAt) {
+                        Button("Edit Post", systemImage: "pencil") { editsPost = true }
+                    }
+                    Button("Delete Post", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                        .disabled(managementPending)
+                }
                 Button {
                     Task { @MainActor in
                         await Task.yield()
@@ -77,6 +91,41 @@ struct PostActionsView: View {
                     .labelStyle(.iconOnly)
             }
             .frame(width: 28, alignment: .trailing)
+        }
+        .task {
+            viewerDID = try? await services.currentAccountDID()
+            guard viewerDID == model.post.author.did else { return }
+            accountCreatedAt = await services.postManagement.accountCreatedAt(did: model.post.author.did, request: services.appViewRequest)
+        }
+        .confirmationDialog("Delete Post?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Delete Post", role: .destructive) {
+                Task {
+                    guard let viewerDID, !managementPending else { return }
+                    managementPending = true
+                    defer { managementPending = false }
+                    do {
+                        try await PostManagementClient(did: viewerDID, query: services.postPDSRequest, procedure: services.postPDSProcedure).delete(model.post)
+                        services.postManagement.markDeleted(model.post.uri)
+                        model.didPublishReply()
+                    } catch { managementError = error.localizedDescription }
+                }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: { Text("This permanently deletes your post.") }
+        .alert("Post Could Not Be Changed", isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
+            Button("Sign In Again") {
+                Task { _ = await appModel.reauthorizeSocialSession() }
+            }
+            Button("OK", role: .cancel) { managementError = nil }
+        } message: { Text(managementError ?? "") }
+        .sheet(isPresented: $editsPost) {
+            if let viewerDID {
+                PostEditView(post: model.post, viewerDID: viewerDID, accountCreatedAt: accountCreatedAt)
+            }
+        }
+        .disabled(services.postManagement.deleted.contains(model.post.uri))
+        .onChange(of: services.postManagement.edits[model.post.uri]?.updatedAt, initial: true) { _, value in
+            if value != nil, let edit = services.postManagement.edits[model.post.uri] { model.didEditPost(edit) }
         }
         .buttonStyle(.borderless)
         .font(.subheadline)

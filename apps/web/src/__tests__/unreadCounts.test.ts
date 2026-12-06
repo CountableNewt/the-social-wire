@@ -11,6 +11,7 @@ import {
   flattenCachedInfiniteEntries,
   publicationEntryIsCached,
   sumUnreadForPublications,
+  completeUnreadTotalForPublications,
 } from "@/lib/unreadCounts";
 
 const makeEntry = (entryId: string): EntryListItem => ({
@@ -329,5 +330,16 @@ describe("sumUnreadForPublications", () => {
       new Map()
     );
     expect(sum).toBe(0);
+  });
+});
+
+describe("completeUnreadTotalForPublications", () => {
+  it("keeps aggregate totals unknown when one publication lacks a baseline", () => {
+    expect(completeUnreadTotalForPublications([{ publicationId: "known" }, { publicationId: "unknown" }], new Map([["known", 50]]))).toBeUndefined();
+  });
+
+  it("uses full known counts and preserves authoritative zeros", () => {
+    expect(completeUnreadTotalForPublications([{ publicationId: "one" }, { publicationId: "two" }, { publicationId: "one" }], new Map([["one", 210], ["two", 0]]))).toBe(210);
+    expect(completeUnreadTotalForPublications([{ publicationId: "zero" }], new Map([["zero", 0]]))).toBe(0);
   });
 });

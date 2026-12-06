@@ -9,13 +9,14 @@ import { useSkejScheduling } from "@/hooks/useSkejScheduling";
 import { scheduledInstant } from "@/components/ContentCalendar/calendarDates";
 import { ScheduleTimingControls } from "./ScheduleTimingControls";
 import { SchedulingReadiness } from "./SchedulingReadiness";
+import { OperatorSchedulingReadiness } from "./OperatorSchedulingReadiness";
 import { useBrandAccountSession } from "@/hooks/useBrandAccounts";
 import { createAuthenticatedAppViewAgent, getBlueskySocialCatalog } from "@/lib/blueskySocialClient";
 import { publishBrandPost } from "@/lib/brandAccounts/brandAccountSocialClient";
 import { BrandPostComposer } from "@/components/BrandAccounts/BrandPostComposer";
 import { Button } from "@/components/ui/button";
 
-type BrandComposeProps = { draft: { text: string; setText: (text: string) => void }; ownerDid: string; actorDid: string; onPendingChange: (pending: boolean) => void; onPublished: (scheduled: boolean) => void; close: () => void };
+type BrandComposeProps = { draft: { text: string; setText: (text: string) => void }; ownerDid: string; actorDid: string; onPendingChange: (pending: boolean) => void; onPublished: (scheduled: boolean, sharingNeedsAttention?: boolean) => void; close: () => void };
 
 export function SocialBrandComposeContent(props: BrandComposeProps) {
   return brandAccountsEnabled() ? <EnabledBrandComposeContent {...props} /> : null;
@@ -38,10 +39,25 @@ function EnabledBrandComposeContent({ draft, ownerDid, actorDid, onPendingChange
     if (mode === "schedule") assertPostSchedulingEnabled();
     connection.assertCurrentActor();
     locked.current = true; setPending(true); onPendingChange(true);
-    try { if (mode === "schedule") { const instant = scheduledInstant(scheduledAt); if (!instant || !scheduler.readiness.data?.connected) throw new Error("Scheduling Is Not Ready."); await scheduler.schedule(text, instant, linkPreview); } else await publishBrandPost({ session: connection.session!, text, linkPreview, assertCurrentActor: connection.assertCurrentActor }); connection.assertCurrentActor(); void cache.invalidateQueries({ queryKey: ["brandAccounts", ownerDid, actorDid] }); onPublished(mode === "schedule"); }
+    try {
+      let sharingNeedsAttention = false;
+      if (mode === "schedule") {
+        const instant = scheduledInstant(scheduledAt);
+        if (!instant || !scheduler.readiness.data?.connected || !scheduler.operatorReadiness?.data?.connected) throw new Error("Scheduling Is Not Ready.");
+        const created = await scheduler.schedule(text, instant, linkPreview);
+        // Sharing has its own retry path. A successful schedule must never return
+        // to this composer's create action because its calendar mirror failed.
+        sharingNeedsAttention = scheduler.calendarSharingStatus?.(created.scheduleUri) !== "shared";
+      } else {
+        await publishBrandPost({ session: connection.session!, text, linkPreview, assertCurrentActor: connection.assertCurrentActor });
+        connection.assertCurrentActor();
+      }
+      void cache.invalidateQueries({ queryKey: ["brandAccounts", ownerDid, actorDid] });
+      onPublished(mode === "schedule", sharingNeedsAttention);
+    }
     finally { locked.current = false; setPending(false); onPendingChange(false); }
   }
   if (connection.error || catalog.isError || profile.isError) return <div className="space-y-2"><p role="alert" className="text-sm text-destructive">The Selected Delegated Account Could Not Be Loaded.</p><Button variant="outline" onClick={() => { connection.retry(); }}>Retry</Button></div>;
   if (!connection.session || !moderation || !profile.data) return <p role="status" className="text-sm text-muted-foreground">Loading Selected Account…</p>;
-  return <BrandPostComposer draft={draft} scheduling={isPostSchedulingEnabled() ? { controls: <><ScheduleTimingControls mode={mode} value={scheduledAt} disabled={pending} onModeChange={setMode} onChange={setScheduledAt} />{mode === "schedule" ? <SchedulingReadiness connected={scheduler.readiness.data?.connected} pending={scheduler.readiness.isPending} failed={scheduler.readiness.isError} connectUrl={scheduler.connectUrl} retry={() => { void scheduler.readiness.refetch(); }} /> : null}</>, submitLabel: mode === "schedule" ? "Schedule Post" : "Post", pendingLabel: mode === "schedule" ? "Scheduling…" : "Publishing…", valid: mode === "now" || !!scheduledInstant(scheduledAt) && !!scheduler.readiness.data?.connected } : undefined} inline ownerDid={ownerDid} session={connection.session} moderation={moderation} profile={profile.data} pending={pending} publish={publish} close={close} assertCurrentActor={connection.assertCurrentActor} />;
+  return <BrandPostComposer draft={draft} scheduling={isPostSchedulingEnabled() ? { controls: <><ScheduleTimingControls mode={mode} value={scheduledAt} disabled={pending} onModeChange={setMode} onChange={setScheduledAt} />{mode === "schedule" ? <><OperatorSchedulingReadiness scheduler={scheduler} /><SchedulingReadiness connected={scheduler.readiness.data?.connected} pending={scheduler.readiness.isPending} failed={scheduler.readiness.isError} connectUrl={scheduler.connectUrl} retry={() => { void scheduler.readiness.refetch(); }} /></> : null}</>, submitLabel: mode === "schedule" ? "Schedule Post" : "Post", pendingLabel: mode === "schedule" ? "Scheduling…" : "Publishing…", valid: mode === "now" || !!scheduledInstant(scheduledAt) && !!scheduler.readiness.data?.connected && !!scheduler.operatorReadiness?.data?.connected } : undefined} inline ownerDid={ownerDid} session={connection.session} moderation={moderation} profile={profile.data} pending={pending} publish={publish} close={close} assertCurrentActor={connection.assertCurrentActor} />;
 }

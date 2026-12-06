@@ -6,6 +6,22 @@ import Testing
 @Suite("ATProtoOAuthService")
 @MainActor
 struct ATProtoOAuthServiceTests {
+    @Test("Space OAuth scopes follow explicit PDS capability without downgrading on outages")
+    func personalSpaceCapabilityConsent() throws {
+        let grant = "space:app.thesocialwire.personal?manage=create"
+        let requested = "atproto " + grant + " repo:app.thesocialwire.preferences?action=update"
+        #expect(ATProtoOAuthService.personalSpaceAwareScopes(requested, supported: true) == requested)
+        #expect(ATProtoOAuthService.personalSpaceAwareScopes(requested, supported: false) == "atproto repo:app.thesocialwire.preferences?action=update")
+        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 501, data: Data(#"{"error":"MethodNotImplemented"}"#.utf8)) == false)
+        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 401, data: Data(#"{"error":"AuthRequired"}"#.utf8)))
+        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 200, data: Data(#"{"spaces":[]}"#.utf8)))
+        for status in [404, 500, 302] {
+            #expect(throws: (any Error).self) {
+                try ATProtoOAuthService.personalSpaceCapability(status: status, data: Data(#"{"error":"UnknownError"}"#.utf8))
+            }
+        }
+    }
+
     @Test("L@tr bundle grants canonical metadata only and legacy deletes remain explicit")
     func latrBundleIsBoundedToMetadata() {
         let bundle = "atproto include:link.latr.authFull"

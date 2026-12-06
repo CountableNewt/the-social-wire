@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage("the-social-wire.theme.v1") private var themeRaw = AppThemePreference.system.rawValue
     @AppStorage("the-social-wire.font.v1") private var fontRaw = AppFontPreference.rounded.rawValue
     @AppStorage("the-social-wire.bold-text.v1") private var boldText = false
+    @State private var isSavingArticlePreferences = false
     @State private var pendingReadLaterProvider = "latr-link"
 #if os(iOS)
     @State private var showsSocialSettings = false
@@ -23,6 +24,13 @@ struct SettingsView: View {
             if let viewerDID = appModel.viewerDID {
                 NewsStartupSettingsSection(viewerDID: viewerDID)
                     .id(viewerDID)
+            }
+
+            if appModel.personalSpaceCleanupPending {
+                Section("Personal Space") {
+                    Text("Your private data is available. An old public copy remains until cleanup permission is allowed. Sign out and sign in again to finish cleanup.")
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Appearance") {
@@ -51,6 +59,9 @@ struct SettingsView: View {
                 }
                 Toggle("Bold Text", isOn: $boldText)
             }
+            .onChange(of: [themeRaw, fontRaw, accentRaw, String(boldText)]) { _, _ in
+                Task { await appModel.synchronizeAppleAppearance() }
+            }
 
             Section("Articles") {
                 Picker(
@@ -70,6 +81,28 @@ struct SettingsView: View {
                 Text("Original Website opens RSS stories on the publisher's webpage. Native Reader keeps RSS stories inside the app. Other stories always open on their publisher's website.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Article Content Warnings") {
+                ForEach(["sexual", "ai-generated"], id: \.self) { label in
+                    Picker(label == "sexual" ? "Sexual Content" : "Made With AI", selection: Binding(
+                        get: { ArticleLabelVisibility.preference(for: label, preferences: appModel.preferencesFromGateway?.articleLabelPreferences) },
+                        set: { value in
+                            isSavingArticlePreferences = true
+                            Task {
+                                await appModel.setArticleLabelVisibility(value, for: label)
+                                isSavingArticlePreferences = false
+                            }
+                        }
+                    )) {
+                        ForEach(ArticleLabelVisibility.allCases, id: \.self) { value in
+                            Text(value.title).tag(value)
+                        }
+                    }
+                    .disabled(appModel.viewerDID == nil || isSavingArticlePreferences)
+                }
+                Text("Applies to publisher-labeled articles and saved links. Unknown labels do not affect visibility.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section("Saved") {

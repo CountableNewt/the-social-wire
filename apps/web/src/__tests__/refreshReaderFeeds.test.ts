@@ -339,27 +339,35 @@ describe("refreshReaderFeeds", () => {
     }
   });
 
-  it("settles sibling workers before rejecting and stops dispatching after one fails", async () => {
-    for (let index = 0; index < 4; index++) { const key = publication(`pub-${index}`); seed(key); activate(key); }
+  it("refreshes queued independent feeds and reports successful articles before rejecting a partial failure", async () => {
+    for (let index = 0; index < 5; index++) { const key = publication(`pub-${index}`); seed(key); activate(key); }
     const started = deferred<void>(), fail = deferred<void>(), release = deferred<void>();
+    const failure = new Error("feed failed");
     let running = 0;
     fetchPage.mockImplementation(async ({ feed }) => {
       if (++running === 3) started.resolve();
-      if (feed.id === "pub-0") { await fail.promise; throw new Error("feed failed"); }
+      if (feed.id === "pub-0") { await fail.promise; throw failure; }
       await release.promise;
-      return page("partial");
+      return page(`fresh-${feed.id}`);
     });
-    let settled = false, reported = false;
-    const outcome = refreshReaderFeeds({ queryClient: client, viewerDid, oauthSession, onNewArticleIds: () => { reported = true; } }).catch(error => { settled = true; return error; });
+    let settled = false;
+    const reported: string[][] = [];
+    const outcome = refreshReaderFeeds({ queryClient: client, viewerDid, oauthSession, onNewArticleIds: ids => { reported.push([...ids]); } }).catch(error => { settled = true; return error; });
     await started.promise;
     fail.resolve();
     for (let index = 0; index < 12; index++) await Promise.resolve();
     expect(settled).toBe(false);
-    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(fetchPage).toHaveBeenCalledTimes(4);
     release.resolve();
-    expect((await outcome).message).toBe("feed failed");
-    expect(reported).toBe(false);
-    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(await outcome).toBe(failure);
+    expect(reported).toHaveLength(1);
+    expect(reported[0].sort()).toEqual(["fresh-pub-1", "fresh-pub-2", "fresh-pub-3", "fresh-pub-4"]);
+    expect(fetchPage).toHaveBeenCalledTimes(5);
+    expect(client.getQueryData<InfiniteData<EntriesPage>>(publication("pub-0"))?.pages[0]).toEqual(page("old"));
+    expect(client.getQueryState(publication("pub-0"))?.isInvalidated).toBe(true);
+    for (let index = 1; index < 5; index++) {
+      expect(client.getQueryData<InfiniteData<EntriesPage>>(publication(`pub-${index}`))?.pages[0].entries.map(item => item.entryId)).toEqual([`fresh-pub-${index}`, "old"]);
+    }
     const snapshot = client.getQueryData<InfiniteData<EntriesPage>>(publication("pub-1"));
     await Promise.resolve();
     expect(client.getQueryData<InfiniteData<EntriesPage>>(publication("pub-1"))).toBe(snapshot);

@@ -3,8 +3,8 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { activateCandidate, assertCurrentBranch, command, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, verifyPreviewDomainStaging, waitForVerification } from './tangled-deploy.mjs';
+import { join, relative } from 'node:path';
+import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, verifyPreviewDomainStaging, waitForVerification } from './tangled-deploy.mjs';
 
 const sha = 'a'.repeat(40), repo = 'did:plc:repository';
 const environment = {
@@ -681,4 +681,92 @@ test('absent reviewed artifact retains native source deployment without prebuild
     assert.ok(!fixture.calls.find(call => call.args[0] === 'deploy').args.includes('--prebuilt'));
     assert.ok(!fixture.calls.some(call => call.args[1]?.startsWith('/v13/deployments/dpl_accepted')));
   } finally { fixture.cleanup(); }
+});
+
+
+test('command failures expose only fixed safe classifications from bounded diagnostics', () => {
+  for (const [expected, diagnostic] of [
+    ['registry_image_quota', 'VCR_IMAGE_LIMIT: maximum 50 images exceeded'],
+    ['dns', 'getaddrinfo EAI_AGAIN registry.example'],
+    ['network_timeout', 'fetch failed: ECONNRESET'],
+    ['disk_space', 'no space left on device'],
+    ['docker_daemon', 'Cannot connect to the Docker daemon'],
+    ['vercel_auth', 'Error: No existing credentials found'],
+    ['vercel_project', 'PROJECT_NOT_FOUND'],
+    ['vercel_config', 'Invalid vercel.json configuration'],
+    ['command_buffer', 'stdout maxBuffer length exceeded'],
+    ['unknown', 'provider supplied an undocumented response'],
+  ]) {
+    for (const stream of ['stdout', 'stderr']) {
+      assert.equal(commandFailureClass({ [stream]: Buffer.from(diagnostic) }), expected);
+    }
+  }
+  assert.equal(commandFailureClass({ code: 'ETIMEDOUT' }), 'command_timeout');
+  assert.equal(commandFailureClass({ code: 'ENOBUFS' }), 'command_buffer');
+  assert.equal(commandFailureClass({ stderr: 'VCR_IMAGE_LIMIT' + 'x'.repeat(65536) }), 'unknown');
+  assert.equal(commandFailureClass({ stdout: { toString() { throw new Error('must not stringify arbitrary values'); } } }), 'unknown');
+});
+
+test('classified child errors never expose secrets, provider text or an error cause', () => {
+  const secret = 'PRIVATE_TOKEN_VALUE_NEVER_EMIT';
+  const providerText = `VCR_IMAGE_LIMIT credentials=${secret} https://private.example/?signature=${secret}`;
+  assert.throws(() => command(process.execPath, ['-e', `process.stderr.write(${JSON.stringify(providerText)}); process.exit(1)`], { capture: true }), error => {
+    assert.match(error.message, /class registry_image_quota/);
+    assert.ok(!error.message.includes(secret));
+    assert.ok(!error.stack.includes(secret));
+    assert.ok(!error.message.includes('private.example'));
+    assert.equal(error.cause, undefined);
+    assert.equal(error.stderr, undefined);
+    assert.equal(error.stdout, undefined);
+    return true;
+  });
+});
+
+
+test('only captured Vercel build failures retain bounded private output outside the archive', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'release-private-build-test-'));
+  const archive = join(directory, 'source'), bin = join(directory, 'bin');
+  mkdirSync(archive); mkdirSync(bin);
+  const secret = 'PRIVATE_BUILD_TOKEN_NEVER_EMIT';
+  const stdout = `opaque provider output ${secret} https://private.example/?signature=${secret}`;
+  const stderr = `opaque provider diagnostic ${secret}`;
+  const tool = join(bin, 'vercel');
+  writeFileSync(tool, `#!${process.execPath}\nif (process.env.FIXTURE_LARGE) process.stdout.write('x'.repeat(3 * 1024 * 1024)); else if (!process.env.FIXTURE_SILENT) { process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)}); } process.exit(1);\n`, { mode: 0o755 });
+  const environment = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  let diagnostic;
+  try {
+    assert.throws(() => command('vercel', ['build'], { cwd: archive, environment, capture: true }), error => {
+      diagnostic = /Private diagnostic: (.+)$/.exec(error.message)?.[1];
+      assert.ok(diagnostic);
+      assert.ok(relative(archive, diagnostic).startsWith('..'));
+      assert.equal(statSync(diagnostic).mode & 0o777, 0o700);
+      for (const [stream, expected] of [['stdout', stdout], ['stderr', stderr]]) {
+        const path = join(diagnostic, `${stream}.log`);
+        assert.equal(statSync(path).mode & 0o777, 0o600);
+        assert.equal(readFileSync(path, 'utf8'), expected);
+      }
+      assert.ok(!error.message.includes(secret));
+      assert.ok(!error.stack.includes(secret));
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    for (const options of [{ capture: true, args: ['api'] }, { capture: false, args: ['build'] }]) {
+      assert.throws(() => command('vercel', options.args, { cwd: archive, environment: { ...environment, FIXTURE_SILENT: '1' }, capture: options.capture }), error => !error.message.includes('Private diagnostic:'));
+    }
+    let oversized;
+    try {
+      assert.throws(() => command('vercel', ['build'], { cwd: archive, environment: { ...environment, FIXTURE_LARGE: '1' }, capture: true }), error => {
+        oversized = /Private diagnostic: (.+)$/.exec(error.message)?.[1];
+        assert.ok(oversized);
+        assert.ok(statSync(join(oversized, 'stdout.log')).size <= 2 * 1024 * 1024);
+        assert.ok(statSync(join(oversized, 'stderr.log')).size <= 2 * 1024 * 1024);
+        return true;
+      });
+    } finally { if (oversized) rmSync(oversized, { recursive: true, force: true }); }
+    // A missing command cannot create private build output for unrelated tools.
+    assert.throws(() => command('missing-release-test-tool', ['build'], { cwd: archive, environment, capture: true }), error => !error.message.includes('Private diagnostic:'));
+  } finally {
+    if (diagnostic) rmSync(diagnostic, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

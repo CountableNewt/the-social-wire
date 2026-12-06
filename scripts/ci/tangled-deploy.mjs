@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyCheckout, verifyProductionParity, verificationEnvironment } from './tangled-verify.mjs';
 import { readIntegrationsArtifact, validateIntegrationsArtifact, verifyIntegrationsArtifactSource,
@@ -130,15 +130,57 @@ export function deploymentArguments(context, target) {
   return args;
 }
 
+// Provider diagnostics can contain credentials or signed URLs. Emit only a
+// fixed classification, never the matched text or the child error as a cause.
+export function commandFailureClass(error) {
+  const tail = value => typeof value === 'string' ? value.slice(-65536)
+    : Buffer.isBuffer(value) ? value.subarray(-65536).toString('utf8') : '';
+  const diagnostic = `${tail(error.stderr)}\n${tail(error.stdout)}`;
+  if (error.code === 'ETIMEDOUT') return 'command_timeout';
+  if (error.code === 'ENOBUFS' || /maxBuffer|ERR_CHILD_PROCESS_STDIO_MAXBUFFER/i.test(diagnostic)) return 'command_buffer';
+  const classes = [
+    ['registry_image_quota', /VCR[_A-Z]*(?:LIMIT|QUOTA)|50 images|(?:image|registry|repository)[^\n]{0,80}(?:quota|limit)|(?:quota|limit)[^\n]{0,80}(?:image|registry|repository)/i],
+    ['dns', /ENOTFOUND|EAI_AGAIN|Could not resolve|Temporary failure in name resolution|getaddrinfo/i],
+    ['network_timeout', /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|socket hang up|connection timed out|fetch failed/i],
+    ['disk_space', /ENOSPC|no space left on device/i],
+    ['docker_daemon', /Cannot connect to (?:the )?Docker daemon|Is the docker daemon running|docker[^\n]{0,80}(?:daemon|socket)[^\n]{0,80}(?:unavailable|refused|permission denied)/i],
+    ['vercel_auth', /NO_EXISTING_CREDENTIALS_FOUND|No existing credentials found|(?:token|authentication|authorization)[^\n]{0,80}(?:invalid|expired|unauthorized|required|denied)|unauthorized|403 Forbidden|401 Unauthorized/i],
+    ['vercel_project', /PROJECT_NOT_FOUND|project[^\n]{0,80}(?:not found|does not exist)|could not retrieve project|invalid project id/i],
+    ['vercel_config', /INVALID_CONFIG|Invalid (?:configuration|config)|invalid vercel\.json|unsupported runtime/i],
+  ];
+  return classes.find(([, pattern]) => pattern.test(diagnostic))?.[0] ?? 'unknown';
+}
+
+// Keep failed build output private on the ephemeral runner, outside the source
+// archive that staging removes. The public error contains only this trusted path.
+function privateBuildDiagnostic(error, cwd) {
+  let directory;
+  try {
+    directory = mkdtempSync(join(tmpdir(), 'social-wire-vercel-build-failure-'));
+    chmodSync(directory, 0o700);
+    const archive = resolve(cwd ?? process.cwd());
+    if (directory === archive || directory.startsWith(`${archive}${sep}`)) throw new Error('Diagnostic must stay outside the source archive');
+    const bytes = value => (Buffer.isBuffer(value) ? value : typeof value === 'string' ? Buffer.from(value) : Buffer.alloc(0)).subarray(-2 * 1024 * 1024);
+    for (const stream of ['stdout', 'stderr']) {
+      writeFileSync(join(directory, `${stream}.log`), bytes(error[stream]), { mode: 0o600, flag: 'wx' });
+    }
+    return directory;
+  } catch {
+    if (directory) { try { rmSync(directory, { recursive: true, force: true }); } catch {} }
+    return undefined;
+  }
+}
+
 export function command(command, args, { cwd, environment = process.env, capture = false, timeout = 30 * 60 * 1000 } = {}) {
   try {
     const output = execFileSync(command, args, { cwd, env: environment, encoding: 'utf8', timeout,
       maxBuffer: 2 * 1024 * 1024, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
     return capture ? output.trim() : '';
   } catch (error) {
+    const diagnostic = capture && command === 'vercel' && args[0] === 'build' ? privateBuildDiagnostic(error, cwd) : undefined;
     const status = Number.isInteger(error.status) ? error.status : 'unknown';
     const code = /^[A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'unavailable';
-    throw new Error(`${command} ${args[0] ?? ''} failed (exit ${status}, code ${code}); deployment stopped.`);
+    throw new Error(`${command} ${args[0] ?? ''} failed (exit ${status}, code ${code}, class ${commandFailureClass(error)}); deployment stopped.${diagnostic ? ` Private diagnostic: ${diagnostic}` : ''}`);
   }
 }
 

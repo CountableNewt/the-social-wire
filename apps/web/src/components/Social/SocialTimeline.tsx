@@ -1,5 +1,6 @@
 "use client";
 
+import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { useFeedFirstContentTiming } from "@/hooks/useFeedFirstContentTiming";
 
 import { RefreshCw } from "lucide-react";
@@ -68,6 +69,7 @@ export function SocialTimeline() {
       </Button>
     </FeedHeader>
     <div ref={scrollContainer} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-24" key={`${session?.did}:${feed.kind}:${feed.uri}`}>
+      {(error ?? refreshError)?.includes("moderation settings") ? <section aria-label="Moderation Recovery" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6"><SocialModerationRecovery error={(error ?? refreshError)!} /></section> : null}
       {catalog.data?.metadataError ? <section role="status" className="mx-auto max-w-2xl p-3 text-sm text-muted-foreground">
         Saved Feed Details Unavailable. {catalog.data.metadataError}
       </section> : null}

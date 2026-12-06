@@ -68,7 +68,11 @@ func (t *tursoTransport) RoundTrip(request *http.Request) (*http.Response, error
 	if request.URL.Scheme != "https" || !strings.EqualFold(request.URL.Host, t.origin) || request.URL.User != nil {
 		return nil, ErrRemoteDatabase
 	}
-	return t.next.RoundTrip(request)
+	response, err := t.next.RoundTrip(request)
+	if err == nil && response != nil && response.StatusCode == http.StatusOK && request.URL.Path == "/v3/cursor" && response.Body != nil {
+		response.Body = newTursoCursorBody(response.Body)
+	}
+	return response, err
 }
 
 // Driver errors can contain SQL or server messages. Keep errors inspectable

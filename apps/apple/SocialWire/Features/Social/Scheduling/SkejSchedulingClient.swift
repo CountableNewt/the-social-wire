@@ -28,7 +28,7 @@ struct SkejSchedulingClient {
         guard response.records.count <= 1000, response.records.allSatisfy({ $0.isValid(for: viewerDID) }) else {
             throw SkejSchedulingError.invalidResponse
         }
-        return response.records
+        return SkejScheduleSummary.deduplicated(response.records)
     }
 
     func schedulePost(text: String, at date: Date) async throws -> SkejScheduleSummary {

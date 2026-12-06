@@ -9,6 +9,7 @@ struct EntryDetail: Identifiable, Codable, Equatable, Sendable {
     var embedUrl: String?
     var bskyPostUri: String?
     var bskyPostCid: String?
+    var contentLabels: [String]? = nil
 
     var id: String { entryId }
     var canonicalURL: URL? {

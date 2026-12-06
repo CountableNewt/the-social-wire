@@ -1,3 +1,4 @@
+import { ArticleModerationContext } from "@/contexts/ArticleModerationContext";
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -63,7 +64,7 @@ it.each([{ contentLabels: undefined }, { contentLabels: ["ai-generated", "sexual
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const entry: EntryListItem = { entryId: "at://did:plc:publisher/site.standard.document/labelled", title: "Visible Card", summary: "Visible Summary", publishedAt: "2026-11-09", contentLabels: contentLabels ? [...contentLabels] : undefined };
   const selected: string[] = [];
-  const { getByText, queryByText } = render(<QueryClientProvider client={queryClient}><AuthProvider><EntryRow entry={entry} isSelected={false} onSelect={id => selected.push(id)} isRead={false} readIndicatorsEnabled onMarkEntryRead={() => {}} onMarkEntryUnread={() => {}} /></AuthProvider></QueryClientProvider>);
+  const { getByText, queryByText } = render(<QueryClientProvider client={queryClient}><AuthProvider><ArticleModerationContext value={{ready:true,preferences:{sexual:"show"}}}><EntryRow entry={entry} isSelected={false} onSelect={id => selected.push(id)} isRead={false} readIndicatorsEnabled onMarkEntryRead={() => {}} onMarkEntryUnread={() => {}} /></ArticleModerationContext></AuthProvider></QueryClientProvider>);
   expect(getByText("Visible Summary")).toBeTruthy();
   expect(queryByText("AI") === null).toBe(!contentLabels);
   expect(queryByText("NSFW") === null).toBe(!contentLabels);

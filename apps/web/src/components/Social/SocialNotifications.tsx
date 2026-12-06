@@ -1,5 +1,6 @@
 "use client";
 
+import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useCallback, useState } from "react";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
@@ -150,6 +151,7 @@ function SocialNotificationsViewer() {
     </FeedHeader>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" key={session?.did}>
       <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
+        {error?.includes("moderation settings") ? <section aria-label="Moderation Recovery" className="flex flex-col items-start gap-3 py-4"><SocialModerationRecovery error={error} /></section> : null}
         {session && brandAccounts.length ? <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" checked={includeBrands} onChange={event => changeIncludeBrands(event.target.checked)} />
           Include Delegated Accounts

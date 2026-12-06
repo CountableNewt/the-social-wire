@@ -48,10 +48,10 @@ export const STREAMPLACE_REPO_SCOPES = [
   "repo:place.stream.chat.message?action=create",
 ] as const;
 
-/** Published Bluesky bundles grant unused gate/post-delete powers. */
+/** Use exact record permissions rather than broader published Bluesky bundles. */
 export const BLUESKY_SOCIAL_REPO_SCOPES = [
   "repo:app.bsky.actor.profile?action=create&action=update",
-  "repo:app.bsky.feed.post?action=create",
+  "repo:app.bsky.feed.post?action=create&action=delete",
   "repo:app.bsky.graph.list?action=create&action=update&action=delete",
   "repo:app.bsky.graph.listitem?action=create&action=delete",
   "repo:app.bsky.feed.like?action=create&action=delete",
@@ -243,6 +243,7 @@ export const HISTORICAL_WEB_OAUTH_SCOPES = [
 // Preserve scopes from the previous published Web request for existing sessions.
 // These are declarations only; initial sign-in and feature defaults omit them.
 export const LEGACY_WEB_OAUTH_SCOPES = [
+  "repo:app.bsky.feed.post?action=create",
   ...LEGACY_READER_OAUTH_SCOPES,
   ...HISTORICAL_WEB_OAUTH_SCOPES,
   "repo:app.bsky.graph.follow?action=create",
@@ -252,7 +253,7 @@ export const LEGACY_WEB_OAUTH_SCOPES = [
   "rpc:at.skej.schedule.list?aud=did:web:api.skej.at%23skej_scheduler",
   "rpc:at.skej.schedule.update?aud=did:web:api.skej.at%23skej_scheduler",
   "rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler",
-] as const;
+].filter(scope => !AT_PROTO_OAUTH_SCOPES.split(" ").includes(scope));
 
 export const AT_PROTO_OAUTH_METADATA_SCOPES = [
   AT_PROTO_OAUTH_SCOPES,

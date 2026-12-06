@@ -26,7 +26,7 @@ final class DelegatedAccount: Identifiable {
     var postActionSource: any PostActionSource {
         let xrpc = xrpc
         let did = record.did
-        return ATProtoPostActionSource(
+        return MarkdownPostActionSource(
             sessionDID: { did },
             procedure: { method, body in try await xrpc.socialPDSPostData(method: method, body: body, expectedViewer: did) },
             blobUpload: { data, mimeType in try await xrpc.socialUploadBlobData(data: data, mimeType: mimeType, expectedViewer: did) }

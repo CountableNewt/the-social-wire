@@ -376,9 +376,6 @@ async function fetchAppViewUnreadCountsChunk(
     `${socialWireXrpc.getUnreadCounts}?${params.toString()}`,
     { method: "GET", signal }
   );
-  if (res.status === 404) {
-    return { counts: {} };
-  }
   if (!res.ok) {
     throw new Error(`Thin AppView unread counts failed (${res.status})`);
   }
@@ -388,6 +385,10 @@ async function fetchAppViewUnreadCountsChunk(
     accuracy?: UnreadCountsAccuracy;
     countedAt?: string;
   };
+  if (!json.counts || typeof json.counts !== "object" || Array.isArray(json.counts)
+    || Object.values(json.counts).some(count => !Number.isSafeInteger(count) || count < 0)) {
+    throw new Error("Thin AppView unread counts returned an invalid snapshot");
+  }
   return {
     counts: json.counts ?? {},
     generation: json.generation,
