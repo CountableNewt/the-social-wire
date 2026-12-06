@@ -124,3 +124,22 @@ test("callback verification cannot consume a newer saved sign-in intent", async 
   expect(readProgressiveOAuthIntent()?.nonce).toBe("newer");
   expect(getStoredOAuthDid()).toBe(owner);
 });
+
+test("ordinary same-account sign-in accepts the SDK retiring its previous routing hint", async () => {
+  localStorage.setItem(hint, owner);
+  Object.assign(client, { callback: mock(async () => {
+    localStorage.removeItem(hint); // BrowserOAuthClient.onSessionDeleted during SDK replacement
+    return { session: oauth, state: undefined };
+  }) });
+  expect(await handleCallback()).toBe(oauth);
+  expect(getStoredOAuthDid()).toBe(owner);
+});
+test("ordinary sign-in cannot overwrite another viewer selected during SDK exchange", async () => {
+  localStorage.setItem(hint, owner);
+  Object.assign(client, { callback: mock(async () => {
+    localStorage.setItem(hint, "did:plc:new-active-viewer");
+    return { session: oauth, state: undefined };
+  }) });
+  await expect(handleCallback()).rejects.toThrow("Account Changed");
+  expect(getStoredOAuthDid()).toBe("did:plc:new-active-viewer");
+});
