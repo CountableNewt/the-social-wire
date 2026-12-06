@@ -13,6 +13,8 @@ enum SocialWireXRPCMethod {
     static let getReadStateStatus = prefix + "app.thesocialwire.appview.getReadStateStatus"
     static let exportReadState = prefix + "app.thesocialwire.appview.exportReadState"
     static let prepareReadState = prefix + "app.thesocialwire.appview.prepareReadState"
+    static let beginSpaceReadState = prefix + "app.thesocialwire.appview.beginSpaceReadState"
+    static let confirmSpaceReadState = prefix + "app.thesocialwire.appview.confirmSpaceReadState"
     static let confirmReadState = prefix + "app.thesocialwire.appview.confirmReadState"
     static let putReadMark = prefix + "app.thesocialwire.appview.putReadMark"
     static let deleteReadMark = prefix + "app.thesocialwire.appview.deleteReadMark"

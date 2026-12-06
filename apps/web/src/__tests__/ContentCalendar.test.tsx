@@ -211,3 +211,30 @@ test("loads only personal scheduling when delegated accounts are disabled", () =
   expect(Scheduling.useSkejScheduling).not.toHaveBeenCalledWith(owner, brand);
   expect(Profiles.getBrandAccountPublicProfile).not.toHaveBeenCalled();
 });
+
+test("deduplicates the canonical schedule before day counts and preserves delegated actions", async () => {
+  spyOn(Accounts, "useBrandAccounts").mockReturnValue([brand]);
+  const now = new Date(); now.setHours(12, 0, 0, 0);
+  const entry = { ...delegatedItem, scheduledAt: now.toISOString() };
+  state = setSchedules(state, []); delegated = setSchedules(delegated, [entry, entry]);
+  mount();
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: /1 post/i })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel Scheduled Post" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel Scheduled Post" }));
+  await waitFor(() => expect(delegated.cancel).toHaveBeenCalledWith(entry)); expect(state.cancel).not.toHaveBeenCalled();
+});
+test("retrying failed calendar sharing keeps the scheduled content intact", async () => {
+  spyOn(Accounts, "useBrandAccounts").mockReturnValue([brand]);
+  const now = new Date(); now.setHours(12, 0, 0, 0);
+  const entry = { ...delegatedItem, scheduledAt: now.toISOString() };
+  const retry = mock(async () => { throw new Error("Offline"); });
+  state = setSchedules(state, []);
+  delegated = { ...setSchedules(delegated, [entry]), sharing: { [entry.scheduleUri]: { status: "failed" } }, shareToOperator: retry as unknown as typeof delegated.shareToOperator, sharingStorageAvailable: false };
+  mount();
+  expect(screen.getByText(/This post is scheduled. Its personal calendar hold/)).toBeTruthy();
+  expect(screen.getByText(/Sharing status could not be saved on this device/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Retry Sharing" }));
+  await waitFor(() => expect(retry).toHaveBeenCalledWith(entry));
+  expect(screen.getByText("Delegated Content")).toBeTruthy(); expect(delegated.schedule).not.toHaveBeenCalled();
+});

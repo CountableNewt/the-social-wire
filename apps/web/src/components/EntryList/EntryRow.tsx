@@ -1,5 +1,6 @@
 "use client";
 
+import { ArticleModerationGate } from "@/components/shared/ArticleModerationGate";
 import { ArticleContentLabels } from "@/components/shared/ArticleContentLabels";
 import { memo, useMemo, useState } from "react";
 import { EntryCardActionMenu } from "@/components/EntryList/EntryCardActionMenu";
@@ -182,6 +183,7 @@ export const EntryRow = memo(function EntryRow({
   );
 
   return (
+    <ArticleModerationGate identity={entry.entryId} contentLabels={entry.contentLabels}>
     <ContextMenu>
       <ContextMenuTrigger className="flex w-full min-w-0 outline-none">
         {rowButton}
@@ -197,5 +199,6 @@ export const EntryRow = memo(function EntryRow({
         />
       </ContextMenuContent>
     </ContextMenu>
+    </ArticleModerationGate>
   );
 });

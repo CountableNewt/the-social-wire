@@ -1,4 +1,5 @@
-import { validateSocialPostRecord } from "@/lib/socialPostRecord";
+"use client";
+
 import {
   AppBskyEmbedExternal,
   AppBskyEmbedImages,
@@ -6,23 +7,19 @@ import {
   AppBskyEmbedRecordWithMedia,
   AppBskyEmbedVideo,
   AppBskyFeedPost,
-  moderateProfile,
   type AppBskyFeedDefs,
   type ModerationOpts,
 } from "@atproto/api";
 import { SocialExternalEmbed } from "./SocialExternalEmbed";
-import { moderateSocialPost } from "./socialModeration";
 import { SocialVideoPlayer } from "./SocialVideoPlayer";
 import { SocialImageGallery } from "./SocialImageGallery";
-import { SocialRichText } from "./SocialRichText";
-import { socialHttpsUrl, socialPostUrl } from "./socialUrls";
+import { socialHttpsUrl } from "./socialUrls";
 import { socialExternalGif } from "./socialExternalGif";
 import { SocialGifEmbed } from "./SocialGifEmbed";
 import { socialGalleryImages } from "./socialGalleryImages";
-import { SocialProfileLink } from "./SocialProfileLink";
-import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
 import { SocialYouTubeEmbed } from "./SocialYouTubeEmbed";
 import { socialYouTubePlayerUrl } from "./socialYouTubePlayerUrl";
+import { SocialQuotedPost } from "./SocialQuotedPost";
 
 type Embed = AppBskyFeedDefs.PostView["embed"] | AppBskyEmbedRecord.View;
 
@@ -97,82 +94,5 @@ export function SocialPostEmbed({
         Quoted content unavailable.
       </p>
     );
-  const record = validateSocialPostRecord(quote.value);
-  if (!record.success)
-    return (
-      <p className="text-sm text-muted-foreground">
-        Quoted content unavailable.
-      </p>
-    );
-  const post: AppBskyFeedDefs.PostView = {
-    uri: quote.uri,
-    cid: quote.cid,
-    author: quote.author,
-    record: record.value,
-    labels: quote.labels,
-    indexedAt: quote.indexedAt,
-    embed: quote.embeds?.[0],
-  };
-  const decision = moderateSocialPost(post, moderation);
-  const content = decision.ui("contentList");
-  if (content.filter || content.blur || content.noOverride)
-    return (
-      <p className="rounded-xl border p-3 text-sm text-muted-foreground">
-        Quoted content withheld.
-      </p>
-    );
-  const profile = moderateProfile(quote.author, moderation);
-  const identity = profile.ui("displayName");
-  const profileList = profile.ui("profileList");
-  const media = decision.ui("contentMedia");
-  const href = socialPostUrl(quote.uri);
-  return (
-    <blockquote className="flex flex-col gap-2 rounded-xl border p-3" onClick={onOpenPost ? event => {
-      const target = event.target;
-      if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, video, audio') && !window.getSelection()?.toString()) {
-        event.stopPropagation(); onOpenPost(post);
-      }
-    } : undefined}>
-      {identity.blur ||
-      identity.filter ||
-      identity.noOverride ||
-      profileList.blur ||
-      profileList.filter ||
-      profileList.noOverride ? (
-        <p className="text-sm text-muted-foreground">Account</p>
-      ) : (
-        <SocialProfileLink
-          actor={quote.author.did}
-          className="text-sm font-medium hover:underline"
-        >
-          <ProfileDisplayName name={quote.author.displayName || quote.author.handle} pronouns={quote.author.pronouns} subject={quote.author} />
-        </SocialProfileLink>
-      )}
-      <SocialRichText record={record.value} />
-      {media.blur || media.filter || media.noOverride ? (
-        <p className="text-sm text-muted-foreground">Media withheld.</p>
-      ) : (
-        quote.embeds?.map((child, index) => (
-          <SocialPostEmbed
-            key={index}
-            embed={child}
-            moderation={moderation}
-            onOpenPost={onOpenPost}
-            depth={depth + 1}
-          />
-        ))
-      )}
-      {href ? (
-        <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={onOpenPost ? event => { event.preventDefault(); event.stopPropagation(); onOpenPost(post); } : undefined}
-          className="sr-only focus:not-sr-only focus:text-primary"
-        >
-          Open Quoted Post
-        </a>
-      ) : null}
-    </blockquote>
-  );
+  return <SocialQuotedPost quote={quote} moderation={moderation} depth={depth} onOpenPost={onOpenPost} />;
 }

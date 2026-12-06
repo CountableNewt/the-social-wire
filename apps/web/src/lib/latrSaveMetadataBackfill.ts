@@ -319,6 +319,7 @@ export async function resolveLatrSaveRowDisplay(
           ...(preview.url && !enriched.linkedWebUrl
             ? { linkedWebUrl: preview.url }
             : {}),
+          ...(preview.contentLabels ? { contentLabels: preview.contentLabels } : {}),
           title: enriched.title?.trim() || preview.title,
           excerpt: enriched.excerpt?.trim() || preview.excerpt,
           image: enriched.image?.trim() || preview.image,

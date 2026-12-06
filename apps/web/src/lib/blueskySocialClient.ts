@@ -131,7 +131,7 @@ export async function getBlueskySocialCatalog(session: OAuthSession, signal?: Ab
   throwIfAborted(signal);
   const missing = [...requiredLabelers].filter(did => !Object.hasOwn(labelDefs, did));
   if (missing.length) {
-    throw new Error(`Your moderation settings could not be loaded. Unavailable moderation services: ${missing.join(", ")}. Please retry or review your moderation service subscriptions in Bluesky.`);
+    throw new Error(`Your moderation settings could not be loaded. Unavailable moderation services: ${missing.join(", ")}. Open Manage Labelers to retry or remove unavailable subscriptions.`);
   }
   const labelerAvatars: Record<string, string> = {};
   const labelerProfiles: NonNullable<SocialModerationOpts["labelerProfiles"]> = {};

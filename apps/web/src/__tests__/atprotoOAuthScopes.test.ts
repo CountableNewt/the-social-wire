@@ -132,7 +132,7 @@ describe("atprotoOAuthScopes", () => {
       "com.thesocialwire.entryReadState"
     );
     expect(AT_PROTO_OAUTH_SCOPES).not.toContain("repo:com.thesocialwire.");
-    expect(AT_PROTO_OAUTH_SCOPES).toContain("repo:app.bsky.feed.post?action=create");
+    expect(AT_PROTO_OAUTH_SCOPES).toContain("repo:app.bsky.feed.post?action=create&action=delete");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("app.bsky.feed.like");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("app.bsky.feed.repost");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("link.latr.saved.external");
@@ -164,7 +164,7 @@ describe("atprotoOAuthScopes", () => {
     expect(AT_PROTO_OAUTH_SCOPES).not.toMatch(/wireFeedback|finance\.selection|sports\.selection/);
     expect(BLUESKY_SOCIAL_REPO_SCOPES).toEqual([
       "repo:app.bsky.actor.profile?action=create&action=update",
-      "repo:app.bsky.feed.post?action=create",
+      "repo:app.bsky.feed.post?action=create&action=delete",
       "repo:app.bsky.graph.list?action=create&action=update&action=delete",
       "repo:app.bsky.graph.listitem?action=create&action=delete",
       "repo:app.bsky.feed.like?action=create&action=delete",
@@ -222,8 +222,7 @@ it("declares both installed and new native clients during the scope transition",
   const scopeArray = native.split("static let featureScopeCatalog = [")[1]?.split("].joined(separator:")[0];
   expect(scopeArray).toBeDefined();
   const nativeScopes = [...scopeArray!.matchAll(/^\s*"([^"\n]+)"/gm)].map(match => match[1]);
-  // Hosted metadata can expand before the next native client release.
-  expect(nativeScopes.length).toBeGreaterThan(0);
+  expect(nativeScopes.join(" ")).toBe(AT_PROTO_OAUTH_SCOPES);
   expect(native).toContain("static let scopes = featureScopeCatalog");
   const legacyScopes = readFileSync(join(import.meta.dir, "../../../../services/appview/internal/edge/legacy_ios_scopes.txt"), "utf8").trim().split(/\s+/);
   expect(legacyScopes).toHaveLength(93);
@@ -243,7 +242,7 @@ it("declares both installed and new native clients during the scope transition",
   const permissions = new ScopePermissions(nativeScopes.filter(isAtprotoOauthScope));
   expect(permissions.allowsRepo({ collection: "network.cosmik.connection", action: "delete" })).toBe(true);
   expect(permissions.allowsRepo({ collection: "network.cosmik.card", action: "delete" })).toBe(false);
-  expect(metadataPermissions.allowsRepo({ collection: "app.thesocialwire.readState", action: "delete" })).toBe(true);
+  expect(nativeScopes).toContain("repo:app.thesocialwire.readState?action=create&action=update&action=delete");
   expect(nativeScopes).toContain("repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete");
 });
 
@@ -271,9 +270,9 @@ it("preserves every historically published Web token as an exact metadata declar
   };
   expect(history.snapshotCount).toBe(47);
   expect(HISTORICAL_WEB_OAUTH_SCOPES).toHaveLength(33);
-  const requested = new Set(AT_PROTO_OAUTH_SCOPES.split(" "));
   for (const legacy of HISTORICAL_WEB_OAUTH_SCOPES) {
-    expect(requested.has(legacy)).toBe(false);
+    // Development actively uses some historical permissions for its retained features.
+    expect(AT_PROTO_OAUTH_METADATA_SCOPES.split(" ")).toContain(legacy);
     expect(history.tokens.some(item => item.scope === legacy)).toBe(true);
   }
   for (const file of ["client-metadata.json", "ios-client-metadata.json"]) {

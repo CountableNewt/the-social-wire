@@ -5,7 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class PostActionsModel {
-    let post: TimelinePost
+    private(set) var post: TimelinePost
     var isReplyPresented = false
     var replyText = ""
     var replyMentions: [String: String] = [:]
@@ -48,6 +48,7 @@ final class PostActionsModel {
     func toggleLike(using source: any PostActionSource) async {
         guard !isUpdatingLike else { return }
         isUpdatingLike = true
+        let target = post
         let previousURI = likeURI
         likeURI = previousURI == nil ? "pending" : nil
         likeCount = max(0, likeCount + (previousURI == nil ? 1 : -1))
@@ -57,10 +58,14 @@ final class PostActionsModel {
             if let previousURI {
                 try await source.unlike(recordURI: previousURI)
             } else {
-                likeURI = try await source.like(post)
+                let uri = try await source.like(target)
+                guard post.cid == target.cid else { return }
+                likeURI = uri
             }
+            guard post.cid == target.cid else { return }
             feedbackGeneration += 1
         } catch {
+            guard post.cid == target.cid else { return }
             likeURI = previousURI
             likeCount = max(0, likeCount + (previousURI == nil ? -1 : 1))
             errorGeneration += 1
@@ -70,6 +75,7 @@ final class PostActionsModel {
     func toggleRepost(using source: any PostActionSource) async {
         guard !isUpdatingRepost else { return }
         isUpdatingRepost = true
+        let target = post
         let previousURI = repostURI
         repostURI = previousURI == nil ? "pending" : nil
         repostCount = max(0, repostCount + (previousURI == nil ? 1 : -1))
@@ -79,10 +85,14 @@ final class PostActionsModel {
             if let previousURI {
                 try await source.undoRepost(recordURI: previousURI)
             } else {
-                repostURI = try await source.repost(post)
+                let uri = try await source.repost(target)
+                guard post.cid == target.cid else { return }
+                repostURI = uri
             }
+            guard post.cid == target.cid else { return }
             feedbackGeneration += 1
         } catch {
+            guard post.cid == target.cid else { return }
             repostURI = previousURI
             repostCount = max(0, repostCount + (previousURI == nil ? -1 : 1))
             errorGeneration += 1
@@ -126,6 +136,28 @@ final class PostActionsModel {
         } catch {
             errorGeneration += 1
         }
+    }
+
+    func didEditPost(_ edit: PostManagementStore.Edit) {
+        let resetsEngagement = edit.cid != nil && edit.cid != post.cid
+        post = TimelinePost(uri: post.uri, cid: edit.cid ?? post.cid, author: post.author,
+                            text: edit.text, facets: edit.facets, createdAt: post.createdAt,
+                            replyCount: resetsEngagement ? 0 : post.replyCount,
+                            repostCount: resetsEngagement ? 0 : post.repostCount,
+                            likeCount: resetsEngagement ? 0 : post.likeCount,
+                            quoteCount: resetsEngagement ? 0 : post.quoteCount,
+                            repostedBy: post.repostedBy, images: post.images,
+                            replyRootURI: post.replyRootURI, replyRootCID: post.replyRootCID,
+                            replyParentURI: post.replyParentURI, replyingTo: post.replyingTo,
+                            quote: post.quote, labels: post.labels, video: post.video,
+                            externalEmbed: post.externalEmbed)
+        guard resetsEngagement else { return }
+        likeCount = 0
+        repostCount = 0
+        quoteCount = 0
+        likeURI = nil
+        repostURI = nil
+        hasQuoted = false
     }
 
     func didPublishReply() {

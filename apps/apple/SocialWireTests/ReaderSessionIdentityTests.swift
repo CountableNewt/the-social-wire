@@ -56,7 +56,11 @@ struct ReaderSessionIdentityTests {
         try await restore(original, auth: auth, store: store)
         let transport = ReaderFeedPendingTransport()
         let model = SocialWireAppModel(authService: auth,
-            gatewayTransport: { try await transport.send($0) }, initialReaderListSource: .subscribed)
+            gatewayTransport: { try await transport.send($0) }, xrpcTransport: { request in
+                guard request.url?.path == "/xrpc/com.atproto.space.getSpace" else { throw URLError(.unsupportedURL) }
+                return (Data(#"{"error":"MethodNotImplemented"}"#.utf8),
+                        HTTPURLResponse(url: request.url!, statusCode: 501, httpVersion: nil, headerFields: nil)!)
+            }, initialReaderListSource: .subscribed)
         defer { model.signOut() }
         model.feedSelection = .topLevel(.subscribed)
         model.readerFilter = .all

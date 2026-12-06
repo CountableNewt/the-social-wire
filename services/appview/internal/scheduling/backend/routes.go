@@ -26,6 +26,7 @@ func (s *Service) Register(router *httpx.Router, protected *httpx.Group) {
 	protected.Post("/xrpc/at.skej.schedule.create", s.save("create"))
 	protected.Post("/xrpc/at.skej.schedule.update", s.save("update"))
 	protected.Post("/xrpc/at.skej.schedule.cancel", s.save("cancel"))
+	protected.Post("/xrpc/at.skej.schedule.share", s.shareCalendar)
 }
 
 func (s *Service) metadata(w http.ResponseWriter, _ *http.Request) error {

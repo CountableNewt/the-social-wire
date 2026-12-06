@@ -60,6 +60,10 @@ struct LabelerModerationView: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.segmented)
+                            .disabled(label.adultOnly && !model.adultContentEnabled)
+                            if label.adultOnly && !model.adultContentEnabled {
+                                Text("Adult Content Is Disabled.").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         .padding(.vertical, 4)
                     }

@@ -213,6 +213,7 @@ it("notifications paginate, deduplicate overlap and stop rendering after moderat
   catalog.mockRejectedValue(new Error("Your moderation settings could not be loaded. Please retry."));
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   await screen.findByText("Notifications Unavailable");
+  expect(screen.getByRole("link", { name: "Manage Labelers" }).getAttribute("href")).toBe("/me/settings#social-moderation");
   expect(screen.queryByText("one")).toBeNull();
   expect(screen.queryByText("two")).toBeNull();
   expect(screen.getByRole("button", { name: "Mark All As Read" }).hasAttribute("disabled")).toBe(true);

@@ -39,12 +39,31 @@ describe("useSidebarUnreadCounts", () => {
     expect(result.current.get("did:plc:alice")).toBe(3);
   });
 
-  it("returns zero when no API counts are present", () => {
+  it("leaves totals unknown when no API counts are present", () => {
     const { result } = renderWithClient(() =>
       useSidebarUnreadCounts([pub], undefined)
     );
 
-    expect(result.current.get("did:plc:alice")).toBe(0);
+    expect(result.current.get("did:plc:alice")).toBeUndefined();
+  });
+
+  it("does not present the loaded first page as the unread total", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["aggregateEntries", viewerDid, "subscribed", "", "unread"], {
+      pages: [{ entries: Array.from({ length: 50 }, (_, index) => ({ entryId: `article-${index}`, publicationId: pub.publicationId })), cursor: "next-page" }],
+      pageParams: [undefined],
+    });
+    const isEntryRead = () => false;
+    const { result, rerender } = renderHook(({ counts }: { counts?: Map<string, number> }) => useSidebarUnreadController({
+      publications: [pub], unreadCountsByPublicationId: counts, isEntryRead, viewerDid,
+    }), {
+      initialProps: { counts: undefined as Map<string, number> | undefined },
+      wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+    });
+    expect(result.current.has(pub.publicationId)).toBe(false);
+    rerender({ counts: new Map([[pub.publicationId, 210]]) });
+    expect(result.current.get(pub.publicationId)).toBe(210);
+    queryClient.clear();
   });
 
   it("reconciles cached entries when readEpoch bumps", () => {

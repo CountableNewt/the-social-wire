@@ -14,7 +14,8 @@ import { getStoredOAuthDid } from "@/lib/auth";
 import { listBrandAccounts, onBrandAccountsChanged, restoreBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
 import { getSkejEnvironment } from "@/lib/skej/skejEnvironment";
 import { assertPostSchedulingEnabled, isPostSchedulingEnabled } from "@/lib/postScheduling";
-import { cancelSkejSchedule, createSkejSchedule, createSkejArticleSchedule, getSkejSchedulingReadiness, listSkejSchedules, rescheduleSkejPost, type SkejScheduleSummary } from "@/lib/skej/skejSchedulingClient";
+import { cancelSkejSchedule, createSkejSchedule, createSkejArticleSchedule, getSkejSchedulingReadiness, listSkejSchedules, rescheduleSkejPost, shareSkejSchedule, type SkejScheduleSummary } from "@/lib/skej/skejSchedulingClient";
+import { readCalendarSharing, writeCalendarSharing, type CalendarSharingState } from "@/lib/skej/calendarSharingStorage";
 
 export function useSkejScheduling(ownerDid: string, actorDid: string, options: { enabled?: boolean; includeSchedules?: boolean } = {}) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
@@ -40,15 +41,72 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
   }
   async function requireActor() {
     assertCurrentActor();
-    const oauth = actorDid === ownerDid ? getOAuthSession()! : await restoreBrandAccount(ownerDid, actorDid);
+    const primary = getOAuthSession()!;
+    const oauth = actorDid === ownerDid ? primary : await restoreBrandAccount(ownerDid, actorDid);
     assertCurrentActor();
+    if (getOAuthSession() !== primary) throw new Error("Your Account Changed. Reopen the Content Calendar.");
     if (oauth.did !== actorDid) throw new Error("The Scheduling Account Does Not Match.");
-    return { session: oauth, assertCurrentActor };
+    return { session: oauth, assertCurrentActor: () => {
+      assertCurrentActor();
+      if (getOAuthSession() !== primary) throw new Error("Your Account Changed. Reopen the Content Calendar.");
+    } };
+  }
+  function requireOperator() {
+    assertCurrentActor();
+    const oauth = getOAuthSession()!;
+    return { session: oauth, assertCurrentActor: () => {
+      assertCurrentActor();
+      if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Reopen the Content Calendar.");
+    } };
+  }
+  async function connectedOperator() {
+    const operator = requireOperator();
+    const ready = await getSkejSchedulingReadiness(operator);
+    operator.assertCurrentActor();
+    if (!ready.connected) throw new Error("Connect Your Personal Account to Share Delegated Schedules to Your Calendar.");
+    return operator;
   }
   const key = ["skejScheduling", ownerDid, actorDid, oauthSessionReloadSeq, revision, brandsAvailable] as const;
   const enabled = isPostSchedulingEnabled() && options.enabled !== false && !!ownerDid && !!actorDid && session?.did === ownerDid && (actorDid === ownerDid || brandsAvailable && accounts.includes(actorDid));
   const readiness = useQuery({ queryKey: [...key, "readiness"], enabled, retry: false, staleTime: 30_000,
     queryFn: async ({ signal }) => getSkejSchedulingReadiness(await requireActor(), signal) });
+  const operatorReadiness = useQuery({ queryKey: [...key, "operatorReadiness"], enabled: enabled && actorDid !== ownerDid, retry: false, staleTime: 30_000,
+    queryFn: async ({ signal }) => getSkejSchedulingReadiness(requireOperator(), signal) });
+  const sharingKey = ["skejCalendarSharing", ownerDid, actorDid, ownerDid] as const;
+  const [sharingStorageAvailable, setSharingStorageAvailable] = useState(() => readCalendarSharing(ownerDid, actorDid, ownerDid).available);
+  const sharing = useQuery<Record<string, CalendarSharingState>>({ queryKey: sharingKey, queryFn: () => ({}), initialData: () => readCalendarSharing(ownerDid, actorDid, ownerDid).states, enabled: false });
+  function rememberSharing(item: SkejScheduleSummary, status: CalendarSharingState["status"], targetDid = ownerDid) {
+    assertCurrentActor();
+    const contextKey = ["skejCalendarSharing", ownerDid, item.did, targetDid] as const;
+    client.setQueryData<Record<string, CalendarSharingState>>(contextKey, previous => {
+      const next = { ...(previous ?? readCalendarSharing(ownerDid, item.did, targetDid).states), [item.scheduleUri]: { status } };
+      setSharingStorageAvailable(writeCalendarSharing(ownerDid, item.did, targetDid, next));
+      return next;
+    });
+  }
+  const shareMutation = useMutation({ mutationFn: async ({ item, asActor = false }: { item: SkejScheduleSummary; asActor?: boolean }) => {
+    assertCurrentActor();
+    if (item.scheduleUri !== `at://${item.did}/at.skej.schedule/${item.rkey}` || (!asActor && (item.did !== actorDid || actorDid === ownerDid))) throw new Error("Choose a Valid Schedule to Share.");
+    const targetDid = asActor ? actorDid : ownerDid;
+    try {
+      rememberSharing(item, "pending", targetDid);
+      const operator = asActor ? await requireActor() : await connectedOperator();
+      if (asActor) {
+        const ready = await getSkejSchedulingReadiness(operator);
+        operator.assertCurrentActor();
+        if (!ready.connected) throw new Error("Connect This Account to Add Calendar Holds.");
+      }
+      operator.assertCurrentActor();
+      const result = await shareSkejSchedule(operator, item.scheduleUri);
+      operator.assertCurrentActor();
+      rememberSharing(item, result.sharingStatus, targetDid);
+      return result;
+    } catch (error) {
+      // Keep the schedule intact. Retrying this operation only shares its event.
+      try { rememberSharing(item, "failed", targetDid); } catch { /* A retired actor must not update the current UI. */ }
+      throw error;
+    }
+  } });
   const schedules = useQuery({ queryKey: [...key, "schedules"], enabled: enabled && options.includeSchedules !== false && readiness.data?.connected === true, retry: false, staleTime: 15_000,
     queryFn: async ({ signal }) => listSkejSchedules(await requireActor(), signal) });
   const mutation = useMutation({
@@ -61,6 +119,7 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
         const connected = await getSkejSchedulingReadiness(actor);
         actor.assertCurrentActor();
         if (!connected.connected) throw new Error("Connect This Account to Enable Scheduling.");
+        if (actorDid !== ownerDid && (action.kind === "create" || action.kind === "article")) await connectedOperator();
         if (action.kind === "article") {
           if (!action.input.publication.uri.startsWith(`at://${actor.session.did}/site.standard.publication/`)) throw new Error("Choose a Publication Owned by This Account.");
           const publications = await listArticlePublications(actor.session);
@@ -70,9 +129,15 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
           const prepared = await prepareScheduledArticle({ ...action.input, publication }, action.scheduledAt);
           actor.assertCurrentActor();
           articleSubmitted = true;
-          return await createSkejArticleSchedule(actor, prepared.record, prepared.publishRkey, action.scheduledAt);
+          const created = await createSkejArticleSchedule(actor, prepared.record, prepared.publishRkey, action.scheduledAt);
+          if (actorDid !== ownerDid) await shareMutation.mutateAsync({ item: created }).catch(() => undefined);
+          return created;
         }
-        if (action.kind === "create") return await createSkejSchedule(actor, action.text, action.scheduledAt, action.linkPreview);
+        if (action.kind === "create") {
+          const created = await createSkejSchedule(actor, action.text, action.scheduledAt, action.linkPreview);
+          if (actorDid !== ownerDid) await shareMutation.mutateAsync({ item: created }).catch(() => undefined);
+          return created;
+        }
         if (action.kind === "cancel") return await cancelSkejSchedule(actor, action.item);
         return await rescheduleSkejPost(actor, action.item, action.scheduledAt);
       } catch (error) {
@@ -84,7 +149,9 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
   });
   const connect = new URL(getSkejEnvironment().connectUrl);
   connect.searchParams.set("accountDid", actorDid);
-  return { readiness, schedules, connectUrl: connect.href, pending: mutation.isPending,
+  const operatorConnect = new URL(getSkejEnvironment().connectUrl);
+  operatorConnect.searchParams.set("accountDid", ownerDid);
+  return { readiness, operatorReadiness, schedules, sharing: sharing.data, sharingStorageAvailable, calendarSharingStatus: (scheduleUri: string) => client.getQueryData<Record<string, CalendarSharingState>>(sharingKey)?.[scheduleUri]?.status, shareToOperator: (item: SkejScheduleSummary) => shareMutation.mutateAsync({ item }), shareCalendarHold: (item: SkejScheduleSummary) => shareMutation.mutateAsync({ item, asActor: true }), connectUrl: connect.href, operatorConnectUrl: operatorConnect.href, pending: mutation.isPending || shareMutation.isPending,
     scheduleArticle: (input: ArticlePublishInput, scheduledAt: string) => mutation.mutateAsync({ kind: "article", input, scheduledAt }),
     schedule: (text: string, scheduledAt: string, linkPreview?: ComposeLinkPreview) => mutation.mutateAsync({ kind: "create", text, scheduledAt, linkPreview }),
     cancel: async (item: SkejScheduleSummary) => { await mutation.mutateAsync({ kind: "cancel", item }); },

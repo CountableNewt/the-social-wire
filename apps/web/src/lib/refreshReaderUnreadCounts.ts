@@ -18,19 +18,40 @@ export async function refreshReaderUnreadCounts(args: {
 }): Promise<void> {
   const revision = readFeedRefreshRevision(args.queryClient, args.oauthSession);
   const ids = [...new Set(args.publicationIds)];
-  const signal = AbortSignal.any([args.signal, AbortSignal.timeout(30_000)]);
-  for (let index = 0; index < ids.length; index += 50) {
-    signal.throwIfAborted();
-    const publicationIds = ids.slice(index, index + 50);
-    const snapshot = await awaitWithAbort(fetchAppViewUnreadCounts(args.oauthSession, publicationIds, signal), signal);
-    signal.throwIfAborted();
+  if (!ids.length) return;
+  const lifetime = new AbortController();
+  const signal = AbortSignal.any([args.signal, lifetime.signal, AbortSignal.timeout(30_000)]);
+  const batches = Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) => ids.slice(index * 50, (index + 1) * 50));
+  const snapshots: Awaited<ReturnType<typeof fetchAppViewUnreadCounts>>[] = new Array(batches.length);
+  let next = 0;
+  // Bound database pressure while avoiding a serial waterfall for large libraries.
+  const workers = Array.from({ length: Math.min(2, batches.length) }, async () => {
+    while (next < batches.length) {
+      signal.throwIfAborted();
+      const index = next++;
+      snapshots[index] = await awaitWithAbort(fetchAppViewUnreadCounts(args.oauthSession, batches[index], signal), signal);
+    }
+  });
+  try { await Promise.all(workers); } catch (error) {
+    lifetime.abort();
+    await Promise.allSettled(workers);
+    args.signal.throwIfAborted();
     if (args.isCurrentSession && !args.isCurrentSession()) throw new DOMException("Account changed", "AbortError");
-    if (readFeedRefreshRevision(args.queryClient, args.oauthSession) !== revision) return;
-    args.queryClient.setQueryData<PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(args.viewerDid), current => current ? applyUnreadCountsEvent(current, snapshot.counts, {
-      replacePublicationIds: publicationIds,
-      generation: snapshot.generation,
-      accuracy: snapshot.accuracy,
-      countedAt: snapshot.countedAt,
-    }) : current);
+    // Read gestures intentionally retire shared count transports. Preserve the
+    // newer optimistic counts without reporting the article refresh as failed.
+    if (error instanceof DOMException && error.name === "AbortError"
+      && readFeedRefreshRevision(args.queryClient, args.oauthSession) !== revision) return;
+    throw error;
   }
+  signal.throwIfAborted();
+  if (args.isCurrentSession && !args.isCurrentSession()) throw new DOMException("Account changed", "AbortError");
+  if (readFeedRefreshRevision(args.queryClient, args.oauthSession) !== revision) return;
+  // Apply only complete results, retaining each batch's own generation evidence.
+  args.queryClient.setQueryData<PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(args.viewerDid), current => {
+    if (!current || current.viewerDid !== args.viewerDid) return current;
+    return snapshots.reduce((projection, snapshot, index) => applyUnreadCountsEvent(projection, snapshot.counts, {
+      replacePublicationIds: batches[index], generation: snapshot.generation,
+      accuracy: snapshot.accuracy, countedAt: snapshot.countedAt,
+    }), current);
+  });
 }
