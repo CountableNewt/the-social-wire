@@ -49,7 +49,7 @@ func TestNativeDeclarationPreservesInstalledClients(t *testing.T) {
 	if !declared["blob:*/*"] || !declared["include:app.userinput.authFull"] {
 		t.Fatal("native compatibility metadata lost historical grants")
 	}
-	if strings.Contains(webScopes, "blob:*/*") || strings.Contains(webScopes, "include:app.userinput.authFull") {
+	if strings.Contains(webRequestScopes, "blob:*/*") || strings.Contains(webRequestScopes, "include:app.userinput.authFull") {
 		t.Fatal("native compatibility grants leaked into current requested scopes")
 	}
 }
@@ -90,6 +90,33 @@ func TestReaderLiteralUpgradeCompatibility(t *testing.T) {
 		for _, token := range strings.Fields(webRequestScopes) {
 			if token == old {
 				t.Errorf("legacy literal newly requested: %s", old)
+			}
+		}
+	}
+}
+
+func TestHistoricalWebDeclarationsStayOutOfNewRequests(t *testing.T) {
+	legacy := strings.Fields(historicalWebScopes)
+	if len(legacy) != 33 {
+		t.Fatalf("historical declaration changed: %d", len(legacy))
+	}
+	requested := map[string]bool{}
+	for _, scope := range strings.Fields(webRequestScopes) {
+		requested[scope] = true
+	}
+	for _, scope := range legacy {
+		if requested[scope] {
+			t.Errorf("historical literal newly requested: %s", scope)
+		}
+	}
+	for _, metadata := range []string{webScopes, nativeScopes} {
+		declared := map[string]bool{}
+		for _, scope := range strings.Fields(metadata) {
+			declared[scope] = true
+		}
+		for _, scope := range legacy {
+			if !declared[scope] {
+				t.Errorf("missing historical metadata literal %s", scope)
 			}
 		}
 	}
