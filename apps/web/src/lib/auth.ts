@@ -567,9 +567,15 @@ export async function handleCallback(): Promise<OAuthSession> {
           redirect_uri: redirectUri as Parameters<BrowserOAuthClient["initCallback"]>[1],
         });
         if (!state?.startsWith(BRAND_LINK_STATE_PREFIX)) {
+          const activeDidAfterCallback = getStoredOAuthDid();
+          // An ordinary SDK callback revokes its previous same-account token,
+          // which also removes its browser routing hint. Atomic upgrades do not.
+          const sdkRetiredPreviousSession = !state?.startsWith(PROGRESSIVE_OAUTH_STATE_PREFIX)
+            && activeDidBeforeCallback === session.did && activeDidAfterCallback === null;
+          if (activeDidAfterCallback !== activeDidBeforeCallback && !sdkRetiredPreviousSession) throw new Error("Your Account Changed During Sign-In.");
           const revision = oauthSessionRevision(session.did);
           if (!(await hasCompleteOAuthSessionScopes(session))) throw new Error("Sign-In Did Not Grant The Required Account Access.");
-          if (getStoredOAuthDid() !== activeDidBeforeCallback || oauthSessionRevision(session.did) !== revision || !isCurrentOAuthSession(session)) throw new Error("Your Account Changed During Sign-In.");
+          if (getStoredOAuthDid() !== activeDidAfterCallback || oauthSessionRevision(session.did) !== revision || !isCurrentOAuthSession(session)) throw new Error("Your Account Changed During Sign-In.");
         }
         if (state?.startsWith(PROGRESSIVE_OAUTH_STATE_PREFIX)) {
           if (!permissionIntent || state !== PROGRESSIVE_OAUTH_STATE_PREFIX + permissionIntent.nonce || session.did !== permissionIntent.did) throw new Error("Permission Approval Returned A Different Account.");
