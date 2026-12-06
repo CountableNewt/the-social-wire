@@ -82,12 +82,13 @@ it("does not recreate removed account caches after a late follow completes", asy
   expect(screen.getByRole("button", { name: "Follow @other.test" })).toBeTruthy();
 });
 
-it("renders scope recovery and preserves already-followed and self states", async () => {
+it("renders a request failure without reauthorizing and preserves already-followed and self states", async () => {
   follow.mockRejectedValueOnce(new Error(SCOPE_RECOVERY_MESSAGE));
   const view = render(card(), { wrapper: Wrapper });
   fireEvent.click(screen.getByRole("button", { name: "Follow @other.test" }));
   await screen.findByText(SCOPE_RECOVERY_MESSAGE);
-  expect(screen.getByRole("button", { name: "Allow Posting Permissions" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Allow Posting Permissions" })).toBeNull();
+  expect(follow).toHaveBeenCalledTimes(1);
   view.unmount(); cache.clear();
   const followed = render(card({ ...actor, viewer: { following: `at://${alice}/app.bsky.graph.follow/existing` } }), { wrapper: Wrapper });
   expect(screen.getByRole("button", { name: "Following @other.test" }).hasAttribute("disabled")).toBe(true);

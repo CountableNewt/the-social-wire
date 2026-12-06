@@ -139,7 +139,8 @@ describe("other-user profile page", () => {
     profileValue.description = "Secret @alice.test #Hidden";
     catalogError = new Error(SCOPE_RECOVERY_MESSAGE);
     show();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Allow Social Permissions" })).toBeNull();
     expect(screen.queryByText("Other Person") === null).toBe(true);
     expect(screen.queryByText("he/they")).toBeNull();
     expect(Bio.resolveProfileBioFacets).not.toHaveBeenCalled();

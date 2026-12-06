@@ -15,6 +15,10 @@ function AuthStateProbe() {
   return <p>{auth.session ? `signed-in:${auth.session.did}` : "signed-out"}</p>;
 }
 beforeEach(() => {
+  const owner = spyOn(Auth, "getStoredOAuthDid").mockReturnValue(did);
+  restores.push(() => owner.mockRestore());
+  const scopes = spyOn(Auth, "hasCompleteOAuthSessionScopes").mockResolvedValue(true);
+  restores.push(() => scopes.mockRestore());
   const callback = spyOn(Auth, "pathnameIsOAuthCallbackRoute").mockReturnValue(true);
   restores.push(() => callback.mockRestore());
 });

@@ -1,8 +1,9 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { cleanup, renderHook } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Auth from "@/hooks/useAuth";
-import * as OAuth from "@/lib/auth";
+import { onOAuthScopeRecovery, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 const restores: (() => void)[] = [];
@@ -12,39 +13,39 @@ function fixture(scope: string) {
   const original = { did: "did:plc:reader", getTokenInfo: async () => ({ scope: granted }) } as unknown as OAuthSession;
   let current: OAuthSession | null = original;
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did: original.did }, getOAuthSession: () => current } as unknown as ReturnType<typeof Auth.useAuth>);
-  const approve = spyOn(OAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
-  restores.push(() => auth.mockRestore(), () => approve.mockRestore());
+  const events: string[] = [];
+  const remove = onOAuthScopeRecovery(did => events.push(did));
+  restores.push(() => auth.mockRestore(), remove);
   const hook = renderHook(() => useForegroundFeaturePermissions());
-  return { ...hook, original, approve, grant: (value: string) => { granted = value; }, switchAccount: () => { current = { did: "did:plc:other" } as unknown as OAuthSession; } };
+  return { ...hook, original, events, grant: (value: string) => { granted = value; }, switchAccount: () => { current = { did: "did:plc:other" } as unknown as OAuthSession; } };
 }
 it("does not prompt from mount and accepts an actual operation grant without the rest of Posting", async () => {
   const f = fixture("atproto repo:app.bsky.feed.like?action=create");
-  expect(f.approve).not.toHaveBeenCalled();
+  expect(f.events).toEqual([]);
   expect(await f.result.current("posting", ["repo:app.bsky.feed.like?action=create"])).toBe(f.original);
-  expect(f.approve).not.toHaveBeenCalled();
+  expect(f.events).toEqual([]);
 });
-it("requests missing recommendation approval only on the foreground action and never treats a redirect as a grant", async () => {
+it("notifies central admission without redirecting or authorizing a missing grant", async () => {
   const f = fixture(READER_OAUTH_SCOPES);
   await expect(f.result.current("posting", ["repo:site.standard.graph.recommend?action=create"])).rejects.toThrow();
-  expect(f.approve).toHaveBeenCalledWith(f.original, "posting");
+  expect(f.events).toEqual([f.original.did]);
 });
-it("accepts a granted upgrade and refuses account handoff before a write", async () => {
+it("rejects account handoff during operation permission checks", async () => {
   const f = fixture(READER_OAUTH_SCOPES);
-  f.approve.mockImplementation(async () => { f.grant(READER_OAUTH_SCOPES + " repo:link.latr.bookmarks.metadata?action=update"); });
-  expect(await f.result.current("readLater", ["repo:link.latr.bookmarks.metadata?action=update"])).toBe(f.original);
-  f.approve.mockImplementation(async () => { f.switchAccount(); });
+  Object.assign(f.original, { getTokenInfo: async () => { f.switchAccount(); return { scope: READER_OAUTH_SCOPES }; } });
   await expect(f.result.current("posting", ["repo:app.bsky.feed.like?action=create"])).rejects.toThrow(/Account Changed/);
+  expect(f.events).toEqual([]);
 });
 it("allows a delegated actor's narrow grant without upgrading the owner and offers relinking when missing", async () => {
   const f = fixture(READER_OAUTH_SCOPES);
   const brand = { did: "did:plc:brand", getTokenInfo: async () => ({ scope: "atproto repo:app.bsky.feed.post?action=create" }) } as unknown as OAuthSession;
   expect(await f.result.current("posting", ["repo:app.bsky.feed.post?action=create"], brand)).toBe(brand);
   await expect(f.result.current("posting", ["repo:app.bsky.feed.post?action=delete"], brand)).rejects.toThrow(/Relink This Delegated Account/);
-  expect(f.approve).not.toHaveBeenCalled();
+  expect(f.events).toEqual([]);
 });
-it("approval cancellation preserves the reader session", async () => {
-  const f = fixture(READER_OAUTH_SCOPES);
-  f.approve.mockRejectedValue(new DOMException("Cancelled", "AbortError"));
-  await act(async () => { await expect(f.result.current("readLater", ["repo:link.latr.bookmarks.metadata?action=create"])).rejects.toThrow("Cancelled"); });
+it("fully granted accounts reject unsupported operations without consent", async () => {
+  const f = fixture(AT_PROTO_OAUTH_SCOPES);
+  await expect(f.result.current("posting", ["blob:application/x-unsupported"])).rejects.toThrow(SCOPE_RECOVERY_MESSAGE);
+  expect(f.events).toEqual([]);
   expect(await f.result.current("reader", ["atproto"])).toBe(f.original);
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Auth from "@/lib/auth";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
@@ -11,11 +11,15 @@ it("reloads only the updated active DID and fences late old requests without unm
  const callback=spyOn(Auth,"pathnameIsOAuthCallbackRoute").mockReturnValue(true);restore.push(()=>callback.mockRestore());
  let apply!:ReturnType<typeof useAuth>["applyOAuthSession"],current:OAuthSession|null=null;
  function Reader(){const auth=useAuth();apply=auth.applyOAuthSession;current=auth.getOAuthSession();return <><p>{auth.session?.did}</p><input aria-label="Draft" defaultValue="Unpublished Reader Text"/></>;}
- render(<AuthProvider><Reader/></AuthProvider>);
+ const view=render(<AuthProvider><Reader/></AuthProvider>);
  const did="did:plc:update-active";
+ const owner=spyOn(Auth,"getStoredOAuthDid").mockReturnValue(did);restore.push(()=>owner.mockRestore());
  let finish!:(value:Response)=>void;const response=new Promise<Response>(resolve=>{finish=resolve;});
  const old=session(did,async()=>response),fresh=session(did);
  await act(async()=>apply(old));
+ callback.mockReturnValue(false);view.rerender(<AuthProvider><Reader/></AuthProvider>);
+ const draft=screen.getByRole("textbox",{name:"Draft"})as HTMLInputElement;
+ fireEvent.change(draft,{target:{value:"Held Unpublished Reader Text"}});
  let restoreFresh!:(value:OAuthSession)=>void;const pending=new Promise<OAuthSession>(resolve=>{restoreFresh=resolve;});
  const reload=spyOn(Auth,"restoreUpdatedOAuthSession").mockReturnValue(pending);restore.push(()=>reload.mockRestore());
  const invalidated:string[]=[];const remove=Auth.onOAuthSessionInvalidated(value=>invalidated.push(value));restore.push(remove);
@@ -23,21 +27,27 @@ it("reloads only the updated active DID and fences late old requests without unm
  await act(async()=>Auth.notifyOAuthSessionUpdated("did:plc:another-account"));expect(reload).not.toHaveBeenCalled();
  await act(async()=>Auth.notifyOAuthSessionUpdated(did));
  await waitFor(()=>expect(reload).toHaveBeenCalledWith(did));
- expect((screen.getByRole("textbox",{name:"Draft"})as HTMLInputElement).value).toBe("Unpublished Reader Text");
+ expect(screen.getByRole("textbox",{name:"Draft"})).toBe(draft);expect(draft.value).toBe("Held Unpublished Reader Text");
  await expect(Auth.authenticatedOAuthFetch(old,"/xrpc/private")).rejects.toThrow("Permissions Changed");
  await act(async()=>restoreFresh(fresh));await waitFor(()=>expect(current).toBe(fresh));
  finish(new Response(null,{status:401}));expect((await late).name).toBe("AbortError");expect(invalidated).toEqual([]);
- expect(screen.getByText(did)).toBeTruthy();expect((screen.getByRole("textbox",{name:"Draft"})as HTMLInputElement).value).toBe("Unpublished Reader Text");
+ expect(screen.getByText(did)).toBeTruthy();expect(screen.getByRole("textbox",{name:"Draft"})).toBe(draft);expect(draft.value).toBe("Held Unpublished Reader Text");
 });
-it("an update restore failure retains the active account and permits a later update retry",async()=>{
+it("an update restore failure holds the editor without exposing stale OAuth and permits a later update retry",async()=>{
  const callback=spyOn(Auth,"pathnameIsOAuthCallbackRoute").mockReturnValue(true);restore.push(()=>callback.mockRestore());
  let apply!:ReturnType<typeof useAuth>["applyOAuthSession"],current:OAuthSession|null=null;
- function Reader(){const auth=useAuth();apply=auth.applyOAuthSession;current=auth.getOAuthSession();return <p>{auth.session?.did}</p>;}
+ function Reader(){const auth=useAuth();apply=auth.applyOAuthSession;current=auth.getOAuthSession();return <><p>{auth.session?.did}</p><input aria-label="Held Editor" defaultValue=""/></>;}
  const did="did:plc:update-retry",old=session(did),fresh=session(did);
  const reload=spyOn(Auth,"restoreUpdatedOAuthSession").mockRejectedValueOnce(new Error("temporary network failure")).mockResolvedValue(fresh);restore.push(()=>reload.mockRestore());
- render(<AuthProvider><Reader/></AuthProvider>);await act(async()=>apply(old));
- await act(async()=>Auth.notifyOAuthSessionUpdated(did));expect(screen.getByText(did)).toBeTruthy();expect(current as OAuthSession|null).toBe(old);
+ const owner=spyOn(Auth,"getStoredOAuthDid").mockReturnValue(did);restore.push(()=>owner.mockRestore());
+ const view=render(<AuthProvider><Reader/></AuthProvider>);await act(async()=>apply(old));
+ callback.mockReturnValue(false);view.rerender(<AuthProvider><Reader/></AuthProvider>);
+ const editor=screen.getByRole("textbox",{name:"Held Editor"})as HTMLInputElement;
+ fireEvent.change(editor,{target:{value:"Unsent Local Changes"}});
+ await act(async()=>Auth.notifyOAuthSessionUpdated(did));expect(screen.getByText(did)).toBeTruthy();expect(current as OAuthSession|null).toBeNull();
+ expect(screen.getByRole("textbox",{name:"Held Editor"})).toBe(editor);expect(editor.value).toBe("Unsent Local Changes");
  await act(async()=>Auth.notifyOAuthSessionUpdated(did));await waitFor(()=>expect(current).toBe(fresh));
+ expect(screen.getByRole("textbox",{name:"Held Editor"})).toBe(editor);expect(editor.value).toBe("Unsent Local Changes");
 });
 
 it("same-key refresh during a successful mutation does not abort or trigger a handle reload", async()=>{

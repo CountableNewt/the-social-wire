@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { normalizeAtprotoOauthScopeValue } from "@atproto/oauth-scopes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { ensureFeatureScopes } from "@/lib/auth";
+import { completeOAuthSignIn } from "@/lib/auth";
 import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { coversOAuthScope, fullOAuthPermissionUpgradeScope } from "@/lib/progressiveOAuthScopes";
@@ -63,18 +63,18 @@ test("normalization never drops unknown grants or substitutes broader selectors"
 });
 
 test("approval reports a changed account before creating a provider request", async () => {
-  await expect(ensureFeatureScopes(session(), "personalSpace")).rejects.toMatchObject({ code: "account_changed" });
+  await expect(completeOAuthSignIn(session())).rejects.toMatchObject({ code: "account_changed" });
 });
 
 test("an existing approval remains protected and has a distinct recovery message", async () => {
   localStorage.setItem("@@atproto/oauth-client-browser(sub)", owner);
   saveProgressiveOAuthIntent({ nonce: "pending", did: owner, scope: "atproto", returnPath: "/read", createdAt: Date.now() });
-  await expect(ensureFeatureScopes(session(), "personalSpace")).rejects.toMatchObject({ code: "approval_in_progress" });
+  await expect(completeOAuthSignIn(session())).rejects.toMatchObject({ code: "approval_in_progress" });
 });
 
 test("unrecognized historical permissions remain fail closed with a safe compatibility category", async () => {
   localStorage.setItem("@@atproto/oauth-client-browser(sub)", owner);
-  await expect(ensureFeatureScopes(session("atproto repo:org.example.unknown?action=delete"), "personalSpace"))
+  await expect(completeOAuthSignIn(session("atproto repo:org.example.unknown?action=delete")))
     .rejects.toMatchObject({ code: "legacy_grant_unsupported" });
 });
 

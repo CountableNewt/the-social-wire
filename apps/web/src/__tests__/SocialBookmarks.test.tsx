@@ -51,7 +51,9 @@ describe("Social Bookmarks Workspace", () => {
   await show();
   await waitFor(() => expect(screen.getByText("My Saved Social Post")).toBeTruthy());
   fireEvent.click(screen.getByRole("button", { name: "Remove Bookmark" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
+  await screen.findByText(SCOPE_RECOVERY_MESSAGE);
+  expect(screen.queryByRole("button", { name: "Allow Social Permissions" })).toBeNull();
+  expect(write).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Remove Bookmark" }).getAttribute("aria-pressed")).toBe("true");
   expect(read).toHaveBeenCalledTimes(1);
  });
@@ -65,15 +67,18 @@ describe("Social Bookmarks Workspace", () => {
   await waitFor(() => expect(screen.queryByRole("button", { name: "Load More" })).toBeNull());
   expect(screen.getAllByText("Bookmarked post unavailable.")).toHaveLength(1);
  });
- it("offers permission renewal rather than presenting failed private reads as an empty list", async () => {
-  const read = spyOn(Client, "getBlueskyBookmarks").mockRejectedValue(new Error(SCOPE_RECOVERY_MESSAGE));
-  const renew = spyOn(OAuth, "ensureFeatureScopes").mockResolvedValue(undefined);
-  restores.push(() => renew.mockRestore());
-  restores.push(() => read.mockRestore());
+ it("retries failed private reads without opening OAuth or showing an empty list", async () => {
+  const read = spyOn(Client, "getBlueskyBookmarks").mockRejectedValueOnce(new Error(SCOPE_RECOVERY_MESSAGE))
+    .mockResolvedValue({ bookmarks: [{ subject: { uri: post.uri, cid: post.cid }, item: post }] });
+  const renew = spyOn(OAuth, "completeOAuthSignIn").mockResolvedValue(undefined);
+  restores.push(() => renew.mockRestore(), () => read.mockRestore());
   await show();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Allow Social Permissions" })).toBeTruthy());
-  fireEvent.click(screen.getByRole("button", { name: "Allow Social Permissions" }));
-  await waitFor(() => expect(renew).toHaveBeenCalledWith(expect.objectContaining({ did }), "socialRead"));
+  const retry = await screen.findByRole("button", { name: "Retry" });
   expect(screen.queryByText(/No bookmarks yet/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Allow Social Permissions" })).toBeNull();
+  fireEvent.click(retry);
+  await screen.findByText("My Saved Social Post");
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(renew).not.toHaveBeenCalled();
  });
 });
