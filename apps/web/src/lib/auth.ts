@@ -9,6 +9,7 @@
 
 import {
   BrowserOAuthClient,
+  isExpectedSessionError,
   OAuthClient,
   OAuthResponseError,
   OAuthSession,
@@ -18,13 +19,8 @@ import {
 } from "@atproto/oauth-client-browser";
 import { pdsSupportsPersonalSpaces, personalSpaceAwareScopes } from "@/lib/personalSpaceCapability";
 import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
-import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
-import { fullOAuthPermissionUpgradeScope, coversOAuthScope } from "@/lib/progressiveOAuthScopes";
-import { sessionSupportsPersonalSpaces } from "@/lib/sessionPersonalSpaceCapability";
-import { PermissionApprovalError, providerPermissionApprovalError } from "@/lib/permissionApprovalError";
-import { hasCompleteOAuthSessionScopes, claimCompleteOAuthSignInAttempt, clearCompleteOAuthSignInAttempt } from "@/lib/oauthSessionAdmission";
-export { hasCompleteOAuthSessionScopes } from "@/lib/oauthSessionAdmission";
-import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, saveProgressiveOAuthIntent, clearProgressiveOAuthIntent, validateProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
+import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, clearProgressiveOAuthIntent, validateProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
 import { notifyOAuthSessionUpdated, oauthSessionRevision, isCurrentOAuthSession, assertCurrentOAuthSession, trackOAuthSession } from "@/lib/oauthSessionUpdates";
 export { onOAuthSessionUpdated, notifyOAuthSessionUpdated } from "@/lib/oauthSessionUpdates";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
@@ -350,17 +346,6 @@ function createFetchWithDeadline(
   return Object.assign(wrapped, { preconnect: base.preconnect }) as typeof fetch;
 }
 
-function maybeClearStaleOAuthRoutingHint(err: unknown): void {
-  if (!(err instanceof Error)) return;
-  if (!err.message.includes("timed out")) return;
-  /** `oauth-client-browser` persists `sub` so `restore()` retries; timeouts often mean wedge on refresh. */
-  try {
-    clearStoredOAuthSessionHint();
-  } catch {
-    //
-  }
-}
-
 export function getStoredOAuthDid(): string | null {
   try {
     return localStorage.getItem(ATPRO_BROWSER_OAUTH_SUB_STORAGE_KEY);
@@ -445,7 +430,6 @@ export async function redirectToCanonicalLocalOAuthOrigin(): Promise<boolean> {
  * Redirects the browser to the user's PDS authorization endpoint.
  */
 export async function signIn(handle: string): Promise<void> {
-  clearCompleteOAuthSignInAttempt();
   clearProgressiveOAuthIntent();
   cancelBrandLinkIntent();
   if (typeof window !== "undefined") {
@@ -471,54 +455,6 @@ export async function signIn(handle: string): Promise<void> {
 /** New sign-ins ask for the complete supported catalog, not legacy declarations. */
 export function initialOAuthScopesForClient(clientId: string): string {
  return authorizationScopesForClient(atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES), clientId);
-}
-
-/** Finish one complete personal-account sign-in, rather than asking per feature. */
-export async function completeOAuthSignIn(session: OAuthSession, { retry = false }: { retry?: boolean } = {}): Promise<void> {
-  const revision = oauthSessionRevision(session.did);
-  const ready = await hasCompleteOAuthSessionScopes(session);
-  if (getStoredOAuthDid() !== session.did || oauthSessionRevision(session.did) !== revision || !isCurrentOAuthSession(session)) throw new PermissionApprovalError("account_changed");
-  if (ready) { clearCompleteOAuthSignInAttempt(session.did); return; }
-  if (!claimCompleteOAuthSignInAttempt(session.did, retry)) throw new Error("Sign In Again To Continue.");
-  if (retry && readProgressiveOAuthIntent()?.did === session.did) clearProgressiveOAuthIntent();
-  await startOAuthScopeUpgrade(session);
-}
-
-async function startOAuthScopeUpgrade(session: OAuthSession): Promise<void> {
- const revision = oauthSessionRevision(session.did);
- let scope: string;
- try { ({ scope } = await session.getTokenInfo()); }
- catch (cause) { throw new PermissionApprovalError("session_unavailable", { cause }); }
- if (getStoredOAuthDid() !== session.did) throw new PermissionApprovalError("account_changed");
- if (readProgressiveOAuthIntent()) throw new PermissionApprovalError("approval_in_progress");
- const declared = new Set(atprotoScopesForNetwork(AT_PROTO_OAUTH_METADATA_SCOPES).split(/\s+/));
- const previous = scope.split(/\s+/).filter(Boolean);
- if (previous.some(value => !coversOAuthScope([...declared].join(" "), value))) throw new PermissionApprovalError("legacy_grant_unsupported");
- const prior = previous.join(" ");
- let client: BrowserOAuthClient;
- try { client = await getOAuthClient(); }
- catch (cause) { throw new PermissionApprovalError("provider_metadata_rejected", { cause }); }
- let supportsSpaces: boolean;
- try { supportsSpaces = await sessionSupportsPersonalSpaces(session); }
- catch (cause) { throw new PermissionApprovalError("pds_capability_unavailable", { cause }); }
- const requested = personalSpaceAwareScopes(fullOAuthPermissionUpgradeScope(prior), supportsSpaces);
- if (!supportsSpaces && prior.split(/\s+/).some(value => value.startsWith("space:"))) throw new PermissionApprovalError("existing_space_unavailable");
- if (requested.split(/\s+/).some(value => !declared.has(value))) throw new PermissionApprovalError("legacy_grant_unsupported");
- if (getStoredOAuthDid() !== session.did || oauthSessionRevision(session.did) !== revision || !isCurrentOAuthSession(session)) throw new PermissionApprovalError("account_changed");
- const wireScope = authorizationScopesForClient(requested, client.clientMetadata.client_id);
- const intent = { nonce: crypto.randomUUID(), did: session.did, scope: wireScope,
-  returnPath: safePermissionReturnPath(window.location.pathname + window.location.search + window.location.hash), createdAt: Date.now() };
- cancelBrandLinkIntent();
- try {
-   saveProgressiveOAuthIntent(intent);
-   if (readProgressiveOAuthIntent()?.nonce !== intent.nonce) throw new Error("Approval intent was not retained");
- } catch (cause) { throw new PermissionApprovalError("approval_storage_unavailable", { cause }); }
- try { await client.signInRedirect(session.did, { state: PROGRESSIVE_OAUTH_STATE_PREFIX + intent.nonce,
-  scope: wireScope }); }
- catch(error) {
-   try { clearProgressiveOAuthIntent(intent.nonce); } catch { /* Preserve the original safe failure category. */ }
-   throw providerPermissionApprovalError(error);
- }
 }
 
 /**
@@ -562,21 +498,9 @@ export async function handleCallback(): Promise<OAuthSession> {
       // in SDK IndexedDB, without BrowserOAuthClient's active-DID side effect.
       window.history.replaceState(null, "", window.location.pathname);
       try {
-        const activeDidBeforeCallback = getStoredOAuthDid();
         const { session, state } = await client.callback(params, {
           redirect_uri: redirectUri as Parameters<BrowserOAuthClient["initCallback"]>[1],
         });
-        if (!state?.startsWith(BRAND_LINK_STATE_PREFIX)) {
-          const activeDidAfterCallback = getStoredOAuthDid();
-          // An ordinary SDK callback revokes its previous same-account token,
-          // which also removes its browser routing hint. Atomic upgrades do not.
-          const sdkRetiredPreviousSession = !state?.startsWith(PROGRESSIVE_OAUTH_STATE_PREFIX)
-            && activeDidBeforeCallback === session.did && activeDidAfterCallback === null;
-          if (activeDidAfterCallback !== activeDidBeforeCallback && !sdkRetiredPreviousSession) throw new Error("Your Account Changed During Sign-In.");
-          const revision = oauthSessionRevision(session.did);
-          if (!(await hasCompleteOAuthSessionScopes(session))) throw new Error("Sign-In Did Not Grant The Required Account Access.");
-          if (getStoredOAuthDid() !== activeDidAfterCallback || oauthSessionRevision(session.did) !== revision || !isCurrentOAuthSession(session)) throw new Error("Your Account Changed During Sign-In.");
-        }
         if (state?.startsWith(PROGRESSIVE_OAUTH_STATE_PREFIX)) {
           if (!permissionIntent || state !== PROGRESSIVE_OAUTH_STATE_PREFIX + permissionIntent.nonce || session.did !== permissionIntent.did) throw new Error("Permission Approval Returned A Different Account.");
           validateProgressiveOAuthIntent(state, getStoredOAuthDid());
@@ -591,7 +515,6 @@ export async function handleCallback(): Promise<OAuthSession> {
           callbackDestination = null;
           localStorage.setItem(ATPRO_BROWSER_OAUTH_SUB_STORAGE_KEY, session.did);
         }
-        if (!state?.startsWith(BRAND_LINK_STATE_PREFIX)) clearCompleteOAuthSignInAttempt(session.did);
         return session;
       } catch (error) {
         // SDK errors carry the validated appState, never trust callback query
@@ -627,29 +550,27 @@ export async function handleCallback(): Promise<OAuthSession> {
  */
 export async function getSession(): Promise<OAuthSession | null> {
   const restore = (async () => {
+    if (hasPendingOAuthBrowserCallback()) return null;
+    const did = getStoredOAuthDid();
+    if (!did) return null;
+    const revision = oauthSessionRevision(did);
     try {
-      if (hasPendingOAuthBrowserCallback()) return null;
-
       const client = await getOAuthClient();
-      const result = await client.initRestore();
-      if (!result) return null;
-      return result.session ? trackOAuthSession(result.session) : null;
-    } catch (err) {
-      if (isTerminalOAuthSessionError(err)) {
-        const did = getStoredOAuthDid();
-        if (did) invalidateOAuthSession(did, err);
+      // Core SDK restoration validates and refreshes the stored credential.
+      // Browser initRestore removes the routing hint even on a network error;
+      // keep it on transient failures so an existing account can recover.
+      const session = await OAuthClient.prototype.restore.call(client, did);
+      if (getStoredOAuthDid() !== did) throw new DOMException("The Active Account Changed.", "AbortError");
+      return trackOAuthSession(session, revision);
+    } catch (error) {
+      if (isExpectedSessionError(error)) {
+        invalidateOAuthSession(did, error);
+        return null;
       }
-      maybeClearStaleOAuthRoutingHint(err);
-      return null;
+      throw error;
     }
   })();
-
-  return Promise.race([
-    restore,
-    new Promise<null>((resolve) =>
-      setTimeout(() => resolve(null), SESSION_RESTORE_TIMEOUT_MS)
-    ),
-  ]);
+  return raceWithTimeout(restore, SESSION_RESTORE_TIMEOUT_MS, "OAuth session restore");
 }
 
 /** Restore a new server/DPoP handle without changing routing or clearing hints on failure. */

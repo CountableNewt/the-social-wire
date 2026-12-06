@@ -1,4 +1,5 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { OAuthRequestAuthorizationError } from "@/lib/oauthScopeRecovery";
 
 export const PERSONAL_SPACE_TYPE = "app.thesocialwire.personal";
 export const PERSONAL_CONFIGURATION_COLLECTIONS = ["app.thesocialwire.folder", "app.thesocialwire.publicationPrefs", "site.standard.graph.subscription", "app.skyreader.feed.subscription"] as const;
@@ -157,16 +158,16 @@ export class PersonalSpaceClient {
   }
 
   private async cleanupLegacy(collection: string, rkey: string, cid: string): Promise<void> {
-    if (this.session.getTokenInfo) {
-      const info = await this.session.getTokenInfo();
-      const { coversOAuthScope } = await import("./progressiveOAuthScopes");
-      if (!coversOAuthScope(info.scope, `repo:${collection}?action=delete`)) {
-        this.pendingCleanupCollections.add(collection);
-        if (typeof window !== "undefined") window.dispatchEvent(new window.CustomEvent("socialwire:personal-space-cleanup", { detail: { viewerDid:this.session.did } }));
-        return;
-      }
+    try {
+      await this.request("com.atproto.repo.deleteRecord", { repo: this.session.did, collection, rkey, swapRecord: cid }, true);
+    } catch (error) {
+      const denied = error instanceof PersonalSpaceRequestError && error.status === 403
+        || error instanceof OAuthRequestAuthorizationError && error.status === 403;
+      if (!denied) throw error;
+      this.pendingCleanupCollections.add(collection);
+      if (typeof window !== "undefined") window.dispatchEvent(new window.CustomEvent("socialwire:personal-space-cleanup", { detail: { viewerDid:this.session.did } }));
+      return;
     }
-    await this.request("com.atproto.repo.deleteRecord", { repo: this.session.did, collection, rkey, swapRecord: cid }, true);
     this.pendingCleanupCollections.delete(collection);
   }
 

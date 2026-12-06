@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { useAuth } from "@/hooks/useAuth";
 import {
   createOAuthAgent,
@@ -15,13 +14,6 @@ import { isOriginalEntryContentUri } from "@/lib/savedLinkSocialTarget";
 export const bskyPostViewerKey = (uri: string | undefined) =>
   ["bsky-post-viewer", uri ?? ""] as const;
 
-type BskyRepoCollection =
-  | "app.bsky.feed.post"
-  | "app.bsky.feed.like"
-  | "app.bsky.feed.repost";
-
-const REAUTH_FOR_BSKY_WRITE_MESSAGE =
-  "Your Bluesky posting permission needs to be refreshed. Sign out and sign back in, then try again.";
 const MAX_EXTERNAL_THUMB_BYTES = 1_000_000;
 
 function truncateExternalText(text: string, maxLength: number): string {
@@ -69,52 +61,6 @@ async function uploadExternalCardThumb(
   return undefined;
 }
 
-function scopeAllowsRepoAction(
-  scopeToken: string,
-  collection: BskyRepoCollection,
-  action: "create" | "delete"
-): boolean {
-  const [scopeName, query = ""] = scopeToken.split("?");
-  if (
-    scopeName === "include:app.bsky.authCreatePosts" &&
-    collection === "app.bsky.feed.post" &&
-    action === "create"
-  ) {
-    return true;
-  }
-  if (
-    scopeName === "include:app.bsky.authDeleteContent" &&
-    action === "delete"
-  ) {
-    return true;
-  }
-
-  const params = new URLSearchParams(query);
-  const hasCollection =
-    scopeName === `repo:${collection}` ||
-    scopeName === "repo:*" ||
-    (scopeName === "repo" &&
-      params
-        .getAll("collection")
-        .some((value) => value === collection || value === "*"));
-  if (!hasCollection) return false;
-
-  const actions = params.getAll("action");
-  return actions.length === 0 || actions.includes(action);
-}
-
-async function requireBskyRepoScope(
-  session: OAuthSession,
-  collection: BskyRepoCollection,
-  action: "create" | "delete"
-): Promise<void> {
-  const info = await session.getTokenInfo("auto");
-  const scopes = String(info.scope ?? "").split(/\s+/).filter(Boolean);
-  if (!scopes.some((scope) => scopeAllowsRepoAction(scope, collection, action))) {
-    throw new Error(REAUTH_FOR_BSKY_WRITE_MESSAGE);
-  }
-}
-
 export function useEntrySocial(entry: EntryDetail | null) {
   const { getOAuthSession } = useAuth();
   const queryClient = useQueryClient();
@@ -149,11 +95,6 @@ export function useEntrySocial(entry: EntryDetail | null) {
     mutationFn: async ({ likeUri }: { likeUri?: string }) => {
       const oauth = getOAuthSession();
       if (!oauth || !uri || !cid) throw new Error("Missing post or session");
-      await requireBskyRepoScope(
-        oauth,
-        "app.bsky.feed.like",
-        likeUri ? "delete" : "create"
-      );
       const agent = createOAuthAgent(oauth);
       if (likeUri) await agent.deleteLike(likeUri);
       else await agent.like(uri, cid);
@@ -165,11 +106,6 @@ export function useEntrySocial(entry: EntryDetail | null) {
     mutationFn: async ({ repostUri }: { repostUri?: string }) => {
       const oauth = getOAuthSession();
       if (!oauth || !uri || !cid) throw new Error("Missing post or session");
-      await requireBskyRepoScope(
-        oauth,
-        "app.bsky.feed.repost",
-        repostUri ? "delete" : "create"
-      );
       const agent = createOAuthAgent(oauth);
       if (repostUri) await agent.deleteRepost(repostUri);
       else await agent.repost(uri, cid);
@@ -181,11 +117,7 @@ export function useEntrySocial(entry: EntryDetail | null) {
     mutationFn: async (text: string) => {
       const oauth = getOAuthSession();
       if (!oauth) throw new Error("Not signed in");
-      await requireBskyRepoScope(oauth, "app.bsky.feed.post", "create");
       const shouldLikeLinkedPost = !!(uri && cid && !viewerQuery.data?.likeUri);
-      if (shouldLikeLinkedPost) {
-        await requireBskyRepoScope(oauth, "app.bsky.feed.like", "create");
-      }
       const agent = createOAuthAgent(oauth);
       const shareUrl = entry ? canonicalArticleHttpsUrl(entry) : null;
       if (!shareUrl) throw new Error("No canonical article URL for this entry");
@@ -220,7 +152,6 @@ export function useEntrySocial(entry: EntryDetail | null) {
       const oauth = getOAuthSession();
       if (!oauth || !uri || !cid) throw new Error("Missing post or session");
       if (!text.trim() || [...text].length > 300) throw new Error("Post must contain between 1 and 300 characters.");
-      await requireBskyRepoScope(oauth, "app.bsky.feed.post", "create");
       await createOAuthAgent(oauth).post({ text, embed: { $type: "app.bsky.embed.record", record: { uri, cid } } });
     },
     onSuccess: invalidateViewer,
@@ -230,7 +161,6 @@ export function useEntrySocial(entry: EntryDetail | null) {
     mutationFn: async (text: string) => {
       const oauth = getOAuthSession();
       if (!oauth || !uri || !cid) throw new Error("Missing post or session");
-      await requireBskyRepoScope(oauth, "app.bsky.feed.post", "create");
       const agent = createOAuthAgent(oauth);
       await agent.post({
         text,

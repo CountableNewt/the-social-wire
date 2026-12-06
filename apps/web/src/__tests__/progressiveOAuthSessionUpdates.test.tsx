@@ -33,7 +33,7 @@ it("reloads only the updated active DID and fences late old requests without unm
  finish(new Response(null,{status:401}));expect((await late).name).toBe("AbortError");expect(invalidated).toEqual([]);
  expect(screen.getByText(did)).toBeTruthy();expect(screen.getByRole("textbox",{name:"Draft"})).toBe(draft);expect(draft.value).toBe("Held Unpublished Reader Text");
 });
-it("an update restore failure holds the editor without exposing stale OAuth and permits a later update retry",async()=>{
+it("an update restore failure retains the SDK handle and editor until a later update succeeds",async()=>{
  const callback=spyOn(Auth,"pathnameIsOAuthCallbackRoute").mockReturnValue(true);restore.push(()=>callback.mockRestore());
  let apply!:ReturnType<typeof useAuth>["applyOAuthSession"],current:OAuthSession|null=null;
  function Reader(){const auth=useAuth();apply=auth.applyOAuthSession;current=auth.getOAuthSession();return <><p>{auth.session?.did}</p><input aria-label="Held Editor" defaultValue=""/></>;}
@@ -44,7 +44,7 @@ it("an update restore failure holds the editor without exposing stale OAuth and 
  callback.mockReturnValue(false);view.rerender(<AuthProvider><Reader/></AuthProvider>);
  const editor=screen.getByRole("textbox",{name:"Held Editor"})as HTMLInputElement;
  fireEvent.change(editor,{target:{value:"Unsent Local Changes"}});
- await act(async()=>Auth.notifyOAuthSessionUpdated(did));expect(screen.getByText(did)).toBeTruthy();expect(current as OAuthSession|null).toBeNull();
+ await act(async()=>Auth.notifyOAuthSessionUpdated(did));expect(screen.getByText(did)).toBeTruthy();expect(current as OAuthSession|null).toBe(old);
  expect(screen.getByRole("textbox",{name:"Held Editor"})).toBe(editor);expect(editor.value).toBe("Unsent Local Changes");
  await act(async()=>Auth.notifyOAuthSessionUpdated(did));await waitFor(()=>expect(current).toBe(fresh));
  expect(screen.getByRole("textbox",{name:"Held Editor"})).toBe(editor);expect(editor.value).toBe("Unsent Local Changes");

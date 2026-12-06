@@ -12,7 +12,6 @@ import {
 } from "@/hooks/useReadLaterPreferences";
 import { usePDSClient } from "@/hooks/usePDSClient";
 import { useSembleCollections } from "@/hooks/useSembleReadLater";
-import { requireSembleScopes } from "@/lib/semble";
 import { ownsPreferenceRecord } from "@/lib/personalSpaceClient";
 import { fetchSyncPreferences } from "@/lib/syncPreferencesClient";
 
@@ -51,7 +50,6 @@ export function ReadLaterSettingsSection() {
           current,
         );
       } else {
-        await requireSembleScopes(oauthSession);
         const collection = collectionsQuery.collections.find(
           (candidate) => candidate.uri === input.collectionUri,
         );

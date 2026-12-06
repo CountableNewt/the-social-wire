@@ -181,7 +181,7 @@ it("clears editor on account changes and rejects late list results", async () =>
 it("retries a scope-rejected draft request without starting OAuth or exposing transport payloads", async () => {
   const listing = spyOn(client, "listSocialDrafts").mockRejectedValueOnce(new Error("missing required scope: sensitive payload"))
     .mockResolvedValue({ drafts: [draft()] });
-  const renew = spyOn(OAuth, "completeOAuthSignIn").mockResolvedValue(undefined);
+  const renew = spyOn(OAuth, "signIn").mockResolvedValue(undefined);
   restores.push(() => renew.mockRestore());
   render(view());
   const retry = await screen.findByRole("button", { name: "Retry" });

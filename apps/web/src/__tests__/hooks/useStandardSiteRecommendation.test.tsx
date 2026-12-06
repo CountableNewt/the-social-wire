@@ -1,5 +1,4 @@
 import * as Auth from "@/hooks/useAuth";
-import { onOAuthScopeRecovery } from "@/lib/oauthScopeRecovery";
 import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
@@ -60,19 +59,14 @@ describe("useStandardSiteRecommendation", () => {
     listRecommendations.mockResolvedValue([]);
   });
 
-  it("notifies central admission after blocked Recommend and never writes with a reader-only grant", async () => {
+  it("lets the PDS reject a recommendation without local feature gating or automatic replay", async () => {
     oauthScope = READER_OAUTH_SCOPES;
-    const events: string[] = [];
-    const remove = onOAuthScopeRecovery(did => events.push(did));
-    try {
-      const { useStandardSiteRecommendation } = await import("@/hooks/useStandardSiteRecommendation");
-      const { result } = renderHook(() => useStandardSiteRecommendation("at://did:plc:author/site.standard.document/article"), { wrapper });
-      await waitFor(() => expect(result.current.isLoading).toBe(false));
-      expect(events).toEqual([]);
-      await act(async () => { await expect(result.current.toggleMutation.mutateAsync()).rejects.toThrow(); });
-      expect(events).toEqual(["did:plc:viewer"]);
-      expect(createRecommendation).not.toHaveBeenCalled();
-    } finally { remove(); }
+    createRecommendation.mockRejectedValueOnce(new Error("PDS Forbidden"));
+    const { useStandardSiteRecommendation } = await import("@/hooks/useStandardSiteRecommendation");
+    const { result } = renderHook(() => useStandardSiteRecommendation("at://did:plc:author/site.standard.document/article"), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => { await expect(result.current.toggleMutation.mutateAsync()).rejects.toThrow("PDS Forbidden"); });
+    expect(createRecommendation).toHaveBeenCalledTimes(1);
   });
 
   it("creates a recommendation for a standard.site document", async () => {

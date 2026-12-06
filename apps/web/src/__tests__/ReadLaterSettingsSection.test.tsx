@@ -11,7 +11,6 @@ import * as Auth from "@/hooks/useAuth";
 import * as PDS from "@/hooks/usePDSClient";
 import * as Preferences from "@/hooks/useReadLaterPreferences";
 import * as Collections from "@/hooks/useSembleReadLater";
-import * as Semble from "@/lib/semble";
 import * as Sync from "@/lib/syncPreferencesClient";
 import { ReadLaterSettingsSection } from "@/components/Account/ReadLaterSettingsSection";
 const restores: (() => void)[] = [];
@@ -66,12 +65,9 @@ function setup(service: "latr-link" | "semble", fail = false) {
     isLoading: false,
     isError: false,
   } as unknown as ReturnType<typeof Collections.useSembleCollections>);
-  const scope = spyOn(Semble, "requireSembleScopes").mockResolvedValue(
-    undefined,
-  );
   const sync = spyOn(Sync, "fetchSyncPreferences").mockResolvedValue(null);
   restores.push(
-    ...[auth, pds, preferences, collections, scope, sync].map(
+    ...[auth, pds, preferences, collections, sync].map(
       (spy) => () => spy.mockRestore(),
     ),
   );

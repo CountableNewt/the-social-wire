@@ -204,7 +204,7 @@ describe("useEntrySocial", () => {
     expect(postMock).toHaveBeenCalledTimes(1);
   });
 
-  it("fails before writing when the OAuth grant is missing Bluesky post access", async () => {
+  it("lets the PDS reject a write once without replaying or checking grant strings", async () => {
     getTokenInfoMock.mockResolvedValueOnce({
       scope: "atproto repo:app.thesocialwire.folder?action=create",
       iss: "https://pds.example",
@@ -216,13 +216,15 @@ describe("useEntrySocial", () => {
       wrapper: makeWrapper(),
     });
 
+    postMock.mockRejectedValueOnce(new Error("PDS 403: insufficient_scope"));
     await expect(
       result.current.postMutation.mutateAsync("Worth reading")
-    ).rejects.toThrow("posting permission needs to be refreshed");
-    expect(postMock).not.toHaveBeenCalled();
+    ).rejects.toThrow("PDS 403: insufficient_scope");
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(getTokenInfoMock).not.toHaveBeenCalled();
   });
 
-  it("checks like create access before creating a Bluesky like", async () => {
+  it("sends a Bluesky like using the authenticated SDK session", async () => {
     getTokenInfoMock.mockResolvedValueOnce({
       scope:
         "atproto repo:app.bsky.feed.like?action=create&action=delete",

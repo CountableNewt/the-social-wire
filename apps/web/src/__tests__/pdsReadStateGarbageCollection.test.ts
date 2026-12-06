@@ -2,7 +2,6 @@ import {expect,test} from "bun:test";
 import type {OAuthSession} from "@atproto/oauth-client-browser";
 import {CHUNK_COLLECTION,MANIFEST_COLLECTION,recordCID,type V2Manifest} from "@thesocialwire/read-state";
 import {OAuthReadStateGarbageCollection,pdsReadStateGarbageCollectionEnabled} from "@/lib/pdsReadStateGarbageCollection";
-import {OAuthReadStateRepository} from "@/lib/pdsReadStateRepository";
 import {PDS_READ_STATE_REPO_SCOPES} from "@/lib/atprotoOAuthScopes";
 const did="did:plc:alice",manifest:V2Manifest={$type:MANIFEST_COLLECTION,version:2,generation:"gc",revision:2,lastSequence:0,compactionVersion:1};
 const candidate={uri:`at://${did}/${CHUNK_COLLECTION}/old`,cid:"prior-chunk-cid"};
@@ -22,10 +21,11 @@ test("authenticated cleanup is exactly one whole-repository CAS transaction with
   expect(requests).toHaveLength(1);expect(requests[0].path).toBe("/xrpc/com.atproto.repo.applyWrites");
   expect(requests[0].body).toEqual({repo:did,swapCommit:"anchored-commit",writes:[{$type:"com.atproto.repo.applyWrites#update",collection:MANIFEST_COLLECTION,rkey:"self",value:manifest},{$type:"com.atproto.repo.applyWrites#delete",collection:CHUNK_COLLECTION,rkey:"old"}]});
 });
-test("delete scope is optional for ordinary writes but required before cleanup",async()=>{
-  let requests=0;const oauth=session(async(_path,init)=>{requests++;const body=JSON.parse(await new Response(init?.body).text());return Response.json({uri:`at://${did}/${body.collection}/${body.rkey}`,cid:await recordCID(body.record)});},`repo:${CHUNK_COLLECTION}?action=create&action=update`);
-  await new OAuthReadStateRepository(oauth,()=>{}).putRecord(MANIFEST_COLLECTION,"self",manifest,"base");expect(requests).toBe(1);
-  const gc=new OAuthReadStateGarbageCollection(oauth,()=>{},verifier,async()=>{});await expect(gc.atomicCollect("base",manifest,[candidate])).rejects.toThrow("reauthorize");expect(requests).toBe(1);
+test("cleanup lets the PDS reject deletion once without inspecting token scope",async()=>{
+  let requests=0;const oauth=session(async()=>{requests++;return Response.json({error:"InsufficientScope"},{status:403});},"atproto");
+  oauth.getTokenInfo=async()=>{throw new Error("must not inspect scope");};
+  const gc=new OAuthReadStateGarbageCollection(oauth,()=>{},verifier,async()=>{});
+  await expect(gc.atomicCollect("base",manifest,[candidate])).rejects.toThrow("reauthorize");expect(requests).toBe(1);
   expect(PDS_READ_STATE_REPO_SCOPES).toContain(`repo:${CHUNK_COLLECTION}?action=create&action=update&action=delete`);
 });
 test("proof fetch is bounded after decompression and ordinary missing responses are never proof of absence",async()=>{

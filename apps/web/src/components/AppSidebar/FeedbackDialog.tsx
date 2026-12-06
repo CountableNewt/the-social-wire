@@ -23,7 +23,6 @@ import { usePDSClient } from "@/hooks/usePDSClient";
 import { outboundLinkProps } from "@/lib/outboundLinks";
 import {
   fetchUserInputBoardReference,
-  requireUserInputFeedbackScopes,
   USER_INPUT_BOARD_URL,
   type UserInputBoardReference,
   userInputDiscussionUrl,
@@ -105,10 +104,6 @@ export function FeedbackDialog() {
 
       const oauth = getOAuthSession();
       if (!oauth || !client) throw new Error("Sign in to send feedback.");
-      await requireUserInputFeedbackScopes(
-        oauth,
-        photos.map((photo) => photo.type)
-      );
       const activeBoard = board ?? (await fetchUserInputBoardReference());
       const discussion = await client.createUserInputFeedback({
         board: activeBoard,

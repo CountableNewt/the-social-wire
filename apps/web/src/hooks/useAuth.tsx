@@ -11,8 +11,6 @@ import React, {
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
   createAuthFetch,
-  hasCompleteOAuthSessionScopes,
-  completeOAuthSignIn,
   onOAuthSessionUpdated,
   restoreUpdatedOAuthSession,
   clearStoredOAuthSessionHint,
@@ -24,11 +22,7 @@ import {
   signIn as authSignIn,
   signOut as authSignOut,
 } from "@/lib/auth";
-
-import { observeOAuthScopeErrors, onOAuthScopeRecovery } from "@/lib/oauthScopeRecovery";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { observeOAuthScopeErrors } from "@/lib/oauthScopeRecovery";
 import { oauthSessionRevision, isCurrentOAuthSession } from "@/lib/oauthSessionUpdates";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -84,262 +78,125 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 // ── Provider ──────────────────────────────────────────────────────────────────
 
-const SIGN_IN_MESSAGE = "Sign In Again To Continue. Your Pending Changes Remain On This Device.";
-const SIGN_IN_FAILURE = "Sign-In Could Not Be Completed. Try Again. Your Pending Changes Remain On This Device.";
-
-type AdmissionState = { checking: boolean; preserveChildren: boolean; message: string | null };
-
+/** The OAuth SDK owns authentication; application features do not admit grants. */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const publicRoute = pathnameIsOAuthCallbackRoute(pathname ?? (typeof window === "undefined" ? "/" : window.location.pathname))
-    || /^\/login(?:\/|$)/.test(pathname ?? (typeof window === "undefined" ? "/" : window.location.pathname));
   const [session, setSession] = useState<AuthSession | null>(null);
   const [oauthSessionReloadSeq, setOAuthSessionReloadSeq] = useState(0);
-  // Server and first client render must agree before browser storage is read.
-  // No authenticated viewer is exposed until mount-time admission completes.
-  const [isLoading, setIsLoading] = useState(!publicRoute);
-  const [admission, setAdmission] = useState<AdmissionState>({ checking: false, preserveChildren: false, message: null });
+  // Keep the server and first client render identical. Children remain mounted;
+  // authenticated consumers wait for the SDK's initial restoration to finish.
+  const [isLoading, setIsLoading] = useState(true);
   const oauthSessionRef = useRef<OAuthSession | null>(null);
-  const candidateRef = useRef<OAuthSession | null>(null);
-  const [hasCandidate, setHasCandidate] = useState(false);
   const activeDid = useRef<string | null>(null);
-  const admittedDid = useRef<string | null>(null);
   const generation = useRef(0);
   const mounted = useRef(true);
-
   const bumpOAuthReloadSeq = useCallback(() => setOAuthSessionReloadSeq(value => value + 1), []);
   const current = useCallback((request: number, did?: string) => mounted.current && generation.current === request
     && (did === undefined || activeDid.current === did), []);
 
-  const begin = useCallback((did?: string) => {
-    const preserveChildren = admittedDid.current !== null && (did === undefined || admittedDid.current === did);
-    const request = ++generation.current;
+  const clearSession = useCallback(() => {
     oauthSessionRef.current = null;
-    if (did !== undefined) activeDid.current = did;
-    if (!preserveChildren) {
-      admittedDid.current = null;
-      setSession(null);
-      setIsLoading(true);
-    }
-    setAdmission({ checking: true, preserveChildren, message: null });
+    activeDid.current = null;
+    setSession(null);
+    setIsLoading(false);
     bumpOAuthReloadSeq();
-    return { request, preserveChildren };
   }, [bumpOAuthReloadSeq]);
 
-  const admit = useCallback(async (oauth: OAuthSession, request: number, preserveChildren: boolean, redirect: "initial" | "retry" | false): Promise<boolean> => {
+  const activate = useCallback((oauth: OAuthSession, request: number) => {
     if (!current(request)) return false;
-    if (admittedDid.current !== null && admittedDid.current !== oauth.did) {
-      admittedDid.current = null;
-      setSession(null);
-      setIsLoading(true);
-      setAdmission({ checking: true, preserveChildren: false, message: null });
-      preserveChildren = false;
-    }
+    if (!isCurrentOAuthSession(oauth)) { setIsLoading(false); return false; }
+    oauthSessionRef.current = observeOAuthScopeErrors(oauth);
     activeDid.current = oauth.did;
-    candidateRef.current = oauth;
-    setHasCandidate(true);
-    const revision = oauthSessionRevision(oauth.did);
-    const stillCurrent = () => {
-      if (!current(request, oauth.did)) return false;
-      if (oauthSessionRevision(oauth.did) === revision && isCurrentOAuthSession(oauth) && getStoredOAuthDid() === oauth.did) return true;
-      setIsLoading(false);
-      setAdmission({ checking: false, preserveChildren, message: SIGN_IN_FAILURE });
-      return false;
-    };
-    const accept = () => {
-      if (!stillCurrent()) return false;
-      oauthSessionRef.current = observeOAuthScopeErrors(oauth);
-      admittedDid.current = oauth.did;
-      setSession(previous => previous?.did === oauth.did ? previous : { did: oauth.did });
-      setIsLoading(false);
-      setAdmission({ checking: false, preserveChildren: true, message: null });
-      bumpOAuthReloadSeq();
-      return true;
-    };
-    try {
-      if (!stillCurrent()) return false;
-      if (await hasCompleteOAuthSessionScopes(oauth)) return accept();
-      if (!stillCurrent()) return false;
-      // Initial admission may finish normal sign-in once. A background update
-      // must keep the editor mounted and wait for an explicit Sign In Again.
-      if (redirect !== false) {
-        await completeOAuthSignIn(oauth, redirect === "retry" ? { retry: true } : {});
-        if (!stillCurrent()) return false;
-        if (await hasCompleteOAuthSessionScopes(oauth)) return accept();
-        if (!stillCurrent()) return false;
-      }
-      if (current(request, oauth.did)) {
-        setIsLoading(false);
-        setAdmission({ checking: false, preserveChildren, message: SIGN_IN_MESSAGE });
-      }
-    } catch {
-      if (current(request, oauth.did)) {
-        setIsLoading(false);
-        setAdmission({ checking: false, preserveChildren, message: SIGN_IN_FAILURE });
-      }
-    }
-    return false;
+    setSession(previous => previous?.did === oauth.did ? previous : { did: oauth.did });
+    setIsLoading(false);
+    bumpOAuthReloadSeq();
+    return true;
   }, [bumpOAuthReloadSeq, current]);
 
-  const restore = useCallback(async (): Promise<boolean> => {
-    // Anonymous content has no account to admit. Avoid SDK restoration and its
-    // loading boundary until a stored personal account actually exists.
-    if (!getStoredOAuthDid() && admittedDid.current === null) {
-      generation.current++;
-      oauthSessionRef.current = null;
-      candidateRef.current = null;
-      setHasCandidate(false);
-      activeDid.current = null;
-      setSession(null);
-      setIsLoading(false);
-      setAdmission({ checking: false, preserveChildren: false, message: null });
+  const reconcileOAuthSession = useCallback(async (): Promise<boolean> => {
+    const request = ++generation.current;
+    // A missing routing hint is only an anonymous fast path, never grounds to
+    // reject an authenticated SDK session or discard a mounted editor.
+    if (!getStoredOAuthDid() && !oauthSessionRef.current) {
+      if (current(request)) clearSession();
       return false;
     }
-    const { request, preserveChildren } = begin();
     try {
       const oauth = await getSession();
       if (!current(request)) return false;
-      if (oauth) {
-        const publicEntry = pathnameIsOAuthCallbackRoute(window.location.pathname) || /^\/login(?:\/|$)/.test(window.location.pathname);
-        return await admit(oauth, request, preserveChildren && admittedDid.current === oauth.did, preserveChildren || publicEntry ? false : "initial");
-      }
-      if (preserveChildren) {
-        setAdmission({ checking: false, preserveChildren: true, message: SIGN_IN_FAILURE });
-      } else {
-        activeDid.current = null;
-        candidateRef.current = null;
-        setHasCandidate(false);
-        setSession(null);
-        setAdmission({ checking: false, preserveChildren: false, message: null });
-      }
-      setIsLoading(false);
+      if (oauth) return activate(oauth, request);
+      clearSession();
     } catch {
-      if (current(request)) {
-        setIsLoading(false);
-        setAdmission({ checking: false, preserveChildren, message: SIGN_IN_FAILURE });
-      }
+      // A transient restore failure leaves the current SDK handle in place.
+      // Retired keys still fail the existing request-epoch checks on the wire.
+      if (current(request)) setIsLoading(false);
     }
     return false;
-  }, [admit, begin, current]);
+  }, [activate, clearSession, current]);
 
   const retireProvider = useCallback(() => { mounted.current = false; generation.current++; }, []);
-  useEffect(() => {
-    mounted.current = true;
-    return retireProvider;
-  }, [retireProvider]);
+  useEffect(() => { mounted.current = true; return retireProvider; }, [retireProvider]);
 
   useEffect(() => onOAuthSessionUpdated(did => {
     if (activeDid.current !== did) return;
-    const { request, preserveChildren } = begin(did);
+    const request = ++generation.current;
     const revision = oauthSessionRevision(did);
-    // SDK updates run under its storage lock. Restore afterward without opening
-    // OAuth or tearing down an editor whose viewer has not changed.
+    bumpOAuthReloadSeq();
+    // SDK callbacks run under their storage lock. Restore afterward, preserving
+    // the viewer and editor while a replacement handle is being obtained.
     void Promise.resolve().then(() => restoreUpdatedOAuthSession(did)).then(fresh => {
-      if (!current(request, did) || oauthSessionRevision(did) !== revision) return;
-      if (fresh.did !== did) throw new Error("Account Changed");
-      return admit(fresh, request, preserveChildren, false);
-    }).catch(() => {
-      if (current(request, did)) {
-        setIsLoading(false);
-        setAdmission({ checking: false, preserveChildren, message: SIGN_IN_FAILURE });
-      }
-    });
-  }), [admit, begin, current]);
-
-  useEffect(() => onOAuthScopeRecovery(did => {
-    const oauth = candidateRef.current;
-    if (!oauth || activeDid.current !== did || oauth.did !== did) return;
-    const { request, preserveChildren } = begin(did);
-    void admit(oauth, request, preserveChildren, false);
-  }), [admit, begin]);
+      if (!current(request, did) || oauthSessionRevision(did) !== revision || fresh.did !== did) return;
+      activate(fresh, request);
+    }).catch(() => { /* Keep the current viewer; request fencing protects retired handles. */ });
+  }), [activate, bumpOAuthReloadSeq, current]);
 
   useEffect(() => onOAuthSessionInvalidated(did => {
     if (activeDid.current !== did) return;
     generation.current++;
-    oauthSessionRef.current = null;
-    candidateRef.current = null;
-    setHasCandidate(false);
-    activeDid.current = null;
-    admittedDid.current = null;
-    setSession(null);
-    setIsLoading(false);
-    setAdmission({ checking: false, preserveChildren: false, message: null });
-    bumpOAuthReloadSeq();
-  }), [bumpOAuthReloadSeq]);
+    clearSession();
+  }), [clearSession]);
 
   useEffect(() => {
-    if (pathnameIsOAuthCallbackRoute(window.location.pathname)) return;
-    if (!getStoredOAuthDid() && admittedDid.current === null) { void restore(); return; }
-    const canonicalHref = localLoopbackCanonicalHref(window.location.href);
-    if (canonicalHref) { window.location.replace(canonicalHref); return; }
-    void restore();
-    // Restore once on mount. Route changes must not restart an admission attempt.
-  }, [restore]);
+    if (pathnameIsOAuthCallbackRoute(window.location.pathname)) {
+      const request = generation.current;
+      void Promise.resolve().then(() => { if (current(request)) setIsLoading(false); });
+      return;
+    }
+    if (getStoredOAuthDid()) {
+      const canonicalHref = localLoopbackCanonicalHref(window.location.href);
+      if (canonicalHref) { window.location.replace(canonicalHref); return; }
+    }
+    void reconcileOAuthSession();
+  }, [current, reconcileOAuthSession]);
 
   const handleSignIn = useCallback(async (handle: string) => {
-    const previous = candidateRef.current;
-    const { request, preserveChildren } = begin();
-    try { await authSignIn(handle); }
-    catch (error) {
-      if (previous && current(request)) await admit(previous, request, preserveChildren, false);
-      else if (current(request)) {
-        setIsLoading(false);
-        setAdmission({ checking: false, preserveChildren, message: SIGN_IN_FAILURE });
-      }
-      throw error;
-    }
-  }, [admit, begin, current]);
+    generation.current++;
+    // Explicit normal sign-in is the only way this provider starts OAuth.
+    // Until navigation succeeds, retain the existing authenticated viewer.
+    await authSignIn(handle);
+  }, []);
 
   const handleSignOut = useCallback(async () => {
-    const did = activeDid.current;
+    const did = oauthSessionRef.current?.did;
     if (!did) return;
     generation.current++;
-    clearStoredOAuthSessionHint();
-    oauthSessionRef.current = null;
-    candidateRef.current = null;
-    setHasCandidate(false);
-    activeDid.current = null;
-    admittedDid.current = null;
-    setSession(null);
-    setIsLoading(false);
-    setAdmission({ checking: false, preserveChildren: false, message: null });
-    bumpOAuthReloadSeq();
+    clearStoredOAuthSessionHint(did);
+    clearSession();
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     await authSignOut(did);
-  }, [bumpOAuthReloadSeq]);
+  }, [clearSession]);
 
   const applyOAuthSession = useCallback((oauth: OAuthSession) => {
-    const { request, preserveChildren } = begin(oauth.did);
-    void admit(oauth, request, preserveChildren, false);
-  }, [admit, begin]);
-
-  const retrySignIn = async () => {
-    const oauth = candidateRef.current;
-    if (!oauth || oauth.did !== activeDid.current) return;
-    const did = oauth.did;
-    const { request, preserveChildren } = begin(did);
-    try {
-      const fresh = await restoreUpdatedOAuthSession(did);
-      if (!current(request, did)) return;
-      if (fresh.did !== did) throw new Error("Account Changed");
-      await admit(fresh, request, preserveChildren, "retry");
-    } catch {
-      if (current(request, did)) setAdmission({ checking: false, preserveChildren, message: SIGN_IN_FAILURE });
-    }
-  };
+    activate(oauth, ++generation.current);
+  }, [activate]);
   const getOAuthSession = useCallback(() => oauthSessionRef.current, []);
   const getAuthFetch = useCallback((): AuthFetch | null => {
     const oauth = oauthSessionRef.current;
     return oauth ? createAuthFetch(oauth) : null;
   }, []);
-  const renderChildren = publicRoute || admission.preserveChildren || (!admission.checking && !admission.message);
 
-  return <AuthContext.Provider value={{ session, isLoading, oauthSessionReloadSeq, applyOAuthSession, getOAuthSession, getAuthFetch,
-    reconcileOAuthSession: restore, signIn: handleSignIn, signOut: handleSignOut }}>
-    {!publicRoute && (admission.checking || admission.message) && <section className="mx-auto flex max-w-lg flex-col gap-3 p-6" aria-label="Sign In">
-      {admission.checking ? <p role="status">Completing Sign-In…</p> : <><p role="alert">{admission.message}</p>{hasCandidate ? <Button onClick={() => void retrySignIn()}>Sign In Again</Button> : <Link href="/login" className="underline">Sign In Again</Link>}</>}
-    </section>}
-    {renderChildren ? children : null}
+  return <AuthContext.Provider value={{ session, isLoading, oauthSessionReloadSeq, applyOAuthSession, getOAuthSession,
+    getAuthFetch, reconcileOAuthSession, signIn: handleSignIn, signOut: handleSignOut }}>
+    <React.Fragment key={session?.did ?? "anonymous"}>{children}</React.Fragment>
   </AuthContext.Provider>;
 }
 
