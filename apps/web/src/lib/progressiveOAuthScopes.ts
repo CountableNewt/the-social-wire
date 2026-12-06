@@ -116,7 +116,7 @@ export function oauthFeatureForPath(path: string): OAuthFeature | null {
   return null;
 }
 export class MissingFeaturePermissions extends Error {
-  constructor(readonly feature: OAuthFeature) { super(`Allow ${OAUTH_FEATURE_LABELS[feature]} Permissions To Continue.`); this.name = "MissingFeaturePermissions"; }
+  constructor(readonly feature: OAuthFeature) { super("Sign In Again To Continue."); this.name = "MissingFeaturePermissions"; }
 }
 type OAuthRequestPermission = {
   feature: OAuthFeature;

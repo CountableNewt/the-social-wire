@@ -4,8 +4,6 @@ import { Bookmark, Heart } from "lucide-react";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import { useBlueskyBookmark } from "@/hooks/useBlueskyBookmarks";
 import { useBlueskyPostEngagement } from "@/hooks/useBlueskyPostEngagement";
-import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
 import { formatSocialEngagementCount } from "@/lib/formatSocialEngagementCount";
 import { SocialReplyButton } from "./SocialReplyButton";
@@ -29,8 +27,8 @@ export function SocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.
       </div>
     </div>
     {error ? <p role="alert" className="mt-2 text-xs text-destructive">{socialErrorMessage(error)}</p> : null}
-    {error && socialErrorMessage(error) === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : null}
+
     {bookmark.error ? <p role="alert" className="mt-2 text-xs text-destructive">{socialErrorMessage(bookmark.error)}</p> : null}
-    {bookmark.error && socialErrorMessage(bookmark.error) === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : null}
+
   </div>;
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import { OAuthFeatureGate } from "@/components/Auth/OAuthFeatureBoundary";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
@@ -99,7 +98,7 @@ function ProfileEditForm() {
         {loading ? <p role="status">Loading Profile…</p> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         {!loading && !snapshot ? <Button variant="outline" onClick={() => void load()}>Retry Profile</Button> : null}
-        <OAuthFeatureGate feature="profile">{snapshot ? <form onSubmit={event => void save(event)} className="min-w-0 space-y-4">
+        {snapshot ? <form onSubmit={event => void save(event)} className="min-w-0 space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-1"><label htmlFor={nameId} className="block text-sm font-medium">Display Name</label><input id={nameId} value={displayName} onChange={event => setDisplayName(event.target.value)} className="w-full rounded-lg border bg-background px-3 py-2" /></div>
             <div className="space-y-1"><label htmlFor={bioId} className="block text-sm font-medium">Bio</label><textarea id={bioId} value={description} onChange={event => setDescription(event.target.value)} rows={4} className="w-full resize-y rounded-lg border bg-background px-3 py-2" /></div>
@@ -109,7 +108,7 @@ function ProfileEditForm() {
           </fieldset>
           <DialogFooter><DialogClose render={<Button variant="outline" />} disabled={saving}>Cancel</DialogClose><Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save Profile"}</Button></DialogFooter>
         </form> : null}
-      </OAuthFeatureGate></DialogContent>
+      </DialogContent>
     </Dialog>
     {saved ? <p role="status" className="text-xs text-muted-foreground">Profile Saved.</p> : null}
   </div>;

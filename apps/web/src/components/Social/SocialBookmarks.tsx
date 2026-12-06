@@ -6,9 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useBlueskyBookmarks } from "@/hooks/useBlueskyBookmarks";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
-import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { InteractiveSocialPost } from "./InteractiveSocialPost";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 import { SocialTimelineSkeleton } from "./SocialTimelineSkeleton";
 
 export function SocialBookmarks() {
@@ -25,7 +23,7 @@ export function SocialBookmarks() {
   return <section className="flex min-h-0 w-full flex-col">
     <FeedHeader title="Bookmarks" subtitle="Social" />
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      {message ? <div role="alert" className="mx-auto max-w-2xl space-y-3 p-6"><h2 className="font-semibold">Bookmarks Unavailable</h2><p>{message}</p>{message === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery feature="socialRead" /> : <Button onClick={() => { if (catalog.isError) void catalog.refetch(); else void query.refetch(); }}>Retry</Button>}</div>
+      {message ? <div role="alert" className="mx-auto max-w-2xl space-y-3 p-6"><h2 className="font-semibold">Bookmarks Unavailable</h2><p>{message}</p><Button onClick={() => { if (catalog.isError) void catalog.refetch(); else void query.refetch(); }}>Retry</Button></div>
         : catalog.isPending || query.isPending ? <SocialTimelineSkeleton />
         : <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
           {bookmarks.length === 0 ? <p className="py-10 text-center text-muted-foreground">No bookmarks yet. Save a post using its Bookmark action.</p> : null}

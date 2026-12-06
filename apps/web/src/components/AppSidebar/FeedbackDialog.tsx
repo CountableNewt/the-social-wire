@@ -1,6 +1,5 @@
 "use client";
 
-import { OAuthFeatureGate } from "@/components/Auth/OAuthFeatureBoundary";
 import { useEffect, useId, useState } from "react";
 import { ExternalLink, MessageSquarePlus } from "lucide-react";
 
@@ -145,7 +144,7 @@ export function FeedbackDialog() {
         <MessageSquarePlus />
         <span>Feedback</span>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg"><OAuthFeatureGate feature="feedback">
+      <DialogContent className="sm:max-w-lg">
         {result ? (
           <>
             <DialogHeader>
@@ -260,7 +259,7 @@ export function FeedbackDialog() {
             </form>
           </>
         )}
-      </OAuthFeatureGate></DialogContent>
+      </DialogContent>
     </Dialog>
   );
 }

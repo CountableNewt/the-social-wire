@@ -10,7 +10,6 @@ import { useSocialDraftList } from "@/hooks/useSocialDraftList";
 import { isMissingOAuthScope, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { SocialComposeButton } from "./SocialComposeButton";
 import { SocialDraftRow } from "./SocialDraftRow";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 
 export function SocialDrafts() {
   const { session, oauthSessionReloadSeq } = useAuth();
@@ -31,7 +30,7 @@ function SocialDraftsViewer() {
       {!did ? <p>Log in to view your private drafts.</p> : <>
         {list.isPending ? <p role="status">Loading drafts…</p> : null}
         {recovery.error ? <div role="alert"><p>Pending draft deletions could not be restored.</p><Button variant="outline" onClick={() => { void recovery.refetch(); }}>Retry Recovery</Button></div> : null}
-        {list.error ? <div role="alert"><p>{scopeError(list.error) ? SCOPE_RECOVERY_MESSAGE : "Drafts could not be loaded. Please retry."}</p>{scopeError(list.error) ? <SocialPermissionRecovery /> : <Button variant="outline" onClick={() => { void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch()); }}>Retry</Button>}</div> : null}
+        {list.error ? <div role="alert"><p>{scopeError(list.error) ? SCOPE_RECOVERY_MESSAGE : "Drafts could not be loaded. Please retry."}</p><Button variant="outline" onClick={() => { void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch()); }}>Retry</Button></div> : null}
         {!list.isPending && !list.error && !drafts.length ? <div className="space-y-2 py-12 text-center"><h2 className="font-semibold">No Drafts Yet</h2><p className="text-sm text-muted-foreground">Your posts are autosaved as drafts while you write.</p><Button onClick={() => setEditor({})}>New Post</Button></div> : null}
         {drafts.map(draft => <SocialDraftRow key={draft.id} draft={draft} disabled={deletion.isPending} deletionPending={pendingDeletionIds.has(draft.id)} onOpen={() => setEditor({ draft })} onDelete={() => { deletion.reset(); setDeleting(draft); }} />)}
         {list.hasNextPage ? <Button variant="outline" disabled={list.isFetching} onClick={() => { void list.fetchNextPage(); }}>{list.isFetchingNextPage ? "Loading More…" : "Load More"}</Button> : null}
@@ -42,7 +41,7 @@ function SocialDraftsViewer() {
       <DialogContent showCloseButton={!deletion.isPending}>
         <DialogTitle>Delete Draft?</DialogTitle>
         <DialogDescription>Delete this saved draft? This cannot be undone.</DialogDescription>
-        {deletion.error ? <div role="alert"><p>{scopeError(deletion.error) ? SCOPE_RECOVERY_MESSAGE : "The draft could not be deleted. Please retry."}</p>{scopeError(deletion.error) ? <SocialPermissionRecovery /> : null}</div> : null}
+        {deletion.error ? <div role="alert"><p>{scopeError(deletion.error) ? SCOPE_RECOVERY_MESSAGE : "The draft could not be deleted. Please retry."}</p></div> : null}
         <div className="flex gap-2"><Button variant="destructive" disabled={deletion.isPending} onClick={() => { if (deleting) deletion.mutate(deleting.id, { onSuccess: () => setDeleting(null) }); }}>{deletion.isPending ? "Deleting…" : deletion.error ? "Retry Delete" : "Delete Draft"}</Button><DialogClose render={<Button variant="outline" disabled={deletion.isPending} />}>Cancel</DialogClose></div>
       </DialogContent>
     </Dialog>

@@ -7,8 +7,6 @@ import { Button } from "@/components/ui/button";
 import { useSocialWorkspaceSession } from "@/hooks/useSocialWorkspace";
 import { createOAuthAgent } from "@/lib/atprotoClient";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
-import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
-import { SocialPermissionRecovery } from "./SocialPermissionRecovery";
 
 export function SocialFollowButton({ actor, moderation, variant = "outline" }: { actor: Pick<AppBskyActorDefs.ProfileView, "did" | "handle" | "viewer">; moderation: ModerationOpts; variant?: ComponentProps<typeof Button>["variant"] }) {
   const { did, sequence, requireSession } = useSocialWorkspaceSession();
@@ -45,6 +43,6 @@ export function SocialFollowButton({ actor, moderation, variant = "outline" }: {
       follow.mutate(did);
     }}>{follow.isPending ? "Following…" : following.data ? "Following" : "Follow"}</Button> : null}
     {error ? <p role="alert" className="w-full text-sm text-destructive">{error}</p> : null}
-    {error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : null}
+
   </>;
 }

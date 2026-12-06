@@ -23,7 +23,6 @@ import type { ArticleImageAsset, PublishedArticle } from "@/lib/articles/article
 import { publishedArticleUrl } from "@/lib/articles/publishedArticleUrl";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
-import { SocialPermissionRecovery } from "@/components/Social/SocialPermissionRecovery";
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -325,7 +324,7 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
       <Button size="sm" disabled={busy || local.loading || !canCreateDraft} onClick={() => { if (!canCreateDraft) return; void perform(async () => { await local.create(firstEditablePublication?.uri); setEditorOpen(true); setMetadataVisible(true); setPublishedArticle(undefined); setTab("drafts"); setPublishedUrl(undefined); }); }}><Plus className="size-4" />New Article</Button>
     </FeedHeader>
     {(editorOpen && publication && publicationDisabledReason) || (publishedArticle && publishedPublication && articlePublicationDisabledReason(publishedPublication)) ? <p className="border-b px-4 py-3 text-sm text-muted-foreground">{PCKT_EXTERNAL_EDITORS_MESSAGE} Its Blogs Are Disabled.</p> : null}
-    {error ? <div role="alert" className="border-b p-3 text-sm text-destructive">{error}{error === SCOPE_RECOVERY_MESSAGE ? <SocialPermissionRecovery /> : <Button variant="outline" size="sm" className="ml-2" onClick={() => { void perform(async () => { if (requestedDraftFailure) await openRequestedDraft(requestedDraftFailure); else { await local.persist(); await publications.refetch(); } }); }}>Retry</Button>}</div> : null}
+    {error ? <div role="alert" className="border-b p-3 text-sm text-destructive">{error}<Button variant="outline" size="sm" className="ml-2" onClick={() => { void perform(async () => { if (requestedDraftFailure) await openRequestedDraft(requestedDraftFailure); else { await local.persist(); await publications.refetch(); } }); }}>Retry</Button></div> : null}
     {!editorOpen && !publishedArticle ? <ArticleLibrary did={did} publications={publications.data ?? []} publicationsReady={!publications.isPending && !publications.error} tab={tab} onTabChange={setTab} drafts={local.drafts} loading={local.loading} busy={busy}
       onDeleteDraft={target => { setFailure(undefined); setDraftDeletion(target); }}
       onOpenDraft={id => { void perform(async () => { await local.select(id); setPublishedUrl(undefined); setPublishedArticle(undefined); setMetadataVisible(true); setEditorOpen(true); }); }}
