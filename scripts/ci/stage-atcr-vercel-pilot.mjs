@@ -96,7 +96,12 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
     mkdirSync(join(archive, '.vercel'), { recursive: true, mode: 0o700 });
     writeFileSync(join(archive, '.vercel/project.json'), JSON.stringify({ orgId: teamID, projectId: projectID }), { mode: 0o600 });
     execute('vercel', ['pull', '--yes', '--environment', 'preview', '--git-branch', 'dev'], options);
-    execute('vercel', ['build', '--environment', 'preview'], options);
+    // The FROM-only wrapper reuses the verified source image; its default
+    // BuildKit attestation duplicates provenance already verified by the pilot.
+    execute('vercel', ['build', '--environment', 'preview'], {
+      ...options,
+      environment: { ...deployEnvironment, BUILDX_NO_DEFAULT_ATTESTATIONS: '1' },
+    });
     const outputDirectory = join(archive, '.vercel/output');
     const containerOutput = verifyContainerBuildOutput(outputDirectory);
     const imported = verifyImport(receipt, containerOutput.handler, { cwd: archive, environment });
