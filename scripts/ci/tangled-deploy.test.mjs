@@ -577,6 +577,7 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
       assert.equal(readFileSync(join(options.cwd, 'services/appview/Dockerfile.integrations.accepted'), 'utf8'), `FROM ${artifactImage}\n`);
       assert.deepEqual(config.schedules, artifactNative.schedules);
       assert.deepEqual(config.services.reader, artifactNative.services.reader);
+      assert.equal(config.env.BUILDX_NO_DEFAULT_ATTESTATIONS, undefined);
       const path = join(options.cwd, '.vercel/output/services/integrations/functions/container.func'); mkdirSync(path, { recursive: true });
       writeFileSync(join(path, '.vc-config.json'), JSON.stringify({ runtime: 'container', handler: artifactPlatformImage, maxDuration: 300, regions: ['sfo1'] }));
       return '';
@@ -628,6 +629,34 @@ test('reviewed artifact dispatch prebuilds the same integrations digest for both
       assert.equal(owned.length, 2, 'Previous Development and new candidate must both answer their owned routes.');
       assert.ok(fixture.calls.findIndex(call => call.tool === 'checks') < fixture.calls.findIndex(call => call.args[0] === 'pull'));
       if (branch === 'main') assert.ok(fixture.calls.some(call => call.tool === process.execPath), 'Production parity remains enforced.');
+    } finally { fixture.cleanup(); }
+  }
+});
+
+test('suppresses default attestations only for the verified Vercel wrapper build', async () => {
+  for (const branch of ['dev', 'main']) {
+    const fixture = artifactReleaseFixture({ branch });
+    // A caller's canonical-image policy must survive outside wrapper packaging.
+    fixture.env.BUILDX_NO_DEFAULT_ATTESTATIONS = '0';
+    let importedEnvironment;
+    try {
+      const receipt = await deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute,
+        verifyImport: (...args) => { importedEnvironment = args[2].environment; return fixture.verifyImport(...args); },
+        wait: async () => {} });
+      const build = fixture.calls.find(call => call.tool === 'vercel' && call.args[0] === 'build');
+      const pull = fixture.calls.find(call => call.tool === 'vercel' && call.args[0] === 'pull');
+      assert.deepEqual(build.options.environment, { ...pull.options.environment, BUILDX_NO_DEFAULT_ATTESTATIONS: '1' });
+      assert.notEqual(build.options.environment, pull.options.environment);
+      for (const call of fixture.calls.filter(call => call.tool === 'vercel' && call.args[0] !== 'build')) {
+        assert.equal(call.options.environment.BUILDX_NO_DEFAULT_ATTESTATIONS, '0');
+      }
+      assert.equal(importedEnvironment, fixture.env);
+      assert.equal(importedEnvironment.BUILDX_NO_DEFAULT_ATTESTATIONS, '0');
+      assert.equal(receipt.integrationsArtifact.atcr.digest, artifactDigest);
+      assert.equal(receipt.integrationsArtifact.vcr.image, artifactImage);
+      assert.equal(receipt.integrationsArtifact.source.sourceCommit, fixture.sourceCommit);
+      assert.equal(receipt.deployments[0].platformImport.platformImportVerified, true);
+      assert.equal(receipt.deployments[0].platformImport.applicationRebuilt, false);
     } finally { fixture.cleanup(); }
   }
 });
