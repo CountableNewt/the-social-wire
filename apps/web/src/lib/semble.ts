@@ -256,15 +256,3 @@ export function tokenScopesAllowSemble(scopeValue: unknown): boolean {
     ),
   );
 }
-
-export const SEMBLE_REAUTH_MESSAGE =
-  "Semble access was added after this session began. Sign out and sign back in to grant access.";
-
-export async function requireSembleScopes(session: {
-  getTokenInfo(refresh: boolean | "auto"): Promise<{ scope?: unknown }>;
-}): Promise<void> {
-  const info = await session.getTokenInfo("auto");
-  if (!tokenScopesAllowSemble(info.scope)) {
-    throw new Error(SEMBLE_REAUTH_MESSAGE);
-  }
-}

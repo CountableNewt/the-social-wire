@@ -1,5 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
 import { PersonalSpaceClient, PERSONAL_SPACE_TYPE, ownsPreferenceRecord } from "@/lib/personalSpaceClient";
+import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { observeOAuthScopeErrors } from "@/lib/oauthScopeRecovery";
 const did = "did:plc:viewer", space = `at:space/${did}/${PERSONAL_SPACE_TYPE}/self`, collection = "app.thesocialwire.preferences";
 const value = { $type: collection, createdAt: "2026-12-04T00:00:00Z", updatedAt: "2026-12-04T00:00:00Z", visibleFeeds: [] };
 const record = (input: Record<string, unknown> = value) => ({ uri: `${space}/${did}/${collection}/self`, cid: "bafy-record", value: input, space });
@@ -7,13 +9,14 @@ const legacy = { uri: `at://${did}/${collection}/self`, cid: "bafylegacy", value
 const ok = (body: unknown) => new Response(JSON.stringify(body));
 const fail = (error: string, status = 400) => new Response(JSON.stringify({ error }), { status });
 const policy = () => ok({ space, policy: { $type: "com.atproto.personalspace.policy" } });
-function harness(responses: Response[]) {
+function harness(responses: Response[], observed = false) {
   const calls: { url: string; body?: Record<string, unknown> }[] = [];
-  const session = { did, fetchHandler: async (input: RequestInfo | URL, init?: RequestInit) => {
+  const inspect = mock(async () => { throw new Error("Must not inspect cleanup scopes"); });
+  const session = { did, getTokenInfo: inspect, fetchHandler: async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(input), ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
     const response = responses.shift(); if (!response) throw new Error("Unexpected request"); return response;
   } };
-  return { calls, client: new PersonalSpaceClient(session as unknown as ConstructorParameters<typeof PersonalSpaceClient>[0]) };
+  return { calls, inspect, client: new PersonalSpaceClient((observed ? observeOAuthScopeErrors(session as unknown as OAuthSession) : session) as unknown as ConstructorParameters<typeof PersonalSpaceClient>[0]) };
 }
 describe("personal Space preferences", () => {
   it("validates private scope and author identity without public URI aliases", () => {
@@ -83,4 +86,27 @@ describe("personal Space preferences", () => {
     expect(await client.putRecord<unknown>(collection, "self", value)).toEqual(record());
     expect(calls[1]!.body).toEqual({ space, repo: did, collection, rkey: "self", record: value });
   });
+});
+
+
+for (const observed of [false, true]) {
+  it(`keeps verified private data usable when the PDS denies legacy deletion (${observed ? "observed" : "raw"})`, async () => {
+    const { client, calls, inspect } = harness([policy(), fail("RecordNotFound"), ok(legacy), ok(record()), ok(record()), fail("InsufficientScope", 403)], observed);
+    expect(await client.getMigratedRecord(collection, "self")).toEqual(record());
+    expect(client.pendingCleanupCollections.has(collection)).toBe(true);
+    expect(calls.filter(call => call.url.includes("com.atproto.repo.deleteRecord"))).toHaveLength(1);
+    expect(calls.at(-1)?.body?.swapRecord).toBe(legacy.cid);
+    expect(inspect).not.toHaveBeenCalled();
+  });
+}
+it("does not swallow a legacy cleanup CID conflict after verifying the private copy", async () => {
+  const { client } = harness([policy(), fail("RecordNotFound"), ok(legacy), ok(record()), ok(record()), fail("InvalidSwap", 409)], true);
+  await expect(client.getMigratedRecord(collection, "self")).rejects.toMatchObject({ status: 409, code: "InvalidSwap" });
+  expect(client.pendingCleanupCollections.has(collection)).toBe(false);
+});
+
+it("keeps non-permission cleanup failures visible after verifying private data", async () => {
+  const { client } = harness([policy(), fail("RecordNotFound"), ok(legacy), ok(record()), ok(record()), fail("Unavailable", 503)], true);
+  await expect(client.getMigratedRecord(collection, "self")).rejects.toMatchObject({ status: 503, code: "Unavailable" });
+  expect(client.pendingCleanupCollections.has(collection)).toBe(false);
 });

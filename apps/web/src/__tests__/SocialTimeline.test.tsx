@@ -590,7 +590,7 @@ describe("Social timeline page", () => {
   });
 
   it("retries a scope-rejected catalog request without opening OAuth", async () => {
-    const authorization = spyOn(OAuthAuth, "completeOAuthSignIn").mockResolvedValue(undefined);
+    const authorization = spyOn(OAuthAuth, "signIn").mockResolvedValue(undefined);
     restores.push(() => authorization.mockRestore());
     const catalog = spyOn(Client, "getBlueskySocialCatalog").mockRejectedValueOnce(new Error(SCOPE_RECOVERY_MESSAGE))
       .mockResolvedValue({ feeds: [Client.SOCIAL_FOLLOWING_FEED], moderation: safety });

@@ -10,7 +10,6 @@ import {
   atUriOwnerDid,
   normalizeSembleUrl,
   normalizeSembleConnectionEndpoint,
-  requireSembleScopes,
 } from "@/lib/semble";
 
 export type SembleStrongRef = { uri: string; cid: string };
@@ -160,7 +159,6 @@ export class SemblePDSClient {
     normalizedUrl: string;
     created: boolean;
   }> {
-    await requireSembleScopes(this.oauthSession);
     const normalizedUrl = normalizeSembleUrl(urlValue);
     if (!normalizedUrl) throw new Error("Enter a valid HTTP or HTTPS URL.");
     const existing = (await this.listRecords<SembleUrlCardRecord>(SEMBLE_CARD_COLLECTION))
@@ -210,7 +208,6 @@ export class SemblePDSClient {
     collectionUri: string,
     card: SembleStrongRef,
   ): Promise<SembleStrongRef> {
-    await requireSembleScopes(this.oauthSession);
     const collection = await this.getOwnedCollection(collectionUri);
     const existing = await this.findExistingLink(collection.uri, card.uri);
     if (existing) return { uri: existing.uri, cid: existing.cid };
@@ -264,7 +261,6 @@ export class SemblePDSClient {
   }
 
   async createNote(parentCard: SembleStrongRef, textValue: string): Promise<SembleStrongRef> {
-    await requireSembleScopes(this.oauthSession);
     const text = textValue.trim();
     if (!text) throw new Error("Enter a note.");
     const response = await this.agent.api.com.atproto.repo.createRecord({
@@ -285,7 +281,6 @@ export class SemblePDSClient {
   }
 
   async updateOwnedNote(noteUri: string, textValue: string): Promise<void> {
-    await requireSembleScopes(this.oauthSession);
     const parsed = parseAtUri(noteUri);
     const text = textValue.trim();
     if (
@@ -323,7 +318,6 @@ export class SemblePDSClient {
     connectionType: string;
     note?: string;
   }): Promise<SembleStrongRef> {
-    await requireSembleScopes(this.oauthSession);
     const source = normalizeSembleConnectionEndpoint(input.source);
     const target = normalizeSembleConnectionEndpoint(input.target);
     if (!source || !target) {
@@ -353,7 +347,6 @@ export class SemblePDSClient {
     connectionType: string;
     note?: string;
   }): Promise<void> {
-    await requireSembleScopes(this.oauthSession);
     const parsed = parseAtUri(input.uri);
     if (
       !parsed ||
@@ -393,7 +386,6 @@ export class SemblePDSClient {
     linkUri: string;
     linkCid?: string;
   }): Promise<"deleted" | "removed"> {
-    await requireSembleScopes(this.oauthSession);
     const parsed = parseAtUri(input.linkUri);
     if (
       sembleMembershipRemovalKind(this.viewerDid, input.linkUri) === "delete-own-link" &&

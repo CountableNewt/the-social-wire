@@ -1,4 +1,3 @@
-import { coversOAuthScope } from "@/lib/progressiveOAuthScopes";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, validateProgressiveOAuthIntent } from "@/lib/progressiveOAuthIntent";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { BrowserOAuthClient, OAuthClient, OAuthCallbackError, type BrowserOAuthClientLoadOptions, type BrowserOAuthClientOptions } from "@atproto/oauth-client-browser";
@@ -36,7 +35,6 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
         exchanged = await server.exchangeCode(code, stored.verifier, options.redirect_uri ?? server.clientMetadata.redirect_uris[0]);
         validateProgressiveOAuthIntent(appState, this.primaryDid());
         if (exchanged.sub !== intent.did) throw new Error("Permission Approval Returned A Different Account.");
-        if (!intent.scope.split(/\s+/).every(scope => coversOAuthScope(exchanged!.scope, scope))) throw new Error("The Requested Permissions Were Not Granted.");
         // Persist the verified replacement before retiring only the old token.
         // SDK revoke deletes the account record and emits a sign-out event.
         await this.runtime.usingLock(`social-wire-permission-replacement:${exchanged.sub}`, () => this.runtime.usingLock(`@atproto-oauth-client-${exchanged!.sub}`, async () => {
@@ -44,7 +42,6 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
           const latest = await this.sessionGetter.getStored(exchanged!.sub);
           if (!latest) throw new Error("Your Existing Session Is Unavailable. Retry Permission Approval.");
           if (latest.tokenSet.sub !== exchanged!.sub || latest.tokenSet.iss !== exchanged!.iss) throw new Error("Your Account Changed. Start Permission Approval Again.");
-          if (!latest.tokenSet.scope.split(/\s+/).filter(Boolean).every(scope => coversOAuthScope(exchanged!.scope, scope))) throw new Error("Your Permissions Changed During Approval. Retry To Preserve All Permissions.");
           previous = latest;
           validateProgressiveOAuthIntent(appState, this.primaryDid());
           await this.sessionGetter.setStored(exchanged!.sub, { dpopKey: stored.dpopKey, authMethod: server.authMethod, tokenSet: exchanged! });

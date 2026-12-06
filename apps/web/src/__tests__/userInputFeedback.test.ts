@@ -3,12 +3,9 @@ import { describe, expect, it } from "bun:test";
 import {
   fetchUserInputBoardReference,
   MAX_USER_INPUT_PHOTOS,
-  requireUserInputFeedbackScopes,
   USER_INPUT_BOARD_API_URL,
   USER_INPUT_BOARD_URI,
   USER_INPUT_BOARD_URL,
-  USER_INPUT_BLOB_OAUTH_SCOPE,
-  USER_INPUT_REAUTH_MESSAGE,
   userInputDiscussionUrl,
 } from "@/lib/userInputFeedback";
 
@@ -64,83 +61,6 @@ describe("UserInput feedback", () => {
     await expect(fetchUserInputBoardReference(fetcher)).rejects.toThrow(
       "invalid response"
     );
-  });
-
-  it("accepts permission sets plus direct and expanded repo permissions", async () => {
-    const permitted = {
-      getTokenInfo: async () => ({
-        scope:
-          "atproto include:app.userinput.authFull?aud=did%3Aweb%3Auserinput.app",
-      }),
-    };
-    const granularPermissions = {
-      getTokenInfo: async () => ({
-        scope: "atproto repo:app.userinput.discussion?action=create",
-      }),
-    };
-    const expandedPermissionSet = {
-      getTokenInfo: async () => ({
-        scope:
-          "atproto repo?collection=app.userinput.ban&collection=app.userinput.discussion&collection=app.userinput.reply",
-      }),
-    };
-    const staleSession = {
-      getTokenInfo: async () => ({ scope: "atproto" }),
-    };
-
-    await expect(
-      requireUserInputFeedbackScopes(permitted as never)
-    ).resolves.toBeUndefined();
-    await expect(
-      requireUserInputFeedbackScopes(granularPermissions as never)
-    ).resolves.toBeUndefined();
-    await expect(
-      requireUserInputFeedbackScopes(expandedPermissionSet as never)
-    ).resolves.toBeUndefined();
-    await expect(
-      requireUserInputFeedbackScopes(staleSession as never)
-    ).rejects.toThrow(USER_INPUT_REAUTH_MESSAGE);
-  });
-
-  it("accepts the minimal feedback grant and limits uploads to image MIME types", async () => {
-    const session = { getTokenInfo: async () => ({ scope: `atproto repo:app.userinput.discussion?action=create ${USER_INPUT_BLOB_OAUTH_SCOPE}` }) };
-    await expect(requireUserInputFeedbackScopes(session as never, ["image/png", "image/heic"])).resolves.toBeUndefined();
-    await expect(requireUserInputFeedbackScopes(session as never, ["application/pdf"])).rejects.toThrow(USER_INPUT_REAUTH_MESSAGE);
-  });
-
-  it("requires blob access only when feedback includes photos", async () => {
-    const withoutBlobAccess = {
-      getTokenInfo: async () => ({
-        scope: "atproto include:app.userinput.authFull",
-      }),
-    };
-    const withBlobAccess = {
-      getTokenInfo: async () => ({
-        scope: `atproto include:app.userinput.authFull ${USER_INPUT_BLOB_OAUTH_SCOPE}`,
-      }),
-    };
-    const withExpandedBlobAccess = {
-      getTokenInfo: async () => ({
-        scope:
-          "atproto repo?collection=app.userinput.discussion blob?accept=image%2F*&accept=video%2F*",
-      }),
-    };
-
-    await expect(
-      requireUserInputFeedbackScopes(withoutBlobAccess as never, ["image/png"])
-    ).rejects.toThrow(USER_INPUT_REAUTH_MESSAGE);
-    await expect(
-      requireUserInputFeedbackScopes(withBlobAccess as never, [
-        "image/png",
-        "image/jpeg",
-      ])
-    ).resolves.toBeUndefined();
-    await expect(
-      requireUserInputFeedbackScopes(withExpandedBlobAccess as never, [
-        "image/png",
-        "image/jpeg",
-      ])
-    ).resolves.toBeUndefined();
   });
 
   it("builds the public discussion URL from an AT URI", () => {

@@ -52,12 +52,8 @@ export class OAuthReadStateGarbageCollection extends OAuthReadStateRepository im
     return result;
   }
   async atomicCollect(baseCommit:string,manifest:V2Manifest,candidates:Reference[]):Promise<{commitCid:string}>{
-    // A missing delete grant never prevents ordinary read-state writes or reading the app.
     if(!this.verifier||!this.verifySigningKeyCurrent)throw new ReadStateError("unavailable");
     await this.verifySigningKeyCurrent();this.ensureCurrent();
-    const grants=(await this.oauth.getTokenInfo(false)).scope.split(" ");
-    const allowed=grants.some(grant=>{const [name,query]=grant.split("?");return name===`repo:${CHUNK_COLLECTION}`&&new URLSearchParams(query).getAll("action").includes("delete");});
-    if(!allowed)throw new ReadStateError("reauthorize");
     if(!baseCommit||!candidates.length||candidates.length>100||new Set(candidates.map(value=>value.uri)).size!==candidates.length
       ||candidates.some(value=>!value.uri.startsWith(`at://${this.viewerDid}/${CHUNK_COLLECTION}/`)||value.uri.split("/").length!==5))throw new ReadStateError("invalid_reference");
     const body={repo:this.viewerDid,swapCommit:baseCommit,writes:[

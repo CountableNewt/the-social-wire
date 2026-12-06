@@ -13,7 +13,7 @@ function fixture() {
   const publicRows = new Map<string, Row>(), privateRows = new Map<string, Row>(), calls: string[] = [];
   let counter = 0, failDelete = false, failSecondPage = false;
   const session = (did = viewer, scope?: () => string) => ({ did,
-    ...(scope ? { getTokenInfo: async () => ({ scope: scope() }) } : {}),
+    getTokenInfo: mock(async () => { throw new Error("Client must not inspect migration grants"); }),
     fetchHandler: async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "https://pds.example"), method = url.pathname.split("/").at(-1)!;
       const params = init?.body ? JSON.parse(String(init.body)) : Object.fromEntries(url.searchParams);
@@ -36,6 +36,7 @@ function fixture() {
         privateRows.set(key, row); return Response.json({ uri: row.uri, cid: row.cid });
       }
       if (method === "com.atproto.repo.deleteRecord") {
+        if (scope && !scope().split(/\s+/).includes(`repo:${params.collection}?action=delete`)) return failure("InsufficientScope", 403);
         if (failDelete) throw new Error("Interrupted source deletion");
         if (params.swapRecord !== publicRows.get(key)?.cid) return failure("InvalidSwap", 409);
         publicRows.delete(key); return Response.json({});
@@ -90,6 +91,7 @@ test("missing cleanup grant keeps deletion tombstones so another session cannot 
   expect(await next.getMigratedRecord(collection, "one")).toBeNull();
   scope = `atproto repo:${collection}?action=delete`; await next.migrateCollection(collection);
   expect(f.publicRows.size).toBe(0); expect(next.pendingCleanupCollections.has(collection)).toBe(false);
+  expect(session.getTokenInfo).not.toHaveBeenCalled();
 });
 
 test("per-viewer migration never reads or writes a different account's configuration", async () => {

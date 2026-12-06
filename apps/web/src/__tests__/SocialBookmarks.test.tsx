@@ -70,7 +70,7 @@ describe("Social Bookmarks Workspace", () => {
  it("retries failed private reads without opening OAuth or showing an empty list", async () => {
   const read = spyOn(Client, "getBlueskyBookmarks").mockRejectedValueOnce(new Error(SCOPE_RECOVERY_MESSAGE))
     .mockResolvedValue({ bookmarks: [{ subject: { uri: post.uri, cid: post.cid }, item: post }] });
-  const renew = spyOn(OAuth, "completeOAuthSignIn").mockResolvedValue(undefined);
+  const renew = spyOn(OAuth, "signIn").mockResolvedValue(undefined);
   restores.push(() => renew.mockRestore(), () => read.mockRestore());
   await show();
   const retry = await screen.findByRole("button", { name: "Retry" });

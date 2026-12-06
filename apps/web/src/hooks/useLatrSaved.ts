@@ -1,6 +1,5 @@
 "use client";
 
-import { coversOAuthScope, MissingFeaturePermissions } from "@/lib/progressiveOAuthScopes";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useMemo } from "react";
@@ -95,8 +94,6 @@ export function useLatrMergedHttpsSaves(
       if (!clients || typeof window === "undefined") return null;
       const key = migrationStorageKey(clients.did);
       if (window.localStorage.getItem(key) === "complete") return null;
-      const { scope } = await clients.oauthSession.getTokenInfo();
-      if (!LATR_REPO_OAUTH_SCOPES.every(permission => coversOAuthScope(scope, permission))) throw new MissingFeaturePermissions("readLater");
       const summary = await migrateLegacyBookmarks(clients.bookmarks);
       if (!summary.hasConflicts) window.localStorage.setItem(key, "complete");
       return summary;
