@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyCheckout, verifyProductionParity, verificationEnvironment } from './tangled-verify.mjs';
 import { readIntegrationsArtifact, validateIntegrationsArtifact, verifyIntegrationsArtifactSource,
@@ -151,15 +151,36 @@ export function commandFailureClass(error) {
   return classes.find(([, pattern]) => pattern.test(diagnostic))?.[0] ?? 'unknown';
 }
 
+// Keep failed build output private on the ephemeral runner, outside the source
+// archive that staging removes. The public error contains only this trusted path.
+function privateBuildDiagnostic(error, cwd) {
+  let directory;
+  try {
+    directory = mkdtempSync(join(tmpdir(), 'social-wire-vercel-build-failure-'));
+    chmodSync(directory, 0o700);
+    const archive = resolve(cwd ?? process.cwd());
+    if (directory === archive || directory.startsWith(`${archive}${sep}`)) throw new Error('Diagnostic must stay outside the source archive');
+    const bytes = value => (Buffer.isBuffer(value) ? value : typeof value === 'string' ? Buffer.from(value) : Buffer.alloc(0)).subarray(-2 * 1024 * 1024);
+    for (const stream of ['stdout', 'stderr']) {
+      writeFileSync(join(directory, `${stream}.log`), bytes(error[stream]), { mode: 0o600, flag: 'wx' });
+    }
+    return directory;
+  } catch {
+    if (directory) { try { rmSync(directory, { recursive: true, force: true }); } catch {} }
+    return undefined;
+  }
+}
+
 export function command(command, args, { cwd, environment = process.env, capture = false, timeout = 30 * 60 * 1000 } = {}) {
   try {
     const output = execFileSync(command, args, { cwd, env: environment, encoding: 'utf8', timeout,
       maxBuffer: 2 * 1024 * 1024, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
     return capture ? output.trim() : '';
   } catch (error) {
+    const diagnostic = capture && command === 'vercel' && args[0] === 'build' ? privateBuildDiagnostic(error, cwd) : undefined;
     const status = Number.isInteger(error.status) ? error.status : 'unknown';
     const code = /^[A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'unavailable';
-    throw new Error(`${command} ${args[0] ?? ''} failed (exit ${status}, code ${code}, class ${commandFailureClass(error)}); deployment stopped.`);
+    throw new Error(`${command} ${args[0] ?? ''} failed (exit ${status}, code ${code}, class ${commandFailureClass(error)}); deployment stopped.${diagnostic ? ` Private diagnostic: ${diagnostic}` : ''}`);
   }
 }
 
