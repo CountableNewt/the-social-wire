@@ -1,12 +1,13 @@
 {
-  "originHash" : "706dad5d3eccda60a4e9bc359d9687d9105a8430ef3fdfab03d26a7e9c560f7c",
+  "originHash" : "77e9161c6b068f02231420e966e9d68c97aa7712ed712d8dc81cc5781462b836",
   "pins" : [
     {
       "identity" : "latr-kit",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Stygian-Tech/latr-kit.git",
+      "location" : "https://tangled.org/samclemente.me/latr-kit",
       "state" : {
-        "revision" : "f0e2ce680b07fa41d28d7b1cfeac01a25d5df2c6"
+        "revision" : "e7f4d0b301923d246845410414c03383df8f8527",
+        "version" : "0.1.0"
       }
     },
     {

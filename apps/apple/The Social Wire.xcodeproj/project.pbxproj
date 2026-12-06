@@ -4488,10 +4488,10 @@
 /* Begin XCRemoteSwiftPackageReference section */
 		A8E3F05D2CF4903A0D379BF9 /* XCRemoteSwiftPackageReference "latr-kit" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/Stygian-Tech/latr-kit.git";
+			repositoryURL = "https://tangled.org/samclemente.me/latr-kit";
 			requirement = {
-				kind = revision;
-				revision = f0e2ce680b07fa41d28d7b1cfeac01a25d5df2c6;
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.1.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
