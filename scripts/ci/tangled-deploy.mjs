@@ -277,7 +277,13 @@ export function verifyCandidate(candidate, context, execute = command) {
   }
   const curl = (path, image = false) => execute('vercel', ['curl', path, '--deployment', candidate.url, '--', '--fail', '--silent', '--show-error', '--max-time', '20', '--retry', '2', '--retry-all-errors',
     ...(image ? ['--output', '/dev/null', '--write-out', '%{http_code} %{content_type}'] : [])], options);
-  if (candidate.name !== 'web') curl('/readyz');
+  if (candidate.name !== 'web') {
+    curl('/readyz');
+    const path = '/oauth/scheduling/client-metadata.json';
+    const scheduling = JSON.parse(curl(path));
+    const apiOrigin = context.target === 'production' ? 'https://api.thesocialwire.app' : 'https://api.testing.thesocialwire.app';
+    if (scheduling.client_id !== apiOrigin + path) throw new Error('Candidate scheduling metadata does not match the target environment.');
+  }
   if (candidate.name !== 'appview') {
     curl('/');
     const metadata = JSON.parse(curl('/oauth-client-metadata.json'));

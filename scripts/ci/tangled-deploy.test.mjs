@@ -348,6 +348,7 @@ test('missing login logo or broken rendered asset prevents the release from acti
               env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN', 'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET', 'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'] });
           }
           assert.equal(args[0], 'curl');
+          if (args[1] === '/oauth/scheduling/client-metadata.json') return JSON.stringify({ client_id: 'https://api.testing.thesocialwire.app' + args[1] });
           if (args[1] === '/oauth-client-metadata.json') return JSON.stringify({ client_id: 'https://candidate.vercel.app/oauth-client-metadata.json', redirect_uris: ['https://candidate.vercel.app/callback'] });
           if (args[1] === '/login') return missing ? '<html>Missing logo</html>' : loginHTML;
           if (args[1] === brandingAsset) throw new Error('resource returned 404');
@@ -516,17 +517,20 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
       assert.equal(calls.length, 1);
       assert.equal(calls[0][0], 'api');
     }
+    assert.throws(() => verifyCandidate(candidate, context, (_tool, args) =>
+      args[0] === 'api' ? JSON.stringify({ ...details, env: required }) : '{}'), /scheduling metadata/);
     const smokePaths = [];
     verifyCandidate(candidate, context, (_tool, args) => {
       if (args[0] === 'api') return JSON.stringify({ ...details, env: required });
       smokePaths.push(args[1]);
+      if (args[1] === '/oauth/scheduling/client-metadata.json') return JSON.stringify({ client_id: 'https://api.testing.thesocialwire.app' + args[1] });
       if (args[1] === '/login') return loginHTML;
       if (args[1] === brandingAsset) return '200 image/png';
       return args[1] === '/oauth-client-metadata.json'
         ? JSON.stringify({ client_id: `${candidate.url}/oauth-client-metadata.json`, redirect_uris: [`${candidate.url}/callback`] })
         : 'ready';
     });
-    assert.deepEqual(smokePaths, name === 'appview' ? ['/readyz'] : ['/readyz', '/', '/oauth-client-metadata.json', '/login', brandingAsset]);
+    assert.deepEqual(smokePaths, name === 'appview' ? ['/readyz', '/oauth/scheduling/client-metadata.json'] : ['/readyz', '/oauth/scheduling/client-metadata.json', '/', '/oauth-client-metadata.json', '/login', brandingAsset]);
   }
 });
 
@@ -585,6 +589,7 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
     if (args[0] === 'deploy') return 'https://candidate.vercel.app';
     if (args[0] === 'pull') return '';
     if (args[0] === 'curl') {
+      if (args[1] === '/oauth/scheduling/client-metadata.json') return JSON.stringify({ client_id: (branch === 'main' ? 'https://api.thesocialwire.app' : 'https://api.testing.thesocialwire.app') + args[1] });
       if (args[1] === '/v1/semble/collections') return routeResponse;
       if (args[1] === '/xrpc/link.latr.bookmarks.listBookmarks') return xrpcResponse;
       if (args[1] === '/oauth-client-metadata.json') return JSON.stringify({ client_id: 'https://candidate.vercel.app/oauth-client-metadata.json', redirect_uris: ['https://candidate.vercel.app/callback'] });
