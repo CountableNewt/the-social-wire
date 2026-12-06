@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -67,19 +68,32 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 		return err
 	}
 	viewer := reqctx.ViewerDID(ctx)
+	// A concurrent confirmation may install an action after this scan starts.
+	// Retry the authenticated scan before reporting a missing journal record.
+	for range 2 {
+		err := s.confirmSpaceJournal(ctx, w, viewer, repository)
+		if !errors.Is(err, errRefreshSpaceJournal) {
+			return err
+		}
+	}
+	return invalidGeneration()
+}
+
+var errRefreshSpaceJournal = errors.New("refresh Space journal snapshot")
+
+func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter, viewer string, repository readstate.SpaceJournalRepository) error {
+	prior, err := pdsStatus(ctx, s.db.Reader(), viewer)
+	if err != nil {
+		return err
+	}
 	scope := readstate.SpaceJournalScope{ViewerDID: viewer, SpaceURI: "at:space/" + viewer + "/app.thesocialwire.personal/self"}
 	journal, err := readstate.LoadSpaceJournal(ctx, scope, repository, readstate.LoadLimits{})
 	if err != nil || journal.Baseline == nil {
 		return invalidGeneration()
 	}
-	prior, err := pdsStatus(ctx, s.db.Reader(), viewer)
-	if err != nil {
-		return err
-	}
+	var frozenBaselineErr error
 	if prior.Authority == readstate.AuthorityPDS && prior.Storage != "space" {
-		if err := s.verifyFrozenSpaceBaseline(ctx, viewer, scope.SpaceURI, journal.Baseline); err != nil {
-			return err
-		}
+		frozenBaselineErr = s.verifyFrozenSpaceBaseline(ctx, viewer, scope.SpaceURI, journal.Baseline)
 	}
 	references := slices.Clone(journal.CommitReferences)
 	slices.SortFunc(references, func(a, b readstate.Reference) int {
@@ -102,8 +116,14 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 		if err != nil {
 			return err
 		}
-		if current.Storage != prior.Storage || current.ManifestCID != nil && (prior.ManifestCID == nil || *current.ManifestCID != *prior.ManifestCID) {
-			return invalidGeneration()
+		if current.Storage != "space" {
+			if current.Storage != prior.Storage || current.Authority != prior.Authority ||
+				current.ManifestCID != nil && (prior.ManifestCID == nil || *current.ManifestCID != *prior.ManifestCID) {
+				return errRefreshSpaceJournal
+			}
+			if frozenBaselineErr != nil {
+				return frozenBaselineErr
+			}
 		}
 		if current.Authority == readstate.AuthorityAppView {
 			restore, err := canRestorePrivateProjection(ctx, tx, viewer)
@@ -153,6 +173,9 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 			observed[ref.URI] = ref.CID
 		}
 		for uri, cid := range known {
+			if _, ok := observed[uri]; !ok {
+				return errRefreshSpaceJournal
+			}
 			if observed[uri] != cid {
 				return invalidGeneration()
 			}

@@ -48,6 +48,29 @@ test("automatically freezes and resumes the same immutable baseline", async () =
   expect(f.fetchHandler).toHaveBeenCalledTimes(1); await f.sync.bootstrap(f.confirmed); expect(f.fetchHandler).toHaveBeenCalledTimes(1);
   expect((await loadSpaceReadStateJournal(f.journal)).baseline?.sources).toHaveLength(1);
 });
+test("reconfirms verified PDS history when AppView loses its projection", async () => {
+  const f = fixture();
+  await emptyPublic(f);
+  await f.sync.bootstrap(publicStatus);
+  await f.sync.enqueue(intent("queued"));
+  f.gateway.status.mockResolvedValue(appviewStatus);
+  expect(await f.sync.bootstrap(f.confirmed)).toEqual(f.confirmed);
+  expect(f.gateway.beginSpace).not.toHaveBeenCalled();
+  expect(f.gateway.exportPage).not.toHaveBeenCalled();
+  expect(f.snapshot().entries[0].intent.actionId).toBe("queued");
+  await f.sync.flush();
+  expect((await loadSpaceReadStateJournal(f.journal)).actions[0].intent.actionId).toBe("queued");
+  await f.store.update(viewer, state => ({ ...state, lastError: "conflict" }));
+  await f.sync.bootstrap(f.confirmed);
+  expect(f.snapshot().lastError).toBeUndefined();
+});
+
+test("a missing verified baseline cannot be replaced from an older AppView", async () => {
+  const f = fixture(appviewStatus);
+  await expect(f.sync.bootstrap(f.confirmed)).rejects.toMatchObject({ code: "incomplete_generation" });
+  expect(f.gateway.beginSpace).not.toHaveBeenCalled();
+  expect(f.records.size).toBe(0);
+});
 test("reserves legacy order before concurrent Space enqueue during freeze", async () => {
   const f = fixture(); await emptyPublic(f); await f.store.update(viewer, state => ({ ...state, entries: [{ intent: intent("old"), attempts: 0, retryAt: 0 }] }));
   const entered = deferred<void>(), resume = deferred<void>(), handler = f.fetchHandler.getMockImplementation()!;

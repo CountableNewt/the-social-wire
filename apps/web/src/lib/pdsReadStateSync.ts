@@ -90,7 +90,10 @@ export class PDSReadStateSync {
     // bootstrap rechecks the server. This local receipt never grants server authority.
     if (this.statusValue?.authority === "pds" && !force) return this.statusValue;
     const current = await this.gateway.status();
-    if (this.statusValue?.storage === "space" && current.storage !== "space") throw new ReadStateError("conflict");
+    if (current.storage !== "space") {
+      const receipt = (await this.store.read(this.oauth.did)).verifiedAuthority;
+      if (receipt?.storage === "space") return this.statusValue = receipt;
+    }
     this.statusValue = current;
     await this.rememberAuthority(this.statusValue);
     return this.statusValue;

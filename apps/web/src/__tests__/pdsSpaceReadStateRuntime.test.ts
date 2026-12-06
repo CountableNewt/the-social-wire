@@ -39,7 +39,7 @@ test("offline Space enqueue uses the durable receipt without authority or capabi
 
 test("forced status cannot downgrade a persisted Space receipt", async () => {
   const f = fixture();
-  await expect(f.runtime.status(true)).rejects.toMatchObject({ code: "conflict" });
+  expect((await f.runtime.status(true)).storage).toBe("space");
   expect((await f.runtime.status()).storage).toBe("space"); expect(f.snapshot().verifiedAuthority?.storage).toBe("space");
 });
 
