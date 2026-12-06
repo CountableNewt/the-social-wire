@@ -3,27 +3,27 @@
   "service": "integrations",
   "repository": "did:plc:akmh2xiv3o33rhjl6v3iyn6n",
   "source": {
-    "commit": "3efab76bca3158aed9ed669f596c210c9b9af6dc",
-    "tree": "2075c1fedf8c8c4c91ba1d4563457aa6d57e15ff",
-    "pipeline": "3n3xvlp47hf22"
+    "commit": "05ea1a857589e92e0b41e8b51e2b55262b1353b6",
+    "tree": "d7229e524233f05a4824645bc02e083f783278f4",
+    "pipeline": "3n3zbkxakld22"
   },
   "atcr": {
-    "image": "atcr.io/samclemente.me/social-wire-appview@sha256:3da305ef343c5e3c825ba75b98527968a617909d153b7f046973436e56278e0d",
-    "digest": "sha256:3da305ef343c5e3c825ba75b98527968a617909d153b7f046973436e56278e0d"
+    "image": "atcr.io/samclemente.me/social-wire-appview@sha256:87ab7ecf64f7609bb444ad966f29ab8a97f8c146e3243445541dde314e903fce",
+    "digest": "sha256:87ab7ecf64f7609bb444ad966f29ab8a97f8c146e3243445541dde314e903fce"
   },
   "vcr": {
-    "image": "vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@sha256:3da305ef343c5e3c825ba75b98527968a617909d153b7f046973436e56278e0d",
-    "digest": "sha256:3da305ef343c5e3c825ba75b98527968a617909d153b7f046973436e56278e0d"
+    "image": "vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@sha256:87ab7ecf64f7609bb444ad966f29ab8a97f8c146e3243445541dde314e903fce",
+    "digest": "sha256:87ab7ecf64f7609bb444ad966f29ab8a97f8c146e3243445541dde314e903fce"
   },
   "development": {
-    "deploymentId": "dpl_W79WSscCLokjWxgNAbRF2oBQm3Tz",
-    "url": "https://the-social-wire-loqs8eb7z-sam-clemente-s-team.vercel.app",
+    "deploymentId": "dpl_uQQceoqqMxAEcKqyyczkvPQtL29N",
+    "url": "https://the-social-wire-lgc6qmhfm-sam-clemente-s-team.vercel.app",
     "projectId": "prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV",
-    "commit": "3efab76bca3158aed9ed669f596c210c9b9af6dc",
+    "commit": "05ea1a857589e92e0b41e8b51e2b55262b1353b6",
     "branch": "dev",
     "target": "preview",
     "readyState": "READY",
-    "vcrImage": "vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@sha256:3da305ef343c5e3c825ba75b98527968a617909d153b7f046973436e56278e0d",
+    "vcrImage": "vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@sha256:87ab7ecf64f7609bb444ad966f29ab8a97f8c146e3243445541dde314e903fce",
     "integrationsHealthy": true
   }
 }
