@@ -4,7 +4,7 @@ import Observation
 /// The personal account's linked delegated accounts on this device.
 ///
 /// Mirrors web Delegated Accounts: each linked account authorizes in its own login flow with
-/// composing-only scopes, the personal session never changes, and every operation re-checks
+/// the same PDS-aware scopes as personal sign-in. Every operation re-checks
 /// that the same personal owner is still signed in.
 @MainActor
 @Observable
@@ -36,7 +36,8 @@ final class DelegatedAccountsModel {
         guard Self.isEnabled, currentOwnerDID() == ownerDID else { return }
         let existing = Dictionary(uniqueKeysWithValues: accounts.map { ($0.did, $0) })
         accounts = registry.accounts(ownerDID: ownerDID).map { record in
-            existing[record.did] ?? DelegatedAccount(record: record, keychain: keychain)
+            if let account = existing[record.did], account.record == record { return account }
+            return DelegatedAccount(record: record, keychain: keychain)
         }
         for account in accounts where !account.isSignedIn {
             await account.auth.restoreSession()
@@ -47,7 +48,16 @@ final class DelegatedAccountsModel {
     }
 
     /// Opens the delegated account's own login flow. The personal session is untouched.
-    func link(handle rawHandle: String) async -> Bool {
+    func link(handle: String) async -> Bool {
+        await authorize(handle: handle, replacing: nil)
+    }
+
+    func reauthorize(_ account: DelegatedAccount) async -> Bool {
+        await authorize(handle: account.did, replacing: account.record)
+    }
+
+    private func authorize(handle rawHandle: String, replacing expected: DelegatedAccountRecord?) async -> Bool {
+        guard !isLinking, currentOwnerDID() == ownerDID else { return false }
         let handle = rawHandle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.isEnabled else { errorMessage = DelegatedAccountError.unavailable.localizedDescription; return false }
         guard !handle.isEmpty, handle != ownerDID else {
@@ -60,21 +70,23 @@ final class DelegatedAccountsModel {
         let pending = ATProtoOAuthService(keychain: NamespacedOAuthSessionStore(base: keychain, namespace: record.slot))
         do {
             errorMessage = nil
-            try await pending.signIn(handle: handle, requestedScopes: DelegatedAccountScopes.requested)
+            try await pending.signIn(handle: handle)
             guard currentOwnerDID() == ownerDID else { throw DelegatedAccountError.accountChanged }
             guard let did = pending.session?.did else { return false }
             let linked = DelegatedAccountRecord(did: did, slot: record.slot)
-            do {
-                try registry.add(linked, ownerDID: ownerDID)
-            } catch {
-                pending.signOut()
-                throw error
-            }
             let account = DelegatedAccount(record: linked, keychain: keychain)
             await account.auth.restoreSession()
-            await account.loadProfile()
+            guard currentOwnerDID() == ownerDID else { throw DelegatedAccountError.accountChanged }
+            guard account.isSignedIn else { throw DelegatedAccountError.sessionUnavailable }
+            let previousRecord = registry.accounts(ownerDID: ownerDID).first { $0.did == did }
+            try registry.add(linked, ownerDID: ownerDID, replacing: expected)
+            if let previousRecord {
+                let previous = accounts.first { $0.record == previousRecord } ?? DelegatedAccount(record: previousRecord, keychain: keychain)
+                previous.auth.signOut()
+            }
             accounts.removeAll { $0.did == did }
             accounts.append(account)
+            await account.loadProfile()
             return true
         } catch {
             pending.signOut()

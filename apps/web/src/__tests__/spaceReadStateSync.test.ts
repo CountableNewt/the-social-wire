@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { initialDeviceReceipt, originalIntentHash, packIntent, recordCID, MANIFEST_COLLECTION, ensureV2Generation, publishV2Intents, loadSpaceReadStateJournal, journalRecordUri, ReadStateError, type OutboxState, type OutboxStore, type ReadStateStatus, type RepositoryRecord, type SpaceJournalRecord } from "@thesocialwire/read-state";
+import { initialDeviceReceipt, originalIntentHash, packIntent, recordCID, MANIFEST_COLLECTION, ensureV2Generation, publishV2Intents, loadSpaceReadStateJournal, publishSpaceReadStateBaseline, journalRecordUri, ReadStateError, type OutboxState, type OutboxStore, type ReadStateStatus, type RepositoryRecord, type SpaceJournalRecord } from "@thesocialwire/read-state";
 import { Repository, intent, viewer } from "../../../../packages/read-state/tests/fixture";
 import { SpaceReadStateSync, freezePublicReadState } from "@/lib/spaceReadStateSync";
 import { spaceFrozenManifest } from "@/lib/spaceReadStateLegacyArchive";
@@ -35,7 +35,7 @@ function fixture(status = publicStatus) {
   });
   const oauth = { did: viewer, fetchHandler } as unknown as OAuthSession; let server = status;
   const confirmed: ReadStateStatus = { ...publicStatus, storage: "space", spaceUri, projectionReady: true };
-  const gateway = { status: mock(async () => server), beginSpace: mock(async () => server), exportPage: mock(async () => ({ legacyRevision: 7, rows: [] })), confirmSpace: mock(async () => { server = confirmed; return confirmed; }) };
+  const gateway = { status: mock(async () => server), beginSpace: mock(async () => server), exportPage: mock<PDSReadStateGateway["exportPage"]>(async () => ({ legacyRevision: 7, rows: [] })), confirmSpace: mock(async () => { server = confirmed; return confirmed; }) };
   const sync = new SpaceReadStateSync(oauth, legacy, gateway as unknown as PDSReadStateGateway, store, () => {});
   return { sync, store, legacy, client, journal, gateway, oauth, records, fetchHandler, snapshot: () => structuredClone(state), confirmed };
 }
@@ -103,6 +103,55 @@ test("freezes AppView export revision and packs large migration actions", async 
   await f.sync.bootstrap(appviewStatus); expect(f.gateway.beginSpace).toHaveBeenCalledTimes(1);
   expect((await loadSpaceReadStateJournal(f.journal)).baseline?.operations.flatMap(op => op.subjectUris ?? [])).toHaveLength(600); expect(f.fetchHandler).not.toHaveBeenCalled();
 });
+test("drops partial export pages and starts at the new revision before writing a Space baseline", async () => {
+  const f = fixture(appviewStatus);
+  const next = { ...appviewStatus, legacyRevision: 8 };
+  f.gateway.beginSpace.mockResolvedValueOnce(appviewStatus).mockResolvedValueOnce(next);
+  const read = (subjectUri: string) => ({ kind: "read" as const, subjectUri, actedAt: "2026-09-08T10:00:00Z" });
+  f.gateway.exportPage
+    .mockResolvedValueOnce({ legacyRevision: 7, cursor: "old-page", rows: [read("at://article/old")] })
+    .mockRejectedValueOnce(new ReadStateError("stale_migration_export"))
+    .mockResolvedValueOnce({ legacyRevision: 8, rows: [read("at://article/current")] });
+  await f.sync.bootstrap(appviewStatus);
+  expect(f.gateway.exportPage.mock.calls).toEqual([[undefined, 7], ["old-page", 7], [undefined, 8]]);
+  expect((await loadSpaceReadStateJournal(f.journal)).baseline?.operations.flatMap(op => op.subjectUris)).toEqual(["at://article/current"]);
+});
+
+test("adopts the verified PDS journal when another client migrates during export", async () => {
+  const f = fixture(appviewStatus);
+  await f.sync.enqueue(intent("queued"));
+  f.gateway.exportPage.mockImplementationOnce(async () => {
+    await publishSpaceReadStateBaseline(f.journal, { operations: [], lastSequence: 0, sources: [] });
+    f.gateway.status.mockResolvedValue(f.confirmed);
+    throw new ReadStateError("stale_migration_export");
+  });
+  await f.sync.bootstrap(appviewStatus);
+  expect(f.gateway.exportPage).toHaveBeenCalledTimes(1);
+  expect(f.snapshot().entries[0].intent.actionId).toBe("queued");
+  await f.sync.flush();
+  expect((await loadSpaceReadStateJournal(f.journal)).actions[0].intent.actionId).toBe("queued");
+});
+
+test("reloads the journal when another device activates between the first scan and migration fencing", async () => {
+  const f = fixture(appviewStatus);
+  f.gateway.beginSpace.mockImplementation(async () => {
+    await publishSpaceReadStateBaseline(f.journal, { operations: [], lastSequence: 0, sources: [] });
+    return f.confirmed;
+  });
+  expect(await f.sync.bootstrap(appviewStatus)).toEqual(f.confirmed);
+  expect(f.gateway.exportPage).not.toHaveBeenCalled();
+  expect(f.fetchHandler).not.toHaveBeenCalled();
+});
+
+test("repeatedly changing revisions stop after one automatic retry without publishing a baseline", async () => {
+  const f = fixture(appviewStatus);
+  f.gateway.exportPage.mockRejectedValue(new ReadStateError("stale_migration_export"));
+  await expect(f.sync.bootstrap(appviewStatus)).rejects.toMatchObject({ code: "stale_migration_export" });
+  expect(f.gateway.exportPage).toHaveBeenCalledTimes(2);
+  expect(f.records.size).toBe(0);
+  expect(f.gateway.confirmSpace).not.toHaveBeenCalled();
+});
+
 test("cleanup denial retains private authority and retry state", async () => {
   const f = fixture(); await emptyPublic(f); f.client.migrateCollection.mockRejectedValueOnce(new SpaceClient.PersonalSpaceRequestError(403, "AuthRequired"));
   await expect(f.sync.bootstrap(publicStatus)).rejects.toThrow("Personal Space request failed");

@@ -4,7 +4,7 @@ export const BRAND_LINK_STATE_PREFIX = "the-social-wire.brand-link:";
 export const BRAND_ACCOUNTS_PATH = "/brand-accounts";
 const LINK_TTL = 15 * 60 * 1000;
 const listeners = new Set<() => void>();
-export interface BrandLinkIntent { ownerDid: string; nonce: string; expiresAt: number; clientId: string }
+export interface BrandLinkIntent { ownerDid: string; nonce: string; expiresAt: number; clientId: string; targetDid?: string }
 const validDid = (value: unknown): value is string => typeof value === "string" && /^did:[a-z]+:[^\s/?#]+$/.test(value);
 function readRegistry(ownerDid: string): string[] {
   if (!validDid(ownerDid)) return [];
@@ -39,21 +39,23 @@ export function addBrandAccount(ownerDid: string, brandDid: string): void {
 export function removeBrandAccount(ownerDid: string, brandDid: string): void {
   window.localStorage.setItem(REGISTRY_PREFIX + ownerDid, JSON.stringify(readRegistry(ownerDid).filter(did => did !== brandDid))); notifyBrandAccountsChanged();
 }
-export function createBrandLinkIntent(ownerDid: string, clientId: string): BrandLinkIntent {
+export function createBrandLinkIntent(ownerDid: string, clientId: string, targetDid?: string): BrandLinkIntent {
   if (!validDid(ownerDid)) throw new Error("Sign In To Your Personal Account First.");
-  const existing = readBrandLinkIntent();
-  if (existing && existing.expiresAt > Date.now()) throw new Error("Finish Or Cancel Your Pending Account Link First.");
-  const intent = { ownerDid, clientId, nonce: crypto.randomUUID(), expiresAt: Date.now() + LINK_TTL };
+  // A fresh explicit link supersedes an abandoned redirect in this tab.
+  // Only the newly issued nonce can complete the link.
+  const intent = { ownerDid, clientId, targetDid, nonce: crypto.randomUUID(), expiresAt: Date.now() + LINK_TTL };
   window.sessionStorage.setItem(LINK_KEY, JSON.stringify(intent)); return intent;
 }
 export function readBrandLinkIntent(): BrandLinkIntent | null {
   const value = window.sessionStorage.getItem(LINK_KEY); if (!value) return null;
   let intent: Partial<BrandLinkIntent>;
   try { intent = JSON.parse(value); } catch { throw new Error("Your Account Link Intent Is Invalid."); }
-  if (!intent || !validDid(intent.ownerDid) || typeof intent.nonce !== "string" || !/^[\w-]{20,80}$/.test(intent.nonce) || !Number.isFinite(intent.expiresAt) || typeof intent.clientId !== "string" || !intent.clientId) throw new Error("Your Account Link Intent Is Invalid.");
+  if (!intent || !validDid(intent.ownerDid) || (intent.targetDid !== undefined && !validDid(intent.targetDid)) || typeof intent.nonce !== "string" || !/^[\w-]{20,80}$/.test(intent.nonce) || !Number.isFinite(intent.expiresAt) || typeof intent.clientId !== "string" || !intent.clientId) throw new Error("Your Account Link Intent Is Invalid.");
   return intent as BrandLinkIntent;
 }
-export function cancelBrandLinkIntent(): void { window.sessionStorage.removeItem(LINK_KEY); }
+export function cancelBrandLinkIntent(nonce?: string): void {
+  if (!nonce || readBrandLinkIntent()?.nonce === nonce) window.sessionStorage.removeItem(LINK_KEY);
+}
 export function validateBrandLinkIntent(appState: string, primaryDid: string | null): BrandLinkIntent {
   const intent = readBrandLinkIntent();
   if (!intent || appState !== BRAND_LINK_STATE_PREFIX + intent.nonce || intent.expiresAt <= Date.now() || intent.ownerDid !== primaryDid) throw new Error("Your Account Link Expired Or Your Personal Account Changed.");

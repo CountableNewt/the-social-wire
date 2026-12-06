@@ -23,7 +23,7 @@ struct LinkDelegatedAccountView: View {
                 } header: {
                     Text("Handle or DID")
                 } footer: {
-                    Text("Authorize the delegated account in the login flow. It can only compose, like, and repost. Your personal account will stay signed in.")
+                    Text("Authorize this account with the same permissions as personal sign-in. Your personal account will stay signed in.")
                 }
                 if let error = model.errorMessage {
                     Section { Text(error).foregroundStyle(.red) }

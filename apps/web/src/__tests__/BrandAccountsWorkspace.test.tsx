@@ -45,6 +45,14 @@ beforeEach(() => {
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
 async function mount(children = <BrandAccountViewer ownerDid={owner} brandDid={brand} />) { await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider>{children}</SidebarProvider></QueryClientProvider>); }); }
 
+test("renews a linked account before its existing session reports an error", async () => {
+  const link = spyOn(Sessions, "linkBrandAccount").mockResolvedValue();
+  restores.push(() => link.mockRestore());
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Reauthorize Account" }));
+  expect(link).toHaveBeenCalledWith(owner, brand);
+});
+
 test("shows the selected brand identity, immediate reply context and actor-specific engagement", async () => {
   await mount();
   expect(screen.getByText(/Acting as @brand.test/)).toBeTruthy();

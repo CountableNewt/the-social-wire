@@ -17,11 +17,21 @@ export class PDSReadStateGateway implements ReadStateMigrationGateway {
       body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     this.assertCurrent();
     if (!response.ok) {
-      const failure = await response.json().catch(() => null) as { error?: string } | null;
+      const failure = await response.json().catch(() => null) as { error?: string; message?: string } | null;
       if (response.status === 409 && failure?.error === "ReadStateMigrationScopeConflict")
         throw new ReadStateError("migration_scope_conflict", READ_STATE_SCOPE_CONFLICT_MESSAGE);
       if (response.status === 503 && failure?.error === "ReadStateNotReady")
         throw new ReadStateError("projection_not_ready", READ_STATE_RESTORING_MESSAGE);
+      if (response.status === 409 && method === "exportReadState") {
+        // Older AppViews used the generic XRPC error name for these three export outcomes.
+        const legacy = failure?.error === "InternalServerError" ? failure.message : undefined;
+        if (failure?.error === "ReadStateAlreadyMigrated" || failure?.error === "ReadStateRevisionChanged"
+          || legacy === "Read-state migration could not be confirmed: alreadyMigrated"
+          || legacy === "Read-state migration could not be confirmed: revisionChanged")
+          throw new ReadStateError("stale_migration_export");
+        if (failure?.error === "ReadStateLegacyScopeUnavailable" || legacy === "Read-state migration could not be confirmed: legacyScopeUnavailable")
+          throw new ReadStateError("legacy_scope_unavailable");
+      }
       if (response.status === 409) throw new ReadStateError("conflict");
       if (response.status === 401 || response.status === 403) throw new ReadStateError("reauthorize");
       throw new PDSRequestError(response.status, response.headers.get("retry-after") ?? undefined,

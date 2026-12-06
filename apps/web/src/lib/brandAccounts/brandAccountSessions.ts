@@ -1,10 +1,9 @@
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { OAuthClient, type OAuthSession } from "@atproto/oauth-client-browser";
-import { getOAuthClientForScopes, getSession, getStoredOAuthDid, localLoopbackCanonicalHref } from "@/lib/auth";
-import { atprotoScopesForNetwork, authorizationScopesForClient } from "@/lib/atprotoNetwork";
+import { getOAuthClientForScopes, getSession, getStoredOAuthDid, localLoopbackCanonicalHref, resolveSignInGrant } from "@/lib/auth";
 import { observeOAuthScopeErrors } from "@/lib/oauthScopeRecovery";
 import { BRAND_ACCOUNT_OAUTH_SCOPES } from "./brandAccountScopes";
-import { BRAND_LINK_STATE_PREFIX, cancelBrandLinkIntent, createBrandLinkIntent, listBrandAccounts as storedBrandAccounts, removeBrandAccount } from "./brandAccountStorage";
+import { assertBrandAccountAvailable, BRAND_LINK_STATE_PREFIX, cancelBrandLinkIntent, createBrandLinkIntent, listBrandAccounts as storedBrandAccounts, removeBrandAccount } from "./brandAccountStorage";
 export { onBrandAccountsChanged } from "./brandAccountStorage";
 export function listBrandAccounts(ownerDid: string): string[] { return brandAccountsEnabled() ? storedBrandAccounts(ownerDid) : []; }
 function requireOwner(ownerDid: string): void { if (!brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available In This Environment."); if (getStoredOAuthDid() !== ownerDid) throw new Error("Your Personal Account Changed. Reopen Delegated Accounts."); }
@@ -32,9 +31,12 @@ export async function linkBrandAccount(ownerDid: string, handle: string): Promis
   const canonical = localLoopbackCanonicalHref(window.location.href);
   if (canonical) { window.location.replace(canonical); return; }
   const client = await getOAuthClientForScopes(BRAND_ACCOUNT_OAUTH_SCOPES); requireOwner(ownerDid);
-  const intent = createBrandLinkIntent(ownerDid, client.clientMetadata.client_id);
-  try { await client.signInRedirect(handle.trim(), { state: BRAND_LINK_STATE_PREFIX + intent.nonce, scope: authorizationScopesForClient(atprotoScopesForNetwork(BRAND_ACCOUNT_OAUTH_SCOPES), client.clientMetadata.client_id) }); }
-  catch (error) { cancelBrandLinkIntent(); throw error; }
+  const { did, scope } = await resolveSignInGrant(client, handle.trim());
+  requireOwner(ownerDid);
+  assertBrandAccountAvailable(ownerDid, did);
+  const intent = createBrandLinkIntent(ownerDid, client.clientMetadata.client_id, did);
+  try { await client.signInRedirect(handle.trim(), { state: BRAND_LINK_STATE_PREFIX + intent.nonce, scope }); }
+  catch (error) { cancelBrandLinkIntent(intent.nonce); throw error; }
 }
 export async function unlinkBrandAccount(ownerDid: string, brandDid: string): Promise<void> {
   requireOwner(ownerDid);

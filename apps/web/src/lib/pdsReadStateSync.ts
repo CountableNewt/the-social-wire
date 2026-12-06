@@ -2,7 +2,7 @@ import { SpaceReadStateSync, hasSpaceReadState } from "./spaceReadStateSync";
 import { personalSpaceClient } from "./personalSpaceClient";
 import { resumeReadStateMutations, stopReadStateMutations } from "./readStateMutationQueue";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { IndexedDBReadStateOutbox, ReadStateError, V2ReadStateOutbox, browserReadStateLock, migrateReadState,
+import { IndexedDBReadStateOutbox, ReadStateError, V2ReadStateOutbox, browserReadStateLock, migrateReadState, retryStaleReadStateExport,
   MANIFEST_COLLECTION, collectReadStateGarbage, recordCID, validateManifest, validateV2Manifest, type Intent, type MigrationCheckpointStore, type OutboxState, type OutboxStore, type ReadStateStatus } from "@thesocialwire/read-state";
 import { IndexedDBReadStateGarbageCollectionStore, OAuthReadStateGarbageCollection, pdsReadStateGarbageCollectionEnabled } from "./pdsReadStateGarbageCollection";
 import { OAuthReadStateRepository } from "./pdsReadStateRepository";
@@ -195,7 +195,7 @@ export class PDSReadStateSync {
     if (hasSpaceReadState(await this.store.read(this.oauth.did)) || await personalSpaceClient(this.oauth).ensure()) {
       await this.bootstrap(); return (await this.status());
     }
-    const status = await browserReadStateLock(this.oauth.did, () => migrateReadState(this.repository, this.gateway, this.migrationStore));
+    const status = await browserReadStateLock(this.oauth.did, () => retryStaleReadStateExport(() => migrateReadState(this.repository, this.gateway, this.migrationStore)));
     this.statusValue = status; await this.rememberAuthority(status); this.changed(); return status;
   }
   enqueue(intent: Intent, previewSubjectUris?: string[]): Promise<void> {

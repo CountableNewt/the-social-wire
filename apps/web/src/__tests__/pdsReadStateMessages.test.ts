@@ -30,6 +30,20 @@ test("projection readiness is distinguished from unrelated 503 and CAS conflicts
   restore?.();
   await expect(gateway(503, { error: "DifferentUnavailable" }).status()).rejects.toMatchObject({ status: 503 });
 });
+test("recognizes current and older AppView export errors without attributing them to another device", async () => {
+  for (const [name, reason, code] of [
+    ["ReadStateRevisionChanged", "revisionChanged", "stale_migration_export"],
+    ["ReadStateAlreadyMigrated", "alreadyMigrated", "stale_migration_export"],
+    ["ReadStateLegacyScopeUnavailable", "legacyScopeUnavailable", "legacy_scope_unavailable"],
+  ]) {
+    for (const failure of [{ error: name }, { error: "InternalServerError", message: "Read-state migration could not be confirmed: " + reason }]) {
+      await expect(gateway(409, failure).exportPage()).rejects.toMatchObject({ code });
+      restore?.();
+    }
+    expect(readStateErrorMessage(code)).toBeDefined();
+    expect(readStateErrorMessage(code)).not.toContain("another device");
+  }
+});
 test("empty-queue historical errors do not override current projection readiness", () => {
   const status = { authority: "pds" as const, migrationState: "verified" as const, legacyRevision: 1, projectionReady: false };
   expect(readStateStatusMessage(status, { viewerDid: "did:plc:viewer", entries: [] })).toBe(READ_STATE_RESTORING_MESSAGE);

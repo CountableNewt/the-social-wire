@@ -22,6 +22,17 @@ struct ATProtoOAuthServiceTests {
         }
     }
 
+    @Test("Sign-in requests the complete native catalog supported by the selected account’s PDS")
+    func sharedSignInScopeRequest() {
+        let catalog = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " "))
+        let grant: Substring = "space:app.thesocialwire.personal?manage=create"
+        for supported in [true, false] {
+            let scopes = ATProtoOAuthService.personalSpaceAwareScopes(ATProtoOAuthService.scopes, supported: supported)
+            let request = ATProtoOAuthService.parRequestFields(codeChallenge: "challenge", state: "state", loginHint: "did:plc:brand", requestedScopes: scopes)
+            #expect(Set((request["scope"] ?? "").split(separator: " ")) == (supported ? catalog : catalog.subtracting([grant])))
+        }
+    }
+
     @Test("L@tr bundle grants canonical metadata only and legacy deletes remain explicit")
     func latrBundleIsBoundedToMetadata() {
         let bundle = "atproto include:link.latr.authFull"

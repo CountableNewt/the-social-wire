@@ -27,10 +27,14 @@ struct DelegatedAccountRegistry {
         return nil
     }
 
-    func add(_ record: DelegatedAccountRecord, ownerDID: String) throws {
+    func add(_ record: DelegatedAccountRecord, ownerDID: String, replacing expected: DelegatedAccountRecord? = nil) throws {
         guard record.did != ownerDID else { throw DelegatedAccountError.personalAccount }
         if let owner = owner(of: record.did), owner != ownerDID { throw DelegatedAccountError.linkedElsewhere }
-        save(accounts(ownerDID: ownerDID).filter { $0.did != record.did } + [record], ownerDID: ownerDID)
+        let records = accounts(ownerDID: ownerDID)
+        if let expected, expected.did != record.did || !records.contains(expected) {
+            throw DelegatedAccountError.linkChanged
+        }
+        save(records.filter { $0.did != record.did } + [record], ownerDID: ownerDID)
     }
 
     func remove(did: String, ownerDID: String) {

@@ -100,7 +100,16 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   const ownPosts = new Map(brand.posts.data?.pages.flatMap(page => page.feed).map(item => [item.post.uri, item]) ?? []);
   const thread = AppBskyFeedDefs.isThreadViewPost(brand.thread.data?.thread) ? brand.thread.data.thread as FeedTypes.ThreadViewPost : undefined;
   const recipient = profile?.handle ? `@${profile.handle}` : "Delegated Account";
-  const status = error ? <div role="alert" className="space-y-2 rounded-xl border p-3"><p className="text-sm">{notificationsOnly ? `${recipient}: ` : ""}{error}</p><Button size="sm" variant="outline" disabled={reauthorizing} onClick={() => { setReauthorizing(true); setAuthorizationError(undefined); void linkBrandAccount(ownerDid, brandDid).catch(failure => { setAuthorizationError(failure instanceof Error ? failure.message : "Authorization Could Not Be Opened."); setReauthorizing(false); }); }}>{reauthorizing ? "Authorizing…" : "Reauthorize Account"}</Button>{connection.error ? <Button size="sm" onClick={connection.retry}>Reconnect Account</Button> : <Button size="sm" variant="outline" onClick={() => { if (mutation.isError && mutation.variables?.kind === "seen") mutation.mutate(mutation.variables); else void brand.refresh(); }}>Retry</Button>}</div> : null;
+  function reauthorize() {
+    setReauthorizing(true);
+    setAuthorizationError(undefined);
+    void linkBrandAccount(ownerDid, brandDid).catch(failure => {
+      setAuthorizationError(failure instanceof Error ? failure.message : "Authorization Could Not Be Opened.");
+      setReauthorizing(false);
+    });
+  }
+  const reauthorizeButton = <Button size="sm" variant="outline" disabled={reauthorizing} onClick={reauthorize}>{reauthorizing ? "Authorizing…" : "Reauthorize Account"}</Button>;
+  const status = error ? <div role="alert" className="space-y-2 rounded-xl border p-3"><p className="text-sm">{notificationsOnly ? `${recipient}: ` : ""}{error}</p>{notificationsOnly && reauthorizeButton}{connection.error ? <Button size="sm" onClick={connection.retry}>Reconnect Account</Button> : <Button size="sm" variant="outline" onClick={() => { if (mutation.isError && mutation.variables?.kind === "seen") mutation.mutate(mutation.variables); else void brand.refresh(); }}>Retry</Button>}</div> : null;
   const conversation = <>{brand.thread.isPending ? <p role="status">Loading Conversation…</p> : brand.thread.error ? <p role="alert">{brand.thread.error.message}</p> : thread ? <>{AppBskyFeedDefs.isThreadViewPost(thread.parent) ? card({ post: thread.parent.post }) : null}{card({ post: thread.post })}{thread.replies?.filter(AppBskyFeedDefs.isThreadViewPost).map(reply => card({ post: reply.post }))}</> : <p>This Conversation Is Unavailable.</p>}</>;
   const closeComposer = () => setCompose(undefined);
   const composer = compose?.parent && moderation
@@ -153,6 +162,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
+        {reauthorizeButton}
         <Button size="sm" disabled={!moderation || mutation.isPending} onClick={() => setCompose({})}>Compose Post</Button>
         <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void brand.refresh(); }}>Refresh</Button>
         <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void mutation.mutateAsync({ kind: "seen" }).catch(() => {}); }}>Mark Notifications Read</Button>

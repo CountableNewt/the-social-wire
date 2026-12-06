@@ -20,24 +20,55 @@ beforeEach(() => {
   restores.push(() => personal.mockRestore());
 });
 afterEach(async () => { for (const client of clients.splice(0)) await client[Symbol.asyncDispose](); restores.splice(0).reverse().forEach(restore => restore()); window.localStorage.clear(); window.sessionStorage.clear(); });
-function clientFixture(sub = brand) {
+function clientFixture(sub = brand, targetDid?: string) {
   const client = new BrandAwareOAuthClient({ handleResolver: "https://bsky.social", clientMetadata: atprotoLoopbackClientMetadata(buildAtprotoLoopbackClientId({ redirect_uris: ["http://127.0.0.1:3016/callback"], scope: "atproto" })) }, () => Auth.getStoredOAuthDid()); clients.push(client);
-  const intent = createBrandLinkIntent(owner, client.clientMetadata.client_id), state = BRAND_LINK_STATE_PREFIX + intent.nonce;
+  const intent = createBrandLinkIntent(owner, client.clientMetadata.client_id, targetDid), state = BRAND_LINK_STATE_PREFIX + intent.nonce;
   const del = mock(async (_key: string) => { void _key; });
   Object.defineProperty(client, "stateStore", { value: { get: async () => ({ appState: state, iss: "https://pds.example.com", authMethod: "none", verifier: "verifier", dpopKey: {} }), del } });
   const revokeNew = mock(async (_token: string) => { void _token; }), exchange = mock(async () => ({ sub, access_token: "new-test-token", refresh_token: "new-test-refresh" }));
   Object.defineProperty(client, "serverFactory", { value: { fromIssuer: async () => ({ issuer: "https://pds.example.com", serverMetadata: { authorization_response_iss_parameter_supported: true }, clientMetadata: client.clientMetadata, authMethod: "none", exchangeCode: exchange, revoke: revokeNew }) } });
-  const stored = mock(async (_did: string, _value: unknown) => { void _did; void _value; }); Object.defineProperty(client, "sessionGetter", { value: { setStored: stored } });
+  const previous = { tokenSet: { sub, iss: "https://pds.example.com", access_token: "old-access", refresh_token: "old-refresh" } };
+  let saved: unknown = previous;
+  const stored = mock(async (_did: string, value: unknown) => { saved = value; });
+  const getStored = mock(async () => saved);
+  Object.defineProperty(client, "sessionGetter", { value: { setStored: stored, getStored } });
   const revokeOld = spyOn(client, "revoke").mockResolvedValue(undefined); restores.push(() => revokeOld.mockRestore());
   const create = spyOn(client as unknown as { createSession: () => OAuthSession }, "createSession").mockReturnValue({ did: sub } as unknown as OAuthSession); restores.push(() => create.mockRestore());
   const restore = spyOn(OAuthClient.prototype, "restore").mockResolvedValue({ did: owner } as unknown as OAuthSession); restores.push(() => restore.mockRestore());
-  return { client, intent, state, stored, revokeNew, revokeOld, exchange, del, params: new URLSearchParams({ state: "opaque-sdk-state", code: "test-code", iss: "https://pds.example.com" }) };
+  return { client, intent, state, stored, previous, getStored, revokeNew, revokeOld, exchange, del, params: new URLSearchParams({ state: "opaque-sdk-state", code: "test-code", iss: "https://pds.example.com" }) };
 }
 test("validated additive callback stores only brand credentials without routing personal account", async () => {
   const f = clientFixture(); const result = await f.client.callback(f.params);
-  expect(result.state).toBe(f.state); expect(f.stored).toHaveBeenCalledTimes(1); expect(f.stored.mock.calls[0]![0]).toBe(brand); expect(f.revokeOld).toHaveBeenCalledWith(brand); expect(Auth.getStoredOAuthDid()).toBe(owner);
+  expect(result.state).toBe(f.state); expect(f.stored).toHaveBeenCalledTimes(1); expect(f.stored.mock.calls[0]![0]).toBe(brand); expect(f.revokeOld).not.toHaveBeenCalled(); expect(f.revokeNew).toHaveBeenCalledWith("old-refresh"); expect(Auth.getStoredOAuthDid()).toBe(owner);
   expect(completeBrandLinkIntent(result.state, result.session.did, owner)).toBe(true); expect(listBrandAccounts(owner)).toEqual([brand]); expect(listBrandAccounts("did:plc:other")).toEqual([]);
 });
+test("restarting an abandoned link invalidates its nonce and preserves the newer attempt", async () => {
+  const f = clientFixture();
+  const next = createBrandLinkIntent(owner, f.client.clientMetadata.client_id, brand);
+  cancelBrandLinkIntent(f.intent.nonce);
+  await expect(f.client.callback(f.params)).rejects.toThrow("Expired");
+  expect(f.exchange).not.toHaveBeenCalled();
+  expect(completeBrandLinkIntent(BRAND_LINK_STATE_PREFIX + next.nonce, brand, owner)).toBe(true);
+});
+
+test("reauthorization rejects a different delegated DID without changing either stored grant", async () => {
+  const f = clientFixture("did:plc:otherbrand", brand);
+  await expect(f.client.callback(f.params)).rejects.toThrow("Different Account");
+  expect(f.stored).not.toHaveBeenCalled();
+  expect(f.revokeNew.mock.calls).toEqual([["new-test-refresh"]]);
+  expect(Auth.getStoredOAuthDid()).toBe(owner);
+});
+
+test("failed replacement storage recovers the previous delegated grant", async () => {
+  const f = clientFixture(brand, brand);
+  f.stored.mockRejectedValueOnce(new Error("Quota exceeded"));
+  f.getStored.mockResolvedValueOnce(f.previous).mockResolvedValueOnce(undefined);
+  await expect(f.client.callback(f.params)).rejects.toThrow("Quota exceeded");
+  expect(f.stored.mock.calls[1]).toEqual([brand, f.previous]);
+  expect(f.revokeNew).not.toHaveBeenCalledWith("old-refresh");
+  expect(Auth.getStoredOAuthDid()).toBe(owner);
+});
+
 test("provider selecting personal account never revokes or replaces its existing session", async () => {
   const f = clientFixture(owner); await expect(f.client.callback(f.params)).rejects.toThrow("Different Account");
   expect(f.revokeOld).not.toHaveBeenCalled(); expect(f.stored).not.toHaveBeenCalled(); expect(f.revokeNew).toHaveBeenCalledWith("new-test-refresh"); expect(Auth.getStoredOAuthDid()).toBe(owner); expect(f.del).toHaveBeenCalledTimes(1);
@@ -66,7 +97,7 @@ test("link nonce, expiry and corrupted registry fail closed", () => {
   window.localStorage.setItem("the-social-wire.brand-accounts.v1:" + owner, "not-json"); expect(listBrandAccounts(owner)).toEqual([]); expect(() => addBrandAccount(owner, brand)).toThrow(); expect(window.localStorage.getItem("the-social-wire.brand-accounts.v1:" + owner)).toBe("not-json");
 });
 test("invalidating linked brand leaves personal routing untouched", () => { Auth.invalidateOAuthSession(brand, new Error("Expired")); expect(Auth.getStoredOAuthDid()).toBe(owner); Auth.invalidateOAuthSession(owner, new Error("Expired")); expect(Auth.getStoredOAuthDid()).toBeNull(); });
-test("normal callback retains sign-in routing and brand loopback metadata is an exact least-scope client", async () => {
+test("normal callback retains personal routing and delegated loopback grants use the personal client ID", async () => {
   const previousEnv = process.env.NEXT_PUBLIC_APP_ENV; process.env.NEXT_PUBLIC_APP_ENV = "local"; restores.push(() => { if (previousEnv === undefined) delete process.env.NEXT_PUBLIC_APP_ENV; else process.env.NEXT_PUBLIC_APP_ENV = previousEnv; });
   const loader = spyOn(BrandAwareOAuthClient, "loadForAccounts").mockImplementation(async ({ clientId }) => ({ clientMetadata: atprotoLoopbackClientMetadata(clientId), findRedirectUrl: () => "http://127.0.0.1:3016/callback", callback: async () => ({ session: { did: "did:plc:normal", getTokenInfo: async () => ({ scope: atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES) }) }, state: null }) }) as unknown as BrandAwareOAuthClient); restores.push(() => loader.mockRestore());
   window.history.replaceState(null, "", "/callback?state=normal-state&code=test-code");
@@ -77,9 +108,31 @@ test("normal callback retains sign-in routing and brand loopback metadata is an 
   const linked = await Auth.getOAuthClientForScopes(BRAND_ACCOUNT_OAUTH_SCOPES);
   const requested = authorizationScopesForClient(atprotoScopesForNetwork(BRAND_ACCOUNT_OAUTH_SCOPES), linked.clientMetadata.client_id);
   expect(requested.split(" ").every(scope => linked.clientMetadata.scope!.split(" ").includes(scope))).toBe(true);
-  expect(linked.clientMetadata.scope).not.toContain("thesocialwire.folder"); expect(linked.clientMetadata.scope).not.toContain("site.standard.document");
-  expect(linked.clientMetadata.client_id).not.toBe(loader.mock.calls[0]![0].clientId);
+  expect(linked.clientMetadata.scope).toContain("thesocialwire.folder"); expect(linked.clientMetadata.scope).toContain("site.standard.document");
+  expect(String(linked.clientMetadata.client_id)).toBe(loader.mock.calls[0]![0].clientId);
 });
+for (const supportsSpaces of [true, false]) {
+  test(`reauthorization requests the personal catalog for the delegated PDS (Spaces ${supportsSpaces})`, async () => {
+    const canonical = spyOn(Auth, "localLoopbackCanonicalHref").mockReturnValue(null);
+    restores.push(() => canonical.mockRestore());
+    const capabilities = await import("@/lib/personalSpaceCapability");
+    const discover = spyOn(capabilities, "pdsSupportsPersonalSpaces").mockResolvedValue(supportsSpaces);
+    const pds = new URL("https://brand-pds.example");
+    const clientId = "https://thesocialwire.app/oauth-client-metadata.json";
+    const resolve = mock(async () => ({ pds, identityInfo: { did: brand } }));
+    const redirect = mock(async (identifier: string, options: { scope: string; state: string }) => ({ identifier, options }));
+    const client = { clientMetadata: { client_id: clientId }, oauthResolver: { resolveFromIdentity: resolve }, signInRedirect: redirect };
+    const load = spyOn(Auth, "getOAuthClientForScopes").mockResolvedValue(client as unknown as BrandAwareOAuthClient);
+    restores.push(() => discover.mockRestore(), () => load.mockRestore());
+    addBrandAccount(owner, brand);
+    await linkBrandAccount(owner, brand);
+    expect(resolve).toHaveBeenCalledWith(brand);
+    expect(discover).toHaveBeenCalledWith(pds);
+    expect(redirect.mock.calls[0]?.[1].scope).toEqual(capabilities.personalSpaceAwareScopes(Auth.initialOAuthScopesForClient(clientId), supportsSpaces));
+    expect(Auth.getStoredOAuthDid()).toBe(owner);
+  });
+}
+
 test("owner switch during code exchange rejects new grant before storing or revoking old tokens", async () => {
   const f = clientFixture(); f.exchange.mockImplementation(async () => { window.localStorage.setItem(hint, "did:plc:other"); return { sub: brand, access_token: "new-test-token", refresh_token: "new-test-refresh" }; });
   await expect(f.client.callback(f.params)).rejects.toThrow("Personal Account Changed"); expect(f.stored).not.toHaveBeenCalled(); expect(f.revokeOld).not.toHaveBeenCalled(); expect(f.revokeNew).toHaveBeenCalledWith("new-test-refresh");

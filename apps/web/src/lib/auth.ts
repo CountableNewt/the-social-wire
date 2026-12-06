@@ -392,7 +392,7 @@ export async function getOAuthClient(): Promise<BrowserOAuthClient> {
 }
 
 const scopedClientPromises = new Map<string, Promise<BrowserOAuthClient>>();
-/** Loopback embeds requested permissions, so a brand keeps its own exact client ID. */
+/** Loopback client IDs embed the exact scope declaration. */
 export async function getOAuthClientForScopes(scopes: string): Promise<BrowserOAuthClient> {
   const clientId = resolveClientId(scopes);
   if (clientId === resolveClientId()) return getOAuthClient();
@@ -443,13 +443,18 @@ export async function signIn(handle: string): Promise<void> {
   }
 
   const client = await getOAuthClient();
-  const { pds } = await client.oauthResolver.resolveFromIdentity(handle);
-  const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
+  const { scope } = await resolveSignInGrant(client, handle);
   await client.signInRedirect(handle, {
-    // Unsupported PDSes must never receive a scope their authorization server cannot parse.
-    scope: personalSpaceAwareScopes(initialOAuthScopesForClient(client.clientMetadata.client_id), supportsSpaces),
+    scope,
   });
   // Browser is redirected — execution stops here.
+}
+
+/** Both personal and linked accounts authorize against the target account's own PDS. */
+export async function resolveSignInGrant(client: BrowserOAuthClient, identifier: string) {
+  const { pds, identityInfo } = await client.oauthResolver.resolveFromIdentity(identifier);
+  const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
+  return { did: identityInfo.did, scope: personalSpaceAwareScopes(initialOAuthScopesForClient(client.clientMetadata.client_id), supportsSpaces) };
 }
 
 /** New sign-ins ask for the complete supported catalog, not legacy declarations. */
@@ -473,6 +478,7 @@ export async function handleCallback(): Promise<OAuthSession> {
   if (handleCallbackInflight) return handleCallbackInflight;
 
   callbackDestination = null;
+  let pendingLinkNonce: string | undefined;
   handleCallbackInflight = (async () => {
     const params = readOAuthCallbackParamsFromWindow();
     if (!params) {
@@ -485,6 +491,7 @@ export async function handleCallback(): Promise<OAuthSession> {
       _clientPromise = null;
       if (!brandAccountsEnabled()) cancelBrandLinkIntent();
       const pendingLink = brandAccountsEnabled() ? readBrandLinkIntent() : null;
+      pendingLinkNonce = pendingLink?.nonce;
       const permissionIntent = readProgressiveOAuthIntent();
       if (permissionIntent) callbackDestination = safePermissionReturnPath(permissionIntent.returnPath);
       if (pendingLink) callbackDestination = BRAND_ACCOUNTS_PATH;
@@ -522,7 +529,8 @@ export async function handleCallback(): Promise<OAuthSession> {
         if (permissionIntent) { callbackDestination = safePermissionReturnPath(permissionIntent.returnPath); clearProgressiveOAuthIntent(permissionIntent.nonce); }
         const state = error && typeof error === "object" && "state" in error ? error.state : null;
         if (typeof state === "string" && state.startsWith(BRAND_LINK_STATE_PREFIX)) {
-          callbackDestination = brandAccountsEnabled() ? BRAND_ACCOUNTS_PATH : null; cancelBrandLinkIntent();
+          callbackDestination = brandAccountsEnabled() ? BRAND_ACCOUNTS_PATH : null;
+          pendingLinkNonce = state.slice(BRAND_LINK_STATE_PREFIX.length);
         }
         throw error;
       }
@@ -538,7 +546,7 @@ export async function handleCallback(): Promise<OAuthSession> {
   try {
     return await handleCallbackInflight;
   } catch (error) {
-    if (callbackDestination === BRAND_ACCOUNTS_PATH) cancelBrandLinkIntent();
+    if (callbackDestination === BRAND_ACCOUNTS_PATH && pendingLinkNonce) cancelBrandLinkIntent(pendingLinkNonce);
     throw error;
   } finally {
     handleCallbackInflight = null;

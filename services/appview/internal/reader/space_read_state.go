@@ -34,7 +34,8 @@ func (s *service) spaceRepository(r *http.Request) (readstate.SpaceJournalReposi
 }
 
 // Freeze legacy AppView mutations in the same write transaction that records
-// the export revision. A failed or interrupted client resumes that exact export.
+// the export revision. Sidebar projection changes can advance that revision
+// while marks remain frozen. A new export must use the current revision.
 func (s *service) beginSpaceReadState(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.spaceRepository(r); err != nil {
 		return err
@@ -50,7 +51,9 @@ func (s *service) beginSpaceReadState(w http.ResponseWriter, r *http.Request) er
 		if status.Authority == readstate.AuthorityPDS {
 			return nil
 		}
-		_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO appview_space_read_state_migration VALUES(?,?)", viewer, status.LegacyRevision)
+		_, err = tx.ExecContext(ctx, `INSERT INTO appview_space_read_state_migration(viewer_did,legacy_revision) VALUES(?,?)
+			ON CONFLICT(viewer_did) DO UPDATE SET legacy_revision=excluded.legacy_revision
+			WHERE legacy_revision<>excluded.legacy_revision`, viewer, status.LegacyRevision)
 		return err
 	})
 	if err != nil {
@@ -139,13 +142,16 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 					return invalidGeneration()
 				}
 				if revision != current.LegacyRevision {
-					return invalidGeneration()
+					return migrationError("revisionChanged")
 				}
 				baseline, err := readstate.NewProjection(journal.Baseline.Operations, journal.Baseline.LastSequence, readstate.ProjectionSource{ProtocolVersion: 2})
 				if err != nil {
 					return invalidGeneration()
 				}
 				if err := verifyLegacyParity(ctx, tx, viewer, baseline); err != nil {
+					if errors.Is(err, errLegacyScopeOverlap) {
+						return httpx.Named(http.StatusConflict, "ReadStateMigrationScopeConflict", err.Error())
+					}
 					return err
 				}
 			}

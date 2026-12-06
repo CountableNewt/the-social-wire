@@ -94,17 +94,25 @@ func legacyRows(ctx context.Context, db rowsQueryer, viewer string, limit, offse
 		}
 		switch phase {
 		case 0:
-			if at == nil || author == nil || rawKeys == nil {
+			if at == nil {
 				return nil, migrationError("legacyScopeUnavailable")
 			}
-			var keys []string
-			if err := json.Unmarshal([]byte(*rawKeys), &keys); err != nil {
-				return nil, err
+			var scope readstate.Scope
+			if author == nil || rawKeys == nil {
+				var ok bool
+				if scope, ok = legacyScopeFromID(key); !ok {
+					return nil, migrationError("legacyScopeUnavailable")
+				}
+			} else {
+				scope = readstate.Scope{PublicationID: key, AuthorDID: *author}
+				if err := json.Unmarshal([]byte(*rawKeys), &scope.PublicationSiteKeys); err != nil {
+					return nil, err
+				}
+				slices.Sort(scope.PublicationSiteKeys)
 			}
-			slices.Sort(keys)
 			row.Kind = readstate.LegacyBoundary
 			row.Boundary = &readstate.Boundary{
-				Scope:     readstate.Scope{PublicationID: key, AuthorDID: *author, PublicationSiteKeys: keys},
+				Scope:     scope,
 				CreatedAt: *at, EntryID: entry,
 			}
 		case 1:
@@ -120,7 +128,17 @@ func legacyRows(ctx context.Context, db rowsQueryer, viewer string, limit, offse
 }
 
 func migrationError(reason string) error {
-	return httpx.Errorf(http.StatusConflict, "Read-state migration could not be confirmed: "+reason)
+	message := "Read-state migration could not be confirmed: " + reason
+	switch reason {
+	case "alreadyMigrated":
+		return httpx.Named(http.StatusConflict, "ReadStateAlreadyMigrated", message)
+	case "revisionChanged":
+		return httpx.Named(http.StatusConflict, "ReadStateRevisionChanged", message)
+	case "legacyScopeUnavailable":
+		return httpx.Named(http.StatusConflict, "ReadStateLegacyScopeUnavailable", message)
+	default:
+		return httpx.Errorf(http.StatusConflict, message)
+	}
 }
 
 func (s *service) exportReadState(w http.ResponseWriter, r *http.Request) error {

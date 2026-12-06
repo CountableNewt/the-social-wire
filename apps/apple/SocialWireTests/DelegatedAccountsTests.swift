@@ -65,15 +65,21 @@ struct DelegatedAccountsTests {
         #expect(registry.accounts(ownerDID: "did:plc:owner").isEmpty)
     }
 
-    @Test("Delegated scopes are composing-only and declared in the shared catalog")
-    @MainActor
-    func scopesStayInsideCatalog() {
-        let requested = Set(DelegatedAccountScopes.requested.split(separator: " ").map(String.init))
-        let catalog = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
-        #expect(requested.isSubset(of: catalog))
-        #expect(requested.contains("repo:app.bsky.feed.post?action=create&action=delete"))
-        #expect(requested.contains("rpc:app.bsky.actor.getProfile?aud=did:web:api.bsky.app%23bsky_appview"))
-        #expect(!requested.contains { $0.hasPrefix("repo:app.thesocialwire.") || $0.hasPrefix("rpc:chat.") })
-        #expect(!requested.contains("repo:app.bsky.graph.follow?action=create&action=delete"))
+    @Test("Reauthorization replaces only the selected delegated link after successful consent")
+    func reauthorizationReplacement() throws {
+        let defaults = try #require(UserDefaults(suiteName: "DelegatedAccountsTests-\(UUID())"))
+        let registry = DelegatedAccountRegistry(defaults: defaults)
+        let owner = "did:plc:owner"
+        let prior = DelegatedAccountRecord(did: "did:plc:brand", slot: "prior")
+        let next = DelegatedAccountRecord(did: prior.did, slot: "next")
+        let other = DelegatedAccountRecord(did: "did:plc:other", slot: "different")
+        try registry.add(prior, ownerDID: owner)
+        #expect(throws: DelegatedAccountError.linkChanged) { try registry.add(other, ownerDID: owner, replacing: prior) }
+        #expect(registry.accounts(ownerDID: owner) == [prior])
+        try registry.add(next, ownerDID: owner, replacing: prior)
+        #expect(throws: DelegatedAccountError.linkChanged) { try registry.add(prior, ownerDID: owner, replacing: prior) }
+        #expect(registry.accounts(ownerDID: owner) == [next])
+        registry.remove(did: next.did, ownerDID: owner)
+        #expect(throws: DelegatedAccountError.linkChanged) { try registry.add(next, ownerDID: owner, replacing: next) }
     }
 }

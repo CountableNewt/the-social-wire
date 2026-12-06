@@ -160,6 +160,10 @@ func TestSpaceReadStateFreezeActivationAndRestart(t *testing.T) {
 	if err := changeReadMark(ctx, db, testViewer, ids[2], at, false); httpx.StatusOf(err) != http.StatusConflict {
 		t.Fatalf("legacy mutation after freeze: %v", err)
 	}
+	// Sidebar maintenance may advance the export revision even though legacy marks are fenced.
+	if _, err := db.Writer().Exec(`UPDATE appview_pds_read_state_authority SET legacy_revision=legacy_revision+1 WHERE viewer_did=?`, testViewer); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.beginSpaceReadState(httptest.NewRecorder(), spaceReadStateTestRequest()); err != nil {
 		t.Fatalf("resume freeze: %v", err)
 	}

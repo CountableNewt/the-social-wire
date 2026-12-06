@@ -1,0 +1,53 @@
+package reader
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
+)
+
+func TestLegacyFloorWithoutSidebarScope(t *testing.T) {
+	db := testReaderDB(t)
+	ctx := context.Background()
+	feed := "https://news.example/feed?lang=en"
+	rss := atproto.RSSPublicationPrefix + atproto.EncodeBase64URL([]byte(feed))
+	at := "2026-12-01T00:00:00.000000Z"
+	setFloor := func(id string) {
+		t.Helper()
+		_, err := db.Writer().Exec(`INSERT INTO appview_publication_read_floors(viewer_did,publication_id,read_floor_at,generation,updated_at,read_floor_at_us) VALUES(?,?,?,1,?,1796083200000000)`, testViewer, id, at, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	setFloor(rss)
+	setFloor(testAuthor)
+	rows, err := legacyRows(ctx, db.Reader(), testViewer, 100, 0)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("export: %v %v", rows, err)
+	}
+	if a := rows[0].Boundary.Scope; a.PublicationID != testAuthor || a.AuthorDID != testAuthor || len(a.PublicationSiteKeys) != 0 {
+		t.Fatalf("author scope: %+v", a)
+	}
+	if a := rows[1].Boundary.Scope; a.PublicationID != rss || a.AuthorDID != atproto.RSSAuthorDID || !slices.Equal(a.PublicationSiteKeys, thinstore.PublicationSiteKeys(nil, nil, []string{feed})) {
+		t.Fatalf("RSS scope: %+v", a)
+	}
+	if _, err := db.Writer().Exec(`INSERT INTO appview_publication_scopes VALUES(?,?,?,NULL,'[]','[]','["https://test.example"]','[]',?)`, testViewer, "another", testAuthor, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Read(ctx, func(tx *sql.Tx) error { return verifyLegacyParity(ctx, tx, testViewer, &readstate.Projection{}) }); !errors.Is(err, errLegacyScopeOverlap) {
+		t.Fatalf("missed overlap with recovered author scope: %v", err)
+	}
+	setFloor("at://did:plc:publisher/site.standard.publication/news")
+	_, err = legacyRows(ctx, db.Reader(), testViewer, 100, 0)
+	var failure *httpx.Error
+	if !errors.As(err, &failure) || failure.Name != "ReadStateLegacyScopeUnavailable" {
+		t.Fatalf("ambiguous historical aliases: %v", err)
+	}
+}

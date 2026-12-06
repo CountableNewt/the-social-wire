@@ -487,7 +487,6 @@
 		88B15857BB4545AAC60EE287 /* TradingViewChartConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716D372E21EB1BD643E24E24 /* TradingViewChartConfiguration.swift */; };
 		8947A951751CD8FABD0E14F5 /* LoginGlassModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76205E41F707EF01627D91DF /* LoginGlassModifiers.swift */; };
 		89DC915723C1C6581F643E92 /* PublicationSubscriptionMatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B1FAE3FEDFE1191035EA8A /* PublicationSubscriptionMatchTests.swift */; };
-		89DFE0A8A5E42B8D7ECF053B /* DelegatedAccountScopes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12A06F20C1C9EF572BF2F450 /* DelegatedAccountScopes.swift */; };
 		8A6171151896A4E8954F3E89 /* ProfileStickyIdentityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 672FEAE27B22C9448223B517 /* ProfileStickyIdentityView.swift */; };
 		8A8D67DE88A96ECCA8135718 /* LoginMotionSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E49C0C0FB5FA8CFE1F995A4 /* LoginMotionSource.swift */; };
 		8AE0848AEDBBDB0B6D52647A /* ReaderCacheCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43CAFC79E27ABE86D4437EAA /* ReaderCacheCoordinatorTests.swift */; };
@@ -1002,7 +1001,6 @@
 		10E573F89D351BC5A9471A23 /* LatrGatewayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatrGatewayClient.swift; sourceTree = "<group>"; };
 		11B54E1CF65616851BBD4513 /* FolderRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderRecord.swift; sourceTree = "<group>"; };
 		128FA0015456EF65CF22BAFC /* FeedThumbnailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedThumbnailView.swift; sourceTree = "<group>"; };
-		12A06F20C1C9EF572BF2F450 /* DelegatedAccountScopes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelegatedAccountScopes.swift; sourceTree = "<group>"; };
 		13F0120D65BB551A4EFBEC82 /* SocialWireAppModel+Social.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SocialWireAppModel+Social.swift"; sourceTree = "<group>"; };
 		141599AF7FB63D12AAF6370D /* ProfileSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileSection.swift; sourceTree = "<group>"; };
 		1467710723AD84471BE3538C /* LivePostClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePostClient.swift; sourceTree = "<group>"; };
@@ -1741,7 +1739,6 @@
 				51574D05CEDB2A9DD840571A /* DelegatedAccountRecord.swift */,
 				2869D0069BE34E7BDBF32C4B /* DelegatedAccountRegistry.swift */,
 				6923C9DA285AFC49E850AFC1 /* DelegatedAccountRow.swift */,
-				12A06F20C1C9EF572BF2F450 /* DelegatedAccountScopes.swift */,
 				F0171FD23C72F6881CD34862 /* DelegatedAccountsModel.swift */,
 				FB2F04BA1317E74FF0E79833 /* DelegatedAccountsView.swift */,
 				94D6C105A70D7A289137E0C5 /* LinkDelegatedAccountView.swift */,
@@ -3357,7 +3354,6 @@
 				EE2A895FA52F42A3C39D925E /* DelegatedAccountRecord.swift in Sources */,
 				077EB55352B21E77378C0255 /* DelegatedAccountRegistry.swift in Sources */,
 				6DDD527928AEB5B04DE65033 /* DelegatedAccountRow.swift in Sources */,
-				89DFE0A8A5E42B8D7ECF053B /* DelegatedAccountScopes.swift in Sources */,
 				AF36C76570134DE124DDDB02 /* DelegatedAccountsModel.swift in Sources */,
 				CAD5D785115AE7A87952001A /* DelegatedAccountsView.swift in Sources */,
 				216F793AAA7B30801FF1DF9F /* DetachedRouteStackView.swift in Sources */,

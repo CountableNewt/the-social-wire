@@ -36,7 +36,7 @@ test("mutations during migration cause revision conflict without granting author
       : { legacyRevision: 1, rows: [{ kind: "read", subjectUri: "a", actedAt: at }], cursor: "next" },
     confirm: async () => { confirmCalls++; throw new Error("must not confirm"); },
   };
-  await expect(migrateReadState(repo, gateway, store)).rejects.toThrow("conflict");
+  await expect(migrateReadState(repo, gateway, store)).rejects.toMatchObject({ code: "stale_migration_export" });
   expect(confirmCalls).toBe(0); expect(repo.writes).toHaveLength(0);
 });
 

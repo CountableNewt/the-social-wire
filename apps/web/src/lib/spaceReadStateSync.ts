@@ -1,6 +1,6 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { appendSpaceReadStateIntent, browserReadStateLock, loadGeneration, loadV2Generation,
-  loadSpaceReadStateJournal, migrationIntents, publishSpaceReadStateBaseline, recordCID, validateIntent,
+  loadSpaceReadStateJournal, migrationIntents, retryStaleReadStateExport, publishSpaceReadStateBaseline, recordCID, validateIntent,
   validateManifest, validateV2Manifest, initialDeviceReceipt, verifyDeviceAcknowledgement, originalIntentHash, packIntent,
   MANIFEST_COLLECTION, CHUNK_COLLECTION, ReadStateError, PDSRequestError, retryDelay,
   type Intent, type OutboxState, type OutboxStore, type ReadStateRepository, type ReadStateStatus,
@@ -156,7 +156,7 @@ export class SpaceReadStateSync {
   }
 
   async bootstrap(status: ReadStateStatus): Promise<ReadStateStatus> {
-    return browserReadStateLock(this.oauth.did, async () => {
+    return browserReadStateLock(this.oauth.did, () => retryStaleReadStateExport(async () => {
       const repository = await this.repo();
       let loaded = await loadSpaceReadStateJournal(repository);
       await this.store.update(this.oauth.did, state => {
@@ -175,11 +175,14 @@ export class SpaceReadStateSync {
       // Status can change while capability discovery or another tab completes migration.
       const fresh = await this.gateway.status(); this.assertCurrent();
       const verifiedSpace = status.storage === "space" ? status : (await this.store.read(this.oauth.did)).verifiedAuthority;
-      if ((verifiedSpace?.storage === "space" || fresh.storage === "space") && !loaded.baseline)
-        throw new ReadStateError("incomplete_generation");
       // A restored AppView can lag behind the authenticated PDS journal.
       status = fresh.storage !== "space" && verifiedSpace?.storage === "space" ? verifiedSpace : fresh;
       if (status.authority === "appview") status = await this.gateway.beginSpace(await personalSpaceClient(this.oauth).getDelegationToken());
+      if (status.storage === "space" && !loaded.baseline) {
+        // Another device can finish migration between our journal scan and the status/begin request.
+        loaded = await loadSpaceReadStateJournal(repository);
+        if (!loaded.baseline) throw new ReadStateError("incomplete_generation");
+      }
       let generation: FrozenGeneration | undefined;
       if (!loaded.baseline || (await this.store.read(this.oauth.did)).entries.some(entry => entry.spaceLegacy || !entry.journalOrder)) {
         if (status.authority === "pds" && (!loaded.baseline || loaded.baseline.sources.length)) generation = await this.generation(repository.spaceUri, loaded.baseline ?? undefined);
@@ -194,7 +197,8 @@ export class SpaceReadStateSync {
             if (++pages > 4096) throw new ReadStateError("size_limit");
             const page = await this.gateway.exportPage(cursor, status.legacyRevision);
             this.assertCurrent();
-            if (page.legacyRevision !== status.legacyRevision || rows.length + page.rows.length > 100_000) throw new ReadStateError("conflict");
+            if (page.legacyRevision !== status.legacyRevision) throw new ReadStateError("stale_migration_export");
+            if (rows.length + page.rows.length > 100_000) throw new ReadStateError("size_limit");
             rows.push(...page.rows); cursor = page.cursor;
             if (cursor && (typeof cursor !== "string" || cursor.length > 4096 || cursors.has(cursor))) throw new ReadStateError("invalid_reference");
             if (cursor) cursors.add(cursor);
@@ -215,7 +219,7 @@ export class SpaceReadStateSync {
       this.initialized = true;
       await this.cleanupPublicHistory();
       return confirmed;
-    });
+    }));
   }
 
   private async cleanupPublicHistory(): Promise<void> {

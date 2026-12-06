@@ -32,6 +32,15 @@ export function migrationIntents(checkpoint: MigrationCheckpoint): Intent[] {
     throw new ReadStateError("invalid_record");
   });
 }
+// A changed export revision or completed migration invalidates the entire page sequence.
+export async function retryStaleReadStateExport<T>(fromCurrentStatus: () => Promise<T>): Promise<T> {
+  try { return await fromCurrentStatus(); }
+  catch (error) {
+    if (!(error instanceof ReadStateError) || error.code !== "stale_migration_export") throw error;
+    return fromCurrentStatus();
+  }
+}
+
 /** One resumable migration step. No client flag grants PDS authority. */
 export async function migrateReadState(repository: ReadStateRepository, gateway: ReadStateMigrationGateway,
   store: MigrationCheckpointStore): Promise<ReadStateStatus> {
@@ -50,9 +59,9 @@ export async function migrateReadState(repository: ReadStateRepository, gateway:
     if (checkpoint.cursor && seenCursors.has(checkpoint.cursor)) throw new ReadStateError("incomplete_generation");
     if (checkpoint.cursor) seenCursors.add(checkpoint.cursor);
     const page = await gateway.exportPage(checkpoint.cursor, checkpoint.legacyRevision);
-    if (!Number.isSafeInteger(page.legacyRevision) || page.legacyRevision < 0
-      || (checkpoint.legacyRevision !== undefined && checkpoint.legacyRevision !== page.legacyRevision))
-      throw new ReadStateError("conflict");
+    if (!Number.isSafeInteger(page.legacyRevision) || page.legacyRevision < 0) throw new ReadStateError("invalid_record");
+    if (checkpoint.legacyRevision !== undefined && checkpoint.legacyRevision !== page.legacyRevision)
+      throw new ReadStateError("stale_migration_export");
     const rows: LegacyRow[] = [...checkpoint.rows, ...page.rows];
     if (jsonBytes(rows) > 12 * 1024 * 1024) throw new ReadStateError("size_limit");
     checkpoint = { ...checkpoint, rows, legacyRevision: page.legacyRevision,

@@ -287,20 +287,14 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     }
 
     func signIn(handle: String) async throws {
-        try await signIn(handle: handle, requestedScopes: Self.scopes)
-    }
-
-    /// Signs in with an explicit scope request. Delegated accounts use this to consent only
-    /// to composing and engagement rather than the personal account's full catalog.
-    func signIn(handle: String, requestedScopes: String) async throws {
         sessionRevision = UUID()
         refreshTask?.cancel()
         refreshTask = nil
         reauthorizationRequired = false
-        try await authorize(handle: handle, requestedScopes: requestedScopes)
+        try await authorize(handle: handle)
     }
 
-    private func authorize(handle: String, requestedScopes: String) async throws {
+    private func authorize(handle: String) async throws {
         let revision = sessionRevision
         defer { resetPendingOAuthState() }
         let did = try await resolver.resolveDID(handleOrDID: handle)
@@ -309,7 +303,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         Self.logger.debug("OAuth identity resolved; PDS origin is \(pdsURL.scheme ?? "unknown", privacy: .public)://\(pdsURL.host ?? "unknown", privacy: .public)")
         let asMetadata = try await Self.fetchAuthorizationServerMetadata(pdsURL: pdsURL)
         let supportsSpaces = try await Self.pdsSupportsPersonalSpaces(pdsURL: pdsURL)
-        let requestedScopes = Self.personalSpaceAwareScopes(requestedScopes, supported: supportsSpaces)
+        let requestedScopes = Self.personalSpaceAwareScopes(Self.scopes, supported: supportsSpaces)
         Self.logger.debug("OAuth authorization metadata loaded from issuer \(asMetadata.issuer, privacy: .public)")
 
         guard sessionRevision == revision else { throw CancellationError() }

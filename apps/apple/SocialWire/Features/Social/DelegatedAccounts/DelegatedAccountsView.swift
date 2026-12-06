@@ -26,14 +26,21 @@ struct DelegatedAccountsView: View {
                                 }
                             }
                             .contextMenu {
+                                Button("Reauthorize Account", systemImage: "person.badge.key") {
+                                    Task { _ = await model.reauthorize(account) }
+                                }
+                                .disabled(model.isLinking)
                                 Button("Unlink Account", systemImage: "person.badge.minus", role: .destructive) {
                                     pendingUnlink = account
                                 }
                             }
                     }
                 } footer: {
-                    Text("Delegated accounts can only compose, like, and repost. Choose one from the composer’s keyboard bar.")
+                    Text("Choose a delegated account from the composer’s keyboard bar.")
                 }
+            }
+            if let message = model.errorMessage, !showsLink {
+                Text(message).foregroundStyle(.red)
             }
         }
         .navigationTitle("Delegated Accounts")

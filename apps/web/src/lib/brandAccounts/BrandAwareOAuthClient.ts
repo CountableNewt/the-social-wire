@@ -114,19 +114,46 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
       if ((issuer !== null && (!server.issuer || issuer !== server.issuer)) || (issuer === null && server.serverMetadata.authorization_response_iss_parameter_supported)) throw new Error("OAuth Issuer Mismatch Or Missing Issuer.");
       await requireOwnerSession();
       const tokenSet = await server.exchangeCode(code, stored.verifier, options.redirect_uri ?? server.clientMetadata.redirect_uris[0]);
+      let storeAttempted = false;
       try {
         assertAvailable();
         const intent = validateBrandLinkIntent(appState, this.primaryDid());
+        if (intent.targetDid && intent.targetDid !== tokenSet.sub) throw new Error("Delegated Authorization Returned A Different Account.");
         assertBrandAccountAvailable(intent.ownerDid, tokenSet.sub);
         await requireOwnerSession();
-        try { await this.revoke(tokenSet.sub); } catch { /* Same SDK best-effort replacement of a prior brand grant. */ }
-        assertAvailable();
-        validateBrandLinkIntent(appState, this.primaryDid());
-        await this.sessionGetter.setStored(tokenSet.sub, { dpopKey: stored.dpopKey, authMethod: server.authMethod, tokenSet });
+        const previous = await this.runtime.usingLock(`@atproto-oauth-client-${tokenSet.sub}`, async () => {
+          const previous = await this.sessionGetter.getStored(tokenSet.sub);
+          assertAvailable();
+          validateBrandLinkIntent(appState, this.primaryDid());
+          assertBrandAccountAvailable(intent.ownerDid, tokenSet.sub);
+          storeAttempted = true;
+          try {
+            await this.sessionGetter.setStored(tokenSet.sub, { dpopKey: stored.dpopKey, authMethod: server.authMethod, tokenSet });
+          } catch (error) {
+            // The SDK may delete the DID record when replacement storage fails.
+            // Restore a removed prior grant while we still own the DID lock.
+            if (previous && !(await this.sessionGetter.getStored(tokenSet.sub))) {
+              assertAvailable();
+              validateBrandLinkIntent(appState, this.primaryDid());
+              assertBrandAccountAvailable(intent.ownerDid, tokenSet.sub);
+              await this.sessionGetter.setStored(tokenSet.sub, previous);
+            }
+            throw error;
+          }
+          return previous;
+        });
+        const oldToken = previous?.tokenSet.refresh_token || previous?.tokenSet.access_token;
+        if (previous && oldToken && oldToken !== tokenSet.refresh_token && oldToken !== tokenSet.access_token) {
+          try {
+            const priorServer = await this.serverFactory.fromIssuer(previous.tokenSet.iss, previous.authMethod, previous.dpopKey);
+            await priorServer.revoke(oldToken);
+          } catch { /* The replacement grant is already active. */ }
+        }
         return { session: this.createSession(server, tokenSet.sub), state: appState };
       } catch (error) {
-        // Revoke only the new rejected grant, never the owner's existing session.
-        await server.revoke(tokenSet.refresh_token || tokenSet.access_token).catch(() => undefined);
+        // Before persistence the rejected grant is ours to retire. On an uncertain
+        // storage outcome revoking it could invalidate the only saved session.
+        if (!storeAttempted) await server.revoke(tokenSet.refresh_token || tokenSet.access_token).catch(() => undefined);
         throw error;
       }
     } catch (error) { throw OAuthCallbackError.from(error, params, appState); }
