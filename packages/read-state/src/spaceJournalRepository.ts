@@ -1,10 +1,10 @@
-import { ReadStateError, type Reference } from "./types";
-import { jsonBytes } from "./validation";
+import { ReadStateError, type Reference } from "./types.ts";
+import { jsonBytes } from "./validation.ts";
 import { SPACE_JOURNAL_MAX_BYTES, SPACE_JOURNAL_MAX_RECORDS, planSpaceJournalAction,
-  planSpaceJournalBaseline, type PlannedSpaceJournalRecord, type SpaceJournalPlan } from "./spaceJournalPacking";
-import { loadSpaceReadStateJournal } from "./spaceJournalLoader";
-import { verifySpaceJournalRecord } from "./spaceJournalValidation";
-import type { SpaceJournalAction, SpaceJournalBaseline, SpaceReadStateRepository } from "./spaceJournalTypes";
+  planSpaceJournalBaseline, type PlannedSpaceJournalRecord, type SpaceJournalPlan } from "./spaceJournalPacking.ts";
+import { loadSpaceReadStateJournal } from "./spaceJournalLoader.ts";
+import { verifySpaceJournalRecord } from "./spaceJournalValidation.ts";
+import type { SpaceJournalAction, SpaceJournalBaseline, SpaceReadStateRepository } from "./spaceJournalTypes.ts";
 
 async function createImmutable(repository: SpaceReadStateRepository, planned: PlannedSpaceJournalRecord): Promise<Reference> {
   const existing = await repository.getRecord(planned.collection, planned.rkey);

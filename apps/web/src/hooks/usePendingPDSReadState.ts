@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import type { OutboxState } from "@thesocialwire/read-state";
+import type { OutboxState } from "@samclemente/social-wire-read-state";
 import { useAuth } from "@/hooks/useAuth";
 import { pendingReadStateOverlay } from "@/lib/pendingReadStateOverlay";
 import { PDS_READ_STATE_SYNC_EVENT, loadPDSReadStateSync, pdsReadStateEnabled } from "@/lib/pdsReadStateRuntime";

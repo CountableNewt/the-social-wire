@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
+import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import * as Auth from "@/hooks/useAuth";
 import * as Runtime from "@/lib/pdsReadStateRuntime";
 import type { PDSReadStateSync } from "@/lib/pdsReadStateSync";

@@ -1,4 +1,4 @@
-import { MANIFEST_COLLECTION, ReadStateError, recordCID, type RepositoryRecord, type Reference } from "@thesocialwire/read-state";
+import { MANIFEST_COLLECTION, ReadStateError, recordCID, type RepositoryRecord, type Reference } from "@samclemente/social-wire-read-state";
 import type { PersonalSpaceClient } from "./personalSpaceClient";
 
 /** Read only archived legacy data; never restore it as public authority. */

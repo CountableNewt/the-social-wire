@@ -1,4 +1,4 @@
-import { ReadStateError, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
+import { ReadStateError, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 
 export const READ_STATE_RESTORING_MESSAGE = "Restoring read history. Your PDS history and pending changes remain protected. Please try again shortly.";
 export const READ_STATE_SCOPE_CONFLICT_MESSAGE = "Overlapping publications have different read boundaries. Your existing history has not changed. If you want all articles in those publications marked read, use Mark All As Read, then retry. If the conflict remains, those publications need further reconciliation before migration can continue.";

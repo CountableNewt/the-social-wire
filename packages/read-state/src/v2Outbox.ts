@@ -1,11 +1,11 @@
-import { ReadStateError, type Intent, type Reference } from "./types";
-import { PDSRequestError, retryDelay, type OutboxEntry, type OutboxState, type OutboxStore } from "./outbox";
-import { packIntent, type ReadStateRepository } from "./repository";
-import { initialDeviceReceipt, originalIntentHash, verifyDeviceAcknowledgement, advanceDeviceReceipt, type DeviceReceipt } from "./v2Foundation";
-import { ensureV2Generation, publishV2Intents } from "./v2Repository";
-import { hashValue, safeCounter, deviceIdValue } from "./v2Validation";
-import { validateIntent } from "./validation";
-import type { V2DeviceState } from "./v2Types";
+import { ReadStateError, type Intent, type Reference } from "./types.ts";
+import { PDSRequestError, retryDelay, type OutboxEntry, type OutboxState, type OutboxStore } from "./outbox.ts";
+import { packIntent, type ReadStateRepository } from "./repository.ts";
+import { initialDeviceReceipt, originalIntentHash, verifyDeviceAcknowledgement, advanceDeviceReceipt, type DeviceReceipt } from "./v2Foundation.ts";
+import { ensureV2Generation, publishV2Intents } from "./v2Repository.ts";
+import { hashValue, safeCounter, deviceIdValue } from "./v2Validation.ts";
+import { validateIntent } from "./validation.ts";
+import type { V2DeviceState } from "./v2Types.ts";
 
 function receipt(device: V2DeviceState): DeviceReceipt {
   return { deviceId: device.deviceId, committedCounter: device.acknowledgedCounter, prefixHash: device.acknowledgedPrefixHash };

@@ -1,10 +1,10 @@
-import { CHUNK_COLLECTION, MANIFEST_COLLECTION, ReadStateError, type Reference } from "./types";
-import { recordCID, type ReadStateRepository, type RepositoryRecord } from "./repository";
-import { loadV2Generation } from "./v2Repository";
-import { validateV2Chunk, validateV2Manifest } from "./v2Validation";
-import { PDSRequestError } from "./outbox";
-import { validateChunk, validateReference } from "./validation";
-import type { V2Manifest } from "./v2Types";
+import { CHUNK_COLLECTION, MANIFEST_COLLECTION, ReadStateError, type Reference } from "./types.ts";
+import { recordCID, type ReadStateRepository, type RepositoryRecord } from "./repository.ts";
+import { loadV2Generation } from "./v2Repository.ts";
+import { validateV2Chunk, validateV2Manifest } from "./v2Validation.ts";
+import { PDSRequestError } from "./outbox.ts";
+import { validateChunk, validateReference } from "./validation.ts";
+import type { V2Manifest } from "./v2Types.ts";
 
 export type VerifiedReadStateRecord = { commitCid: string; record: RepositoryRecord | null };
 /** Adapter must verify CAR block CIDs, viewer signature, and exact MST membership/absence.

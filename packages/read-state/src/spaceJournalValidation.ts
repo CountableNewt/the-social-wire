@@ -1,8 +1,8 @@
-import { MAX_RECORD_BYTES, ReadStateError, type Intent, type Operation } from "./types";
-import { jsonBytes, validateIntent, validateOperation } from "./validation";
-import { recordCID, type RepositoryRecord } from "./repository";
+import { MAX_RECORD_BYTES, ReadStateError, type Intent, type Operation } from "./types.ts";
+import { jsonBytes, validateIntent, validateOperation } from "./validation.ts";
+import { recordCID, type RepositoryRecord } from "./repository.ts";
 import { SPACE_JOURNAL_COLLECTION, SPACE_JOURNAL_SHARD_COLLECTION, type SpaceJournalCommit,
-  type SpaceJournalOrder, type SpaceJournalScope, type SpaceJournalShard } from "./spaceJournalTypes";
+  type SpaceJournalOrder, type SpaceJournalScope, type SpaceJournalShard } from "./spaceJournalTypes.ts";
 
 export function journalRequire(value: unknown): asserts value {
   if (!value) throw new ReadStateError("invalid_record");

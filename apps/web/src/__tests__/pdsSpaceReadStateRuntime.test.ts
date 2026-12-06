@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { IndexedDBReadStateOutbox, V2ReadStateOutbox, recordCID, MANIFEST_COLLECTION, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
+import { IndexedDBReadStateOutbox, V2ReadStateOutbox, recordCID, MANIFEST_COLLECTION, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import { PDSReadStateSync } from "@/lib/pdsReadStateSync";
 import { OAuthReadStateRepository } from "@/lib/pdsReadStateRepository";
 import { SpaceReadStateSync } from "@/lib/spaceReadStateSync";

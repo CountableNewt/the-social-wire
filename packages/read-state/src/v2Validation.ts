@@ -1,7 +1,7 @@
-import { CHUNK_COLLECTION, MANIFEST_COLLECTION, MAX_RECORD_BYTES, ReadStateError, type Operation, type Reference } from "./types";
-import { jsonBytes, validateOperation, validateReference } from "./validation";
-import type { DeviceReceipt, LegacyActionReceipt } from "./v2Foundation";
-import type { V2Chunk, V2Fragment, V2Manifest } from "./v2Types";
+import { CHUNK_COLLECTION, MANIFEST_COLLECTION, MAX_RECORD_BYTES, ReadStateError, type Operation, type Reference } from "./types.ts";
+import { jsonBytes, validateOperation, validateReference } from "./validation.ts";
+import type { DeviceReceipt, LegacyActionReceipt } from "./v2Foundation.ts";
+import type { V2Chunk, V2Fragment, V2Manifest } from "./v2Types.ts";
 
 export function v2Require(value: unknown): asserts value { if (!value) throw new ReadStateError("invalid_record"); }
 export function v2Known(value: object, fields: string[]): void {

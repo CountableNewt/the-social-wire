@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { ReadStateError } from "@thesocialwire/read-state";
+import { ReadStateError } from "@samclemente/social-wire-read-state";
 import * as Transport from "@/lib/socialWireGatewayClient";
 import { PDSReadStateGateway } from "@/lib/pdsReadStateGateway";
 import { READ_STATE_RESTORING_MESSAGE, READ_STATE_SCOPE_CONFLICT_MESSAGE, readStateErrorMessage, readStateStatusMessage } from "@/lib/pdsReadStateMessages";

@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { initialDeviceReceipt, originalIntentHash, packIntent, recordCID, MANIFEST_COLLECTION, ensureV2Generation, publishV2Intents, loadSpaceReadStateJournal, publishSpaceReadStateBaseline, journalRecordUri, ReadStateError, type OutboxState, type OutboxStore, type ReadStateStatus, type RepositoryRecord, type SpaceJournalRecord } from "@thesocialwire/read-state";
+import { initialDeviceReceipt, originalIntentHash, packIntent, recordCID, MANIFEST_COLLECTION, ensureV2Generation, publishV2Intents, loadSpaceReadStateJournal, publishSpaceReadStateBaseline, journalRecordUri, ReadStateError, type OutboxState, type OutboxStore, type ReadStateStatus, type RepositoryRecord, type SpaceJournalRecord } from "@samclemente/social-wire-read-state";
 import { Repository, intent, viewer } from "../../../../packages/read-state/tests/fixture";
 import { SpaceReadStateSync, freezePublicReadState } from "@/lib/spaceReadStateSync";
 import { spaceFrozenManifest } from "@/lib/spaceReadStateLegacyArchive";

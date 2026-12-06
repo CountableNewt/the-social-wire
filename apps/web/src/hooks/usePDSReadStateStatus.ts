@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
+import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import { readStateErrorMessage, readStateStatusMessage } from "@/lib/pdsReadStateMessages";
 import { useAuth } from "@/hooks/useAuth";
 import type { PDSReadStateSync } from "@/lib/pdsReadStateSync";

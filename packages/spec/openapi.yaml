@@ -21,8 +21,11 @@ info:
     Native L@tr bookmark XRPC proxy routes are documented here. The web app's same-origin Next.js `/api/latr-gateway` proxy is a separate surface.
   version: "1.0.0"
   contact:
-    name: Stygian Tech
-    url: https://github.com/Stygian-Tech
+    name: Sam Clemente
+    url: https://samclemente.me
+  license:
+    name: MIT
+    identifier: MIT
 
 servers:
   - url: https://api.thesocialwire.app

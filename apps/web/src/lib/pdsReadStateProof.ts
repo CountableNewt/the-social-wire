@@ -1,6 +1,6 @@
 import { Buffer as BrowserBuffer } from "buffer/";
 import { MemoryBlockstore, MST, def, readCarWithRoot, verifyProofs } from "@atproto/repo";
-import { ReadStateError, type VerifiedReadStateRecord } from "@thesocialwire/read-state";
+import { ReadStateError, type VerifiedReadStateRecord } from "@samclemente/social-wire-read-state";
 import type { ReadStateCARVerifier } from "./pdsReadStateGarbageCollection";
 
 // The official CAR reader uses Buffer.concat for varints. Install the standard browser

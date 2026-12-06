@@ -1,5 +1,5 @@
-import { ReadStateError, type Boundary, type Operation, type Resolution, type Subject } from "./types";
-import { timestampValue, validateOperation } from "./validation";
+import { ReadStateError, type Boundary, type Operation, type Resolution, type Subject } from "./types.ts";
+import { timestampValue, validateOperation } from "./validation.ts";
 
 // PostgreSQL and Swift compare UTF-8 bytes, not browser locale collation.
 function compareUTF8(left: string, right: string): number {

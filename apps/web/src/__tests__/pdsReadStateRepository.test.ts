@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { CHUNK_COLLECTION, MANIFEST_COLLECTION, ReadStateError, commitIntent, recordCID } from "@thesocialwire/read-state";
+import { CHUNK_COLLECTION, MANIFEST_COLLECTION, ReadStateError, commitIntent, recordCID } from "@samclemente/social-wire-read-state";
 import { OAuthReadStateRepository } from "@/lib/pdsReadStateRepository";
 
 describe("authenticated PDS read-state transport", () => {

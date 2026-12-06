@@ -1,14 +1,14 @@
-import { ReadStateError, type Intent, type Operation, type Reference } from "./types";
-import { jsonBytes } from "./validation";
-import { originalIntentHash } from "./v2Foundation";
-import { recordCID, type RepositoryRecord } from "./repository";
-import { ReadStateProjection } from "./projection";
+import { ReadStateError, type Intent, type Operation, type Reference } from "./types.ts";
+import { jsonBytes } from "./validation.ts";
+import { originalIntentHash } from "./v2Foundation.ts";
+import { recordCID, type RepositoryRecord } from "./repository.ts";
+import { ReadStateProjection } from "./projection.ts";
 import { SPACE_JOURNAL_COLLECTION, SPACE_JOURNAL_SHARD_COLLECTION, type SpaceJournalAction,
-  type SpaceJournalBaseline, type SpaceJournalCommit, type SpaceReadStateRepository } from "./spaceJournalTypes";
+  type SpaceJournalBaseline, type SpaceJournalCommit, type SpaceReadStateRepository } from "./spaceJournalTypes.ts";
 import { SPACE_JOURNAL_MAX_BYTES, SPACE_JOURNAL_MAX_RECORDS, canonicalSpaceJournalBaseline,
-  compareSpaceJournalOrder, spaceJournalActionKey } from "./spaceJournalPacking";
+  compareSpaceJournalOrder, spaceJournalActionKey } from "./spaceJournalPacking.ts";
 import { journalRequire, journalRecordUri, strictJournalIntent, validateSpaceJournalCommit,
-  validateSpaceJournalScope, validateSpaceJournalShard, verifySpaceJournalRecord } from "./spaceJournalValidation";
+  validateSpaceJournalScope, validateSpaceJournalShard, verifySpaceJournalRecord } from "./spaceJournalValidation.ts";
 
 export type LoadedSpaceReadStateJournal = {
   baseline: SpaceJournalBaseline | null; actions: SpaceJournalAction[]; maxLamport: number;

@@ -1,6 +1,30 @@
-# The Social Wire — ATProto Lexicons
+# `@samclemente/social-wire-lexicons` — The Social Wire ATProto Lexicons
 
 This package is the repository's single canonical location for ATProto Lexicon definitions used by The Social Wire. Every schema lives at the path derived from its NSID, such as `app.thesocialwire.folder` at [`app/thesocialwire/folder.json`](app/thesocialwire/folder.json). It includes record schemas and the XRPC query/procedure contracts implemented by the distributed services.
+
+## Install
+
+From npm (also browsable on [npmx](https://npmx.dev/package/@samclemente/social-wire-lexicons)):
+
+```bash
+npm install @samclemente/social-wire-lexicons
+# or: bun add / pnpm add / yarn add
+```
+
+From [ATPkgs](https://atpkgs.easrng.net/), the AT Protocol package registry:
+
+```bash
+npx atpkgs add @samclemente.me/social-wire-lexicons
+```
+
+ATPkgs adds the dependency as `@samclemente.me/social-wire-lexicons` (an npm alias backed by its registry), so
+import from that name when installing this way.
+
+Each lexicon is exported as JSON by its NSID path:
+
+```ts
+import folder from "@samclemente/social-wire-lexicons/app/thesocialwire/folder.json" with { type: "json" };
+```
 
 ## Design philosophy
 
@@ -138,3 +162,8 @@ await agent.api.com.atproto.repo.deleteRecord({
 - New **optional** fields may be added in minor revisions.
 - Breaking changes require a new lexicon ID (e.g. `app.thesocialwire.folder#v2`).
 - Material lexicon revisions are summarized in [CHANGELOG.md](./CHANGELOG.md).
+- The npm/ATPkgs package follows semver: new lexicons or optional fields are minor releases; a schema removal from the package is a major release. Releases are tagged `lexicons-vX.Y.Z` on [Tangled](https://tangled.org/samclemente.me/the-social-wire/tags).
+
+## License
+
+MIT © [Sam Clemente](https://samclemente.me). See [LICENSE](./LICENSE).

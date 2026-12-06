@@ -5,7 +5,7 @@ import { appendSpaceReadStateIntent, browserReadStateLock, loadGeneration, loadV
   MANIFEST_COLLECTION, CHUNK_COLLECTION, ReadStateError, PDSRequestError, retryDelay,
   type Intent, type OutboxState, type OutboxStore, type ReadStateRepository, type ReadStateStatus,
   type RepositoryRecord, type SpaceReadStateRepository, type SpaceJournalBaseline, type LoadedV2Generation,
-  type LoadedGeneration, type OutboxEntry } from "@thesocialwire/read-state";
+  type LoadedGeneration, type OutboxEntry } from "@samclemente/social-wire-read-state";
 import { personalSpaceClient, PersonalSpaceRequestError } from "./personalSpaceClient";
 import { spaceFrozenManifest, spaceLegacyRecord } from "./spaceReadStateLegacyArchive";
 import type { PDSReadStateGateway } from "./pdsReadStateGateway";

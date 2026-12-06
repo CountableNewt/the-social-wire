@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { cancelViewerFeedRefreshes } from "@/lib/feedRefreshCoordinator";
-import type { OutboxState } from "@thesocialwire/read-state";
+import type { OutboxState } from "@samclemente/social-wire-read-state";
 
 /** Local outbox order preserves user intent until its complete manifest is confirmed. */
 export function pendingReadStateOverlay(snapshot: OutboxState | undefined, viewerDid?: string): ReadonlyMap<string, boolean> {

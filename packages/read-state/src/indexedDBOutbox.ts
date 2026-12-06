@@ -1,5 +1,5 @@
-import { ReadStateError } from "./types";
-import type { OutboxState, OutboxStore } from "./outbox";
+import { ReadStateError } from "./types.ts";
+import type { OutboxState, OutboxStore } from "./outbox.ts";
 
 export class IndexedDBReadStateOutbox implements OutboxStore {
   private database?: Promise<IDBDatabase>;

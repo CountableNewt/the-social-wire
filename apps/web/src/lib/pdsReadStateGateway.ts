@@ -1,6 +1,6 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { PDSRequestError, ReadStateError, type Boundary, type CalendarSelection, type MigrationExportPage,
-  type ReadStateMigrationGateway, type ReadStateStatus, type Reference } from "@thesocialwire/read-state";
+  type ReadStateMigrationGateway, type ReadStateStatus, type Reference } from "@samclemente/social-wire-read-state";
 import { READ_STATE_RESTORING_MESSAGE, READ_STATE_SCOPE_CONFLICT_MESSAGE } from "@/lib/pdsReadStateMessages";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { socialWireXrpc } from "@/lib/socialWireXrpc";
