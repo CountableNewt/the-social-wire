@@ -307,3 +307,28 @@ test("a fresh client resumes an interrupted baseline upload without recreating v
   expect(uploaded.at(-1)).toBe("baseline");
   expect((await loadSpaceReadStateJournal(f.journal)).baseline?.lastSequence).toBe(300);
 });
+
+test("validation compares the authenticated private journal digest without writing or draining pending actions", async () => {
+  const f = fixture();
+  await emptyPublic(f);
+  await f.sync.bootstrap(publicStatus);
+  await f.sync.enqueue(intent("pending"));
+  const records = [...f.records.entries()];
+  const state = f.snapshot();
+  const { digest } = await loadSpaceReadStateJournal(f.journal);
+  f.gateway.confirmSpace.mockResolvedValue({ ...f.confirmed, manifestCid: digest });
+  const confirm = mock(() => {});
+  expect((await f.sync.validate(confirm)).manifestCid).toBe(digest);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  f.gateway.confirmSpace.mockResolvedValue({ ...f.confirmed, manifestCid: "different" });
+  await expect(f.sync.validate(confirm)).rejects.toMatchObject({ code: "conflict" });
+  expect(f.snapshot()).toEqual(state);
+  expect([...f.records.entries()]).toEqual(records);
+});
+
+test("validation of an interrupted journal never fabricates a baseline", async () => {
+  const f = fixture();
+  await expect(f.sync.validate(() => {})).rejects.toMatchObject({ code: "incomplete_generation" });
+  expect(f.records.size).toBe(0);
+  expect(f.gateway.confirmSpace).not.toHaveBeenCalled();
+});

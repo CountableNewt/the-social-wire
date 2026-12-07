@@ -4,7 +4,7 @@ import { personalSpaceClient } from "./personalSpaceClient";
 import { resumeReadStateMutations, stopReadStateMutations } from "./readStateMutationQueue";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { IndexedDBReadStateOutbox, ReadStateError, V2ReadStateOutbox, browserReadStateLock, migrateReadState, retryStaleReadStateExport,
-  MANIFEST_COLLECTION, collectReadStateGarbage, recordCID, validateManifest, validateV2Manifest, type Intent, type MigrationCheckpointStore, type OutboxState, type OutboxStore, type ReadStateStatus } from "@samclemente/social-wire-read-state";
+  MANIFEST_COLLECTION, loadGeneration, loadV2Generation, collectReadStateGarbage, recordCID, validateManifest, validateV2Manifest, type Intent, type MigrationCheckpointStore, type OutboxState, type OutboxStore, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import { IndexedDBReadStateGarbageCollectionStore, OAuthReadStateGarbageCollection, pdsReadStateGarbageCollectionEnabled } from "./pdsReadStateGarbageCollection";
 import { OAuthReadStateRepository } from "./pdsReadStateRepository";
 import { PDSReadStateGateway } from "./pdsReadStateGateway";
@@ -155,6 +155,40 @@ export class PDSReadStateSync {
     await this.verifyBootstrap(status, supportsSpaces);
     this.workspacePrepared = true;
   }
+  async validateSync(progress: (phase: "checking" | "reading" | "confirming") => void) {
+    progress("checking");
+    return browserReadStateLock(this.oauth.did, () => this.validateSyncLocked(progress));
+  }
+
+  private async validateSyncLocked(progress: (phase: "checking" | "reading" | "confirming") => void) {
+    const fresh = await this.gateway.status();
+    const local = await this.snapshot();
+    if (fresh.storage !== "space" && !hasSpaceReadState(local) && local.verifiedAuthority?.authority !== "pds" && fresh.authority === "appview") {
+      this.statusValue = fresh;
+      return { status: fresh, outbox: local };
+    }
+    progress("reading");
+    let confirmed: ReadStateStatus;
+    if (fresh.storage === "space" || hasSpaceReadState(local)) {
+      confirmed = await this.space.validate(() => progress("confirming"));
+    } else {
+      const manifest = await this.repository.getRecord(MANIFEST_COLLECTION, "self");
+      if (!manifest) throw new ReadStateError("incomplete_generation");
+      const generation = (manifest.value as { version?: number }).version === 2
+        ? await loadV2Generation(this.repository, manifest) : await loadGeneration(this.repository);
+      if (!generation.record) throw new ReadStateError("incomplete_generation");
+      progress("confirming");
+      confirmed = await this.confirm(generation.record);
+      if (confirmed.manifestCid !== generation.record.cid || confirmed.storage === "space") throw new ReadStateError("conflict");
+    }
+    if (confirmed.authority !== "pds" || confirmed.migrationState !== "verified") throw new ReadStateError("incomplete_generation");
+    if (confirmed.projectionReady !== true) throw new ReadStateError("projection_not_ready");
+    await this.acceptStatus(confirmed);
+    const outbox = await this.snapshot();
+    this.changed("confirmed");
+    return { status: confirmed, outbox };
+  }
+
   async bootstrap(): Promise<void> {
     if (this.workspaceTask) await this.workspaceTask;
     try {

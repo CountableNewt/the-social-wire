@@ -11,6 +11,6 @@ export function PDSReadStateSyncNotice() {
   return <aside role="status" className="rounded-xl border bg-background p-3 text-sm shadow-md">
     <p>{message ?? (outbox?.lastError === "reauthorize" ? "Sign in again to synchronize your public read history."
       : `${outbox?.entries.length ?? 0} read-history ${outbox?.entries.length === 1 ? "change" : "changes"} saved on this device and waiting to sync.`)}</p>
-    {status?.authority === "pds" && <Link className="mt-1 inline-block underline" href="/me#read-history">Read History Settings</Link>}
+    <Link className="mt-1 inline-block underline" href="/me#read-history">Read History Settings</Link>
   </aside>;
 }

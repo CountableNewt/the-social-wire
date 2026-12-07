@@ -1,12 +1,13 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as Status from "@/hooks/usePDSReadStateStatus";
 import { PDSReadStateSettingsSection } from "@/components/Account/PDSReadStateSettingsSection";
 import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNotice";
 let restore: (() => void) | undefined;
-afterEach(() => { restore?.(); });
+afterEach(() => { cleanup(); restore?.(); });
 function snapshot(value: Partial<ReturnType<typeof Status.usePDSReadStateStatus>>) {
-  const hook = spyOn(Status, "usePDSReadStateStatus").mockReturnValue({ enabled: true, migrate: async () => {}, ...value });
+  const hook = spyOn(Status, "usePDSReadStateStatus").mockReturnValue({ enabled: true, migrate: async () => {}, validate: async () => {}, validation: undefined, ...value });
   restore = () => hook.mockRestore();
 }
 test("read-history migration explains automatic Spaces and unsupported public storage", () => {
@@ -18,6 +19,7 @@ test("read-history migration explains automatic Spaces and unsupported public st
   expect(markup).toContain("Read history moves automatically into your personal Space");
   expect(markup).toContain("On other PDSes, history is stored publicly");
   expect(markup).toContain("Retry Read History Sync");
+  expect(markup).toContain("Validate Read History Sync");
   expect(markup).toContain("includes your existing read and unread history");
 });
 test("pending and denied-access history remains visible without claiming synchronization succeeded", () => {
@@ -69,4 +71,22 @@ test("verified Space history is described as access-controlled and surfaces pend
   expect(markup).toContain("It remains public until cleanup succeeds.");
   expect(markup).not.toContain("Read and unread history is public on your PDS.");
   expect(markup).not.toContain("Public Read History");
+});
+
+test("a failed status check links directly to the read-history settings", () => {
+  snapshot({ error: "Could not check migration status (HTTP 503)." });
+  expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toContain('href="/me#read-history"');
+});
+
+test("Settings starts explicit validation and announces the current stage while duplicate clicks are disabled", () => {
+  const validate = mock(async () => {});
+  snapshot({ validate });
+  const view = render(<PDSReadStateSettingsSection />);
+  fireEvent.click(screen.getByRole("button", { name: "Validate Read History Sync" }));
+  expect(validate).toHaveBeenCalledTimes(1);
+  restore?.();
+  snapshot({ validate, validation: { viewer: "did:plc:alice", sessionRevision: 0, pending: true, message: "Verifying records on your PDS…" } });
+  view.rerender(<PDSReadStateSettingsSection />);
+  expect((screen.getByRole("button", { name: "Validate Read History Sync" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("status").textContent).toContain("Verifying records");
 });
