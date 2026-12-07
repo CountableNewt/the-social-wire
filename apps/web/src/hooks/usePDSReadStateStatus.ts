@@ -97,9 +97,10 @@ export function usePDSReadStateStatus() {
         // notice must not repeat a failed status lookup during an outage.
         const outbox = await runtime.snapshot();
         const status = runtime.lastKnownStatus ?? outbox.verifiedAuthority;
-        if (current && request === revision)
-          setSnapshot({ viewer, status, outbox,
-            error: runtime.localError ?? bootstrapFailure ?? readStateStatusMessage(status, outbox) });
+        if (current && request === revision) {
+          const error = runtime.localError ?? bootstrapFailure ?? readStateStatusMessage(status, outbox);
+          setSnapshot(previous => ({ viewer, status, outbox, error, migrating: previous.viewer === viewer && previous.migrating }));
+        }
       }
       catch (error) {
         if (current && request === revision)

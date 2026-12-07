@@ -87,6 +87,15 @@ test("Settings starts explicit validation and announces the current stage while 
   restore?.();
   snapshot({ validate, validation: { viewer: "did:plc:alice", sessionRevision: 0, pending: true, message: "Verifying records on your PDS…" } });
   view.rerender(<PDSReadStateSettingsSection />);
-  expect((screen.getByRole("button", { name: "Validate Read History Sync" }) as HTMLButtonElement).disabled).toBe(true);
+  const busy = screen.getByRole("button", { name: "Validating Read History…" }) as HTMLButtonElement;
+  expect(busy.disabled).toBe(true);
+  expect(busy.getAttribute("aria-busy")).toBe("true");
   expect(screen.getByRole("status").textContent).toContain("Verifying records");
+});
+
+test("retry shows progress and disables validation while migration runs", () => {
+  snapshot({ migrating: true });
+  render(<PDSReadStateSettingsSection />);
+  expect(screen.getByRole("button", { name: "Retrying Read History Sync…" }).getAttribute("aria-busy")).toBe("true");
+  expect((screen.getByRole("button", { name: "Validate Read History Sync" }) as HTMLButtonElement).disabled).toBe(true);
 });
