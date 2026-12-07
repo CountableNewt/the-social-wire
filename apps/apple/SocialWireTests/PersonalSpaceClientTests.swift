@@ -396,6 +396,24 @@ struct PersonalSpaceClientTests {
         let content = try #require(Data(base64Encoded: encodedDocument))
         #expect(try JSONDecoder().decode(JSONValue.self, from: content) == document)
         #expect(SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined() == sha)
+        stored = stored.filter { !$0.key.contains("/app.thesocialwire.articleDraftChunk/") }
+        let revisions = "app.thesocialwire.articleDraftRevision"
+        stored["\(space)/\(did)/\(revisions)/\(id):2"] = .object(["$type": .string(revisions), "version": .number(1),
+            "draftId": .string(id), "revision": .number(2), "deleted": .bool(true), "mutationId": .string(mutation)])
+        try await importer.importFrozenDrafts()
+        #expect(stored.count == 2 && downloads == 1)
+
+    }
+
+    @Test("A migrated account cannot fall back to public storage if its PDS loses Spaces")
+    func migratedAccountRetainsPrivacy() async {
+        let fixture = Fixture([("com.atproto.space.getSpace", 501, ["error": .string("MethodNotImplemented")])])
+        let personal = client(fixture)
+        personal.acceptLoginMigration()
+        await #expect(throws: SocialWireError.self) {
+            try await personal.getMigratedRecord(collection: collection, rkey: "self")
+        }
+        #expect(fixture.methods == ["com.atproto.space.getSpace"])
     }
 
 }

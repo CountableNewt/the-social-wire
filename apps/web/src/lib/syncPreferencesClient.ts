@@ -51,7 +51,7 @@ export async function fetchSyncPreferences(
   forceRefresh = false,
 ): Promise<RepoRecord<PreferencesRecord> | null> {
   if (oauthSession.did !== viewerDid) throw new Error("The signed-in account changed. Refresh before reading preferences.");
-  const personal = await personalSpaceClient(oauthSession).getRecordIfSupported<PreferencesRecord>(COLLECTION_PREFERENCES, "self");
+  const personal = await personalSpaceClient(oauthSession).getPreferencesIfSupported<PreferencesRecord>(COLLECTION_PREFERENCES, "self");
   if (oauthSession.did !== viewerDid) throw new Error("The signed-in account changed. Refresh before reading preferences.");
   if (personal !== undefined) return personal;
   const path = syncPreferencesPath(forceRefresh);
