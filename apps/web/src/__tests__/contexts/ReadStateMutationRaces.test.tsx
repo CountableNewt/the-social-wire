@@ -150,7 +150,7 @@ it("rolls back to an earlier accepted write when the latest opposite action fail
 
 it("stacks a failed gesture and the real PDS synchronization notice without covering either", async () => {
   const status = spyOn(Status, "usePDSReadStateStatus").mockReturnValue({
-    enabled: true, error: "Read history sync is unavailable. Saved pending changes will retry.", migrate: async () => {},
+    enabled: true, error: "Read history sync is unavailable. Saved pending changes will retry.", migrate: async () => {}, validate: async () => {}, validation: undefined,
   });
   restores.push(() => status.mockRestore());
   const env = fixture(true, true, true); await act(async () => {});

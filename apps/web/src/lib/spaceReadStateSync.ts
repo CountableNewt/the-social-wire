@@ -175,6 +175,18 @@ export class SpaceReadStateSync {
     throw new ReadStateError("outbox_unavailable");
   }
 
+  async validate(onConfirm: () => void): Promise<ReadStateStatus> {
+    const repository = await this.repo();
+    const journal = await loadSpaceReadStateJournal(repository);
+    if (!journal.baseline) throw new ReadStateError("incomplete_generation");
+    onConfirm();
+    const confirmed = await this.gateway.confirmSpace(await personalSpaceClient(this.oauth).getDelegationToken());
+    this.assertCurrent();
+    if (confirmed.storage !== "space" || confirmed.spaceUri !== repository.spaceUri || confirmed.manifestCid !== journal.digest)
+      throw new ReadStateError("conflict");
+    return confirmed;
+  }
+
   async bootstrap(status: ReadStateStatus, progress?: (phase: SpaceReadStatePhase) => void): Promise<ReadStateStatus> {
     return browserReadStateLock(this.oauth.did, () => retryStaleReadStateExport(async () => {
       progress?.("reading");

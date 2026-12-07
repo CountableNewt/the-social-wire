@@ -166,3 +166,50 @@ test("confirmed correction rechecks full bootstrap while queued and error events
   await waitFor(() => expect(hook.result.current.error).toBeUndefined());
   expect(env.bootstrap).toHaveBeenCalledTimes(2);
 });
+
+test("manual validation keeps its stage visible and reports pending changes separately from verified remote history", async () => {
+  const env = fixture();
+  const gate = deferred<void>();
+  const validate = mock<PDSReadStateSync["validateSync"]>(async progress => {
+    progress("reading");
+    await gate.promise;
+    progress("confirming");
+    return { status: ready, outbox: { viewerDid: "did:plc:alice", entries: [{ intent: { actionId: "pending", selection: "exact", state: "read", subjectUris: ["article"], actedAt: "2026-09-08T00:00:00Z" }, attempts: 0, retryAt: 0 }] } };
+  });
+  env.runtime.validateSync = validate;
+  const hook = renderHook(usePDSReadStateStatus);
+  act(() => { void hook.result.current.validate(); void hook.result.current.validate(); });
+  await waitFor(() => expect(hook.result.current.validation?.message).toContain("Verifying records"));
+  expect(validate).toHaveBeenCalledTimes(1);
+  await act(async () => { gate.resolve(); });
+  expect(hook.result.current.validation?.message).toContain("1 local change is still waiting");
+  expect(hook.result.current.outbox?.entries).toHaveLength(1);
+  validate.mockImplementationOnce(async progress => { progress("confirming"); throw new ReadStateError("conflict"); });
+  await act(async () => hook.result.current.validate());
+  expect(hook.result.current.validation?.message).toContain("AppView confirmation failed");
+  expect(hook.result.current.validation?.failed).toBe(true);
+  env.switchAccount(); hook.rerender();
+  expect(hook.result.current.validation).toBeUndefined();
+});
+
+test("validation explains how to recover a signed-in viewer with a missing OAuth session", async () => {
+  const auth = spyOn(Auth, "useAuth").mockReturnValue({
+    session: { did: "did:plc:alice" }, getOAuthSession: () => null, oauthSessionReloadSeq: 1,
+  } as ReturnType<typeof Auth.useAuth>);
+  restores.push(() => auth.mockRestore());
+  const hook = renderHook(usePDSReadStateStatus);
+  await act(async () => hook.result.current.validate());
+  expect(hook.result.current.validation?.message).toContain("Sign in again");
+  expect(hook.result.current.validation?.failed).toBe(true);
+});
+
+test("a fresh incomplete migration result replaces the prior Settings authority and enables retry", async () => {
+  const env = fixture();
+  const appview: ReadStateStatus = { authority: "appview", migrationState: "notStarted", legacyRevision: 2 };
+  env.runtime.validateSync = async () => ({ status: appview, outbox: { viewerDid: "did:plc:alice", entries: [] } });
+  const hook = renderHook(usePDSReadStateStatus);
+  await waitFor(() => expect(hook.result.current.status).toEqual(ready));
+  await act(async () => hook.result.current.validate());
+  expect(hook.result.current.status).toEqual(appview);
+  expect(hook.result.current.validation?.message).toContain("Retry Read History Sync");
+});

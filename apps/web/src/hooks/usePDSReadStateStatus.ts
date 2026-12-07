@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import { readStateErrorMessage, readStateStatusMessage, readStateRecoveryDelay } from "@/lib/pdsReadStateMessages";
 import { useAuth } from "@/hooks/useAuth";
@@ -15,6 +15,54 @@ export function usePDSReadStateStatus() {
     error?: string;
     migrating?: boolean;
   }>({});
+  const validationRun = useRef<object | undefined>(undefined);
+  const [validation, setValidation] = useState<{
+    viewer?: string; sessionRevision: number; pending: boolean; message: string; failed?: boolean;
+  }>();
+  useEffect(() => () => { validationRun.current = undefined; }, [viewer, oauthSessionReloadSeq]);
+  const validate = useCallback(async () => {
+    const oauth = getOAuthSession();
+    if (!viewer || validationRun.current) return;
+    const signInAgain = () => setValidation({ viewer, sessionRevision: oauthSessionReloadSeq, pending: false, failed: true,
+        message: "Sign in again to validate read history sync. Pending changes remain on this device." });
+    if (!oauth || oauth.did !== viewer) {
+      signInAgain();
+      return;
+    }
+    const run = {};
+    validationRun.current = run;
+    const current = () => validationRun.current === run && getOAuthSession() === oauth;
+    const stage = { checking: "Checking read history authority…", reading: "Verifying records on your PDS…", confirming: "Confirming the AppView projection…" };
+    const update = (message: string, pending: boolean, failed = false) => {
+      if (current()) setValidation({ viewer, sessionRevision: oauthSessionReloadSeq, pending, message, failed });
+    };
+    let phase: keyof typeof stage = "checking";
+    update(stage[phase], true);
+    try {
+      const runtime = await loadPDSReadStateSync(oauth);
+      if (!current()) return;
+      const { status, outbox } = await runtime.validateSync(value => { phase = value; update(stage[value], true); });
+      if (!current()) return;
+      setSnapshot(previous => ({ ...previous, viewer, status, outbox, error: readStateStatusMessage(status, outbox) }));
+      if (status.authority === "appview") {
+        update("Read history migration to your PDS has not finished. Use Retry Read History Sync to continue.", false);
+        return;
+      }
+      const location = status.storage === "space" ? "personal Space" : "public PDS repository";
+      const pending = outbox.entries.length;
+      const detail = pending ? ` ${pending} local ${pending === 1 ? "change is" : "changes are"} still waiting to sync.`
+        : outbox.publication ? " A local publication checkpoint is still waiting to sync." : " No local changes are waiting to sync.";
+      update(`Verified your ${location} read history against the AppView projection.${detail}`, false);
+    } catch (error) {
+      const failedStage = { checking: "Read history authority check failed.", reading: "PDS record verification failed.", confirming: "AppView confirmation failed." };
+      update(`${failedStage[phase]} ${readStateErrorMessage(error) ?? "Please retry validation."}`, false, true);
+    } finally {
+      if (validationRun.current === run) {
+        validationRun.current = undefined;
+        if (getOAuthSession() !== oauth) signInAgain();
+      }
+    }
+  }, [viewer, getOAuthSession, oauthSessionReloadSeq]);
   const enabled = pdsReadStateEnabled();
   useEffect(() => {
     if (!enabled)
@@ -142,7 +190,7 @@ export function usePDSReadStateStatus() {
           error: readStateErrorMessage(error) ?? "Migration is not complete. Existing read history remains protected. Please retry when the service is available." }));
     }
   }, [getOAuthSession, viewer]);
-  return { enabled, ...(snapshot.viewer === viewer ? snapshot : {}), migrate };
+  return { enabled, ...(snapshot.viewer === viewer ? snapshot : {}), migrate, validate, validation: validation?.viewer === viewer && validation?.sessionRevision === oauthSessionReloadSeq ? validation : undefined };
 }
 function readStateFailureCategory(error: unknown): string {
   if (error instanceof PDSRequestError)

@@ -192,3 +192,52 @@ test("post-activation cleanup failure retains private runtime authority and allo
   await f.runtime.flush();
   expect(spaceFlush).toHaveBeenCalledTimes(1);
 });
+
+function validationLock() {
+  const old = Object.getOwnPropertyDescriptor(navigator, "locks");
+  const request = mock(async (_name: string, run: () => Promise<unknown>) => run());
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+  restores.push(() => { if (old) Object.defineProperty(navigator, "locks", old); else Reflect.deleteProperty(navigator, "locks"); });
+  return request;
+}
+
+test("explicit validation contacts the server despite a verified receipt and rejects an unready projection", async () => {
+  const lock = validationLock();
+  const f = fixture();
+  const validate = spyOn(SpaceReadStateSync.prototype, "validate").mockImplementation(async onConfirm => {
+    onConfirm();
+    return { ...privateStatus, projectionReady: false };
+  });
+  restores.push(() => validate.mockRestore());
+  const progress = mock((_phase: string) => {});
+  await expect(f.runtime.validateSync(progress)).rejects.toMatchObject({ code: "projection_not_ready" });
+  expect(f.status).toHaveBeenCalledTimes(1);
+  expect(lock.mock.calls[0]?.[0]).toBe(`the-social-wire.read-state:${viewer}`);
+  expect(progress.mock.calls).toEqual([["checking"], ["reading"], ["confirming"]]);
+});
+
+test("validates public history against the actual manifest and confirmed AppView CID", async () => {
+  validationLock();
+  const f = fixture(false);
+  const value = { $type: MANIFEST_COLLECTION, version: 1, generation: "test", lastSequence: 0 };
+  const cid = await recordCID(value);
+  const get = spyOn(OAuthReadStateRepository.prototype, "getRecord").mockResolvedValue({ value, cid, uri: `at://${viewer}/${MANIFEST_COLLECTION}/self` });
+  const confirm = spyOn(f.runtime.gateway, "confirm").mockResolvedValue({ ...publicStatus, manifestCid: cid, projectionReady: true });
+  restores.push(() => get.mockRestore(), () => confirm.mockRestore());
+  const result = await f.runtime.validateSync(() => {});
+  expect(result.status.manifestCid).toBe(cid);
+  expect(result.outbox.entries).toEqual([]);
+  confirm.mockResolvedValue({ ...publicStatus, manifestCid: "wrong", projectionReady: true });
+  await expect(f.runtime.validateSync(() => {})).rejects.toMatchObject({ code: "conflict" });
+});
+
+test("validation can report an account awaiting migration without reading or creating PDS records", async () => {
+  validationLock();
+  const f = fixture(false);
+  f.set({ viewerDid: viewer, entries: [] });
+  f.status.mockResolvedValue({ authority: "appview", migrationState: "notStarted", legacyRevision: 0 });
+  const progress = mock((_phase: string) => {});
+  const result = await f.runtime.validateSync(progress);
+  expect(result.status.authority).toBe("appview");
+  expect(progress.mock.calls).toEqual([["checking"]]);
+});
