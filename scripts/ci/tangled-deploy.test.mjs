@@ -627,6 +627,7 @@ test('reviewed artifact dispatch prebuilds the same integrations digest for both
       assert.ok(pull.args.includes(branch === 'dev' ? 'preview' : 'production'));
       assert.equal(pull.args.includes('--git-branch'), branch === 'dev');
       const deployed = fixture.calls.find(call => call.args[0] === 'deploy');
+      assert.ok(deployed.args.includes('--archive=tgz'));
       assert.ok(deployed.args.includes('--prebuilt')); assert.ok(deployed.args.includes('PORT=8081'));
       assert.equal(deployed.args.includes('--skip-domain'), branch === 'main');
       assert.ok(deployed.args.includes(`integrationsImageSourceCommit=${fixture.sourceCommit}`));
@@ -691,6 +692,7 @@ test('absent reviewed artifact retains native source deployment without prebuild
 
 test('command failures expose only fixed safe classifications from bounded diagnostics', () => {
   for (const [expected, diagnostic] of [
+    ['upload_rate_limit', 'Too many requests (code: api-upload-free)'],
     ['registry_image_quota', 'VCR_IMAGE_LIMIT: maximum 50 images exceeded'],
     ['dns', 'getaddrinfo EAI_AGAIN registry.example'],
     ['network_timeout', 'fetch failed: ECONNRESET'],

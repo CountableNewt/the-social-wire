@@ -139,6 +139,7 @@ export function commandFailureClass(error) {
   if (error.code === 'ETIMEDOUT') return 'command_timeout';
   if (error.code === 'ENOBUFS' || /maxBuffer|ERR_CHILD_PROCESS_STDIO_MAXBUFFER/i.test(diagnostic)) return 'command_buffer';
   const classes = [
+    ['upload_rate_limit', /api-upload-free/i],
     ['registry_image_quota', /VCR[_A-Z]*(?:LIMIT|QUOTA)|50 images|(?:image|registry|repository)[^\n]{0,80}(?:quota|limit)|(?:quota|limit)[^\n]{0,80}(?:image|registry|repository)/i],
     ['dns', /ENOTFOUND|EAI_AGAIN|Could not resolve|Temporary failure in name resolution|getaddrinfo/i],
     ['network_timeout', /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|socket hang up|connection timed out|fetch failed/i],
@@ -443,7 +444,7 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
         verifyContainerBuildOutput(outputDirectory, platformImport.platformImage);
         assertCurrentBranch(context, readGit);
       }
-      const output = execute('vercel', [...deploymentArguments(context, target), ...(artifact ? ['--prebuilt', '--env', 'PORT=8081',
+      const output = execute('vercel', [...deploymentArguments(context, target), ...(artifact ? ['--prebuilt', '--archive=tgz', '--env', 'PORT=8081',
         '--meta', `integrationsImageSourceCommit=${artifact.source.commit}`, '--meta', `integrationsAtcrDigest=${artifact.atcr.digest}`,
         '--meta', `integrationsVcrDigest=${artifact.vcr.digest}`] : [])], options);
       const candidate = output.trim().split(/\s+/).at(-1);
