@@ -12,11 +12,16 @@ const workspaceSections = new Set([
   "livestream", "me", "read", "saved", "social",
 ]);
 
+export function isWorkspacePath(pathname: string | null) {
+  const section = pathname?.split("/")[1] ?? "";
+  return workspaceSections.has(section) && (section !== "brand-accounts" || brandAccountsEnabled());
+}
+
 /** Keep one sidebar bootstrap and read-state session across signed-in navigation. */
 export function WorkspaceBoundary({ children }: { children: ReactNode }) {
-  const section = usePathname()?.split("/")[1] ?? "";
+  const pathname = usePathname();
   const { session, isLoading } = useAuth();
-  if (!workspaceSections.has(section) || (section === "brand-accounts" && !brandAccountsEnabled()) || !session || isLoading) {
+  if (!isWorkspacePath(pathname) || !session || isLoading) {
     return children;
   }
   return <WorkspaceProviders key={session.did}>{children}</WorkspaceProviders>;

@@ -145,7 +145,7 @@ func (s *service) activateGeneration(ctx context.Context, viewer, manifestCID st
 			if expectedRevision == nil || *expectedRevision != prior.LegacyRevision {
 				return migrationError("revisionChanged")
 			}
-			if err := verifyLegacyParity(ctx, tx, viewer, projection); err != nil {
+			if err := verifyLegacyParity(ctx, tx, viewer, projection, false); err != nil {
 				return err
 			}
 		} else {
@@ -178,7 +178,7 @@ func (s *service) activateGeneration(ctx context.Context, viewer, manifestCID st
 	return status, err
 }
 
-func verifyLegacyParity(ctx context.Context, tx *sql.Tx, viewer string, projection *readstate.Projection) error {
+func verifyLegacyParity(ctx context.Context, tx *sql.Tx, viewer string, projection *readstate.Projection, exactBaseline bool) error {
 	// Each legacy floor is a read checkpoint. An article covered by either
 	// checkpoint is read; later exact operations can override that baseline.
 	// Verify the checkpoints individually, including their timestamp tie-breaks.
@@ -186,27 +186,37 @@ func verifyLegacyParity(ctx context.Context, tx *sql.Tx, viewer string, projecti
 	for _, op := range projection.Operations {
 		bySequence[op.Sequence] = append(bySequence[op.Sequence], op)
 	}
-	const pageSize = 1000
-	for offset := 0; ; offset += pageSize {
-		rows, err := legacyRows(ctx, tx, viewer, pageSize, offset)
+	// Confirmation verifies the whole export in one ordered cursor. Reissuing
+	// OFFSET queries would repeatedly sort and skip the preceding rows.
+	rows, err := tx.QueryContext(ctx, orderedLegacyRows, viewer, viewer, viewer)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var sequence int64
+	for rows.Next() {
+		row, err := scanLegacyRow(rows)
 		if err != nil {
 			return err
 		}
-		for index, row := range rows {
-			ops := bySequence[int64(offset+index+1)]
-			if len(ops) == 0 {
+		sequence++
+		ops := bySequence[sequence]
+		if len(ops) == 0 {
+			return migrationError("parityMismatch")
+		}
+		for _, op := range ops {
+			if !matchesLegacyOperation(row, op) {
 				return migrationError("parityMismatch")
 			}
-			for _, op := range ops {
-				if !matchesLegacyOperation(row, op) {
-					return migrationError("parityMismatch")
-				}
-			}
-		}
-		if len(rows) < pageSize {
-			return nil
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if exactBaseline && projection.LastSequence != sequence {
+		return migrationError("parityMismatch")
+	}
+	return nil
 }
 
 func matchesLegacyOperation(row readstate.LegacyRow, op readstate.Operation) bool {
@@ -247,6 +257,7 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 		WHERE sequence < excluded.sequence`}
 	boundaries := projectionBatch{tx: tx, insert: `INSERT OR REPLACE INTO appview_pds_read_state_boundaries
 		(viewer_did,sequence,rule_key,is_read,acted_at,author_did,scope_keys,boundary_at,boundary_uri,boundary_at_us)`, row: "(?,?,?,?,?,?,?,?,?,?)"}
+	hasBoundaries := false
 	for _, op := range projection.Operations {
 		for _, id := range op.SubjectURIs {
 			if err := exact.add(ctx, viewer, id, op.Sequence, op.State == readstate.StateRead, op.ActedAt); err != nil {
@@ -254,6 +265,7 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 			}
 		}
 		for _, boundary := range op.Boundaries {
+			hasBoundaries = true
 			key, err := json.Marshal(boundary)
 			if err != nil {
 				return err
@@ -282,22 +294,7 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 	if err := boundaries.flush(ctx); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO read_marks
-		SELECT ?,e.subject_uri,e.acted_at FROM appview_pds_read_state_exact e
-		WHERE e.viewer_did=? AND e.is_read=1 AND NOT EXISTS(SELECT 1 FROM content_items c WHERE c.uri=e.subject_uri)`, viewer, viewer); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO read_marks SELECT ?,c.uri,c.created_at FROM content_items c
-		WHERE (EXISTS(SELECT 1 FROM appview_pds_read_state_exact e WHERE e.viewer_did=? AND e.subject_uri=c.uri)
-			OR c.author_did IN (SELECT b.author_did FROM appview_pds_read_state_boundaries b WHERE b.viewer_did=?))
-		AND COALESCE((SELECT state FROM (
-			SELECT e.is_read AS state,e.sequence FROM appview_pds_read_state_exact e WHERE e.viewer_did=? AND e.subject_uri=c.uri
-			UNION ALL
-			SELECT b.is_read,b.sequence FROM appview_pds_read_state_boundaries b WHERE b.viewer_did=? AND b.author_did=c.author_did
-				AND (json_array_length(b.scope_keys)=0 OR EXISTS(SELECT 1 FROM json_each(b.scope_keys) WHERE value=c.publication_site))
-				AND (c.created_at_us<b.boundary_at_us
-					OR (c.created_at_us=b.boundary_at_us AND (b.boundary_uri IS NULL OR c.uri<=b.boundary_uri)))
-		) ORDER BY sequence DESC LIMIT 1),0)=1`, viewer, viewer, viewer, viewer, viewer); err != nil {
+	if _, err := tx.ExecContext(ctx, projectionMarkInsert(hasBoundaries), viewer); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO appview_pds_read_state_authority(viewer_did,manifest,manifest_cid,projection_ready,last_accessed_at)

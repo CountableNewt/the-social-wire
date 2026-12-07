@@ -90,6 +90,10 @@
         },
         {
           "name": "UpstreamUnavailable"
+        },
+        {
+          "name": "ReadStateTemporarilyUnavailable",
+          "description": "The read-state database is temporarily unavailable. Retry this operation."
         }
       ]
     }

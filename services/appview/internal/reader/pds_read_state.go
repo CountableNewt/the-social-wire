@@ -28,6 +28,10 @@ func pdsStatus(ctx context.Context, db rowsQueryer, viewer string) (readstate.St
 	if err != nil {
 		return status, err
 	}
+	return decodeStatusManifest(status, manifest, viewer)
+}
+
+func decodeStatusManifest(status readstate.Status, manifest *string, viewer string) (readstate.Status, error) {
 	if status.ManifestCID != nil {
 		status.Authority = readstate.AuthorityPDS
 		status.MigrationState = readstate.MigrationVerified
@@ -79,54 +83,64 @@ const legacyReadStateCTE = retainedLegacyFloors + `, baseline AS (
 )`
 
 func legacyRows(ctx context.Context, db rowsQueryer, viewer string, limit, offset int) ([]readstate.LegacyRow, error) {
-	rows, err := db.QueryContext(ctx, legacyReadStateCTE+`SELECT phase,key,acted_at,boundary_at,boundary_uri,author_did,scope_keys
-		FROM baseline ORDER BY phase,key COLLATE BINARY LIMIT ? OFFSET ?`, viewer, viewer, viewer, limit, offset)
+	rows, err := db.QueryContext(ctx, orderedLegacyRows+" LIMIT ? OFFSET ?", viewer, viewer, viewer, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	page := []readstate.LegacyRow{}
 	for rows.Next() {
-		var row readstate.LegacyRow
-		var phase int
-		var key string
-		var at, entry, author, rawKeys *string
-		if err := rows.Scan(&phase, &key, &row.ActedAt, &at, &entry, &author, &rawKeys); err != nil {
+		row, err := scanLegacyRow(rows)
+		if err != nil {
 			return nil, err
-		}
-		switch phase {
-		case 0:
-			if at == nil {
-				return nil, migrationError("legacyScopeUnavailable")
-			}
-			var scope readstate.Scope
-			if author == nil || rawKeys == nil {
-				var ok bool
-				if scope, ok = legacyScopeFromID(key); !ok {
-					return nil, migrationError("legacyScopeUnavailable")
-				}
-			} else {
-				scope = readstate.Scope{PublicationID: key, AuthorDID: *author}
-				if err := json.Unmarshal([]byte(*rawKeys), &scope.PublicationSiteKeys); err != nil {
-					return nil, err
-				}
-				slices.Sort(scope.PublicationSiteKeys)
-			}
-			row.Kind = readstate.LegacyBoundary
-			row.Boundary = &readstate.Boundary{
-				Scope:     scope,
-				CreatedAt: *at, EntryID: entry,
-			}
-		case 1:
-			row.Kind = readstate.LegacyUnread
-			row.SubjectURI = &key
-		default:
-			row.Kind = readstate.LegacyRead
-			row.SubjectURI = &key
 		}
 		page = append(page, row)
 	}
 	return page, rows.Err()
+}
+
+const orderedLegacyRows = legacyReadStateCTE + `SELECT phase,key,acted_at,boundary_at,boundary_uri,author_did,scope_keys
+		FROM baseline ORDER BY phase,key COLLATE BINARY`
+
+func scanLegacyRow(rows *sql.Rows) (readstate.LegacyRow, error) {
+	var row readstate.LegacyRow
+	var phase int
+	var key string
+	var at, entry, author, rawKeys *string
+	if err := rows.Scan(&phase, &key, &row.ActedAt, &at, &entry, &author, &rawKeys); err != nil {
+		return row, err
+	}
+	switch phase {
+	case 0:
+		if at == nil {
+			return row, migrationError("legacyScopeUnavailable")
+		}
+		var scope readstate.Scope
+		if author == nil || rawKeys == nil {
+			var ok bool
+			if scope, ok = legacyScopeFromID(key); !ok {
+				return row, migrationError("legacyScopeUnavailable")
+			}
+		} else {
+			scope = readstate.Scope{PublicationID: key, AuthorDID: *author}
+			if err := json.Unmarshal([]byte(*rawKeys), &scope.PublicationSiteKeys); err != nil {
+				return row, err
+			}
+			slices.Sort(scope.PublicationSiteKeys)
+		}
+		row.Kind = readstate.LegacyBoundary
+		row.Boundary = &readstate.Boundary{
+			Scope:     scope,
+			CreatedAt: *at, EntryID: entry,
+		}
+	case 1:
+		row.Kind = readstate.LegacyUnread
+		row.SubjectURI = &key
+	default:
+		row.Kind = readstate.LegacyRead
+		row.SubjectURI = &key
+	}
+	return row, nil
 }
 
 func migrationError(reason string) error {

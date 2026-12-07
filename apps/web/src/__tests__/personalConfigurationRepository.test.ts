@@ -2,7 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { PersonalSpaceClient, PERSONAL_SPACE_TYPE } from "@/lib/personalSpaceClient";
-import { personalConfigurationRepository } from "@/lib/personalConfigurationRepository";
+import { personalConfigurationRepository, preparePersonalConfiguration } from "@/lib/personalConfigurationRepository";
 import * as Spaces from "@/lib/personalSpaceClient";
 
 const collection = "app.thesocialwire.folder", viewer = "did:plc:alice";
@@ -49,7 +49,7 @@ function fixture() {
     const row = { uri: `at://${did}/${collection}/${key}`, cid: `legacy-${key}`, value: { $type: collection, name, createdAt: "2026-12-04T00:00:00Z" } };
     publicRows.set(`${did}/${collection}/${key}`, row); return row;
   };
-  return { publicRows, privateRows, calls, session, add, interruptDelete: (fail: boolean) => { failDelete = fail; }, interruptPage: () => { failSecondPage = true; } };
+  return { publicRows, privateRows, calls, session, add, interruptDelete: (fail: boolean) => { failDelete = fail; }, interruptPage: (fail = true) => { failSecondPage = fail; } };
 }
 
 test("collection migration finishes enumeration before verified conditional source deletion", async () => {
@@ -121,4 +121,33 @@ test("explicitly recreated private configuration wins over an old deletion marke
   const next = new PersonalSpaceClient(f.session(viewer, () => "atproto"));
   expect((await next.getMigratedRecord<Record<string, unknown>>(collection, "one"))?.value.name).toBe("Recreated");
   expect(f.privateRows.get(`${viewer}/${collection}/one`)?.value.name).toBe("Recreated");
+});
+
+test("configuration progress counts completed collections and pauses at an interrupted collection", async () => {
+  const f = fixture(), session = f.session(), client = new PersonalSpaceClient(session);
+  const selected = spyOn(Spaces, "personalSpaceClient").mockReturnValue(client);
+  restores.push(() => selected.mockRestore());
+  const token = spyOn(client, "getDelegationToken").mockResolvedValue("delegation");
+  const progress = mock((completed: number, total: number) => [completed, total]);
+  f.add("one", "One"); f.add("two", "Two"); f.interruptPage();
+  const total = Spaces.PERSONAL_CONFIGURATION_COLLECTIONS.length;
+  await expect(preparePersonalConfiguration(session, progress)).rejects.toThrow("Interrupted enumeration");
+  expect(progress.mock.calls).toEqual([[0, total]]);
+  expect(token).not.toHaveBeenCalled();
+  progress.mockClear(); f.interruptPage(false);
+  expect(await preparePersonalConfiguration(session, progress)).toBe("delegation");
+  expect(progress.mock.calls).toEqual(Array.from({ length: total + 1 }, (_, index) => [index, total]));
+});
+
+test("workspace reads reuse a verified copy when only public cleanup is pending", async () => {
+  const f = fixture(), session = f.session(viewer, () => "atproto"), client = new PersonalSpaceClient(session);
+  const selected = spyOn(Spaces, "personalSpaceClient").mockReturnValue(client);
+  restores.push(() => selected.mockRestore());
+  f.add("one", "One");
+  const repository = personalConfigurationRepository(session, {} as Agent["api"]["com"]["atproto"]["repo"]);
+  await repository.getRecord({ repo: viewer, collection, rkey: "one" });
+  expect(client.pendingCleanupCollections.has(collection)).toBe(true);
+  f.calls.length = 0;
+  await repository.getRecord({ repo: viewer, collection, rkey: "one" });
+  expect(f.calls).toEqual([`com.atproto.space.getRecord:${collection}:one:`]);
 });

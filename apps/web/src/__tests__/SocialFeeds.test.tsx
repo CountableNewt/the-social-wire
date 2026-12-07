@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Suspense, useState } from "react";
 import * as Navigation from "next/navigation";
 import * as Catalog from "@/hooks/useBlueskySocialCatalog";
 import * as CachedImage from "@/hooks/useCachedImageUrl";
@@ -106,6 +107,26 @@ describe("Social feed navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Team" }));
     expect(push).toHaveBeenLastCalledWith(`/social?list=${encodeURIComponent(list.uri)}`);
     expect(selected).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks the chosen feed busy immediately while the next route is suspended", async () => {
+    let resolve!: () => void;
+    const gate = new Promise<void>(done => { resolve = done; });
+    let ready = false;
+    function Route() {
+      const [changed, setChanged] = useState(false);
+      push.mockImplementationOnce(() => setChanged(true));
+      if (changed && !ready) throw gate;
+      return <SocialFeeds />;
+    }
+    render(<Suspense fallback={null}><Route /></Suspense>);
+    const button = screen.getByRole("button", { name: custom.name });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("button", { name: "Following" }).getAttribute("aria-current")).toBe("page");
+    await act(async () => { ready = true; resolve(); });
+    expect(button.hasAttribute("aria-busy")).toBe(false);
+    push.mockReset();
   });
 
   it("highlights custom feeds and does not mark Following selected", async () => {

@@ -217,7 +217,8 @@ export async function getBlueskySocialPage(args: {
   if (args.feed.kind !== "following" && !validFeedUri(args.feed.uri, args.feed.kind)) throw new Error("This social feed link is invalid.");
   const agent = createAuthenticatedAppViewAgent(args.session);
   agent.configureLabelers(args.moderation.prefs.labelers.map(labeler => labeler.did));
-  const params = { cursor: args.cursor, limit: 30 };
+  // Keep the first response small enough to paint promptly. Scrolling uses larger pages.
+  const params = { cursor: args.cursor, limit: args.cursor === undefined ? 12 : 30 };
   const options = { signal: args.signal };
   const response = args.feed.kind === "following"
     ? await agent.getTimeline(params, options)

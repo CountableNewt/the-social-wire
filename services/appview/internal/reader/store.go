@@ -110,15 +110,26 @@ func matches(ctx context.Context, db rowsQueryer, scopes []thinstore.Publication
 }
 
 func matchScopeSites(scopes []thinstore.PublicationScope, byAuthor map[string][]string) []feedMatch {
+	indexes := make(map[string]*thinstore.PublicationSiteIndex)
 	result := make([]feedMatch, 0, len(scopes))
 	for _, scope := range scopes {
 		var sites []string
 		if scope.PublicationAtURI != nil || len(scope.PublicationScopeAtURIs)+len(scope.PublicationSiteURLs) > 0 {
-			sites = []string{}
-			for _, site := range byAuthor[scope.AuthorDID] {
-				if thinstore.MatchesPublication(&site, scope.PublicationAtURI, scope.PublicationScopeAtURIs, scope.PublicationSiteURLs) {
-					sites = append(sites, site)
+			raw := byAuthor[scope.AuthorDID]
+			switch len(raw) {
+			case 0:
+				continue
+			case 1:
+				if thinstore.MatchesPublication(&raw[0], scope.PublicationAtURI, scope.PublicationScopeAtURIs, scope.PublicationSiteURLs) {
+					sites = raw
 				}
+			default:
+				index := indexes[scope.AuthorDID]
+				if index == nil {
+					index = thinstore.NewPublicationSiteIndex(raw)
+					indexes[scope.AuthorDID] = index
+				}
+				sites = index.MatchingSites(scope)
 			}
 			if len(sites) == 0 {
 				continue

@@ -1,13 +1,12 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 
 import { acquireBulkRead, bulkReadPending, readEntryMutationRevision, readFeedRefreshRevision, recordReadEntryMutations, releaseBulkRead, subscribeBulkReadPending } from "@/lib/feedRefreshCoordinator";
 import { pdsReadStateEnabled } from "@/lib/pdsReadStateRuntime";
 import { useAuth } from "@/hooks/useAuth";
 import { useReadRoute } from "@/contexts/ReadRouteContext";
-import { useEntriesCacheEpoch } from "@/hooks/useEntriesCacheEpoch";
 import {
   markAllReadOnGateway,
   type GatewayMarkAllReadScope,
@@ -25,7 +24,6 @@ export function useCachedBulkReadActions(
   options?: { gatewayScopes?: GatewayMarkAllReadScope[] }
 ) {
   const queryClient = useQueryClient();
-  const entriesEpoch = useEntriesCacheEpoch();
   const { session, getOAuthSession } = useAuth();
   const viewerDid = session?.did;
   const { markEntriesRead, markEntriesUnread } = useReadRoute();
@@ -43,17 +41,7 @@ export function useCachedBulkReadActions(
     return () => { if (owner.current === scope) owner.current = null; };
   }, [viewerDid, oauthSession]);
 
-  const cachedEntryIds = useMemo(() => {
-    void entriesEpoch;
-    return viewerDid
-      ? distinctCachedEntryIdsForPublications(queryClient, viewerDid, publications)
-      : [];
-  }, [queryClient, publications, entriesEpoch, viewerDid]);
-
-  const bulkDisabled =
-    isMarkingRead || (cachedEntryIds.length === 0 &&
-    publications.length === 0 &&
-    (options?.gatewayScopes?.length ?? 0) === 0);
+  const bulkDisabled = isMarkingRead || (publications.length === 0 && (options?.gatewayScopes?.length ?? 0) === 0);
 
   const applyMarkAllRead = useCallback(async (): Promise<boolean> => {
     const oauth = getOAuthSession();
@@ -66,7 +54,6 @@ export function useCachedBulkReadActions(
       publicationId: publication.publicationId,
     }));
     if (scopes.length === 0) return false;
-    // Read the live cache at the click, rather than the last throttled cache epoch.
     const selectedEntryIds = distinctCachedEntryIdsForPublications(queryClient, viewerDid, publications);
     const operation = acquireBulkRead(queryClient, oauth);
     if (!operation) return false;
@@ -132,8 +119,10 @@ export function useCachedBulkReadActions(
   }, [markEntriesRead, publications, getOAuthSession, options?.gatewayScopes, queryClient, viewerDid]);
 
   const applyMarkAllUnread = useCallback(() => {
-    if (!bulkReadPending(queryClient, getOAuthSession())) markEntriesUnread(cachedEntryIds, { publications });
-  }, [markEntriesUnread, cachedEntryIds, publications, queryClient, getOAuthSession]);
+    if (!viewerDid || bulkReadPending(queryClient, getOAuthSession())) return;
+    const entryIds = distinctCachedEntryIdsForPublications(queryClient, viewerDid, publications);
+    markEntriesUnread(entryIds, { publications });
+  }, [markEntriesUnread, viewerDid, publications, queryClient, getOAuthSession]);
 
-  return { cachedEntryIds, bulkDisabled, isMarkingRead, error, applyMarkAllRead, applyMarkAllUnread };
+  return { bulkDisabled, isMarkingRead, error, applyMarkAllRead, applyMarkAllUnread };
 }

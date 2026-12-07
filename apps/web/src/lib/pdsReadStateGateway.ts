@@ -35,7 +35,7 @@ export class PDSReadStateGateway implements ReadStateMigrationGateway {
       if (response.status === 409) throw new ReadStateError("conflict");
       if (response.status === 401 || response.status === 403) throw new ReadStateError("reauthorize");
       throw new PDSRequestError(response.status, response.headers.get("retry-after") ?? undefined,
-        response.headers.get("ratelimit-reset") ?? undefined);
+        response.headers.get("ratelimit-reset") ?? undefined, method);
     }
     return await response.json() as T;
   }

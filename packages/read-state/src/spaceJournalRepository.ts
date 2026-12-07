@@ -39,10 +39,11 @@ export async function publishSpaceReadStateBaseline(repository: SpaceReadStateRe
   return upload(repository, plan, options.beforeWrite);
 }
 export async function appendSpaceReadStateIntent(repository: SpaceReadStateRepository,
-  action: SpaceJournalAction, options: { beforeWrite?: () => Promise<void> } = {}): Promise<Reference> {
+  action: SpaceJournalAction, options: { beforeWrite?: () => Promise<void>; onVerifiedClock?: (maxLamport: number) => void } = {}): Promise<Reference> {
   const plan = await planSpaceJournalAction(repository, action);
   const loaded = await loadSpaceReadStateJournal(repository);
   if (!loaded.baseline) throw new ReadStateError("incomplete_generation");
+  options.onVerifiedClock?.(loaded.maxLamport);
   const existing = loaded.actions.find(entry => entry.intent.actionId === action.intent.actionId);
   if (existing) return createImmutable(repository, plan.commit);
   if (loaded.baseline.operations.some(operation => operation.actionId === action.intent.actionId)) throw new ReadStateError("conflict");

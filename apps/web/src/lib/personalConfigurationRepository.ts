@@ -11,7 +11,7 @@ export function personalConfigurationRepository(session: OAuthSession, publicRep
   const privateCollection = async (repo: string, collection: string) => {
     if (!PERSONAL_CONFIGURATION_COLLECTIONS.includes(collection as typeof PERSONAL_CONFIGURATION_COLLECTIONS[number])) return false;
     if (repo !== session.did) throw new Error("Configuration belongs to a different account.");
-    return client.migrateCollection(collection);
+    return client.migrateCollection(collection, { retryCleanup: false });
   };
   return {
     getRecord: async (params, options) => {
@@ -44,9 +44,17 @@ export function personalConfigurationRepository(session: OAuthSession, publicRep
   };
 }
 
-export async function preparePersonalConfiguration(session: OAuthSession): Promise<string | undefined> {
+export async function preparePersonalConfiguration(
+  session: OAuthSession,
+  onProgress?: (completed: number, total: number) => void,
+): Promise<string | undefined> {
   const client = personalSpaceClient(session);
   if (!await client.ensure()) return undefined;
-  for (const collection of PERSONAL_CONFIGURATION_COLLECTIONS) await client.migrateCollection(collection);
+  const total = PERSONAL_CONFIGURATION_COLLECTIONS.length;
+  onProgress?.(0, total);
+  for (const [index, collection] of PERSONAL_CONFIGURATION_COLLECTIONS.entries()) {
+    await client.migrateCollection(collection, { retryCleanup: false });
+    onProgress?.(index + 1, total);
+  }
   return client.getDelegationToken();
 }

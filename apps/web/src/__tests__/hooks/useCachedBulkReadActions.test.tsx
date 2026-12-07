@@ -83,19 +83,27 @@ describe("useCachedBulkReadActions", () => {
     restoreHookSpies = undefined;
   });
 
-  it("keeps server-scoped bulk actions enabled when cache is empty", () => {
+  it("keeps bulk actions enabled without scanning the cache until the action is used", () => {
     const queryClient = new QueryClient();
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
 
+    const scans = spyOn(queryClient, "getQueriesData");
     const { result } = renderHook(
       () => useCachedBulkReadActions([pub]),
       { wrapper }
     );
 
     expect(result.current.bulkDisabled).toBe(false);
-    expect(result.current.cachedEntryIds).toEqual([]);
+    expect(scans).not.toHaveBeenCalled();
+    const entryId = "at://did:plc:alice/site.standard.document/just-loaded";
+    queryClient.setQueryData([...ENTRIES_QUERY_KEY(viewerDid, pub.publicationId), "all"], {
+      pages: [{ entries: [{ entryId }] }], pageParams: [undefined],
+    });
+    act(() => result.current.applyMarkAllUnread());
+    expect(scans).toHaveBeenCalledTimes(1);
+    expect(markEntriesUnread).toHaveBeenCalledWith([entryId], { publications: [pub] });
   });
 
   it("marks cached entries read without per-entry AppView sync after confirmation", async () => {

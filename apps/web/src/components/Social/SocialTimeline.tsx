@@ -5,7 +5,7 @@ import { useFeedFirstContentTiming } from "@/hooks/useFeedFirstContentTiming";
 
 import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
@@ -13,7 +13,7 @@ import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useBlueskySocialTimeline } from "@/hooks/useBlueskySocialTimeline";
 import { useSocialFeedScroll } from "@/hooks/useSocialFeedScroll";
 import { flattenSocialPages, SOCIAL_FOLLOWING_FEED, socialErrorMessage, socialFeedFromSearchParams } from "@/lib/blueskySocialClient";
-import { SocialFeedPosts } from "./SocialFeedPosts";
+import { GroupedSocialFeedPosts } from "./SocialFeedPosts";
 import { SocialTimelineSkeleton } from "./SocialTimelineSkeleton";
 import { moderateSocialPost } from "./socialModeration";
 import { SocialFeedsSheet } from "./SocialFeedsSheet";
@@ -34,7 +34,12 @@ export function SocialTimeline() {
   const moderation = !routeError && cachedModeration?.userDid === session?.did ? cachedModeration : undefined;
   const timeline = useBlueskySocialTimeline(feed, moderation);
   const selected = catalog.data?.feeds.find(item => item.kind === feed.kind && item.uri === feed.uri) ?? feed;
-  const posts = moderation ? groupSocialFeedItems(flattenSocialPages(timeline.data?.pages ?? []), moderation).filter(item => !moderateSocialPost(item.post, moderation).ui("contentList").filter) : [];
+  const pages = timeline.data?.pages;
+  const posts = useMemo(() => {
+    if (!moderation || !pages) return [];
+    return groupSocialFeedItems(flattenSocialPages(pages), moderation)
+      .filter(item => !moderateSocialPost(item.post, moderation).ui("contentList").filter);
+  }, [pages, moderation]);
   useFeedFirstContentTiming(`social:${session?.did}:${feed.kind}:${feed.uri ?? ""}`, !!moderation && posts.length > 0, !timeline.isFetchedAfterMount);
   const backgroundError = moderation && timeline.data ? (catalog.isError ? socialErrorMessage(catalog.error) : timeline.isError && !timeline.isFetchNextPageError ? socialErrorMessage(timeline.error) : undefined) : undefined;
   const error = routeError || (!backgroundError && catalog.isError ? socialErrorMessage(catalog.error) : !backgroundError && timeline.isError && !timeline.isFetchNextPageError ? socialErrorMessage(timeline.error) : undefined);
@@ -82,7 +87,7 @@ export function SocialTimeline() {
         {!routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
       </section> : loading ? <SocialTimelineSkeleton /> : moderation ? <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
         <SocialFeedViewportBoundary container={scrollContainer} scope={`${session?.did}:${feed.kind}:${feed.uri ?? ""}`} resetKey={scrollReset}>
-          <SocialFeedPosts items={posts} moderation={moderation} />
+          <GroupedSocialFeedPosts items={posts} moderation={moderation} />
         </SocialFeedViewportBoundary>
         {posts.length === 0 ? <section className="flex flex-col gap-2 px-2 py-10 text-center">
           <h2 className="text-lg font-semibold">No Posts to Show</h2>

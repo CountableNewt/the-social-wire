@@ -11,6 +11,7 @@ import * as Navigation from "next/navigation";
 
 import * as Auth from "@/hooks/useAuth";
 import * as Client from "@/lib/blueskySocialClient";
+import * as Grouping from "@/lib/socialFeedGrouping";
 import * as PostClient from "@/lib/blueskyPostClient";
 import * as BookmarkClient from "@/lib/blueskyBookmarksClient";
 import SocialPage from "@/app/social/page";
@@ -79,6 +80,23 @@ function servePage(value: Client.BlueskySocialPage = { feed: [] }) {
 }
 
 describe("Social timeline page", () => {
+  it("groups unchanged timeline pages only once, including sidebar metadata updates", async () => {
+    serveCatalog();
+    servePage({ feed: [item("visible", "Visible post")] });
+    const group = spyOn(Grouping, "groupSocialFeedItems");
+    restores.push(() => group.mockRestore());
+    await show();
+    await screen.findByText("Visible post");
+    expect(group.mock.calls.filter(([items]) => items.length > 0)).toHaveLength(1);
+    act(() => {
+      queryClient.setQueryData<Client.BlueskySocialCatalog>(["blueskySocial", did, "catalog", "cache-v1"], catalog => ({
+        ...catalog!, metadataError: "Feed detail timed out",
+      }));
+    });
+    await screen.findByText(/Feed detail timed out/);
+    expect(group.mock.calls.filter(([items]) => items.length > 0)).toHaveLength(1);
+  });
+
   it("restores unsorted persisted labeler rows without a skeleton and preserves row DOM across equivalent reorder", async () => {
     const old = item("cached", "Cached post on reload");
     const persistedSafety = { ...safety, prefs: { ...safety.prefs, labelers: [{ did: "did:plc:z", labels: {} }, { did: "did:plc:a", labels: {} }] } };
