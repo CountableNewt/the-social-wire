@@ -1,3 +1,4 @@
+import { MIGRATION_SPACE_SCOPE } from "@/lib/spaceMigrationOAuthScopes";
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as articles from "@/lib/articles/articleDraftSync";
@@ -9,7 +10,7 @@ import * as scheduling from "@/lib/skej/skejSchedulingClient";
 afterEach(() => mock.restore());
 const signal = new AbortController().signal;
 function account(did: string, page: (url: URL) => unknown = () => ({ records: [] })) {
-  const session = { did, getTokenInfo: async () => ({ scope: [PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE].join(" ") }), fetchHandler: async (path: string) => Response.json(page(new URL(path, "https://pds.example"))) } as unknown as OAuthSession;
+  const session = { did, getTokenInfo: async () => ({ scope: [PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE, MIGRATION_SPACE_SCOPE].join(" ") }), fetchHandler: async (path: string) => Response.json(page(new URL(path, "https://pds.example"))) } as unknown as OAuthSession;
   const client = personalSpaceClient(session);
   spyOn(client, "ensure").mockResolvedValue("space");
   spyOn(client, "listRecords").mockResolvedValue({ records: [] });

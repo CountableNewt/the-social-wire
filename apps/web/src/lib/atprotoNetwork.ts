@@ -1,4 +1,4 @@
-import { SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
+import { MIGRATION_SPACE_SCOPE, SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
 
 export type AtprotoNetwork = {
@@ -67,11 +67,15 @@ export function getAtprotoNetwork(): AtprotoNetwork {
   });
 }
 
+export function isIsolatedAtprotoNetwork(network = getAtprotoNetwork()): boolean {
+  return network.plcDirectory !== PLC_DIRECTORY || network.publicAppView !== PUBLIC_APPVIEW || network.appViewDid !== APPVIEW_DID;
+}
+
 /** Keep the proxy DID and consent audiences aligned without altering production metadata. */
 export function atprotoScopesForNetwork(scopes: string, network = getAtprotoNetwork()): string {
   // The isolated sandbox has no video service. Preserve the publisher's
   // network boundary before applying the independent chat-reporting boundary.
-  const isolated = network.plcDirectory !== PLC_DIRECTORY || network.publicAppView !== PUBLIC_APPVIEW || network.appViewDid !== APPVIEW_DID;
+  const isolated = isIsolatedAtprotoNetwork(network);
   const supported = isolated ? scopes.split(" ").filter(scope => !["blob:video/mp4", "rpc:com.atproto.repo.uploadBlob?aud=*", "rpc:app.bsky.video.getUploadLimits?aud=*"].includes(scope)).join(" ") : scopes;
   const reporting = network.chatServiceDid === CHAT_SERVICE_DID && network.appLabelers === undefined
     ? supported
@@ -82,6 +86,9 @@ export function atprotoScopesForNetwork(scopes: string, network = getAtprotoNetw
   const grants = scoped.split(" ");
   if (isolated && SPACES_MIGRATION_REPO_SCOPES.every(scope => grants.includes(scope))) {
     const migration = new Set<string>(SPACES_MIGRATION_REPO_SCOPES);
+    // This sandbox seeds the current personal Space schema, so its default grant
+    // already covers these collections. Public PDSes require the explicit selector.
+    if (grants.includes("space:app.thesocialwire.personal?manage=create")) migration.add(MIGRATION_SPACE_SCOPE);
     const bundled = grants.filter(scope => !migration.has(scope));
     bundled.push("include:app.thesocialwire.authMigrate");
     return bundled.join(" ").replaceAll(`${APPVIEW_DID}%23bsky_appview`, `${network.appViewDid}%23bsky_appview`);
