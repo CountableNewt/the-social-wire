@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
@@ -41,8 +42,34 @@ func TestLegacyFloorWithoutSidebarScope(t *testing.T) {
 	if _, err := db.Writer().Exec(`INSERT INTO appview_publication_scopes VALUES(?,?,?,NULL,'[]','[]','["https://test.example"]','[]',?)`, testViewer, "another", testAuthor, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Read(ctx, func(tx *sql.Tx) error { return verifyLegacyParity(ctx, tx, testViewer, &readstate.Projection{}) }); !errors.Is(err, errLegacyScopeOverlap) {
-		t.Fatalf("missed overlap with recovered author scope: %v", err)
+	// A newer site checkpoint overlaps the earlier author-wide checkpoint.
+	setFloor("another")
+	if _, err := db.Writer().Exec(`UPDATE appview_publication_read_floors SET read_floor_at='2026-12-03T00:00:00.000000Z' WHERE publication_id='another'`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = legacyRows(ctx, db.Reader(), testViewer, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := readstate.PlanMigration(rows, "checkpoint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	projection, err := readstate.NewProjection(ops, int64(len(ops)), readstate.ProjectionSource{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Read(ctx, func(tx *sql.Tx) error { return verifyLegacyParity(ctx, tx, testViewer, projection) }); err != nil {
+		t.Fatal(err)
+	}
+	site := "https://test.example"
+	subject := readstate.Subject{URI: "at://" + testAuthor + "/site.standard.document/sample", AuthorDID: testAuthor, PublicationSite: &site, CreatedAt: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)}
+	if !projection.Resolve(subject).IsRead {
+		t.Fatal("newer matching checkpoint was lost")
+	}
+	subject.PublicationSite = nil
+	if projection.Resolve(subject).IsRead {
+		t.Fatal("site checkpoint leaked to unrelated articles")
 	}
 	setFloor("at://did:plc:publisher/site.standard.publication/news")
 	_, err = legacyRows(ctx, db.Reader(), testViewer, 100, 0)
