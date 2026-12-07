@@ -4,6 +4,11 @@
 export const appViewSurfaces = ["reader", "publishing", "scheduling", "analytics", "integrations", "maintenance"] as const;
 export type AppViewSurface = typeof appViewSurfaces[number];
 
+export const nativeOAuthMetadata = [
+  { host: "api.testing.thesocialwire.app", path: "/oauth/native/development.json" },
+  { host: "api.thesocialwire.app", path: "/oauth/native/production.json" },
+];
+
 // Preserve public paths while assigning each namespace to its owning Function.
 // Specific routes must precede reader namespaces and the final Web catch-all.
 export const appViewRouteOwnership: { surface: AppViewSurface; prefix?: string; path?: string }[] = [
@@ -55,7 +60,7 @@ export function socialWireVercelConfig(appEnv?: string, vercelEnv?: string, gitB
         root: "apps/web",
         framework: "nextjs",
         installCommand: "cd ../.. && bun install --frozen-lockfile",
-        buildCommand: "bun run build",
+        buildCommand: "bun ../../scripts/generate-native-oauth-metadata.ts public && bun run build",
       },
       ...Object.fromEntries(appViewSurfaces.map(surface => [
         surface,
@@ -70,15 +75,23 @@ export function socialWireVercelConfig(appEnv?: string, vercelEnv?: string, gitB
         },
       ])),
     },
+    headers: [{
+      source: "/ios-client-metadata.json",
+      headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+    }],
     rewrites: [
+      ...nativeOAuthMetadata.map(({ host, path }) => ({
+        source: "/ios-client-metadata.json", has: [{ type: "host", value: { eq: host } }],
+        destination: { service: "web", path },
+      })),
       ...appViewRouteOwnership.map(rule => ({
         source: rule.path ?? `${rule.prefix}(.*)`,
         destination: { service: rule.surface },
       })),
       ...["/v1/", "/xrpc/", "/.well-known/"].map(prefix => ({ source: `${prefix}(.*)`, destination: { service: "reader" } })),
       ...["/health", "/healthz", "/livez", "/ready", "/readyz", "/freshness"].map(path => ({ source: path, destination: { service: "reader" } })),
-      ...["api.thesocialwire.app", "api.testing.thesocialwire.app"].map(host => ({
-        source: "/(.*)", has: [{ type: "host", value: host }], destination: { service: "reader" },
+      ...nativeOAuthMetadata.map(({ host }) => ({
+        source: "/(.*)", has: [{ type: "host", value: { eq: host } }], destination: { service: "reader" },
       })),
       { source: "/(.*)", destination: { service: "web" } },
     ],

@@ -19,7 +19,7 @@ No generic preview declares schedules. The final root config declares a quarter-
 
 ## Validate an isolated deployment
 
-Use Chrome. Confirm frontend pages and Next-owned `/api/*` handlers reach Web, backend namespaces reach their existing Go owners, and API-host metadata reaches reader. Web `/oauth-client-metadata.json` must retain a same-origin `/callback`; API/native metadata must retain existing stable client identities. Unknown API-host paths must return the backend response, not frontend HTML.
+Use Chrome. Confirm frontend pages and Next-owned `/api/*` handlers reach Web, backend namespaces reach their existing Go owners, and each API host serves its static native OAuth document while reader is unavailable. Web `/oauth-client-metadata.json` must retain a same-origin `/callback`; API/native metadata must retain existing stable client identities. Unknown API-host paths must return the backend response, not frontend HTML.
 
 Inspect Chrome Network and service logs to prove every gateway request stays in the same deployment. Sign in and verify bootstrap NDJSON arrives progressively, read-state updates, drafts, publishing, encrypted attachment chunk upload/download, scheduling OAuth, analytics and integrations. Confirm first-write nonce challenge retries succeed. Confirm forged forwarded/original URL headers cannot satisfy DPoP for a different host, path or method. Verify native API routes and client metadata, CORS preflight, TLS and callback redirects. Check the root Analytics mount and Production Speed Insights assignment.
 

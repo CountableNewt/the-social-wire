@@ -80,3 +80,6 @@ apps/apple/*.xcodeproj/project.xcworkspace/xcuserdata/*/UserInterfaceState.xcuse
 
 # Verified QuillKit source snapshot; materialized by the Apple dependency bootstrap.
 /apps/apple/Packages/QuillKit/
+
+# API-host native OAuth documents generated during the Vercel Web build.
+/apps/web/public/oauth/native/
