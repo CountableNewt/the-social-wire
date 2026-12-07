@@ -94,7 +94,32 @@ final class PDSReadStateSyncService {
         return false
     }
 
-    func refreshStatus(viewer: String) async throws {
+    func verifiedMigrationStatus(client: PersonalSpaceClient) async throws -> Bool {
+        let viewer = client.did
+        let space = try await client.ensure()
+        func verified(_ status: PDSReadStateStatus) -> Bool {
+            status.authority == .pds && status.storage == "space" && status.migrationState == .verified && status.projectionReady && space != nil && status.spaceUri == space
+        }
+        guard try await verified(statusProvider(viewer)) else { return false }
+        for collection in PersonalSpaceClient.historicalMarks {
+            if try await client.containsRecords(collection: collection, inSpace: true) {
+                // Confirmation installs historical per-entry read marks beneath journal operations.
+                let body = try JSONEncoder().encode(["delegationToken": JSONValue.string(try await client.delegationToken()), "importLegacyEntryMarks": .bool(true)])
+                let status: PDSReadStateStatus = try await gateway.pdsReadStateRequest("confirmSpaceReadState", body: body, expectedViewer: viewer)
+                return verified(status)
+            }
+        }
+        return true
+    }
+
+    func verifySpaceMigration(viewer: String) async throws {
+        try await refreshStatus(viewer: viewer, requireVerifiedSpace: true)
+        guard viewerDid == viewer, authority == .pds, projectionReady, spaceRuntime?.hasDurableOutbox == true else {
+            throw ReadStateSyncFailure.projectionNotReady
+        }
+    }
+
+    func refreshStatus(viewer: String, requireVerifiedSpace: Bool = false) async throws {
         bind(viewer)
         let expected = epoch
         do {
@@ -105,8 +130,9 @@ final class PDSReadStateSyncService {
                     guard let self else { throw ReadStateSyncFailure.accountChanged }
                     try await self.check(viewer, epoch: expected)
                 }
-                try runtime.restoreVerifiedReceipt()
-                spaceRuntime = runtime; authority = .pds
+                if try runtime.restoreVerifiedReceipt() {
+                    spaceRuntime = runtime; authority = .pds
+                }
             }
             let status = try await checkedStatus(viewer, epoch: expected)
             if engineProvider == nil {
@@ -120,7 +146,7 @@ final class PDSReadStateSyncService {
                         }
                     }
                     guard let runtime = spaceRuntime else { throw ReadStateSyncFailure.conflict }
-                    let confirmed = try await runtime.bootstrap(status: status, legacyEngine: engineForViewer(viewer))
+                    let confirmed = try await runtime.bootstrap(status: status, legacyEngine: engineForViewer(viewer), importLegacyEntryMarks: requireVerifiedSpace)
                     try await check(viewer, epoch: expected)
                     authority = confirmed.authority; projectionReady = confirmed.projectionReady
                     knownPersonalSpaceViewers.insert(viewer)
@@ -147,6 +173,7 @@ final class PDSReadStateSyncService {
                 try await updatePending(engine, viewer: viewer, epoch: expected)
             }
         } catch SocialWireError.appViewUnavailable {
+            if requireVerifiedSpace { throw SocialWireError.appViewUnavailable }
             try await check(viewer, epoch: expected)
             if let spaceRuntime, spaceRuntime.hasDurableOutbox {
                 projectionReady = false; statusMessage = Self.restoringMessage
@@ -158,6 +185,7 @@ final class PDSReadStateSyncService {
         } catch {
             guard epoch == expected else { throw ReadStateSyncFailure.accountChanged }
             show(error)
+            if requireVerifiedSpace { throw error }
             if let spaceRuntime, spaceRuntime.hasDurableOutbox, error is URLError {
                 projectionReady = false
                 try await updatePending(spaceRuntime, viewer: viewer, epoch: expected)

@@ -3,6 +3,7 @@ import Foundation
 struct PersonalSpaceRequestError: LocalizedError, Sendable {
     let status: Int
     let code: String
+    var message: String? = nil
 
     var errorDescription: String? {
         if ["AuthRequired", "AuthenticationRequired", "InsufficientScope", "CleanupPermissionRequired"].contains(code) {
@@ -11,6 +12,6 @@ struct PersonalSpaceRequestError: LocalizedError, Sendable {
         return "Personal Space Request Failed. Please Try Again."
     }
 
-    var isUnsupported: Bool { code == "MethodNotImplemented" && [400, 404, 501].contains(status) }
+    var isUnsupported: Bool { ATProtoOAuthService.isUnsupportedSpacesResponse(status: status, code: code, message: message) }
     func isMissing(_ codes: Set<String>) -> Bool { [400, 404].contains(status) && codes.contains(code) }
 }

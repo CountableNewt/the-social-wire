@@ -44,28 +44,38 @@ final class SpaceReadStateRuntime {
             return .init(uri: created.uri, cid: cid)
         })
     }
-    private func confirm() async throws -> PDSReadStateStatus {
+    private func confirm(importLegacyEntryMarks: Bool = false) async throws -> PDSReadStateStatus {
         try await verify()
         let snapshot = try await ReadStateSpaceJournal.load(repository())
         guard snapshot.baseline != nil else { throw ReadStateError.incompleteGeneration }
-        let body = try JSONEncoder().encode(["delegationToken": try await client.delegationToken()])
+        var fields = ["delegationToken": JSONValue.string(try await client.delegationToken())]
+        if importLegacyEntryMarks { fields["importLegacyEntryMarks"] = .bool(true) }
+        let body = try JSONEncoder().encode(fields)
         let status: PDSReadStateStatus = try await gateway.pdsReadStateRequest("confirmSpaceReadState", body: body, expectedViewer: viewer)
         try await verify()
         guard status.authority == .pds, status.storage == "space", status.spaceUri == space, status.manifestCid == snapshot.digest, status.projectionReady else { throw ReadStateSyncFailure.projectionNotReady }
         return status
     }
 
-    func bootstrap(status initial: PDSReadStateStatus, legacyEngine: ReadStateSyncEngine) async throws -> PDSReadStateStatus {
-        if let bootstrapTask { return try await bootstrapTask.value }
-        let task = Task { try await self.performBootstrap(status: initial, legacyEngine: legacyEngine) }
+    func bootstrap(status initial: PDSReadStateStatus, legacyEngine: ReadStateSyncEngine, importLegacyEntryMarks: Bool) async throws -> PDSReadStateStatus {
+        if let bootstrapTask {
+            let status = try await bootstrapTask.value
+            return importLegacyEntryMarks ? try await confirm(importLegacyEntryMarks: true) : status
+        }
+        let task = Task { try await self.performBootstrap(status: initial, legacyEngine: legacyEngine, importLegacyEntryMarks: importLegacyEntryMarks) }
         bootstrapTask = task
         do { let result = try await task.value; bootstrapTask = nil; return result }
         catch { bootstrapTask = nil; throw error }
     }
 
-    private func performBootstrap(status initial: PDSReadStateStatus, legacyEngine: ReadStateSyncEngine) async throws -> PDSReadStateStatus {
+    private func performBootstrap(status initial: PDSReadStateStatus, legacyEngine: ReadStateSyncEngine, importLegacyEntryMarks: Bool) async throws -> PDSReadStateStatus {
         try await verify()
         try await legacyEngine.beginSpaceMigration(spaceUri: space)
+        if !importLegacyEntryMarks, client.loginMigrationComplete, initial.storage == "space", initial.spaceUri == space,
+           initial.authority == .pds, initial.projectionReady, await legacyEngine.pendingCount == 0,
+           try restoreVerifiedReceipt() {
+            return initial
+        }
         var frozenProjection: ReadStateProjection?
         let repository = repository()
         var loaded = try await ReadStateSpaceJournal.load(repository)
@@ -98,7 +108,7 @@ final class SpaceReadStateRuntime {
             loaded = try await ReadStateSpaceJournal.load(repository)
         }
         guard loaded.baseline != nil else { throw ReadStateError.incompleteGeneration }
-        let confirmed = try await confirm()
+        let confirmed = try await confirm(importLegacyEntryMarks: importLegacyEntryMarks)
         if frozenProjection == nil, await legacyEngine.pendingCount > 0, initial.authority == .pds {
             frozenProjection = try await sourceProjection(frozenPublicSource())
         }
@@ -125,9 +135,10 @@ final class SpaceReadStateRuntime {
     private func makeEngine() throws -> ReadStateSpaceJournalEngine {
         try .init(file: outboxFile(), transport: repository(), confirm: { [self] in _ = try await self.confirm() })
     }
-    func restoreVerifiedReceipt() throws {
-        guard FileManager.default.fileExists(atPath: try outboxFile().path) else { throw ReadStateSyncFailure.projectionNotReady }
+    func restoreVerifiedReceipt() throws -> Bool {
+        guard FileManager.default.fileExists(atPath: try outboxFile().path) else { return false }
         if engine == nil { engine = try makeEngine() }
+        return true
     }
     var hasDurableOutbox: Bool { engine != nil }
 

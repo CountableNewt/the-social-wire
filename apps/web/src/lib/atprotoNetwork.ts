@@ -1,3 +1,4 @@
+import { SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
 
 export type AtprotoNetwork = {
@@ -76,6 +77,15 @@ export function atprotoScopesForNetwork(scopes: string, network = getAtprotoNetw
     ? supported
     : supported.split(" ").filter(scope => scope !== "rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler").join(" ");
   const scoped = network.chatServiceDid ? reporting.replaceAll(`${CHAT_SERVICE_DID}%23bsky_chat`, `${network.chatServiceDid}%23bsky_chat`) : reporting.split(" ").filter(scope => !scope.includes(`${CHAT_SERVICE_DID}%23bsky_chat`)).join(" ");
+  // An isolated network serves the project's own Lexicons. Its loopback client
+  // ID carries the entire permission catalog in the authorization URL.
+  const grants = scoped.split(" ");
+  if (isolated && SPACES_MIGRATION_REPO_SCOPES.every(scope => grants.includes(scope))) {
+    const migration = new Set<string>(SPACES_MIGRATION_REPO_SCOPES);
+    const bundled = grants.filter(scope => !migration.has(scope));
+    bundled.push("include:app.thesocialwire.authMigrate");
+    return bundled.join(" ").replaceAll(`${APPVIEW_DID}%23bsky_appview`, `${network.appViewDid}%23bsky_appview`);
+  }
   return scoped.replaceAll(`${APPVIEW_DID}%23bsky_appview`, `${network.appViewDid}%23bsky_appview`);
 }
 

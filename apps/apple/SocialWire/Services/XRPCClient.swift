@@ -10,8 +10,9 @@ final class XRPCClient {
     private let resolver: ATProtoResolver
     private let transport: @Sendable (URLRequest) async throws -> (Data, URLResponse)
     private let spaceTransport: @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    static let privateConfigurationCollections: Set<String> = [
-        "app.thesocialwire.preferences", "app.thesocialwire.folder", "app.thesocialwire.publicationPrefs",
+    static let privateConfigurationCollections: Set<String> = [PDSRecordService.preferences]
+    static let historicalPrivateCollections: Set<String> = [
+        "app.thesocialwire.folder", "app.thesocialwire.publicationPrefs",
         "site.standard.graph.subscription", "app.skyreader.feed.subscription",
     ]
     private var spaces: PersonalSpaceClient?
@@ -246,6 +247,18 @@ final class XRPCClient {
 
     /// Signed `com.atproto.repo.getRecord` for the signed-in user's repo. Returns **`nil`** when the record does not exist (404).
     func authorizedRepoGetRecord<Value: Decodable>(collection: String, rkey: String, expectedViewer: String? = nil) async throws -> RepoRecord<Value>? {
+        if Self.historicalPrivateCollections.contains(collection) {
+            let personal = try await personalSpaceClient()
+            if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
+            let row: RepoRecord<JSONValue>?
+            if let publicRow = try await personal.publicRecord(collection: collection, rkey: rkey) {
+                row = publicRow
+            } else if try await personal.ensure() != nil {
+                row = try await personal.getRecord(collection: collection, rkey: rkey)
+            } else { row = nil }
+            guard let row else { return nil }
+            return RepoRecord(uri: row.uri, cid: row.cid, value: try jsonDecoder.decode(Value.self, from: jsonEncoder.encode(row.value)))
+        }
         if Self.privateConfigurationCollections.contains(collection) {
             let client = try await personalSpaceClient()
             if let expectedViewer, client.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
@@ -289,6 +302,10 @@ final class XRPCClient {
         reverse: Bool? = nil,
         authorized: Bool
     ) async throws -> ListRecordsResponse<Value> {
+        if authorized && Self.historicalPrivateCollections.contains(collection) {
+            let client = try await personalSpaceClient()
+            return try await client.configurationPage(collection: collection, limit: limit, cursor: cursor, reverse: reverse)
+        }
         if authorized && Self.privateConfigurationCollections.contains(collection) {
             let client = try await personalSpaceClient()
             if try await client.migrateCollection(collection: collection) {
@@ -453,6 +470,17 @@ final class XRPCClient {
     }
 
     func putRecord<Record: Encodable>(collection: String, rkey: String, record: Record, expectedViewer: String? = nil) async throws {
+        if Self.historicalPrivateCollections.contains(collection) {
+            let personal = try await personalSpaceClient()
+            if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
+            if try await personal.publicRecord(collection: collection, rkey: rkey) == nil,
+               try await personal.ensure() != nil,
+               try await personal.getRecord(collection: collection, rkey: rkey) != nil {
+                let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(record))
+                _ = try await personal.putRecord(collection: collection, rkey: rkey, record: value)
+                return
+            }
+        }
         if Self.privateConfigurationCollections.contains(collection) {
             let personal = try await personalSpaceClient()
             if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
@@ -546,6 +574,16 @@ final class XRPCClient {
     }
 
     func deleteRecord(collection: String, rkey: String, expectedViewer: String? = nil) async throws {
+        if Self.historicalPrivateCollections.contains(collection) {
+            let personal = try await personalSpaceClient()
+            if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
+            if try await personal.publicRecord(collection: collection, rkey: rkey) == nil,
+               try await personal.ensure() != nil,
+               try await personal.getRecord(collection: collection, rkey: rkey) != nil {
+                try await personal.deleteRecord(collection: collection, rkey: rkey)
+                return
+            }
+        }
         if Self.privateConfigurationCollections.contains(collection) {
             let client = try await personalSpaceClient()
             if let expectedViewer, client.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }

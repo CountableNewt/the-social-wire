@@ -16,7 +16,7 @@ struct RootView: View {
             } else if !appModel.hasCompletedSessionRestore {
                 sessionRestoreProgress
             } else if appModel.isSignedIn {
-                NewsShellView()
+                signedInContent
             } else {
                 LoginView()
             }
@@ -24,7 +24,7 @@ struct RootView: View {
             if !appModel.hasCompletedSessionRestore {
                 sessionRestoreProgress
             } else if appModel.isSignedIn {
-                NewsShellView()
+                signedInContent
             } else {
                 LoginView()
             }
@@ -40,7 +40,7 @@ struct RootView: View {
             await appModel.restoreSession()
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, appModel.isSignedIn else { return }
+            guard phase == .active, appModel.isSignedIn, appModel.loginMigration.status == .ready else { return }
             Task {
                 await appModel.syncCrossClientReadState()
             }
@@ -53,6 +53,14 @@ struct RootView: View {
         } message: {
             Text(appModel.errorMessage ?? "Unknown error")
         }
+    }
+
+    private var signedInContent: some View {
+        Group {
+            if appModel.loginMigration.status == .ready { NewsShellView() }
+            else { PersonalSpaceMigrationView() }
+        }
+        .task(id: appModel.migrationSessionID) { await appModel.prepareSignedInSession() }
     }
 
     private var sessionRestoreProgress: some View {

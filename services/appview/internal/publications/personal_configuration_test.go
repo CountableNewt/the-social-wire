@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
@@ -56,6 +58,7 @@ func TestPersonalSidebarDoesNotReusePublicCache(t *testing.T) {
 		t.Fatalf("public cache reused in private scope: %+v %v", cached, err)
 	}
 	sidebar.Storage = "space"
+	sidebar.IncludesPublicConfiguration = true
 	if err := s.persist(private, sidebar); err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +74,7 @@ func TestPersonalSidebarDoesNotReusePublicCache(t *testing.T) {
 		t.Fatalf("foreign credential accepted: %+v %v", cached, err)
 	}
 }
+
 func TestMigratedSidebarFailsClosedWithoutCredential(t *testing.T) {
 	s := configurationService(t)
 	ctx := context.Background()
@@ -85,8 +89,14 @@ func TestMigratedSidebarFailsClosedWithoutCredential(t *testing.T) {
 		t.Fatalf("migrated viewer fell back to public cache: %+v %v", cached, err)
 	}
 }
-func TestPersonalSidebarConfigurationNeverReadsPublicRepository(t *testing.T) {
-	s := configurationService(t)
+
+type sidebarRecordLister func(context.Context, *reqctx.Auth, atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error)
+
+func (f sidebarRecordLister) ListRecords(ctx context.Context, auth *reqctx.Auth, p atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error) {
+	return f(ctx, auth, p)
+}
+
+func TestPersonalSidebarReadsPublicAndHistoricalPrivateConfiguration(t *testing.T) {
 	viewer := "did:plc:viewer"
 	for _, collection := range []string{atproto.CollectionFolder, atproto.CollectionPublicationPrefs, atproto.CollectionGraphSubscription, atproto.CollectionSkyreaderSubscription} {
 		t.Run(collection, func(t *testing.T) {
@@ -94,25 +104,34 @@ func TestPersonalSidebarConfigurationNeverReadsPublicRepository(t *testing.T) {
 			uri := "at:space/" + viewer + "/app.thesocialwire.personal/self/" + viewer + "/" + collection + "/one"
 			repository := &privateConfigurationRepository{page: readstate.SpaceJournalPage{Records: []readstate.FetchedRecord{{URI: uri, CID: "private", JSON: value}}}}
 			ctx := personalspace.WithReader(context.Background(), viewer, repository)
-			records, err := s.viewerRecords(ctx, viewer, collection)
-			if err != nil || len(records) != 1 || records[0].URI != uri || repository.calls != 1 {
+			public := sidebarRecordLister(func(_ context.Context, auth *reqctx.Auth, params atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error) {
+				if auth != nil || params.Repo != viewer || params.Collection != collection {
+					t.Fatalf("unexpected public read: %+v", params)
+				}
+				return []atproto.RepoRecord{{URI: "at://" + viewer + "/" + collection + "/two"}}, "", nil
+			})
+			records, err := personalspace.ViewerRecords(ctx, public, viewer, collection)
+			if err != nil || len(records) != 2 || records[1].URI != uri || repository.calls != 1 {
 				t.Fatalf("private records: %+v %v", records, err)
 			}
-			// s.repo is nil: any attempt to merge/read a public collection would panic.
+			repository.page.Records = append(repository.page.Records, readstate.FetchedRecord{URI: strings.TrimSuffix(uri, "one") + "two", CID: "old", JSON: value})
+			records, err = personalspace.ViewerRecords(ctx, public, viewer, collection)
+			if err != nil || len(records) != 2 || records[0].URI != "at://"+viewer+"/"+collection+"/two" {
+				t.Fatalf("duplicate private row took precedence: %+v %v", records, err)
+			}
 			failure := errors.New("private PDS unavailable")
 			repository.err = failure
-			if records, err := s.viewerRecords(ctx, viewer, collection); !errors.Is(err, failure) || records != nil {
+			if records, err := personalspace.ViewerRecords(ctx, public, viewer, collection); !errors.Is(err, failure) || records != nil {
 				t.Fatalf("private failure fell back: %+v %v", records, err)
 			}
 		})
 	}
 }
 func TestPersonalSidebarRejectsIncompletePrivatePagination(t *testing.T) {
-	s := configurationService(t)
 	viewer := "did:plc:viewer"
 	repository := &privateConfigurationRepository{page: readstate.SpaceJournalPage{Cursor: "repeated"}}
 	ctx := personalspace.WithReader(context.Background(), viewer, repository)
-	if records, err := s.viewerRecords(ctx, viewer, atproto.CollectionFolder); err == nil || records != nil {
+	if records, err := personalspace.ViewerRecords(ctx, nil, viewer, atproto.CollectionFolder); err == nil || records != nil {
 		t.Fatalf("partial pagination accepted: %+v %v", records, err)
 	}
 }

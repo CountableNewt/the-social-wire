@@ -1,3 +1,5 @@
+import { isUnsupportedSpacesResponse } from "latr-packages/gateway-client";
+import { includesMigrationRecord, publicMigrationCollections } from "./accountSpaceCollections";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { OAuthRequestAuthorizationError } from "@/lib/oauthScopeRecovery";
 
@@ -9,7 +11,7 @@ export const SCHEDULE_SPACE_SCOPE = `space:${PERSONAL_SPACE_TYPE}?${SCHEDULE_SPA
 export type PersonalSpaceRecord<T> = { uri: string; cid: string; value: T; space: string };
 
 export class PersonalSpaceRequestError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly retryAfter?: string, readonly rateLimitReset?: string, readonly method?: string) {
+  constructor(readonly status: number, readonly code: string, readonly retryAfter?: string, readonly rateLimitReset?: string, readonly method?: string, readonly failure?: unknown) {
     super(`Personal Space request failed (${status}, ${code}).`);
   }
 }
@@ -23,6 +25,7 @@ function canonical(value: unknown): string {
 /** Personal data never falls back to the public repo after a supported Space fails. */
 export class PersonalSpaceClient {
   private ready?: Promise<string | null>;
+  accountMigrationComplete = false;
   readonly pendingCleanupCollections = new Set<string>();
   private copiedCollections = new Set<string>();
   private delegationRequest?: Promise<string>;
@@ -40,7 +43,7 @@ export class PersonalSpaceClient {
     const body: unknown = response.ok ? await response.json() : await response.json().catch(() => null);
     if (!response.ok) throw new PersonalSpaceRequestError(response.status,
       body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "UnknownError",
-      response.headers.get("retry-after") ?? undefined, response.headers.get("ratelimit-reset") ?? undefined, method);
+      response.headers.get("retry-after") ?? undefined, response.headers.get("ratelimit-reset") ?? undefined, method, body);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid Personal Space response.");
     return body as Record<string, unknown>;
   }
@@ -51,7 +54,7 @@ export class PersonalSpaceClient {
     try { result = await this.request("com.atproto.space.getSpace", { space }); }
     catch (error) {
       // A status alone cannot distinguish unsupported PDSes from outages/auth failures.
-      if (error instanceof PersonalSpaceRequestError && error.code === "MethodNotImplemented" && [400, 404, 501].includes(error.status)) return null;
+      if (error instanceof PersonalSpaceRequestError && isUnsupportedSpacesResponse(error.status, error.failure)) return null;
       if (!(error instanceof PersonalSpaceRequestError && error.code === "SpaceNotFound")) throw error;
       try {
         await this.request("com.atproto.space.createSpace", { spaceType: PERSONAL_SPACE_TYPE, skey: "self", policy: { $type: "com.atproto.personalspace.policy" } }, true);
@@ -92,22 +95,22 @@ export class PersonalSpaceClient {
   }
 
   /** undefined means positively unsupported; null means supported, with no existing record. */
-  async getMigratedRecord<T>(collection: string, rkey: string): Promise<PersonalSpaceRecord<T> | null | undefined> {
+  async getMigratedRecord<T>(collection: string, rkey: string, signal?: AbortSignal): Promise<PersonalSpaceRecord<T> | null | undefined> {
+    this.assertScopedCollection(collection);
     const key = `${collection}/${rkey}`;
     const pending = this.migrations.get(key);
     if (pending) return pending as Promise<PersonalSpaceRecord<T> | null | undefined>;
-    const migration = this.migrate<T>(collection, rkey);
+    const migration = this.migrate<T>(collection, rkey, signal);
     this.migrations.set(key, migration);
     try { return await migration; } finally { this.migrations.delete(key); }
   }
 
-  private async migrate<T>(collection: string, rkey: string): Promise<PersonalSpaceRecord<T> | null | undefined> {
+  private async migrate<T>(collection: string, rkey: string, signal?: AbortSignal): Promise<PersonalSpaceRecord<T> | null | undefined> {
     const space = await this.ensure();
     if (!space) return undefined;
-    const current = await this.read<T>(space, collection, rkey);
-    const deletion = !current && PERSONAL_CONFIGURATION_COLLECTIONS.includes(collection as typeof PERSONAL_CONFIGURATION_COLLECTIONS[number])
-      ? await this.deletionMarker(space, collection, rkey) : null;
-
+    const destination = collection === "com.thesocialwire.preferences" ? "app.thesocialwire.preferences" : collection;
+    const destinationKey = destination === collection ? rkey : "self";
+    const current = await this.read<T>(space, destination, destinationKey);
     let legacy: Record<string, unknown>;
     try { legacy = await this.request("com.atproto.repo.getRecord", { repo: this.session.did, collection, rkey }); }
     catch (error) {
@@ -115,23 +118,22 @@ export class PersonalSpaceClient {
       throw error;
     }
     this.validateLegacy(legacy, collection, rkey);
-    if (deletion) {
-      if (deletion.source.cid !== legacy.cid) await this.archiveLegacy(legacy);
-      await this.cleanupLegacy(collection, rkey, String(legacy.cid));
-      return null;
-    }
+    if (!includesMigrationRecord(collection, legacy.value as Record<string, unknown>)) return current;
+    signal?.throwIfAborted();
+    const value = destination === collection ? legacy.value : { ...(legacy.value as Record<string, unknown>), $type: destination };
     let created = false;
     if (!current) try {
-      await this.request("com.atproto.space.createRecord", { space, repo: this.session.did, collection, rkey, record: legacy.value }, true);
+      await this.request("com.atproto.space.createRecord", { space, repo: this.session.did, collection: destination, rkey: destinationKey, record: value }, true);
       created = true;
     } catch (error) {
       // Another device's existing destination always wins over a legacy copy.
       if (!(error instanceof PersonalSpaceRequestError && error.code === "RecordAlreadyExists")) throw error;
     }
-    const copied = current ?? await this.read<T>(space, collection, rkey);
-    if (!copied || created && canonical(copied.value) !== canonical(legacy.value)) throw new Error("Personal Space migration could not be verified.");
-    if (canonical(copied.value) !== canonical(legacy.value)) await this.archiveLegacy(legacy);
-    await this.cleanupLegacy(collection,rkey,String(legacy.cid));
+    const copied = current ?? await this.read<T>(space, destination, destinationKey);
+    if (!copied || created && canonical(copied.value) !== canonical(value)) throw new Error("Personal Space migration could not be verified.");
+    if (canonical(copied.value) !== canonical(value)) await this.archiveLegacy(legacy);
+    signal?.throwIfAborted();
+    await this.cleanupLegacy(collection, rkey, String(legacy.cid));
     return copied;
   }
 
@@ -145,21 +147,6 @@ export class PersonalSpaceClient {
     if (typeof legacy.cid !== "string" || !legacy.cid || legacy.uri !== `at://${this.session.did}/${collection}/${rkey}`
       || !legacy.value || typeof legacy.value !== "object" || !("$type" in legacy.value) || legacy.value.$type !== collection)
       throw new Error("Invalid legacy source identity.");
-  }
-
-  private async deletionKey(collection: string, rkey: string): Promise<string> {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`delete\nat://${this.session.did}/${collection}/${rkey}`));
-    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-  }
-
-  private async deletionMarker(space: string, collection: string, rkey: string): Promise<{ source: { uri: string; cid: string } } | null> {
-    const record = await this.read<{ deleted?: boolean; source?: { uri?: string; cid?: string }; value?: { $type?: string } }>(space, "app.thesocialwire.migrationRecord", await this.deletionKey(collection, rkey));
-    if (!record) return null;
-    const value = record.value;
-    if (value.deleted !== true || value.source?.uri !== `at://${this.session.did}/${collection}/${rkey}`
-      || typeof value.source.cid !== "string" || !value.source.cid || value.value?.$type !== collection)
-      throw new Error("Invalid configuration deletion marker.");
-    return { source: { uri: value.source.uri, cid: value.source.cid } };
   }
 
   private async cleanupLegacy(collection: string, rkey: string, cid: string): Promise<void> {
@@ -187,13 +174,19 @@ export class PersonalSpaceClient {
     if (!saved || canonical(saved.value) !== canonical(value)) throw new Error("Legacy configuration archive could not be verified.");
   }
 
-  /** Copy each complete public collection before retiring its source records. */
-  async migrateCollection(collection: string, { retryCleanup = true } = {}): Promise<boolean> {
+  private assertScopedCollection(collection: string) {
+    if (collection === "at.skej.schedule" || !publicMigrationCollections.some(scoped => scoped === collection))
+      throw new Error("This collection cannot be copied by the personal Space migration.");
+  }
+
+  /** Enumerate a stable set of keys before deleting any records in that collection. */
+  async migrateCollection(collection: string, { refresh = false, signal }: { refresh?: boolean; signal?: AbortSignal } = {}): Promise<boolean> {
+    this.assertScopedCollection(collection);
     if (!await this.ensure()) return false;
-    if (!retryCleanup && this.copiedCollections.has(collection)) return true;
+    if (refresh && this.copiedCollections.delete(collection)) this.collections.delete(collection);
     let pending = this.collections.get(collection);
     if (!pending) {
-      pending = this.copyCollection(collection);
+      pending = this.copyCollection(collection, signal);
       this.collections.set(collection, pending);
     }
     try {
@@ -205,63 +198,36 @@ export class PersonalSpaceClient {
     catch (error) { this.collections.delete(collection); throw error; }
   }
 
-  private async copyCollection(collection: string): Promise<void> {
-    const records: Record<string, unknown>[] = [], cursors = new Set<string>();
+  private async copyCollection(collection: string, signal?: AbortSignal): Promise<void> {
+    const keys = new Set<string>(), cursors = new Set<string>();
     let cursor: string | undefined;
     do {
+      signal?.throwIfAborted();
       const page = await this.request("com.atproto.repo.listRecords", { repo: this.session.did, collection, limit: 100, ...(cursor ? { cursor } : {}) });
-      if (!Array.isArray(page.records) || page.records.length > 100 || records.length + page.records.length > 10000) throw new Error("Invalid configuration migration page.");
+      if (!Array.isArray(page.records) || page.records.length > 100) throw new Error("Invalid configuration migration page.");
       for (const record of page.records) {
         if (!record || typeof record !== "object" || typeof record.uri !== "string" || typeof record.cid !== "string"
           || !record.uri.startsWith(`at://${this.session.did}/${collection}/`) || !record.value || typeof record.value !== "object" || record.value.$type !== collection)
           throw new Error("Invalid configuration migration record.");
-        records.push(record);
+        const key = record.uri.slice(`at://${this.session.did}/${collection}/`.length);
+        if (!/^[A-Za-z0-9._~:-]{1,512}$/.test(key) || key === "." || key === "..") throw new Error("Invalid migration record key.");
+        if (includesMigrationRecord(collection, record.value)) keys.add(key);
       }
       if (page.cursor !== undefined && (typeof page.cursor !== "string" || !page.cursor || cursors.has(page.cursor))) throw new Error("Incomplete configuration migration.");
       cursor = page.cursor as string | undefined; if (cursor) cursors.add(cursor);
     } while (cursor);
     this.pendingCleanupCollections.delete(collection);
     // Each record is verified (and conflicting legacy content archived) before its conditional source deletion.
-    for (const record of records) {
-      const key = String(record.uri).split("/").at(-1)!;
-      const copied = await this.getMigratedRecord(collection, key);
-      if (copied === undefined) throw new Error("Configuration migration could not be verified.");
-
+    for (const key of keys) {
+      signal?.throwIfAborted();
+      const copied = await this.getMigratedRecord(collection, key, signal);
+      if (copied === undefined) throw new Error("The migration copy could not be verified.");
+      if (this.pendingCleanupCollections.has(collection)) return;
     }
-
   }
 
   async deleteRecord(collection: string, rkey: string): Promise<void> {
-    const space = await this.requireSpace();
-    if (PERSONAL_CONFIGURATION_COLLECTIONS.includes(collection as typeof PERSONAL_CONFIGURATION_COLLECTIONS[number])) {
-      let legacy: Record<string, unknown> | undefined;
-      try { legacy = await this.request("com.atproto.repo.getRecord", { repo: this.session.did, collection, rkey }); }
-      catch (error) { if (!(error instanceof PersonalSpaceRequestError && error.code === "RecordNotFound")) throw error; }
-      if (legacy) this.validateLegacy(legacy, collection, rkey);
-      const current = legacy ?? await this.read<Record<string, unknown>>(space, collection, rkey);
-      if (current) {
-        const archiveCollection = "app.thesocialwire.migrationRecord", key = await this.deletionKey(collection, rkey);
-        const value = { $type: archiveCollection, source: { uri: `at://${this.session.did}/${collection}/${rkey}`, cid: current.cid }, value: current.value, deleted: true };
-        try { await this.request("com.atproto.space.createRecord", { space, repo: this.session.did, collection: archiveCollection, rkey: key, record: value }, true); }
-        catch (error) { if (!(error instanceof PersonalSpaceRequestError && error.code === "RecordAlreadyExists")) throw error; }
-        const marker = await this.deletionMarker(space, collection, rkey);
-        if (!marker) throw new Error("Configuration deletion marker could not be verified.");
-        if (legacy) {
-          if (marker.source.cid !== legacy.cid) await this.archiveLegacy(legacy);
-          await this.cleanupLegacy(collection, rkey, String(legacy.cid));
-        }
-      }
-    }
-    await this.request("com.atproto.space.deleteRecord", { space, repo: this.session.did, collection, rkey }, true);
-  }
-
-  async createAutoRecord<T>(collection: string, record: T): Promise<{ uri: string; cid: string }> {
-    const space = await this.requireSpace();
-    const result = await this.request("com.atproto.space.createRecord", { space, repo: this.session.did, collection, record }, true);
-    if (typeof result.uri !== "string") throw new Error("Invalid configuration record identity.");
-    const rkey = result.uri.split("/").at(-1)!;
-    if (!/^[A-Za-z0-9._~:-]{1,512}$/.test(rkey)) throw new Error("Invalid configuration record key.");
-    return this.validateRecord({ ...result, value: record }, space, collection, rkey);
+    await this.request("com.atproto.space.deleteRecord", { space: await this.requireSpace(), repo: this.session.did, collection, rkey }, true);
   }
 
   getDelegationToken(): Promise<string> {
@@ -277,21 +243,26 @@ export class PersonalSpaceClient {
     return result.token;
   }
 
+  async getRecordIfSupported<T>(collection: string, rkey: string): Promise<PersonalSpaceRecord<T> | null | undefined> {
+    const space = await this.ensure();
+    return space ? this.read<T>(space, collection, rkey) : undefined;
+  }
+
   /** Raw private reads for append-only journals; never consults the public repository. */
   async getRecord<T = unknown>(collection: string, rkey: string): Promise<PersonalSpaceRecord<T> | null> {
     return this.read<T>(await this.requireSpace(), collection, rkey);
   }
 
-  async listRecords(collection: string, cursor?: string): Promise<{ records: PersonalSpaceRecord<Record<string, unknown>>[]; cursor?: string }> {
+  async listRecords(collection: string, cursor?: string, limit = 100): Promise<{ records: PersonalSpaceRecord<Record<string, unknown>>[]; cursor?: string }> {
     const space = await this.requireSpace();
     let result: Record<string, unknown>;
     try {
-      result = await this.request("com.atproto.space.listRecords", { space, repo: this.session.did, collection, limit: 100, ...(cursor ? { cursor } : {}) });
+      result = await this.request("com.atproto.space.listRecords", { space, repo: this.session.did, collection, limit, ...(cursor ? { cursor } : {}) });
     } catch (error) {
       if (!cursor && error instanceof PersonalSpaceRequestError && error.code === "RepoNotFound") return { records: [] };
       throw error;
     }
-    if (!Array.isArray(result.records) || result.records.length > 100 || result.cursor !== undefined && typeof result.cursor !== "string")
+    if (!Array.isArray(result.records) || result.records.length > limit || result.cursor !== undefined && (typeof result.cursor !== "string" || !result.cursor))
       throw new Error("Invalid Personal Space page.");
     const records = result.records.map((item: unknown) => {
       if (!item || typeof item !== "object" || !("collection" in item) || item.collection !== collection || !("rkey" in item) ||

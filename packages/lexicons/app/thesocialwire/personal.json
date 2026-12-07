@@ -9,6 +9,9 @@
       "description": "Account-only portable configuration, read history, article drafts and schedules.",
       "collections": [
         "app.thesocialwire.preferences",
+        "com.thesocialwire.preferences",
+        "app.thesocialwire.entryReadState",
+        "com.thesocialwire.entryReadState",
         "app.thesocialwire.folder",
         "app.thesocialwire.publicationPrefs",
         "site.standard.graph.subscription",

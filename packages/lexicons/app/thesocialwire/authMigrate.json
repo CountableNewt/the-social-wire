@@ -1,0 +1,42 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.authMigrate",
+  "defs": {
+    "main": {
+      "type": "permission-set",
+      "title": "Migrate Social Wire Data",
+      "detail": "Record migration completion on your account and remove verified public copies of records moved to your personal Space.",
+      "permissions": [
+        {
+          "type": "permission",
+          "resource": "repo",
+          "action": [
+            "create",
+            "update"
+          ],
+          "collection": [
+            "app.thesocialwire.actor"
+          ]
+        },
+        {
+          "type": "permission",
+          "resource": "repo",
+          "action": [
+            "delete"
+          ],
+          "collection": [
+            "app.thesocialwire.articleDraftHead",
+            "app.thesocialwire.articleDraftRevision",
+            "app.thesocialwire.articleDraftChunk",
+            "app.thesocialwire.readStateJournal",
+            "app.thesocialwire.readStateJournalShard",
+            "app.thesocialwire.entryReadState",
+            "com.thesocialwire.entryReadState",
+            "com.thesocialwire.preferences",
+            "app.thesocialwire.scheduleRevision"
+          ]
+        }
+      ]
+    }
+  }
+}

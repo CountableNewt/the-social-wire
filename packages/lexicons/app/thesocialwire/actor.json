@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.actor",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "Public account metadata for The Social Wire.",
+      "record": {
+        "type": "object",
+        "required": [
+          "spacesMigrationCompleted"
+        ],
+        "properties": {
+          "spacesMigrationCompleted": {
+            "type": "boolean",
+            "description": "True after this account has finished moving its in-scope private content to its personal Space and verified public cleanup."
+          }
+        }
+      }
+    }
+  }
+}

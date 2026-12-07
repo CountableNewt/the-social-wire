@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { rememberOAuthReturnPath } from "@/lib/oauthScopeRecovery";
 import { loadPDSReadStateSync } from "@/lib/pdsReadStateRuntime";
+import { getSkejEnvironment } from "@/lib/skej/skejEnvironment";
 import type { SpaceReadStatePhase } from "@/lib/spaceReadStateSync";
 
 const historyStage: Record<SpaceReadStatePhase, string> = {
@@ -17,27 +18,27 @@ const historyStage: Record<SpaceReadStatePhase, string> = {
   confirming: "Verifying your read history…",
 };
 
-type Progress = { label: string; completed?: number; total?: number };
+type Progress = { label: string; migrating?: boolean };
 const initialProgress: Progress = { label: "Checking your personal Space…" };
 // Completion lasts for this OAuth handle and auth revision only. A new sign-in
 // or page reload verifies the PDS again before opening the workspace.
 const verifiedSessions = new WeakMap<OAuthSession, number>();
 
-function MigrationScreen({ progress, error, retry }: { progress: Progress; error?: string; retry?: () => void }) {
+function MigrationScreen({ progress, error, retry, connectUrl }: { progress: Progress; error?: string; retry?: () => void; connectUrl?: string }) {
   return <main className="flex min-h-[calc(100svh-var(--environment-banner-height,0px))] items-center justify-center p-6">
     <section className="w-full max-w-sm space-y-4" aria-labelledby="migration-title">
-      <h1 id="migration-title" className="text-xl font-semibold">{error ? "Account Setup Paused" : "Preparing Your Workspace"}</h1>
+      <h1 id="migration-title" className="text-xl font-semibold">{error ? "Account Setup Paused" : progress.migrating ? "Moving Data to Your Personal Space" : "Opening Your Workspace"}</h1>
       {error ? <>
         <p className="text-sm font-medium">Paused while {progress.label.replace(/…$/, "").toLowerCase()}.</p>
         <p role="alert" className="text-sm text-muted-foreground">{error}</p>
         <div className="flex items-center gap-4">
+          {connectUrl && <a href={connectUrl} target="_blank" rel="noopener noreferrer" className="text-sm underline">Connect Scheduling</a>}
           {retry && <Button type="button" onClick={retry}>Retry</Button>}
           <a href="/login" onClick={rememberOAuthReturnPath} className="text-sm underline">Sign In Again</a>
         </div>
       </> : <>
-        <progress aria-label={progress.label} value={progress.completed} max={progress.total} className="block h-2 w-full accent-primary" />
+        <progress aria-label={progress.label} className="block h-2 w-full accent-primary" />
         <p role="status" className="text-sm text-muted-foreground">{progress.label}
-          {progress.total !== undefined && ` ${progress.completed} of ${progress.total} collections checked.`}
         </p>
       </>}
     </section>
@@ -61,13 +62,13 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
   const [ready, setReady] = useState(() => !!oauth && oauth.did === viewer && verifiedSessions.get(oauth) === revision);
   const [attempt, setAttempt] = useState(0);
   const [progress, setProgress] = useState(initialProgress);
-  const [error, setError] = useState<{ message: string; waitForServer?: boolean }>();
+  const [error, setError] = useState<{ message: string; waitForServer?: boolean; connectUrl?: string }>();
   useEffect(() => {
     if (ready || !oauth || oauth.did !== viewer) return;
     let mounted = true;
     let release: (() => void) | undefined;
     const current = () => mounted && getOAuthSession() === oauth;
-    let supportsSpaces: boolean | undefined;
+    const controller = new AbortController();
     let failures = 0;
     let retryAt: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,24 +84,22 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
       }
     };
     const prepare = async () => {
-      if (supportsSpaces === undefined) {
-        const { preparePersonalConfiguration } = await import("@/lib/personalConfigurationRepository");
-        if (!current()) return;
-        setProgress(initialProgress);
-        setError(undefined);
-        const token = await preparePersonalConfiguration(oauth, (completed, total) => {
-          if (!current()) throw new DOMException("Session changed", "AbortError");
-          setProgress({ label: "Preparing folders and subscriptions…", completed, total });
-        });
-        supportsSpaces = token !== undefined;
-      }
+      const { checkAccountSpaceMigration, migrateAccountSpace } = await import("@/lib/accountSpaceMigration");
       if (!current()) return;
+      setProgress(initialProgress);
       setError(undefined);
-      setProgress({ label: historyStage.checking });
-      const runtime = await loadPDSReadStateSync(oauth);
+      const check = await checkAccountSpaceMigration(oauth, controller.signal);
       if (!current()) return;
-      release ??= runtime.retain();
-      await runtime.prepareWorkspace(phase => { if (current()) setProgress({ label: historyStage[phase] }); }, supportsSpaces);
+      if (check.state === "pending") {
+        await migrateAccountSpace(oauth, check.publicCollections, controller.signal, label => {
+          if (current()) setProgress({ label, migrating: true });
+        }, async () => {
+          const runtime = await loadPDSReadStateSync(oauth);
+          controller.signal.throwIfAborted();
+          release ??= runtime.retain();
+          await runtime.prepareWorkspace(phase => { if (current()) setProgress({ label: historyStage[phase], migrating: true }); }, true);
+        });
+      }
       if (current()) {
         verifiedSessions.set(oauth, revision);
         setReady(true);
@@ -114,10 +113,15 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
         const messages = await import("@/lib/pdsReadStateMessages").catch(() => undefined);
         if (!current()) return;
         const recovery = messages?.readStateRecoveryDelay(failure, failures++);
-        const fallback = recovery ? "The setup request could not be completed."
-          : "Your account data could not be verified. Retry setup or sign in again.";
+        const fallback = failure instanceof Error ? failure.message : "Your account data could not be verified. Retry setup or sign in again.";
         const message = messages?.readStateErrorMessage(failure) ?? fallback;
-        setError({ message: recovery ? `${message} Setup will retry automatically.` : message, waitForServer: recovery?.waitForServer });
+        let connectUrl: string | undefined;
+        if (failure instanceof Error && "reconnectScheduling" in failure && failure.reconnectScheduling === true) {
+          const url = new URL(getSkejEnvironment().connectUrl);
+          url.searchParams.set("accountDid", viewer);
+          connectUrl = url.href;
+        }
+        setError({ connectUrl, message: recovery ? `${message} Setup will retry automatically.` : message, waitForServer: recovery?.waitForServer });
         if (recovery) {
           retryAt = Date.now() + recovery.delay;
           scheduleRetry();
@@ -129,6 +133,7 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
     document.addEventListener("visibilitychange", scheduleRetry);
     return () => {
       mounted = false;
+      controller.abort();
       clearTimeout(timer);
       window.removeEventListener("online", scheduleRetry);
       document.removeEventListener("visibilitychange", scheduleRetry);
@@ -137,6 +142,6 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
   }, [attempt, getOAuthSession, oauth, ready, revision, viewer]);
   if (ready) return children;
   const unavailable = !oauth || oauth.did !== viewer;
-  return <MigrationScreen progress={progress} error={unavailable ? "Your sign-in could not be restored. Sign in again to continue." : error?.message}
+  return <MigrationScreen progress={progress} connectUrl={error?.connectUrl} error={unavailable ? "Your sign-in could not be restored. Sign in again to continue." : error?.message}
     retry={unavailable || error?.waitForServer ? undefined : () => { setProgress(initialProgress); setError(undefined); setAttempt(value => value + 1); }} />;
 }

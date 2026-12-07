@@ -3794,6 +3794,9 @@ paths:
               type: object
               required: [delegationToken]
               properties:
+                importLegacyEntryMarks:
+                  type: boolean
+                  description: Import historical per-entry read markers after login migration.
                 delegationToken:
                   type: string
                   maxLength: 32768

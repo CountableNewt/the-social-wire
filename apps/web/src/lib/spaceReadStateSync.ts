@@ -275,9 +275,13 @@ export class SpaceReadStateSync {
     const client = personalSpaceClient(this.oauth);
     // Archive the complete frozen legacy chain privately before retiring the
     // public fence. A denied delete remains visible and retryable after activation.
-    if (!await client.migrateCollection(CHUNK_COLLECTION) || !await client.migrateCollection(MANIFEST_COLLECTION)) throw new ReadStateError("unavailable");
-    this.assertCurrent();
-    if (client.pendingCleanupCollections.has(CHUNK_COLLECTION) || client.pendingCleanupCollections.has(MANIFEST_COLLECTION)) return;
+    if (!client.accountMigrationComplete) {
+      for (const collection of [CHUNK_COLLECTION, MANIFEST_COLLECTION]) {
+        if (!await client.migrateCollection(collection)) throw new ReadStateError("unavailable");
+        this.assertCurrent();
+        if (client.pendingCleanupCollections.has(collection)) return;
+      }
+    }
     await this.store.update(this.oauth.did, current => ({ ...current,
       spaceMigration: { ...current.spaceMigration!, cleanupPending: false } }));
   }

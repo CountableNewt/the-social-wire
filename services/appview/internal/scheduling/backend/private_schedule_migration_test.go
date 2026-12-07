@@ -152,8 +152,13 @@ func TestPrivateSchedulingMigrationAndReadback(t *testing.T) {
 			t.Fatal(report)
 		}
 	}
-	if len(f.public) != 1 || f.public[published].Value.Text("text") != "keep" || len(f.private) != 3 {
+	if len(f.public) != 3 || f.public[published].Value.Text("text") != "keep" || len(f.private) != 1 {
 		t.Fatalf("unexpected records after migration: public %d private %d", len(f.public), len(f.private))
+	}
+	for uri, record := range legacy.records {
+		if record.Value.Text("$type") == scheduling.CalendarCollection && !equalJSON(f.public[uri].Value, record.Value) {
+			t.Fatal("migration changed calendar hold", uri)
+		}
 	}
 	uri, _ := atproto.ParseRecordURI(created.ScheduleURI)
 	old, err := s.pds.get(t.Context(), mirrorActor, scheduling.ScheduleCollection, uri.RKey)
@@ -175,7 +180,7 @@ func TestPrivateSchedulingMigrationAndReadback(t *testing.T) {
 	}
 }
 
-func TestNewPrivateArticlePublishesOnlyTheFinishedDocument(t *testing.T) {
+func TestNewPrivateArticleKeepsCalendarHoldPublicAndPublishesDocument(t *testing.T) {
 	svc, _, _ := mirrorService(t)
 	f := spaceScheduleFixture{public: map[string]storedRecord{}, private: map[string]storedRecord{}}
 	raw := pds{rpc: f.rpc, isNotFound: func(err error) bool { return rpcErrorIs(err, "RecordNotFound") }}
@@ -189,7 +194,7 @@ func TestNewPrivateArticlePublishesOnlyTheFinishedDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err := svc.verifyPrivateSchedules(t.Context(), mirrorOperator)
-	if err != nil || !report.Verified || report.Articles != 1 || len(f.public) != 0 {
+	if err != nil || !report.Verified || report.Articles != 1 || len(f.public) != 1 || f.public[result.Record.Text("calendarEventUri")].Value.Text("$type") != scheduling.CalendarCollection {
 		t.Fatalf("private article verification: %+v %v, public %d", report, err, len(f.public))
 	}
 	due := future.Add(time.Second)
@@ -209,7 +214,7 @@ func TestNewPrivateArticlePublishesOnlyTheFinishedDocument(t *testing.T) {
 		t.Fatalf("private schedule did not publish: %v %v", job, err)
 	}
 	doc := f.public[atproto.BuildRecordURI(mirrorOperator, scheduling.DocumentCollection, "new-article")]
-	if len(f.public) != 1 || doc.Value.Text("title") != "Private draft" {
+	if len(f.public) != 2 || doc.Value.Text("title") != "Private draft" {
 		t.Fatalf("unexpected public records: %d", len(f.public))
 	}
 }
@@ -234,7 +239,44 @@ func TestPrivateMigrationWithoutSchedulerRequiresIndependentProof(t *testing.T) 
 	if err := svc.store.BindCalendarMirror(t.Context(), did, atproto.BuildRecordURI(mirrorActor, scheduling.ScheduleCollection, "legacy"), scheduling.ScheduleTimestamp(time.Now())); err != nil {
 		t.Fatal(err)
 	}
-	if code := call(); code != "AccountNeedsReauth" {
-		t.Fatal("empty inventory reported despite an operator calendar binding", code)
+	if code := call(); code != "SchedulingNotConnectedNoJobs" {
+		t.Fatal("a calendar mirror blocked schedule migration", code)
+	}
+}
+
+func TestPreviouslyPrivateCalendarHoldStaysInItsSpace(t *testing.T) {
+	f := spaceScheduleFixture{public: map[string]storedRecord{}, private: map[string]storedRecord{}}
+	raw := pds{rpc: f.rpc, isNotFound: func(err error) bool { return rpcErrorIs(err, "RecordNotFound") }}
+	storage := raw
+	storage.private = &privateScheduleStore{public: raw}
+	const key = "historical"
+	uri := spaceURI(mirrorActor) + "/" + mirrorActor + "/" + scheduling.CalendarCollection + "/" + key
+	f.private[uri] = fixtureRecord(uri, scheduling.Record{"$type": scheduling.CalendarCollection, "name": "Private hold"})
+	old, err := storage.get(t.Context(), mirrorActor, scheduling.CalendarCollection, key)
+	if err != nil || old == nil {
+		t.Fatal(old, err)
+	}
+	edit := maps.Clone(old.Value)
+	edit["name"] = "Changed hold"
+	if _, err := storage.write(t.Context(), mirrorActor, scheduling.CalendarCollection, key, edit, old); err != nil {
+		t.Fatal(err)
+	}
+	head, err := storage.get(t.Context(), mirrorActor, scheduling.CalendarCollection, key)
+	if err != nil || head == nil || head.Value.Text("name") != "Changed hold" || len(f.public) != 0 {
+		t.Fatalf("hold location or value changed: %+v %v", head, err)
+	}
+}
+
+func TestCalendarWriteRejectsOccupiedPublicKey(t *testing.T) {
+	f := spaceScheduleFixture{public: map[string]storedRecord{}, private: map[string]storedRecord{}}
+	raw := pds{rpc: f.rpc, isNotFound: func(err error) bool { return rpcErrorIs(err, "RecordNotFound") }}
+	storage := raw
+	storage.private = &privateScheduleStore{public: raw}
+	const key = "occupied"
+	uri := atproto.BuildRecordURI(mirrorActor, scheduling.CalendarCollection, key)
+	f.public[uri] = fixtureRecord(uri, scheduling.Record{"$type": scheduling.CalendarCollection, "name": "Other hold"})
+	err := storage.writeCalendar(t.Context(), mirrorActor, key, scheduling.Record{"scheduledAt": scheduling.ScheduleTimestamp(time.Now())})
+	if httpx.StatusOf(err) != http.StatusConflict || len(f.private) != 0 || f.public[uri].Value.Text("name") != "Other hold" {
+		t.Fatalf("occupied hold changed: %v", err)
 	}
 }

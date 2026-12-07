@@ -9,12 +9,14 @@ struct ATProtoOAuthServiceTests {
     @Test("Space OAuth scopes follow explicit PDS capability without downgrading on outages")
     func personalSpaceCapabilityConsent() throws {
         let grant = "space:app.thesocialwire.personal?manage=create"
-        let requested = "atproto " + grant + " repo:app.thesocialwire.preferences?action=update"
+        let requested = "atproto " + grant + " space:link.latr.personal?manage=create repo:app.thesocialwire.preferences?action=update"
         #expect(ATProtoOAuthService.personalSpaceAwareScopes(requested, supported: true) == requested)
         #expect(ATProtoOAuthService.personalSpaceAwareScopes(requested, supported: false) == "atproto repo:app.thesocialwire.preferences?action=update")
         #expect(try ATProtoOAuthService.personalSpaceCapability(status: 501, data: Data(#"{"error":"MethodNotImplemented"}"#.utf8)) == false)
-        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 401, data: Data(#"{"error":"AuthRequired"}"#.utf8)))
-        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 200, data: Data(#"{"spaces":[]}"#.utf8)))
+        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 401, data: Data(#"{"error":"AuthMissing"}"#.utf8)) == nil)
+        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 200, data: Data(#"{"spaces":[]}"#.utf8)) == true)
+        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 400, data: Data(#"{"error":"InvalidRequest","message":"Invalid com.atproto.space.getSpace params: Missing required key 'space'"}"#.utf8), validatingGetSpace: true) == true)
+        #expect(try ATProtoOAuthService.personalSpaceCapability(status: 404, data: Data(#"{"error":"InvalidRequest","message":"Unknown handler"}"#.utf8), validatingGetSpace: true) == false)
         for status in [404, 500, 302] {
             #expect(throws: (any Error).self) {
                 try ATProtoOAuthService.personalSpaceCapability(status: status, data: Data(#"{"error":"UnknownError"}"#.utf8))
@@ -25,11 +27,10 @@ struct ATProtoOAuthServiceTests {
     @Test("Sign-in requests the complete native catalog supported by the selected account’s PDS")
     func sharedSignInScopeRequest() {
         let catalog = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " "))
-        let grant: Substring = "space:app.thesocialwire.personal?manage=create"
         for supported in [true, false] {
             let scopes = ATProtoOAuthService.personalSpaceAwareScopes(ATProtoOAuthService.scopes, supported: supported)
             let request = ATProtoOAuthService.parRequestFields(codeChallenge: "challenge", state: "state", loginHint: "did:plc:brand", requestedScopes: scopes)
-            #expect(Set((request["scope"] ?? "").split(separator: " ")) == (supported ? catalog : catalog.subtracting([grant, Substring(PersonalSpaceClient.schedulingScope)])))
+            #expect(Set((request["scope"] ?? "").split(separator: " ")) == (supported ? catalog : catalog.filter { !$0.hasPrefix("space:") }))
         }
     }
 

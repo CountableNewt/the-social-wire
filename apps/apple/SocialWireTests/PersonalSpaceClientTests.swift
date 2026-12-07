@@ -209,4 +209,193 @@ struct PersonalSpaceClientTests {
         #expect(personal.pendingCleanupCollections == [collection])
     }
 
+    @Test("Completed actor bypasses all inventories and migration services")
+    func loginMarkerFastPath() async {
+        let actor = PersonalSpaceClient.actorCollection
+        let fixture = Fixture([("com.atproto.repo.getRecord", 200, [
+            "uri": .string("at://\(did)/\(actor)/self"), "cid": .string("actor-v1"),
+            "value": .object(["$type": .string(actor), "spacesMigrationCompleted": .bool(true)])
+        ])])
+        let migration = PersonalSpaceLoginMigration(), personal = client(fixture)
+        func unexpected() -> Bool { Issue.record("Unexpected migration service request"); return false }
+        let ready = await migration.run(client: personal, prepareDrafts: unexpected, importDrafts: { _ = unexpected() },
+            historyIsPrivate: unexpected, recoverHistory: { _ = unexpected() }, migrateSchedules: { _ = unexpected(); return .incomplete })
+        #expect(ready && personal.loginMigrationComplete)
+        #expect(fixture.methods == ["com.atproto.repo.getRecord"])
+    }
+
+    @Test("An unsupported PDS creates a pending actor and opens the signed-in app")
+    func unsupportedLogin() async {
+        let actor = PersonalSpaceClient.actorCollection
+        let fixture = Fixture([
+            ("com.atproto.repo.getRecord", 400, ["error": .string("RecordNotFound")]),
+            ("com.atproto.repo.createRecord", 200, ["uri": .string("at://\(did)/\(actor)/self"), "cid": .string("actor-v1")]),
+            ("com.atproto.space.getSpace", 404, ["error": .string("InvalidRequest"), "message": .string("Unknown handler")]),
+        ])
+        let migration = PersonalSpaceLoginMigration(), personal = client(fixture)
+        let ready = await migration.run(client: personal, prepareDrafts: { Issue.record("Unexpected draft check"); return false },
+            importDrafts: {}, historyIsPrivate: { false }, recoverHistory: {}, migrateSchedules: { .incomplete })
+        #expect(ready && !personal.loginMigrationComplete)
+        #expect(fixture.bodies.first?["record"]?.object?["spacesMigrationCompleted"] == .bool(false))
+    }
+
+    @Test("Final verification preserves actor fields and checks the inventoried repository revision")
+    func completionCAS() async throws {
+        let actor = PersonalSpaceClient.actorCollection
+        let uri = "at://\(did)/\(actor)/self"
+        let fixture = Fixture([("com.atproto.repo.putRecord", 200, ["uri": .string(uri), "cid": .string("new")])])
+        let old = RepoRecord(uri: uri, cid: "old", value: JSONValue.object(["$type": .string(actor), "label": .string("kept")]))
+        try await client(fixture).setActorCompletion(true, previous: old, commit: "head")
+        #expect(fixture.bodies.first?["swapRecord"] == .string("old"))
+        #expect(fixture.bodies.first?["swapCommit"] == .string("head"))
+        #expect(fixture.bodies.first?["record"]?.object?["label"] == .string("kept"))
+    }
+
+    @Test("A changed repository head must be inventoried again")
+    func failingCompletionCAS() async throws {
+        let actor = PersonalSpaceClient.actorCollection
+        let uri = "at://\(did)/\(actor)/self"
+        let fields: JSONValue = .object(["$type": .string(actor), "spacesMigrationCompleted": .bool(false)])
+        let fixture = Fixture([
+            ("com.atproto.repo.putRecord", 400, ["error": .string("InvalidSwap")]),
+            ("com.atproto.repo.getRecord", 200, ["uri": .string(uri), "cid": .string("old"), "value": fields])
+        ])
+        await #expect(throws: SocialWireError.self) {
+            try await client(fixture).setActorCompletion(true, previous: RepoRecord(uri: uri, cid: "old", value: fields), commit: "head")
+        }
+        #expect(fixture.bodies.count == 1)
+    }
+
+
+    @Test("Interrupted public cleanup resumes without recopying or prematurely marking the account")
+    func resumeLoginMigration() async throws {
+        let actor = PersonalSpaceClient.actorCollection, actorURI = "at://\(did)/\(actor)/self"
+        let prefs = collection, value = preferences
+        var publicValue: JSONValue? = value, privateValue: JSONValue?, actorValue: JSONValue?
+        var deleteAttempts = 0, privateCopies = 0, scheduleChecks = 0
+        var inventoried = Set<String>()
+        let personal = PersonalSpaceClient(did: did) { method, query, body in
+            let fields = try body.map { try JSONDecoder().decode([String: JSONValue].self, from: $0) }
+            let name = query["collection"] ?? fields?["collection"]?.string
+            var status = 200, response: [String: JSONValue] = [:]
+            switch method {
+            case "com.atproto.repo.getRecord" where name == actor:
+                if let actorValue { response = ["uri": .string(actorURI), "cid": .string("actorCID"), "value": actorValue] }
+                else { status = 400; response = ["error": .string("RecordNotFound")] }
+            case "com.atproto.repo.createRecord", "com.atproto.repo.putRecord":
+                #expect(name == actor)
+                actorValue = fields?["record"]
+                response = ["uri": .string(actorURI), "cid": .string("actorCID")]
+            case "com.atproto.sync.getLatestCommit": response = ["cid": .string("head")]
+            case "com.atproto.space.getSpace": response = opened
+            case "com.atproto.repo.listRecords":
+                if let name { inventoried.insert(name) }
+                response = ["records": .array(name == prefs && publicValue != nil ? [.object(envelope(value: value, privateRecord: false))] : [])]
+            case "com.atproto.space.getRecord":
+                if name == prefs, let privateValue { response = envelope(value: privateValue) }
+                else { status = 400; response = ["error": .string("RecordNotFound")] }
+            case "com.atproto.space.createRecord":
+                #expect(name == prefs); privateCopies += 1; privateValue = fields?["record"]
+            case "com.atproto.repo.deleteRecord":
+                #expect(name == prefs && fields?["swapRecord"] == .string("cid"))
+                deleteAttempts += 1
+                if deleteAttempts == 1 { status = 503; response = ["error": .string("ServiceUnavailable")] }
+                else { publicValue = nil }
+            default: Issue.record("Unexpected request: \(method)")
+            }
+            return (try JSONEncoder().encode(response), HTTPURLResponse(url: URL(string: "https://pds.example")!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        let migration = PersonalSpaceLoginMigration()
+        func run() async -> Bool {
+            await migration.run(client: personal, prepareDrafts: { false }, importDrafts: {}, historyIsPrivate: { false },
+                recoverHistory: {}, migrateSchedules: { scheduleChecks += 1; return .verified(posts: 0, articles: 0) })
+        }
+        #expect(await !run())
+        #expect(publicValue == value && privateValue == value && actorValue?.object?["spacesMigrationCompleted"] == .bool(false))
+        #expect(await run())
+        #expect(publicValue == nil && privateCopies == 1 && scheduleChecks == 1)
+        #expect(actorValue?.object?["spacesMigrationCompleted"] == .bool(true))
+        #expect(inventoried == Set(PersonalSpaceClient.migrationCollections))
+        #expect(inventoried.isDisjoint(with: XRPCClient.historicalPrivateCollections))
+    }
+
+    @Test("Markerless private-only accounts store the actor marker without a full migration")
+    func inferPrivateAccount() async {
+        let actor = PersonalSpaceClient.actorCollection, uri = "at://\(did)/\(actor)/self"
+        let actorRow: [String: JSONValue] = ["uri": .string(uri), "cid": .string("cid"),
+            "value": .object(["$type": .string(actor), "spacesMigrationCompleted": .bool(false)])]
+        var privateRow = envelope(value: preferences)
+        privateRow["collection"] = .string(collection)
+        privateRow["rkey"] = .string("self")
+        let emptyPublic = PersonalSpaceClient.migrationCollections.map { _ in ("com.atproto.repo.listRecords", 200, ["records": JSONValue.array([])]) }
+        let fixture = Fixture([
+            ("com.atproto.repo.getRecord", 200, actorRow), ("com.atproto.space.getSpace", 200, opened),
+            ("com.atproto.sync.getLatestCommit", 200, ["cid": .string("head")]),
+        ] + emptyPublic + [
+            ("com.atproto.space.listRecords", 200, ["records": .array([.object(privateRow)])]),
+            ("com.atproto.repo.getRecord", 200, actorRow),
+            ("com.atproto.repo.putRecord", 200, ["uri": .string(uri), "cid": .string("new")]),
+        ])
+        let migration = PersonalSpaceLoginMigration()
+        let ready = await migration.run(client: client(fixture), prepareDrafts: { false },
+            importDrafts: { Issue.record("Unexpected draft import") }, historyIsPrivate: { true },
+            recoverHistory: { Issue.record("Unexpected history migration") },
+            migrateSchedules: { Issue.record("Unexpected scheduler request"); return .incomplete })
+        #expect(ready)
+        #expect(fixture.bodies.last?["swapCommit"] == .string("head"))
+    }
+
+    @Test("Native draft import writes a web-compatible document and verifies every attachment chunk")
+    func articleDocumentAndAttachment() async throws {
+        let id = "b37ff413-15bb-402a-873c-7183b0862628", assetID = "21fdada0-8205-43ba-ab9f-3fd96cd2ee24"
+        let mutation = "5a4d7fb4-e1ae-4c6d-9155-417fe78aeb1c", date = "2026-12-01T12:00:00Z"
+        let bytes = Data(repeating: 42, count: 32_769)
+        let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let asset: JSONValue = .object(["assetId": .string(assetID), "kind": .string("photo"), "state": .string("ready"),
+            "name": .string("photo.jpg"), "contentType": .string("image/jpeg"), "sha256": .string(hash), "byteLength": .number(Double(bytes.count))])
+        let draft: JSONValue = .object(["id": .string(id), "markdown": .string("Line 1\n👩🏻‍💻 / café"),
+            "assets": .array([.object(["id": .string(assetID), "mimeType": .string("image/jpeg")])])])
+        let document: JSONValue = .object(["draft": draft, "revision": .number(1), "deleted": .bool(false),
+            "updatedAt": .string(date), "draftId": .string(id), "mutationId": .string(mutation),
+            "attachments": .array([.object(["localAssetId": .string(assetID), "asset": asset])])])
+        var stored: [String: JSONValue] = [:], downloads = 0
+        let client = PersonalSpaceClient(did: did) { method, query, body in
+            var status = 200, result: [String: JSONValue] = [:]
+            if method == "com.atproto.space.getSpace" { result = opened }
+            else {
+                let fields = try body.map { try JSONDecoder().decode([String: JSONValue].self, from: $0) }
+                let name = try #require(query["collection"] ?? fields?["collection"]?.string)
+                let key = try #require(query["rkey"] ?? fields?["rkey"]?.string)
+                let uri = "\(space)/\(did)/\(name)/\(key)"
+                if method == "com.atproto.space.createRecord" {
+                    #expect(stored[uri] == nil)
+                    stored[uri] = fields?["record"]
+                    result = ["uri": .string(uri), "cid": .string("cid")]
+                } else if let existing = stored[uri] {
+                    result = ["uri": .string(uri), "cid": .string("cid"), "value": existing]
+                } else { status = 400; result = ["error": .string("RecordNotFound")] }
+            }
+            return (try JSONEncoder().encode(result), HTTPURLResponse(url: URL(string: "https://pds.example")!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+        let importer = ArticleDraftSpaceMigration(client: client) { method, query, _ in
+            if method.hasSuffix(".beginSpaceMigration") { return Data(#"{"legacyWritesFrozen":true}"#.utf8) }
+            if method.hasSuffix(".list") { return try JSONEncoder().encode(["drafts": JSONValue.array([document])]) }
+            #expect(method.hasSuffix(".getAttachment") && query["assetId"] == assetID)
+            downloads += 1
+            return bytes
+        }
+        #expect(try await importer.hasFrozenDrafts())
+        try await importer.importFrozenDrafts()
+        try await importer.importFrozenDrafts()
+        #expect(downloads == 1)
+        #expect(stored.count == 4)
+        let head = try #require(stored["\(space)/\(did)/app.thesocialwire.articleDraftHead/\(id)"]?.object)
+        let sha = try #require(head["sha256"]?.string)
+        let chunk = try #require(stored["\(space)/\(did)/app.thesocialwire.articleDraftChunk/\(id):\(sha):0"]?.object)
+        let encodedDocument = try #require(chunk["data"]?.string)
+        let content = try #require(Data(base64Encoded: encodedDocument))
+        #expect(try JSONDecoder().decode(JSONValue.self, from: content) == document)
+        #expect(SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined() == sha)
+    }
+
 }

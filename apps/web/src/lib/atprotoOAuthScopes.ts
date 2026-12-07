@@ -1,3 +1,4 @@
+import { SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
 import { PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
@@ -16,8 +17,8 @@ import {
  * sets only when they grant no extra powers; retain explicit collection/action
  * and RPC grants when a bundle would broaden access.
  *
- * Legacy `com.thesocialwire.*` grants are omitted: the web client no longer
- * writes those collections. Read-only access does not require repo grants.
+ * Migration requests delete-only access to retired public source collections.
+ * Read-only access does not require repo grants.
  *
  * L@tr uses community bookmarks plus `link.latr.bookmarks.metadata`; legacy
  * wrapper collections retain delete-only grants for one-time migration.
@@ -174,6 +175,7 @@ export const AT_PROTO_OAUTH_SCOPES = [
   PERSONAL_SPACE_SCOPE,
   SCHEDULE_SPACE_SCOPE,
   "atproto",
+  ...SPACES_MIGRATION_REPO_SCOPES,
   ...SOCIAL_WIRE_REPO_SCOPES,
   ...ARTICLE_PUBLISHING_SCOPES,
   ...STREAMPLACE_REPO_SCOPES,

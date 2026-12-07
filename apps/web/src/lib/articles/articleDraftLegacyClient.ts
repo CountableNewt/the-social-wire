@@ -57,3 +57,12 @@ export async function listLegacyArticleDrafts(actor: ArticleDraftActor): Promise
   }
   throw new Error("Article Draft Pagination Did Not Finish.");
 }
+
+/** Frozen SQL drafts predate PDS Spaces. A private preference alone cannot prove they were imported. */
+export async function hasLegacyArticleDrafts(actor: ArticleDraftActor): Promise<boolean> {
+  await freezeLegacyArticleDrafts(actor);
+  const result = await request(actor, "list?limit=1") as { drafts?: unknown[]; cursor?: string };
+  if (!Array.isArray(result?.drafts) || result.drafts.length > 1 || result.cursor !== undefined && !articleUUID.test(result.cursor))
+    throw new Error("Invalid article draft migration inventory.");
+  return result.drafts.length > 0 || result.cursor !== undefined;
+}

@@ -15,12 +15,12 @@ export function PrivateContentMigrationProvider({ children }: { children: ReactN
   const viewer = session?.did;
   const accounts = useBrandAccounts(viewer ?? "");
   const accountKey = JSON.stringify([viewer, ...accounts]);
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState<{ accountKey: string }>();
   const [result, setResult] = useState({ accountKey: "", report: initial });
-  const verify = useCallback(() => setAttempt(value => value + 1), []);
+  const verify = useCallback(() => setAttempt({ accountKey }), [accountKey]);
   useEffect(() => {
     const owner = getOAuthSession();
-    if (!viewer || !owner || viewer !== owner.did) return;
+    if (attempt?.accountKey !== accountKey || !viewer || !owner || viewer !== owner.did) return;
     const controller = new AbortController();
     const report: Report = { rows: [], running: true };
     const update = () => {
@@ -40,9 +40,8 @@ export function PrivateContentMigrationProvider({ children }: { children: ReactN
       } catch { report.error = "Verification was interrupted. Retry to check current storage."; }
       finally { report.running = false; update(); }
     };
-    // Keep delegate restores and attachment reads off the first workspace render.
-    const timer = setTimeout(() => { void run(); }, attempt ? 0 : 5000);
-    return () => { clearTimeout(timer); controller.abort(); };
+    void run();
+    return () => controller.abort();
   }, [accountKey, viewer, oauthSessionReloadSeq, getOAuthSession, attempt]);
   return <Context.Provider value={{ viewer, report: result.accountKey === accountKey ? result.report : initial, verify }}>{children}</Context.Provider>;
 }

@@ -32,6 +32,17 @@ describe("lexicon JSON schemas", () => {
     expect(ids).toContain("link.latr.saved.external");
   });
 
+  it("stores account migration completion as a public singleton boolean", () => {
+    const actor = JSON.parse(readFileSync(join(ROOT, "app/thesocialwire/actor.json"), "utf8"));
+    expect(actor.defs.main.key).toBe("literal:self");
+    const validator = new Lexicons([actor]);
+    for (const spacesMigrationCompleted of [false, true]) {
+      expect(() => validator.assertValidRecord(actor.id, { $type: actor.id, spacesMigrationCompleted })).not.toThrow();
+    }
+    expect(() => validator.assertValidRecord(actor.id, { $type: actor.id, spacesMigrationCompleted: "true" })).toThrow();
+    expect(() => validator.assertValidRecord(actor.id, { $type: actor.id })).toThrow();
+  });
+
   it("keeps Social and Podcasts visibility optional, boolean, and visible by default", () => {
     const schema = JSON.parse(readFileSync(join(ROOT, "app/thesocialwire/preferences.json"), "utf8"));
     const record = schema.defs.main.record;

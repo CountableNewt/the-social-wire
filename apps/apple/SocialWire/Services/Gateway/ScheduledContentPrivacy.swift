@@ -78,40 +78,13 @@ final class ScheduledContentPrivacy {
         else { return decode(response) }
         // Accounts that have never scheduled anything can verify empty inventories using their own login.
         let collection = "at.skej.schedule"
-        let publicPage = try await xrpc.listGenericRecords(repo: did, collection: collection, limit: 1)
-        guard publicPage.records.isEmpty, publicPage.cursor == nil else { return .reconnect }
         let space = try await xrpc.personalSpaceClient()
         guard space.did == did else { throw ReadStateSyncFailure.accountChanged }
         guard try await space.ensure() != nil else { return .unsupported }
-        for name in [collection, "app.thesocialwire.scheduleRevision", "community.lexicon.calendar.event"] {
-            let page = try await space.listRecords(collection: name)
-            guard page.records.isEmpty, page.cursor == nil else { return .reconnect }
-        }
-        let calendar = "community.lexicon.calendar.event"
-        var cursor: String?
-        var seen = Set<String>()
-        repeat {
-            let page = try await xrpc.listGenericRecords(repo: did, collection: calendar, limit: 100, cursor: cursor)
-            for record in page.records {
-                guard record.uri.hasPrefix("at://\(did)/\(calendar)/"),
-                      record.value.object?["$type"]?.string == calendar,
-                      !hasScheduleLink(record.value) else { return .reconnect }
-            }
-            cursor = page.cursor
-            if let cursor {
-                guard !cursor.isEmpty, seen.insert(cursor).inserted, seen.count < 1000 else { return .incomplete }
-            }
-        } while cursor != nil
+        if try await space.containsRecords(collection: collection, inSpace: false) { return .reconnect }
+        if try await space.containsRecords(collection: collection, inSpace: true) { return .reconnect }
+        if try await space.containsRecords(collection: "app.thesocialwire.scheduleRevision", inSpace: true) { return .reconnect }
         return .verified(posts: 0, articles: 0)
-    }
-
-    static func hasScheduleLink(_ event: JSONValue) -> Bool {
-        guard let links = event.object?["uris"] else { return false }
-        guard let items = links.array else { return true }
-        return items.contains { item in
-            guard let uri = item.object?["uri"]?.string else { return true }
-            return uri.hasPrefix("at://") && uri.contains("/at.skej.schedule/")
-        }
     }
 
     static func decode(_ response: GatewayHTTPResult) -> Result {

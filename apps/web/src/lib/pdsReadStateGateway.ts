@@ -40,7 +40,9 @@ export class PDSReadStateGateway implements ReadStateMigrationGateway {
     return await response.json() as T;
   }
   beginSpace(delegationToken: string): Promise<ReadStateStatus> { return this.request("beginSpaceReadState", { delegationToken }); }
-  confirmSpace(delegationToken: string): Promise<ReadStateStatus> { return this.request("confirmSpaceReadState", { delegationToken }); }
+  confirmSpace(delegationToken: string, importLegacyEntryMarks = false): Promise<ReadStateStatus> {
+    return this.request("confirmSpaceReadState", { delegationToken, ...(importLegacyEntryMarks && { importLegacyEntryMarks }) });
+  }
   status(): Promise<ReadStateStatus> { return this.request("getReadStateStatus"); }
   exportPage(cursor?: string, expectedLegacyRevision?: number): Promise<MigrationExportPage> {
     return this.request("exportReadState", { cursor, expectedLegacyRevision, limit: 500 });

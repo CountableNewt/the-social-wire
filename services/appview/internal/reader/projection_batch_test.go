@@ -23,7 +23,9 @@ func TestInstallProjectionAcrossBatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Write(ctx, func(tx *sql.Tx) error { return installProjection(ctx, tx, testViewer, "{}", "checkpoint", projection) }); err != nil {
+	if err := db.Write(ctx, func(tx *sql.Tx) error {
+		return installProjection(ctx, tx, testViewer, "{}", "checkpoint", projection, nil)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	var count, readCount, sequence int

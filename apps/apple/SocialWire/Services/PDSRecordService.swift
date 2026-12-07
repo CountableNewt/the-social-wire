@@ -25,9 +25,20 @@ final class PDSRecordService {
         self.xrpc = xrpc
     }
 
+    private func allConfigurationRecords<Value: Codable & Sendable>(collection: String) async throws -> [RepoRecord<Value>] {
+        var rows: [RepoRecord<Value>] = [], seen = Set<String>(), cursor: String?
+        repeat {
+            let page: ListRecordsResponse<Value> = try await xrpc.listRecords(repo: "", collection: collection, cursor: cursor, authorized: true)
+            rows.append(contentsOf: page.records)
+            cursor = page.cursor
+            if let cursor, !seen.insert(cursor).inserted { throw SocialWireError.badResponse("Configuration Pagination Did Not Advance.") }
+        } while cursor != nil
+        return rows
+    }
+
     func listFolders() async throws -> [RepoRecord<FolderRecord>] {
-        let page: ListRecordsResponse<FolderRecord> = try await xrpc.listRecords(repo: "", collection: Self.folder, authorized: true)
-        return page.records.sorted { ($0.value.sortOrder ?? 0, $0.value.name) < ($1.value.sortOrder ?? 0, $1.value.name) }
+        let records: [RepoRecord<FolderRecord>] = try await allConfigurationRecords(collection: Self.folder)
+        return records.sorted { ($0.value.sortOrder ?? 0, $0.value.name) < ($1.value.sortOrder ?? 0, $1.value.name) }
     }
 
     func createFolder(name: String) async throws -> RecordWriteResponseDTO {
@@ -58,8 +69,7 @@ final class PDSRecordService {
     }
 
     func listPublicationPrefs() async throws -> [RepoRecord<PublicationPrefsRecord>] {
-        let page: ListRecordsResponse<PublicationPrefsRecord> = try await xrpc.listRecords(repo: "", collection: Self.publicationPrefs, authorized: true)
-        return page.records
+        try await allConfigurationRecords(collection: Self.publicationPrefs)
     }
 
     func upsertPublicationPrefs(publicationId: String, folderId: String?, existing: RepoRecord<PublicationPrefsRecord>?) async throws {
@@ -75,8 +85,7 @@ final class PDSRecordService {
     }
 
     func listPublicationSubscriptions() async throws -> [RepoRecord<PublicationSubscriptionRecord>] {
-        let page: ListRecordsResponse<PublicationSubscriptionRecord> = try await xrpc.listRecords(repo: "", collection: Self.standardSiteSubscription, authorized: true)
-        return page.records
+        try await allConfigurationRecords(collection: Self.standardSiteSubscription)
     }
 
     func createPublicationSubscription(publication: String, expectedViewer: String? = nil) async throws {
@@ -92,8 +101,7 @@ final class PDSRecordService {
     }
 
     func listSkyreaderSubscriptions() async throws -> [RepoRecord<SkyreaderFeedSubscriptionRecord>] {
-        let page: ListRecordsResponse<SkyreaderFeedSubscriptionRecord> = try await xrpc.listRecords(repo: "", collection: Self.skyreaderFeedSubscription, authorized: true)
-        return page.records
+        try await allConfigurationRecords(collection: Self.skyreaderFeedSubscription)
     }
 
     func createSkyreaderSubscription(feedURL: String, title: String?, siteURL: String? = nil) async throws {

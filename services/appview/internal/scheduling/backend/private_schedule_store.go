@@ -219,9 +219,6 @@ func (s *privateScheduleStore) root(ctx context.Context, did, c, k string) (*sto
 	if legacy == nil {
 		return private, nil
 	}
-	if c == scheduling.CalendarCollection && managedCalendarSource(did, k, legacy.Value) == "" {
-		return nil, scheduleConflict()
-	}
 	raw, err := json.Marshal(legacy.Value)
 	if err != nil || repo.VerifyPublicRecordCID(raw, legacy.CID) != nil {
 		return nil, scheduleConflict()
@@ -307,23 +304,4 @@ func (s *privateScheduleStore) schedules(ctx context.Context, did string) (map[s
 		public[k] = *head
 	}
 	return public, nil
-}
-
-func managedCalendarSource(did, key string, event scheduling.Record) string {
-	if event.Text("$type") != scheduling.CalendarCollection {
-		return ""
-	}
-	canonical := atproto.BuildRecordURI(did, scheduling.ScheduleCollection, key)
-	if containsScheduleURI(event, canonical) {
-		return canonical
-	}
-	for _, link := range event.Array("uris") {
-		fields, _ := link.(map[string]any)
-		uri, _ := fields["uri"].(string)
-		source, err := sourceSchedule(uri)
-		if err == nil && mirrorKey(uri) == key && containsScheduleURI(event, atproto.BuildRecordURI(source.Repo, scheduling.CalendarCollection, source.RKey)) {
-			return uri
-		}
-	}
-	return ""
 }

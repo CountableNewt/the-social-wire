@@ -62,8 +62,8 @@ struct OAuthTests {
         #expect(fields["redirect_uri"] == ATProtoOAuthConfig.redirectURI)
         #expect(fields["state"] == "st")
         #expect(fields["login_hint"] == "did:plc:test")
-        #expect(fields["scope"]?.contains("repo:app.thesocialwire.entryReadState") == false)
-        #expect(fields["scope"]?.contains("repo:com.thesocialwire.entryReadState") == false)
+        #expect(fields["scope"]?.split(separator: " ").contains("repo:app.thesocialwire.entryReadState?action=delete") == true)
+        #expect(fields["scope"]?.split(separator: " ").contains("repo:com.thesocialwire.entryReadState?action=delete") == true)
         #expect(fields["scope"]?.contains("include:app.bsky.authCreatePosts") == false)
         #expect(fields["scope"]?.contains("include:app.bsky.authDeleteContent") == false)
     }
