@@ -39,6 +39,12 @@ func TestRuntimeReadinessRequiresCompletedInitializationAndMatchingFeatures(t *t
 	if err := markRuntimeSchema(ctx, db, true); err != nil {
 		t.Fatal(err)
 	}
+	if err := verifyRuntimeSchema(ctx, db, true); err == nil {
+		t.Fatal("missing article write fences accepted")
+	}
+	if err := initialize(ctx, db, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := verifyRuntimeSchema(ctx, db, true); err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ final class DelegatedAccount: Identifiable {
     let auth: ATProtoOAuthService
     let xrpc: XRPCClient
     var profile: DelegatedAccountProfile?
+    @ObservationIgnored private var restoration: Task<Void, Never>?
 
     nonisolated var id: String { record.did }
     var did: String { record.did }
@@ -31,6 +32,15 @@ final class DelegatedAccount: Identifiable {
             procedure: { method, body in try await xrpc.socialPDSPostData(method: method, body: body, expectedViewer: did) },
             blobUpload: { data, mimeType in try await xrpc.socialUploadBlobData(data: data, mimeType: mimeType, expectedViewer: did) }
         )
+    }
+
+    func restoreSession() async {
+        if let restoration { await restoration.value; return }
+        guard !isSignedIn else { return }
+        let task = Task { await auth.restoreSession() }
+        restoration = task
+        await task.value
+        restoration = nil
     }
 
     func loadProfile() async {

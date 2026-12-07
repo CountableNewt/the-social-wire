@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { OAuthClient, type OAuthSession } from "@atproto/oauth-client-browser";
 import { getOAuthClientForScopes, getSession, getStoredOAuthDid, localLoopbackCanonicalHref, resolveSignInGrant } from "@/lib/auth";
@@ -34,7 +35,7 @@ export async function linkBrandAccount(ownerDid: string, handle: string): Promis
   const { did, scope } = await resolveSignInGrant(client, handle.trim());
   requireOwner(ownerDid);
   assertBrandAccountAvailable(ownerDid, did);
-  const intent = createBrandLinkIntent(ownerDid, client.clientMetadata.client_id, did);
+  const intent = createBrandLinkIntent(ownerDid, client.clientMetadata.client_id, did, scope.split(/\s+/).includes(PERSONAL_SPACE_SCOPE));
   try { await client.signInRedirect(handle.trim(), { state: BRAND_LINK_STATE_PREFIX + intent.nonce, scope }); }
   catch (error) { cancelBrandLinkIntent(intent.nonce); throw error; }
 }

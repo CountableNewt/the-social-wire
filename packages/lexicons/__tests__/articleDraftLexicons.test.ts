@@ -14,10 +14,15 @@ const mutationId = "00000000-0000-0000-0000-000000000002";
 const payload = { id, title: "Private Article", markdown: "A private body.", excerpt: "", path: "", tags: ["writing"], publicationUri: "", createdAt: "2026-11-06T00:00:00Z", updatedAt: "2026-11-06T00:00:00Z", assets: [] };
 const input = { expectedRevision: 0, mutationId, draft: payload, attachments: [] };
 
-test("article drafts use only authenticated private query/procedure schemas, never PDS records", () => {
-  expect(documents.filter(document => document.defs.main).map(document => document.id.slice(prefix.length)).sort()).toEqual(["delete", "get", "list", "put"]);
+test("legacy article draft operations retain their authenticated private contracts", () => {
+  expect(documents.filter(document => document.defs.main).map(document => document.id.slice(prefix.length)).sort()).toEqual(["beginSpaceMigration", "delete", "get", "list", "put"]);
   for (const document of documents.filter(document => document.defs.main)) {
     expect(["query", "procedure"]).toContain(document.defs.main.type);
+    if (document.id === prefix + "beginSpaceMigration") {
+      expect(document.defs.main.type).toBe("procedure");
+      expect(document.defs.main.output.schema.required).toContain("legacyWritesFrozen");
+      continue;
+    }
     expect(document.defs.main.description).toContain("Authentication required");
     expect(document.defs.main.description).toContain("Never publishes");
     expect(document.defs.main.description).toContain("private, no-store");

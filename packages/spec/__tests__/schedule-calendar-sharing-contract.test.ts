@@ -11,18 +11,18 @@ const lexicon = JSON.parse(readFileSync(join(root, "packages/lexicons/at/skej/sc
 const spec = Bun.YAML.parse(readFileSync(join(root, "packages/spec/openapi.yaml"), "utf8")) as any;
 
 describe("operator calendar hold sharing contract", () => {
-  it("registers an operator-authenticated procedure with a source schedule URI only", () => {
+  it("registers an operator-authenticated procedure with owner-authorized sharing", () => {
     const operation = spec.paths[path].post;
     expect(registeredGoRoutes().has(`POST ${path}`)).toBe(true);
     expect(operation.security).toEqual([{ ATProtoOAuthDPoP: [] }]);
     expect(operation["x-lexicon"]).toBe("../lexicons/at/skej/schedule/share.json");
     const input = operation.requestBody.content["application/json"].schema;
     expect(input.required).toEqual(["scheduleUri"]);
-    expect(Object.keys(input.properties)).toEqual(["scheduleUri"]);
+    expect(Object.keys(input.properties)).toEqual(["scheduleUri", "calendarShareProof"]);
     expect(input.additionalProperties).toBe(false);
     expect(lexicon.defs.main.type).toBe("procedure");
     expect(lexicon.defs.main.input.schema.required).toEqual(input.required);
-    expect(Object.keys(lexicon.defs.main.input.schema.properties)).toEqual(["scheduleUri"]);
+    expect(Object.keys(lexicon.defs.main.input.schema.properties)).toEqual(["scheduleUri", "calendarShareProof"]);
     expect(lexicon.defs.main.input.schema.properties.scheduleUri.format).toBe("at-uri");
     expect(() => new Lexicons([lexicon])).not.toThrow();
   });

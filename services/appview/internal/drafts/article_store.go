@@ -104,10 +104,19 @@ func (s *Service) listArticles(ctx context.Context, owner, cursor string, limit 
 	return page, err
 }
 
+var errArticleInSpace = errors.New("article drafts are stored in the personal Space")
+
 func (s *Service) mutateArticle(ctx context.Context, owner, id, mutation string, revision int64, draft *articlePayload, clear []byte, refs []reference, body map[string]any) (articleDocument, error) {
 	var result articleDocument
 	fingerprint := sha256.Sum256(encode(body))
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		var frozen bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM private_article_space_owners WHERE owner=?)", owner).Scan(&frozen); err != nil {
+			return err
+		}
+		if frozen {
+			return errArticleInSpace
+		}
 		previous, storedHash, err := s.article(ctx, tx, owner, id)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err

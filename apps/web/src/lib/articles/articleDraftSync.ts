@@ -1,4 +1,7 @@
-import { describeDraftAttachment, downloadDraftAttachment, draftAttachmentSHA256, isRetiredDraftAttachment, uploadDraftAttachment } from "@/lib/socialDraftAttachmentClient";
+import { OAuthRequestAuthorizationError } from "@/lib/oauthScopeRecovery";
+import { PersonalSpaceRequestError } from "@/lib/personalSpaceClient";
+import { describeDraftAttachment, draftAttachmentSHA256, isRetiredDraftAttachment } from "@/lib/socialDraftAttachmentClient";
+import { downloadArticleSpaceAttachment, uploadArticleSpaceAttachment } from "./articleDraftSpaceBytes";
 import { assertArticleDraftActor, ArticleDraftRequestError, getCloudArticleDraft, listCloudArticleDrafts, putCloudArticleDraft, deleteCloudArticleDraft, validateArticleDraftPayload } from "./articleDraftCloudClient";
 import type { ArticleDraftActor, ArticleDraftDocument, ArticleDraftPending, ArticleDraftPayload, ArticleDraftSyncState } from "./articleDraftCloudTypes";
 import type { ArticleDraft } from "./articleDraftTypes";
@@ -44,7 +47,7 @@ async function adopt(actor: ArticleDraftActor, remote: ArticleDraftDocument): Pr
   for (const binding of remote.attachments) {
     assertArticleDraftActor(actor);
     let blob = await getArticleDraftAsset(actor.viewerDid, remote.draftId, binding.localAssetId);
-    if (!blob || blob.type !== binding.asset.contentType || blob.size !== binding.asset.byteLength || await draftAttachmentSHA256(blob) !== binding.asset.sha256) blob = await downloadDraftAttachment(actor, binding.asset);
+    if (!blob || blob.type !== binding.asset.contentType || blob.size !== binding.asset.byteLength || await draftAttachmentSHA256(blob) !== binding.asset.sha256) blob = await downloadArticleSpaceAttachment(actor, binding.asset, remote.draftId);
     assertArticleDraftActor(actor);
     blobs.push({ assetId: binding.localAssetId, blob });
   }
@@ -144,7 +147,7 @@ async function reconcile(actor: ArticleDraftActor, draftId: string): Promise<Art
             assertArticleDraftActor(actor);
             const blob = await getArticleDraftAsset(actor.viewerDid, draftId, binding.localAssetId);
             if (!blob) throw new Error("A Private Article Image Is Missing. Your Local Copy Is Safe.");
-            try { await uploadDraftAttachment(actor, binding.asset, blob); }
+            try { await uploadArticleSpaceAttachment(actor, binding.asset, blob, draftId); }
             catch (failure) {
               assertArticleDraftActor(actor);
               if (!isRetiredDraftAttachment(failure)) throw failure;
@@ -169,7 +172,7 @@ async function reconcile(actor: ArticleDraftActor, draftId: string): Promise<Art
             }
             assertArticleDraftActor(actor);
           }
-          response = confirmed ?? await putCloudArticleDraft(actor, pending.request);
+          response = confirmed ?? await putCloudArticleDraft(actor, pending.request, pending.assets.map(binding => ({ ...binding, asset: { ...binding.asset, state: "ready" as const } })));
         }
       }
       assertArticleDraftActor(actor);
@@ -206,7 +209,9 @@ export async function loadSyncedArticleDraft(actor: ArticleDraftActor, draftId: 
   catch (error) {
     assertArticleDraftActor(actor);
     const state = await getArticleDraftSyncState(actor.viewerDid, draftId), local = await getArticleDraft(actor.viewerDid, draftId);
-    if (local && !state?.deleted && !(error instanceof ArticleDraftRequestError && [401, 403].includes(error.status))) return local;
+    const authorizationFailed = error instanceof OAuthRequestAuthorizationError ||
+      ((error instanceof ArticleDraftRequestError || error instanceof PersonalSpaceRequestError) && [401, 403].includes(error.status));
+    if (local && !state?.deleted && !authorizationFailed) return local;
     throw error;
   }
 }
@@ -241,4 +246,25 @@ export async function syncArticleDrafts(actor: ArticleDraftActor): Promise<Artic
   for (const state of await listArticleDraftSyncStates(actor.viewerDid)) if (state.pending) await syncArticleDraft(actor, state.draftId);
   assertArticleDraftActor(actor);
   return listArticleDrafts(actor.viewerDid);
+}
+
+/** Reconcile this device's outstanding edits, then reread every live private draft and all file bytes. */
+export async function migrateAndVerifyArticleDrafts(actor: ArticleDraftActor): Promise<{ drafts: number }> {
+  await syncArticleDrafts(actor);
+  const documents = await listCloudArticleDrafts(actor, true);
+  const remote = new Map(documents.map(doc => [doc.draftId, doc]));
+  for (const draft of await listArticleDrafts(actor.viewerDid)) {
+    const state = await getArticleDraftSyncState(actor.viewerDid, draft.id);
+    const verified = remote.get(draft.id);
+    if (!verified?.draft || state?.pending || state?.serverRevision !== verified.revision || state.ackedLocalRevision !== draft.revision) {
+      throw new Error("An article draft changed during verification. Retry to verify the latest edit.");
+    }
+  }
+  for (const state of await listArticleDraftSyncStates(actor.viewerDid)) {
+    if (state.pending || (state.deleted && state.serverRevision && !remote.get(state.draftId)?.deleted)) {
+      throw new Error("An article draft change is still waiting for verification. Retry to verify the latest edit.");
+    }
+  }
+  assertArticleDraftActor(actor);
+  return { drafts: documents.filter(doc => !doc.deleted).length };
 }

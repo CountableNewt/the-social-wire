@@ -20,7 +20,7 @@ export interface SkejScheduleRecord {
 }
 export interface SkejScheduleSummary {
   rkey: string; did: string; scheduleUri: string; scheduledAt: string; status: SkejScheduleStatus;
-  record: SkejScheduleRecord; attempts: number; lastError?: { message: string; code?: string }; publishedUri?: string;
+  calendarShareProof?: string; record: SkejScheduleRecord; attempts: number; lastError?: { message: string; code?: string }; publishedUri?: string;
 }
 export interface SkejArticleDocument extends Record<string, unknown> {
   $type: "site.standard.document";
@@ -49,9 +49,9 @@ export type SkejSchedulingActor = { session: OAuthSession; assertCurrentActor: (
 export type SkejScheduleSharing = { scheduleUri: string; operatorDid: string; mirrorEventUri: string; mirrorEventCid?: string; sharingStatus: "shared" | "pending" };
 
 /** Authenticate as the operator: this mirrors an event, never creates another schedule. */
-export async function shareSkejSchedule(operator: SkejSchedulingActor, scheduleUri: string): Promise<SkejScheduleSharing> {
+export async function shareSkejSchedule(operator: SkejSchedulingActor, scheduleUri: string, calendarShareProof?: string): Promise<SkejScheduleSharing> {
   if (!/^at:\/\/did:[^/?#]+\/at\.skej\.schedule\/[^/?#]+$/.test(scheduleUri)) throw new Error("Invalid Schedule Reference.");
-  const result = await request(operator, "at.skej.schedule.share", { scheduleUri }) as Partial<SkejScheduleSharing> | null;
+  const result = await request(operator, "at.skej.schedule.share", { scheduleUri, ...(calendarShareProof ? { calendarShareProof } : {}) }) as Partial<SkejScheduleSharing> | null;
   if (!result || result.scheduleUri !== scheduleUri || result.operatorDid !== operator.session.did
     || typeof result.mirrorEventUri !== "string" || !result.mirrorEventUri.startsWith(`at://${operator.session.did}/community.lexicon.calendar.event/`)
     || !["shared", "pending"].includes(result.sharingStatus ?? "")
@@ -60,7 +60,7 @@ export async function shareSkejSchedule(operator: SkejSchedulingActor, scheduleU
 }
 
 async function request(actor: SkejSchedulingActor, method: Method, input?: unknown, signal?: AbortSignal): Promise<unknown> {
-  assertPostSchedulingEnabled();
+  if (method !== "at.skej.schedule.migratePrivate") assertPostSchedulingEnabled();
   actor.assertCurrentActor();
   const environment = getSkejEnvironment();
   const url = new URL(`/xrpc/${method}`, environment.api);
@@ -133,7 +133,7 @@ function canonicalJSON(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** The payload is public in the user's at.skej.schedule record before publication. */
+/** Keep the prepared document in the publishing account’s private schedule until publication. */
 export async function createSkejArticleSchedule(actor: SkejSchedulingActor, preparedDocument: SkejArticleDocument, publishRkey: string, scheduledAt: string): Promise<SkejArticleScheduleSummary> {
   assertPostSchedulingEnabled();
   actor.assertCurrentActor();
@@ -189,4 +189,13 @@ export async function rescheduleSkejPost(actor: SkejSchedulingActor, item: SkejS
   const scheduled = validateScheduledAt(scheduledAt);
   const record = { ...item.record, scheduledAt: scheduled, updatedAt: new Date().toISOString(), status: "scheduled", ...(isSkejArticleSchedule(item) ? { shadowRecord: { ...item.record.shadowRecord, publishedAt: scheduled, ...(item.record.shadowRecord.updatedAt !== undefined ? { updatedAt: scheduled } : {}) } } : {}) };
   return summary(await request(actor, "at.skej.schedule.update", { accountDid: actor.session.did, rkey: item.rkey, record }), actor.session.did);
+}
+
+export async function migratePrivateSchedules(actor: SkejSchedulingActor, signal?: AbortSignal) {
+  const result = await request(actor, "at.skej.schedule.migratePrivate", { accountDid: actor.session.did }, signal) as Record<string, unknown> | null;
+  if (!result || result.verified !== true || result.publicRemaining !== 0
+    || typeof result.privateScheduledPosts !== "number" || !Number.isSafeInteger(result.privateScheduledPosts) || result.privateScheduledPosts < 0
+    || typeof result.privateScheduledArticles !== "number" || !Number.isSafeInteger(result.privateScheduledArticles) || result.privateScheduledArticles < 0)
+    throw new Error("The scheduler could not verify every schedule or confirm public cleanup.");
+  return { posts: result.privateScheduledPosts, articles: result.privateScheduledArticles };
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Cloud from "@/lib/articles/articleDraftCloudClient";
+import * as SpaceFiles from "@/lib/articles/articleDraftSpaceBytes";
 import * as Files from "@/lib/socialDraftAttachmentClient";
 import * as Storage from "@/lib/articles/articleDraftStorage";
 import { loadSyncedArticleDraft, removeSyncedArticleDraft, syncArticleDraft, syncArticleDrafts } from "@/lib/articles/articleDraftSync";
@@ -117,10 +118,10 @@ it("hydrates verified private image bytes on a fresh device without a PDS upload
   const blob = new Blob(["private image"], { type: "image/png" });
   const asset = { assetId, name: "cover.png", contentType: "image/png", byteLength: blob.size, sha256: await Files.draftAttachmentSHA256(blob), kind: "photo" as const, state: "ready" as const };
   remote = document({ ...draft(), coverAssetId: assetId, assets: [{ id: assetId, alt: "Cover", name: asset.name, mimeType: blob.type, width: 10, height: 10 }] }); remote.attachments = [{ localAssetId: assetId, asset }];
-  const download = spyOn(Files, "downloadDraftAttachment").mockResolvedValue(blob); restores.push(() => download.mockRestore());
+  const download = spyOn(SpaceFiles, "downloadArticleSpaceAttachment").mockResolvedValue(blob); restores.push(() => download.mockRestore());
   const result = await loadSyncedArticleDraft(actor, id);
   expect(result?.coverAssetId).toBe(assetId);
-  expect(download).toHaveBeenCalledWith(actor, asset);
+  expect(download).toHaveBeenCalledWith(actor, asset, id);
   expect(await (await Storage.getArticleDraftAsset(did, id, assetId))?.text()).toBe("private image");
 });
 it("rechecks newer local edits after a list refresh waits for private image hydration", async () => {
@@ -132,7 +133,7 @@ it("rechecks newer local edits after a list refresh waits for private image hydr
   let started!: () => void, finish!: (value: Blob) => void;
   const downloading = new Promise<void>(resolve => { started = resolve; });
   const response = new Promise<Blob>(resolve => { finish = resolve; });
-  const download = spyOn(Files, "downloadDraftAttachment").mockImplementation(() => { started(); return response; });
+  const download = spyOn(SpaceFiles, "downloadArticleSpaceAttachment").mockImplementation(() => { started(); return response; });
   restores.push(() => download.mockRestore());
   const syncing = syncArticleDrafts(actor);
   await downloading;
@@ -169,7 +170,7 @@ it("journals immutable private image IDs before upload and reuses them after a f
   await Storage.saveArticleDraft(did, { ...draft(), coverAssetId: assetId, assets: [{ id: assetId, alt: "Cover", name: "cover.png", mimeType: blob.type, width: 10, height: 10 }] });
   await Storage.saveArticleDraftAsset(did, id, assetId, blob);
   const attemptedIds: string[] = [];
-  const upload = spyOn(Files, "uploadDraftAttachment").mockImplementation(async (_actor, asset) => {
+  const upload = spyOn(SpaceFiles, "uploadArticleSpaceAttachment").mockImplementation(async (_actor, asset) => {
     attemptedIds.push(asset.assetId);
     const pending = (await Storage.getArticleDraftSyncState(did, id))?.pending;
     expect(pending?.kind === "put" ? pending.assets[0].asset.assetId : undefined).toBe(asset.assetId);
@@ -224,7 +225,7 @@ it("observes a remote tombstone before retrying files from an uncertain image mu
   const blob = new Blob(["cover"], { type: "image/png" });
   await Storage.saveArticleDraft(did, { ...draft(), assets: [{ id: assetId, alt: "", name: "cover.png", mimeType: blob.type, width: 2, height: 2 }] });
   await Storage.saveArticleDraftAsset(did, id, assetId, blob);
-  const upload = spyOn(Files, "uploadDraftAttachment").mockRejectedValue(new Error("Upload Offline")); restores.push(() => upload.mockRestore());
+  const upload = spyOn(SpaceFiles, "uploadArticleSpaceAttachment").mockRejectedValue(new Error("Upload Offline")); restores.push(() => upload.mockRestore());
   await expect(syncArticleDraft(actor, id)).rejects.toThrow("Upload Offline");
   remote = { draftId: id, revision: 2, deleted: true, mutationId: crypto.randomUUID(), updatedAt: "2026-11-07T00:00:00Z", attachments: [] };
   expect(await syncArticleDraft(actor, id)).toBeUndefined();
@@ -237,7 +238,7 @@ it("rotates a definitively expired uncommitted private asset only after reconcil
   await Storage.saveArticleDraft(did, { ...draft(), assets: [{ id: assetId, alt: "Cover", name: "cover.png", mimeType: blob.type, width: 10, height: 10 }] });
   await Storage.saveArticleDraftAsset(did, id, assetId, blob);
   const uploads: { asset: string; mutation: string; local: string }[] = [];
-  const upload = spyOn(Files, "uploadDraftAttachment").mockImplementation(async (_actor, asset) => {
+  const upload = spyOn(SpaceFiles, "uploadArticleSpaceAttachment").mockImplementation(async (_actor, asset) => {
     const pending = (await Storage.getArticleDraftSyncState(did, id))!.pending!;
     if (pending.kind !== "put") throw new Error("Expected put");
     uploads.push({ asset: asset.assetId, mutation: pending.request.mutationId, local: pending.assets[0].localAssetId });
@@ -262,7 +263,7 @@ it("acknowledges an already committed image draft before retrying an expired sta
   const blob = new Blob(["cover"], { type: "image/png" });
   await Storage.saveArticleDraft(did, { ...draft(), assets: [{ id: assetId, alt: "", name: "cover.png", mimeType: blob.type, width: 2, height: 2 }] });
   await Storage.saveArticleDraftAsset(did, id, assetId, blob);
-  const upload = spyOn(Files, "uploadDraftAttachment").mockImplementation(async (_actor, asset) => ({ ...asset, state: "ready" })); restores.push(() => upload.mockRestore());
+  const upload = spyOn(SpaceFiles, "uploadArticleSpaceAttachment").mockImplementation(async (_actor, asset) => ({ ...asset, state: "ready" })); restores.push(() => upload.mockRestore());
   const put = spyOn(Cloud, "putCloudArticleDraft").mockImplementation(async (_actor, input) => {
     const pending = (await Storage.getArticleDraftSyncState(did, id))!.pending!;
     remote = { ...document(input.draft), mutationId: input.mutationId, attachments: pending.kind === "put" ? pending.assets.map(value => ({ ...value, asset: { ...value.asset, state: "ready" } })) : [] };
@@ -282,7 +283,7 @@ it("completes an explicit deletion when a pending image mutation encounters a re
   const blob = new Blob(["cover"], { type: "image/png" });
   await Storage.saveArticleDraft(did, { ...draft(), assets: [{ id: assetId, alt: "", name: "cover.png", mimeType: blob.type, width: 2, height: 2 }] });
   await Storage.saveArticleDraftAsset(did, id, assetId, blob);
-  const upload = spyOn(Files, "uploadDraftAttachment").mockRejectedValue(new Error("Upload Offline")); restores.push(() => upload.mockRestore());
+  const upload = spyOn(SpaceFiles, "uploadArticleSpaceAttachment").mockRejectedValue(new Error("Upload Offline")); restores.push(() => upload.mockRestore());
   await expect(syncArticleDraft(actor, id)).rejects.toThrow("Upload Offline");
   remote = document({ ...draft(), publishedUri: "at://did:plc:alice/site.standard.document/published" }, 2);
   await removeSyncedArticleDraft(actor, id);

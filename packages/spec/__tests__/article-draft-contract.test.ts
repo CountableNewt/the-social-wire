@@ -8,7 +8,7 @@ const manifest = JSON.parse(readFileSync(join(root, "packages/spec/endpoint-mani
 const prefix = "/xrpc/app.thesocialwire.articleDraft.";
 
 test("private article methods have owner-bound auth, no public cache, and matching Bruno requests", () => {
-  expect(Object.keys(spec.paths).filter(path => path.startsWith(prefix))).toHaveLength(4);
+  expect(Object.keys(spec.paths).filter(path => path.startsWith(prefix))).toHaveLength(5);
   for (const name of ["list", "get", "put", "delete"]) {
     const method = ["list", "get"].includes(name) ? "get" : "post";
     const operation = spec.paths[prefix + name][method];

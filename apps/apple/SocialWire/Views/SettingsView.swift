@@ -22,6 +22,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             if let viewerDID = appModel.viewerDID {
+                ScheduledContentPrivacySection(model: appModel.scheduledContentPrivacy, owner: viewerDID)
                 NewsStartupSettingsSection(viewerDID: viewerDID)
                     .id(viewerDID)
             }

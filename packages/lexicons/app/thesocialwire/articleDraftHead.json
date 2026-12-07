@@ -1,0 +1,56 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.articleDraftHead",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "Private immutable initial article draft revision in a personal Space. Keyed by draft UUID.",
+      "record": {
+        "type": "object",
+        "required": [
+          "version",
+          "draftId",
+          "revision",
+          "mutationId",
+          "updatedAt",
+          "deleted"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1
+          },
+          "draftId": {
+            "type": "string",
+            "maxLength": 36
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "mutationId": {
+            "type": "string",
+            "maxLength": 36
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2097152
+          }
+        }
+      }
+    }
+  }
+}

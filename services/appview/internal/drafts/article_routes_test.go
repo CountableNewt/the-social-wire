@@ -70,4 +70,19 @@ func TestArticleRevisionReplayAndOwnerIsolation(t *testing.T) {
 	call(http.MethodGet, "get?draftId="+id, "did:plc:other", "", 404)
 	call(http.MethodGet, "get?draftId="+id, "did:plc:viewer", "", 200)
 	call(http.MethodPost, "delete", "did:plc:viewer", `{"draftId":"`+id+`","expectedRevision":1,"mutationId":"00000000-0000-0000-0000-000000000003"}`, 200)
+	call(http.MethodPost, "beginSpaceMigration", owner, `{"owner":"did:plc:other"}`, 400)
+	for range 2 {
+		if response := call(http.MethodPost, "beginSpaceMigration", owner, "{}", 200); !strings.Contains(response, `"legacyWritesFrozen":true`) {
+			t.Fatal(response)
+		}
+	}
+	if response := call(http.MethodPost, "put", owner, payload, 409); !strings.Contains(response, "ArticleDraftsInSpace") {
+		t.Fatal(response)
+	}
+	call(http.MethodGet, "list", owner, "", 200)
+	call(http.MethodPost, "put", "did:plc:other", payload, 200)
+	if _, err := db.Writer().ExecContext(t.Context(), "DELETE FROM private_article_drafts WHERE owner=?", owner); err == nil {
+		t.Fatal("legacy writer bypassed migration fence")
+	}
+
 }

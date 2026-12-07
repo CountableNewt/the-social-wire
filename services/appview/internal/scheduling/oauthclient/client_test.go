@@ -69,6 +69,7 @@ func TestPARAndCallbackReuseDPoPKeyAndBindActor(t *testing.T) {
 	var parProof proofHeader
 	var initialID string
 	tokenCalls := 0
+	grantedScope := Scope
 	handler := testTransport(func(r *http.Request) (*http.Response, error) {
 		if r.Header.Get("Authorization") != "" {
 			t.Error("discovery, PAR, or token request forwarded an Authorization header")
@@ -110,7 +111,7 @@ func TestPARAndCallbackReuseDPoPKeyAndBindActor(t *testing.T) {
 			if err != nil || header != parProof || claims.Target != serverOrigin+"/token" || claims.AccessHash != "" {
 				t.Errorf("code exchange did not use the PAR key: %+v, %v", claims, err)
 			}
-			body, _ := json.Marshal(tokenReply{AccessToken: "access-token", RefreshToken: "refresh-token", Type: "DPoP", Scope: Scope, Subject: actor})
+			body, _ := json.Marshal(tokenReply{AccessToken: "access-token", RefreshToken: "refresh-token", Type: "DPoP", Scope: grantedScope, Subject: actor})
 			return responseWith(200, string(body), ""), nil
 		}
 		return nil, fmt.Errorf("unexpected OAuth endpoint %s", r.URL)
@@ -137,6 +138,11 @@ func TestPARAndCallbackReuseDPoPKeyAndBindActor(t *testing.T) {
 	state.InitiatorDID = "did:plc:unexpected"
 	if _, err := client.Complete(t.Context(), state, "callback-code"); !errors.Is(err, ErrToken) || tokenCalls != 2 {
 		t.Fatalf("token subject mismatch was accepted: %v", err)
+	}
+	state.InitiatorDID = actor
+	grantedScope = "atproto"
+	if _, err := client.Complete(t.Context(), state, "callback-code"); !errors.Is(err, ErrInsufficientScope) {
+		t.Fatalf("missing scheduling permissions did not require reauthorization: %v", err)
 	}
 }
 
@@ -207,7 +213,7 @@ func (s *testStore) ReleaseOAuthRefresh(ctx context.Context, did, owner string) 
 }
 
 func TestXRPCRefreshesOnceAndPreservesSwiftStoredKey(t *testing.T) {
-	record := `{"accessToken":"old-token","tokenType":"DPoP","expiresIn":3600,"refreshToken":"old-refresh","scope":"atproto","sub":"` +
+	record := `{"accessToken":"old-token","tokenType":"DPoP","expiresIn":3600,"refreshToken":"old-refresh","scope":"` + Scope + `","sub":"` +
 		actor + `","pdsEndpoint":"` + pdsOrigin + `","tokenEndpoint":"` + serverOrigin + `/token"}`
 	store := &testStore{session: Session{DID: actor, TokenJSON: record, DPoPKeyJSON: legacyKey}}
 	key, err := decodeKey(legacyKey)
@@ -273,7 +279,7 @@ func TestXRPCRefreshesOnceAndPreservesSwiftStoredKey(t *testing.T) {
 	group.Wait()
 	var saved tokenPayload
 	if refreshes.Load() != 1 || store.replacements != 1 || json.Unmarshal([]byte(store.session.TokenJSON), &saved) != nil ||
-		saved.AccessToken != "new-token" || saved.RefreshToken != "rotated" || saved.Scope != "atproto" ||
+		saved.AccessToken != "new-token" || saved.RefreshToken != "rotated" || saved.Scope != Scope ||
 		store.session.DPoPKeyJSON != legacyKey {
 		t.Fatal("the refresh token was not rotated exactly once using the persisted key")
 	}

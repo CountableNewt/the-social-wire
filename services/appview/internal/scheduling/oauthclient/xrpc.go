@@ -44,6 +44,9 @@ func load(ctx context.Context, did string, store SessionStore) (activeSession, e
 		result.token.Subject != did || !strings.EqualFold(result.token.Type, "dpop") || result.token.AccessToken == "" {
 		return result, ErrNotConfigured
 	}
+	if !hasScopes(result.token.Scope, did) {
+		return result, ErrInsufficientScope
+	}
 	if _, ok := publicOrigin(result.token.PDSEndpoint); !ok {
 		return result, ErrNotConfigured
 	}
@@ -99,9 +102,9 @@ func (c *Client) XRPC(ctx context.Context, did, method, nsid string, query url.V
 
 func allowedMethod(method, nsid string) bool {
 	switch nsid {
-	case "com.atproto.server.getSession", "com.atproto.repo.getRecord", "com.atproto.repo.listRecords":
+	case "com.atproto.space.getSpace", "com.atproto.space.getRecord", "com.atproto.space.listRecords", "com.atproto.server.getSession", "com.atproto.repo.getRecord", "com.atproto.repo.listRecords":
 		return method == http.MethodGet
-	case "com.atproto.repo.putRecord", "com.atproto.repo.createRecord", "com.atproto.repo.deleteRecord", "com.atproto.repo.uploadBlob":
+	case "com.atproto.space.createRecord", "com.atproto.space.createSpace", "com.atproto.repo.putRecord", "com.atproto.repo.createRecord", "com.atproto.repo.deleteRecord", "com.atproto.repo.uploadBlob":
 		return method == http.MethodPost
 	default:
 		return false

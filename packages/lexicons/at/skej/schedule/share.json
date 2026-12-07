@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Share a schedule's public calendar hold to the authenticated operator's calendar, including historical published or canceled schedules. The operator is derived from the verified OAuth/DPoP caller, never from request fields. The original schedule and calendar event remain authoritative. Repeated requests return the same operator projection; a caller who owns the source receives the existing primary event instead. A pending response means the durable sharing request will be retried.",
+      "description": "Share a schedule's private calendar hold to the authenticated operator's calendar, including historical published or canceled schedules. The operator is derived from the verified OAuth/DPoP caller, never from request fields. The original schedule and calendar event remain authoritative. Repeated requests return the same operator projection; a caller who owns the source receives the existing primary event instead. A pending response means the durable sharing request will be retried.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -17,6 +17,10 @@
               "type": "string",
               "format": "at-uri",
               "description": "Canonical at.skej.schedule record URI in the publishing account's repository."
+            },
+            "calendarShareProof": {
+              "type": "string",
+              "description": "Actor-issued authorization for sharing a private schedule to another calendar."
             }
           }
         }

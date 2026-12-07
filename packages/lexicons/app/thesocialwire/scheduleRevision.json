@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.scheduleRevision",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "Private immutable update to a schedule or its canonical calendar event. The record key is hex SHA-256 of the collection, root record key and previous CID separated by newlines.",
+      "record": {
+        "type": "object",
+        "required": ["collection", "rkey", "previousCid", "value"],
+        "properties": {
+          "collection": {"type": "string", "knownValues": ["at.skej.schedule", "community.lexicon.calendar.event"]},
+          "rkey": {"type": "string", "format": "record-key"},
+          "previousCid": {"type": "string", "format": "cid"},
+          "value": {"type": "unknown"}
+        }
+      }
+    }
+  }
+}

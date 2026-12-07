@@ -64,15 +64,19 @@ func shareRequest(t *testing.T, s *Service, did, body string) (*httptest.Respons
 	err := s.shareCalendar(w, req)
 	return w, err
 }
-func shareBody(uri string) string {
-	body, _ := json.Marshal(map[string]string{"scheduleUri": uri})
+func shareBody(created summary) string {
+	uri := created.ScheduleURI
+	body, _ := json.Marshal(map[string]string{"scheduleUri": uri, "calendarShareProof": created.CalendarShareProof})
 	return string(body)
 }
 func TestCalendarShareOperatorIdentityIdempotencyAndCanonicalLink(t *testing.T) {
 	s, f, created := mirrorService(t)
+	if _, err := shareRequest(t, s, mirrorOperator, `{"scheduleUri":"`+created.ScheduleURI+`"}`); err == nil {
+		t.Fatal("missing private share proof accepted")
+	}
 	original := f.records[created.ScheduleURI]
 	before := f.creates
-	w, err := shareRequest(t, s, mirrorOperator, shareBody(created.ScheduleURI))
+	w, err := shareRequest(t, s, mirrorOperator, shareBody(created))
 	if err != nil || w.Code != http.StatusOK {
 		t.Fatalf("share: %d %s %v", w.Code, w.Body, err)
 	}
@@ -90,20 +94,20 @@ func TestCalendarShareOperatorIdentityIdempotencyAndCanonicalLink(t *testing.T) 
 	if f.records[created.ScheduleURI].CID != original.CID || f.creates != before+1 {
 		t.Fatal("sharing mutated source or created extra records")
 	}
-	if w, err := shareRequest(t, s, mirrorOperator, shareBody(created.ScheduleURI)); err != nil || w.Code != 200 || f.creates != before+1 {
+	if w, err := shareRequest(t, s, mirrorOperator, shareBody(created)); err != nil || w.Code != 200 || f.creates != before+1 {
 		t.Fatalf("retry duplicated event: %v", err)
 	}
 	jobs, err := s.store.ListScheduleJobs(t.Context(), mirrorOperator)
 	if err != nil || len(jobs) != 0 {
 		t.Fatalf("mirror created publishing jobs %v %v", jobs, err)
 	}
-	if w, err := shareRequest(t, s, mirrorActor, shareBody(created.ScheduleURI)); err != nil || w.Code != 200 || f.creates != before+1 {
+	if w, err := shareRequest(t, s, mirrorActor, shareBody(created)); err != nil || w.Code != 200 || f.creates != before+1 {
 		t.Fatal("primary backfill must reuse its canonical event without a mirror")
 	}
-	if _, err := shareRequest(t, s, "", shareBody(created.ScheduleURI)); err == nil {
+	if _, err := shareRequest(t, s, "", shareBody(created)); err == nil {
 		t.Fatal("unauthenticated sharing accepted")
 	}
-	w, err = shareRequest(t, s, mirrorOperator, `{"scheduleUri":"`+created.ScheduleURI+`","operatorDid":"did:web:forged.test"}`)
+	w, err = shareRequest(t, s, mirrorOperator, `{"scheduleUri":"`+created.ScheduleURI+`","calendarShareProof":"`+created.CalendarShareProof+`","operatorDid":"did:web:forged.test"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +131,7 @@ func TestCalendarShareRescheduleCancelAndRetry(t *testing.T) {
 		}
 		return originalRPC(ctx, did, method, nsid, q, b)
 	}
-	w, err := shareRequest(t, s, mirrorOperator, shareBody(created.ScheduleURI))
+	w, err := shareRequest(t, s, mirrorOperator, shareBody(created))
 	if err != nil || w.Code != 202 {
 		t.Fatalf("partial share did not persist pending: %d %v", w.Code, err)
 	}
@@ -164,7 +168,7 @@ func TestCalendarShareRejectsForgedSourceAndPreservesLegacyTime(t *testing.T) {
 	event.Value["startsAt"] = "2020-01-01T12:07:00Z"
 	event.Value["endsAt"] = "2020-01-01T12:37:00Z"
 	f.records[eventURI] = event
-	w, err := shareRequest(t, s, mirrorOperator, shareBody(created.ScheduleURI))
+	w, err := shareRequest(t, s, mirrorOperator, shareBody(created))
 	if err != nil || w.Code != 200 {
 		t.Fatalf("legacy off-grid event rejected: %v", err)
 	}
@@ -238,7 +242,7 @@ func TestCalendarMirrorKeysAreDeterministicStandardTIDs(t *testing.T) {
 func TestCalendarShareRejectsQueryAndNonJSONMediaType(t *testing.T) {
 	s, _, created := mirrorService(t)
 	for _, spec := range []struct{ query, media string }{{"?operatorDid=forged", "application/json"}, {"", "text/plain"}, {"", ""}} {
-		req := httptest.NewRequest(http.MethodPost, "/xrpc/at.skej.schedule.share"+spec.query, strings.NewReader(shareBody(created.ScheduleURI)))
+		req := httptest.NewRequest(http.MethodPost, "/xrpc/at.skej.schedule.share"+spec.query, strings.NewReader(shareBody(created)))
 		req.Header.Set("Content-Type", spec.media)
 		req = req.WithContext(reqctx.WithAuth(req.Context(), &reqctx.Auth{DID: mirrorOperator}))
 		if err := s.shareCalendar(httptest.NewRecorder(), req); err == nil {
@@ -249,7 +253,7 @@ func TestCalendarShareRejectsQueryAndNonJSONMediaType(t *testing.T) {
 func TestCalendarMirrorFailureDoesNotBlockAuthoritativeCancel(t *testing.T) {
 	s, f, created := mirrorService(t)
 	ctx := t.Context()
-	if _, err := shareRequest(t, s, mirrorOperator, shareBody(created.ScheduleURI)); err != nil {
+	if _, err := shareRequest(t, s, mirrorOperator, shareBody(created)); err != nil {
 		t.Fatal(err)
 	}
 	originalRPC := s.pds.rpc
@@ -287,7 +291,7 @@ func TestDeletedAuthoritativeCalendarSourceCancelsOnlyManagedMirrorAndRestores(t
 		t.Run(deletedCollection, func(t *testing.T) {
 			s, f, created := mirrorService(t)
 			ctx := t.Context()
-			if _, err := shareRequest(t, s, mirrorOperator, shareBody(created.ScheduleURI)); err != nil {
+			if _, err := shareRequest(t, s, mirrorOperator, shareBody(created)); err != nil {
 				t.Fatal(err)
 			}
 			binding := scheduledata.CalendarMirror{OperatorDID: mirrorOperator, ScheduleURI: created.ScheduleURI}
@@ -322,7 +326,7 @@ func TestUnverifiedCalendarSourceFailuresNeverCancelMirror(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			s, f, created := mirrorService(t)
 			ctx := t.Context()
-			if _, err := shareRequest(t, s, mirrorOperator, shareBody(created.ScheduleURI)); err != nil {
+			if _, err := shareRequest(t, s, mirrorOperator, shareBody(created)); err != nil {
 				t.Fatal(err)
 			}
 			binding := scheduledata.CalendarMirror{OperatorDID: mirrorOperator, ScheduleURI: created.ScheduleURI}
@@ -368,7 +372,7 @@ func TestUnverifiedCalendarSourceFailuresNeverCancelMirror(t *testing.T) {
 func TestDeletedSourceCannotCancelUnmanagedTargetOccupant(t *testing.T) {
 	s, f, created := mirrorService(t)
 	ctx := t.Context()
-	if _, err := shareRequest(t, s, mirrorOperator, shareBody(created.ScheduleURI)); err != nil {
+	if _, err := shareRequest(t, s, mirrorOperator, shareBody(created)); err != nil {
 		t.Fatal(err)
 	}
 	mirrorURI := atproto.BuildRecordURI(mirrorOperator, scheduling.CalendarCollection, mirrorKey(created.ScheduleURI))

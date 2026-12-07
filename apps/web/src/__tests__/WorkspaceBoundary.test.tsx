@@ -21,7 +21,7 @@ test("signed-in navigation retains sidebar bootstrap and read sync, isolated by 
   }
   const spies = [
     spyOn(Navigation, "usePathname").mockImplementation(() => pathname),
-    spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did }, isLoading: false }) as ReturnType<typeof Auth.useAuth>),
+    spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did }, isLoading: false, getOAuthSession: () => null }) as ReturnType<typeof Auth.useAuth>),
     spyOn(Publications, "PublicationSidebarProvider").mockImplementation(instrument("sidebar")),
     spyOn(Reader, "ReadRouteProvider").mockImplementation(instrument("reader")),
   ];

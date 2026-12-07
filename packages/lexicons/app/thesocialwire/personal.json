@@ -6,7 +6,7 @@
       "type": "space",
       "key": "literal:self",
       "title": "The Social Wire Personal Data",
-      "description": "Account-only portable configuration and read history. Credentials, keys and execution bookkeeping remain in the encrypted vault and server stores.",
+      "description": "Account-only portable configuration, read history, article drafts and schedules.",
       "collections": [
         "app.thesocialwire.preferences",
         "app.thesocialwire.folder",
@@ -17,7 +17,13 @@
         "app.skyreader.feed.subscription",
         "app.thesocialwire.migrationRecord",
         "app.thesocialwire.readState",
-        "app.thesocialwire.readStateChunk"
+        "app.thesocialwire.readStateChunk",
+        "app.thesocialwire.articleDraftHead",
+        "app.thesocialwire.articleDraftRevision",
+        "app.thesocialwire.articleDraftChunk",
+        "at.skej.schedule",
+        "community.lexicon.calendar.event",
+        "app.thesocialwire.scheduleRevision"
       ]
     }
   }

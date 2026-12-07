@@ -20,17 +20,18 @@ import (
 )
 
 type summary struct {
-	RKey          string                    `json:"rkey"`
-	DID           string                    `json:"did"`
-	ScheduleURI   string                    `json:"scheduleUri"`
-	ScheduledAt   string                    `json:"scheduledAt"`
-	Status        scheduling.ScheduleStatus `json:"status"`
-	Record        scheduling.Record         `json:"record"`
-	Attempts      int                       `json:"attempts"`
-	LastError     *scheduling.ScheduleError `json:"lastError,omitempty"`
-	NextAttemptAt *string                   `json:"nextAttemptAt,omitempty"`
-	PublishedURI  *string                   `json:"publishedUri,omitempty"`
-	PublishedCID  *string                   `json:"publishedCid,omitempty"`
+	CalendarShareProof string                    `json:"calendarShareProof"`
+	RKey               string                    `json:"rkey"`
+	DID                string                    `json:"did"`
+	ScheduleURI        string                    `json:"scheduleUri"`
+	ScheduledAt        string                    `json:"scheduledAt"`
+	Status             scheduling.ScheduleStatus `json:"status"`
+	Record             scheduling.Record         `json:"record"`
+	Attempts           int                       `json:"attempts"`
+	LastError          *scheduling.ScheduleError `json:"lastError,omitempty"`
+	NextAttemptAt      *string                   `json:"nextAttemptAt,omitempty"`
+	PublishedURI       *string                   `json:"publishedUri,omitempty"`
+	PublishedCID       *string                   `json:"publishedCid,omitempty"`
 }
 
 func jobFrom(did, key string, value scheduling.Record) scheduledata.ScheduledJob {
@@ -47,7 +48,12 @@ func jobFrom(did, key string, value scheduling.Record) scheduledata.ScheduledJob
 	}
 }
 
-func summarize(job scheduledata.ScheduledJob, value scheduling.Record) summary {
+func (s *Service) calendarShareProof(uri string) string {
+	mac := hmac.New(sha256.New, s.submissionSecret[:])
+	mac.Write([]byte("calendar-share-v1\n" + uri))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+func (s *Service) summarize(job scheduledata.ScheduledJob, value scheduling.Record) summary {
 	publishedURI, publishedCID := job.PublishedURI, job.PublishedCID
 	if publishedURI == nil {
 		publishedURI = optional(value.Text("publishedUri"))
@@ -56,7 +62,8 @@ func summarize(job scheduledata.ScheduledJob, value scheduling.Record) summary {
 		publishedCID = optional(value.Text("publishedCid"))
 	}
 	return summary{
-		RKey: job.RKey, DID: job.DID, ScheduleURI: atproto.BuildRecordURI(job.DID, scheduling.ScheduleCollection, job.RKey),
+		CalendarShareProof: s.calendarShareProof(atproto.BuildRecordURI(job.DID, scheduling.ScheduleCollection, job.RKey)),
+		RKey:               job.RKey, DID: job.DID, ScheduleURI: atproto.BuildRecordURI(job.DID, scheduling.ScheduleCollection, job.RKey),
 		ScheduledAt: value.ScheduledAt(), Status: job.Status, Record: value, Attempts: job.Attempts,
 		LastError: job.LastError, NextAttemptAt: job.NextAttemptAt, PublishedURI: publishedURI, PublishedCID: publishedCID,
 	}
@@ -99,7 +106,7 @@ func (s *Service) loadSchedules(ctx context.Context, did string) ([]summary, err
 	result := make([]summary, 0, len(jobs))
 	for _, job := range jobs {
 		if record, ok := records[job.RKey]; ok {
-			result = append(result, summarize(job, record.Value))
+			result = append(result, s.summarize(job, record.Value))
 		}
 	}
 	return result, nil
@@ -122,7 +129,18 @@ func (s *Service) repairAndImport(ctx context.Context, did string, records map[s
 			return err
 		}
 	}
+	existing, err := s.store.ListScheduleJobs(ctx, did)
+	if err != nil {
+		return err
+	}
+	known := make(map[string]bool, len(existing))
+	for _, job := range existing {
+		known[job.RKey] = true
+	}
 	for key, record := range records {
+		if known[key] {
+			continue
+		}
 		if err := s.repairSubmission(ctx, did, key, record.Value, now); err != nil {
 			return err
 		}
@@ -290,7 +308,7 @@ func (s *Service) create(ctx context.Context, did string, value scheduling.Recor
 	if err := s.store.InsertScheduleJobIfMissingOwned(ctx, job, owner, stamp); err != nil {
 		return summary{}, err
 	}
-	return summarize(job, value), nil
+	return s.summarize(job, value), nil
 }
 
 func (s *Service) edit(ctx context.Context, did, key string, update scheduling.Record) (summary, error) {
@@ -361,7 +379,7 @@ func (s *Service) edit(ctx context.Context, did, key string, update scheduling.R
 		return summary{}, err
 	}
 	s.calendarScheduleChanged(ctx, did, key)
-	return summarize(result, value), nil
+	return s.summarize(result, value), nil
 }
 
 func (s *Service) releaseEdit(ctx context.Context, did, key, lease string) {

@@ -1,0 +1,42 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.articleDraft.beginSpaceMigration",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Freeze legacy article draft writes for the authenticated owner",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "legacyWritesFrozen"
+          ],
+          "properties": {
+            "legacyWritesFrozen": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "Unauthorized"
+        },
+        {
+          "name": "Unavailable"
+        }
+      ]
+    }
+  }
+}

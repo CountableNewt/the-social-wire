@@ -5,7 +5,27 @@ import Foundation
 @MainActor
 final class PersonalSpaceClient {
     static let spaceType = "app.thesocialwire.personal"
-    static let scope = "space:app.thesocialwire.personal?manage=create"
+    nonisolated static let scope = "space:app.thesocialwire.personal?manage=create"
+    nonisolated static let schedulingScope = "space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision"
+    nonisolated static let schedulingCollections: Set<String> = ["at.skej.schedule", "community.lexicon.calendar.event", "app.thesocialwire.scheduleRevision"]
+    nonisolated static let declaredCollections: Set<String> = [
+        "app.thesocialwire.preferences",
+        "app.thesocialwire.folder",
+        "app.thesocialwire.publicationPrefs",
+        "site.standard.graph.subscription",
+        "app.thesocialwire.readStateJournal",
+        "app.thesocialwire.readStateJournalShard",
+        "app.skyreader.feed.subscription",
+        "app.thesocialwire.migrationRecord",
+        "app.thesocialwire.readState",
+        "app.thesocialwire.readStateChunk",
+        "app.thesocialwire.articleDraftHead",
+        "app.thesocialwire.articleDraftRevision",
+        "app.thesocialwire.articleDraftChunk",
+        "at.skej.schedule",
+        "community.lexicon.calendar.event",
+        "app.thesocialwire.scheduleRevision",
+    ]
     typealias Request = @MainActor (String, [String: String], Data?) async throws -> (Data, HTTPURLResponse)
 
     let did: String

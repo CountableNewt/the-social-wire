@@ -1,5 +1,6 @@
 "use client";
 
+import { PrivateContentSettingsSection } from "./PrivateContentSettingsSection";
 import { PDSReadStateSettingsSection } from "@/components/Account/PDSReadStateSettingsSection";
 import { Switch } from "@/components/ui/switch";
 import { DiscoveryFeedDisplaySettings } from "@/components/Account/DiscoveryFeedDisplaySettings";
@@ -52,6 +53,7 @@ export function FeedSettingsSection() {
         <AppearanceSettingsSection />
         <ReadLaterSettingsSection />
         <PDSReadStateSettingsSection />
+        <PrivateContentSettingsSection />
         <section className="rounded-2xl border bg-card p-4 shadow-[var(--soft-elevation)]">
           <h2 className="text-sm font-bold">Article Read State</h2>
           <div className="mt-3 flex min-h-12 items-center justify-between gap-4">

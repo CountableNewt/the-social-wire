@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -63,7 +64,8 @@ func (s *Service) shareCalendar(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var input struct {
-		ScheduleURI string `json:"scheduleUri"`
+		ScheduleURI        string `json:"scheduleUri"`
+		CalendarShareProof string `json:"calendarShareProof,omitempty"`
 	}
 	if err := httpx.DecodeJSON(r, &input, 2048); err != nil {
 		return err
@@ -71,6 +73,9 @@ func (s *Service) shareCalendar(w http.ResponseWriter, r *http.Request) error {
 	source, err := sourceSchedule(input.ScheduleURI)
 	if err != nil {
 		return err
+	}
+	if source.Repo != operator && !hmac.Equal([]byte(input.CalendarShareProof), []byte(s.calendarShareProof(input.ScheduleURI))) {
+		return httpx.Named(http.StatusForbidden, "ScheduleShareNotAuthorized", "Open the schedule as its owner before sharing it.")
 	}
 	if _, err := s.connected(ctx, operator); err != nil {
 		return err

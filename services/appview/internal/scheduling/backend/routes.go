@@ -26,6 +26,7 @@ func (s *Service) Register(router *httpx.Router, protected *httpx.Group) {
 	protected.Post("/xrpc/at.skej.schedule.create", s.save("create"))
 	protected.Post("/xrpc/at.skej.schedule.update", s.save("update"))
 	protected.Post("/xrpc/at.skej.schedule.cancel", s.save("cancel"))
+	protected.Post("/xrpc/at.skej.schedule.migratePrivate", s.migratePrivate)
 	protected.Post("/xrpc/at.skej.schedule.share", s.shareCalendar)
 }
 
@@ -99,6 +100,9 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) error {
 		Handle: pending.Handle, InitiatorDID: did, PKCEVerifier: pending.PKCEVerifier, AuthServer: *pending.AuthServer,
 		TokenEndpoint: *pending.TokenEndpoint, PDSEndpoint: *pending.PDSEndpoint, DPoPKeyJSON: *pending.DPoPKeyJSON,
 	}, code)
+	if errors.Is(err, oauthclient.ErrInsufficientScope) {
+		return oauthFailure(w, http.StatusForbidden, "AccountNeedsReauth", "Reconnect the selected account and approve its personal Space and scheduling permissions.")
+	}
 	if err != nil {
 		return oauthFailure(w, http.StatusBadGateway, "ConnectionUnavailable", "Scheduling authorization could not be completed")
 	}
@@ -281,7 +285,7 @@ func actor(ctx context.Context, requested *string) (string, error) {
 }
 
 func (s *Service) connected(ctx context.Context, did string) (*scheduledata.ManagedAccount, error) {
-	reauth := httpx.Named(http.StatusConflict, "AccountNeedsReauth", "Connect this account to scheduling")
+	reauth := httpx.Named(http.StatusConflict, "AccountNeedsReauth", "Connect this account to scheduling and approve its personal Space permissions.")
 	account, err := s.store.ManagedAccount(ctx, did)
 	if err != nil {
 		return nil, err
@@ -302,6 +306,9 @@ func safeScheduleError(err error) error {
 	var apiError *httpx.Error
 	if errors.As(err, &apiError) {
 		return apiError
+	}
+	if oauthclient.IsAuthFailure(err) {
+		return httpx.Named(http.StatusConflict, "AccountNeedsReauth", "Reconnect this account to scheduling to grant personal Space access.")
 	}
 	var downstream *oauthclient.XRPCError
 	if errors.As(err, &downstream) {
