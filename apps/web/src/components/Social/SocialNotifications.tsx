@@ -6,7 +6,6 @@ import { useCallback, useState } from "react";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
 import { includeBrandNotifications, setIncludeBrandNotifications } from "@/lib/brandAccounts/brandNotificationPreferences";
 import { BrandAccountViewer, type DelegatedNotificationSource, type ReportDelegatedNotifications } from "@/components/BrandAccounts/BrandAccountViewer";
-import { moderateNotification } from "@atproto/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { Button } from "@/components/ui/button";
@@ -14,14 +13,15 @@ import { useAuth } from "@/hooks/useAuth";
 import { usePageReadDelay } from "@/hooks/usePageReadDelay";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useSocialNotifications, useSocialNotificationUnread, useMarkSocialNotificationsSeen } from "@/hooks/useSocialDiscovery";
-import { notificationFeedItem, notificationIdentity, notificationPostUri, notificationReadBoundary, socialDiscoveryErrorMessage } from "@/lib/blueskySocialDiscoveryClient";
+import { notificationIdentity, notificationPostUri, notificationReadBoundary, socialDiscoveryErrorMessage } from "@/lib/blueskySocialDiscoveryClient";
 import { SocialPostLink } from "./SocialPostLink";
 import { InteractiveSocialPost } from "./InteractiveSocialPost";
 import { SocialTimelineSkeleton } from "./SocialTimelineSkeleton";
-import { moderateSocialPost } from "./socialModeration";
 import { groupSocialNotifications } from "@/lib/socialNotificationGrouping";
 import { SocialNotificationGroupHeader } from "./SocialNotificationGroupHeader";
-import { isSocialInteractionHidden } from "@/lib/socialInteractionModeration";
+import { moderateSocialNotification } from "@/lib/socialNotificationModeration";
+import { socialModerationScope } from "@/lib/socialQueryScope";
+import { SocialContentWarning } from "./SocialContentWarning";
 
 export function SocialNotifications() {
   const { session } = useAuth();
@@ -66,11 +66,7 @@ function SocialNotificationsViewer() {
   const seen = new Set<string>();
   const rows = moderation ? pages.flatMap(page => page.notifications).filter(notification => {
     const key = notificationIdentity(notification);
-    const decision = moderateNotification(notification, moderation).ui("contentList");
-    const post = posts.get(notificationPostUri(notification) ?? "");
-    const interaction = notificationFeedItem(notification, posts, unavailablePosts);
-    if (interaction && isSocialInteractionHidden(interaction, moderation)) return false;
-    if (seen.has(key) || decision.filter || decision.blur || decision.noOverride || (post && moderateSocialPost(post, moderation).ui("contentList").filter)) return false;
+    if (seen.has(key) || !moderateSocialNotification(notification, posts, unavailablePosts, moderation).visible) return false;
     seen.add(key); return true;
   }) : [];
   const groups = groupSocialNotifications(rows);
@@ -87,12 +83,13 @@ function SocialNotificationsViewer() {
   const showRecipients = activeBrands.length > 0;
   const personalRows = moderation ? groups.map(group => {
     const uri = notificationPostUri(group.latest);
-    const item = notificationFeedItem(group.latest, posts, unavailablePosts);
+    const { item, warning } = moderateSocialNotification(group.latest, posts, unavailablePosts, moderation);
+    const body = item ? <InteractiveSocialPost item={item} moderation={moderation} showReplyParentActions /> : uri ? <SocialPostLink uri={uri} moderation={moderation} /> : null;
     return {
       group,
       content: <>
         <SocialNotificationGroupHeader group={group} moderation={moderation} />
-        {item ? <InteractiveSocialPost item={item} moderation={moderation} showReplyParentActions /> : uri ? <SocialPostLink uri={uri} moderation={moderation} /> : null}
+        {body ? <SocialContentWarning key={`${notificationIdentity(group.latest)}:${socialModerationScope(moderation)}`} decision={warning} label="Post">{body}</SocialContentWarning> : null}
       </>,
       recipient: showRecipients ? "Personal Account" : undefined,
       key: `${session?.did}:${group.key}`,
