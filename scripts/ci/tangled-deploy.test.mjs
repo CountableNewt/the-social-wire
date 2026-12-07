@@ -728,7 +728,7 @@ test('classified child errors never expose secrets, provider text or an error ca
 });
 
 
-test('only captured Vercel build failures retain bounded private output outside the archive', () => {
+for (const operation of ['build', 'deploy']) test(`captured Vercel ${operation} failures retain bounded private output outside the archive`, () => {
   const directory = mkdtempSync(join(tmpdir(), 'release-private-build-test-'));
   const archive = join(directory, 'source'), bin = join(directory, 'bin');
   mkdirSync(archive); mkdirSync(bin);
@@ -740,7 +740,7 @@ test('only captured Vercel build failures retain bounded private output outside 
   const environment = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
   let diagnostic;
   try {
-    assert.throws(() => command('vercel', ['build'], { cwd: archive, environment, capture: true }), error => {
+    assert.throws(() => command('vercel', [operation], { cwd: archive, environment, capture: true }), error => {
       diagnostic = /Private diagnostic: (.+)$/.exec(error.message)?.[1];
       assert.ok(diagnostic);
       assert.ok(relative(archive, diagnostic).startsWith('..'));

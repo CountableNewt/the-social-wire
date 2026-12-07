@@ -153,7 +153,7 @@ export function commandFailureClass(error) {
 
 // Keep failed build output private on the ephemeral runner, outside the source
 // archive that staging removes. The public error contains only this trusted path.
-function privateBuildDiagnostic(error, cwd) {
+function privateReleaseDiagnostic(error, cwd) {
   let directory;
   try {
     directory = mkdtempSync(join(tmpdir(), 'social-wire-vercel-build-failure-'));
@@ -177,7 +177,7 @@ export function command(command, args, { cwd, environment = process.env, capture
       maxBuffer: 2 * 1024 * 1024, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
     return capture ? output.trim() : '';
   } catch (error) {
-    const diagnostic = capture && command === 'vercel' && args[0] === 'build' ? privateBuildDiagnostic(error, cwd) : undefined;
+    const diagnostic = capture && command === 'vercel' && ['build', 'deploy'].includes(args[0]) ? privateReleaseDiagnostic(error, cwd) : undefined;
     const status = Number.isInteger(error.status) ? error.status : 'unknown';
     const code = /^[A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'unavailable';
     throw new Error(`${command} ${args[0] ?? ''} failed (exit ${status}, code ${code}, class ${commandFailureClass(error)}); deployment stopped.${diagnostic ? ` Private diagnostic: ${diagnostic}` : ''}`);
