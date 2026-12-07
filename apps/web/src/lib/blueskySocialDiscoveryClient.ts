@@ -43,15 +43,17 @@ export async function getSocialExplorePage(args: { session: OAuthSession; modera
 }
 
 export function notificationPostUri(notification: SocialNotification): string | undefined {
-  let uri: unknown;
+  const isPostUri = (uri: unknown): uri is string => typeof uri === "string" && /^at:\/\/did:[^/]+\/app\.bsky\.feed\.post\/[^/?#]+$/.test(uri);
   // Reply notifications identify the reply itself. reasonSubject and the
   // record reply.parent/root are context, never substitutes for its target.
-  if (["mention", "reply", "quote", "subscribed-post"].includes(notification.reason)) uri = notification.uri;
-  else if (["like", "repost", "like-via-repost", "repost-via-repost"].includes(notification.reason)) {
-    const subject = notification.record.subject;
-    uri = notification.reasonSubject ?? (subject && typeof subject === "object" && "uri" in subject ? subject.uri : undefined);
-  }
-  return typeof uri === "string" && /^at:\/\/did:[^/]+\/app\.bsky\.feed\.post\/[^/?#]+$/.test(uri) ? uri : undefined;
+  if (["mention", "reply", "quote", "subscribed-post"].includes(notification.reason)) return isPostUri(notification.uri) ? notification.uri : undefined;
+  if (!["like", "repost", "like-via-repost", "repost-via-repost"].includes(notification.reason)) return undefined;
+  // Via-repost events name the viewer's repost record as reasonSubject; the
+  // like/repost record's strong reference still names the original post.
+  if (isPostUri(notification.reasonSubject)) return notification.reasonSubject;
+  const subject = notification.record.subject;
+  const subjectUri = subject && typeof subject === "object" && "uri" in subject ? subject.uri : undefined;
+  return isPostUri(subjectUri) ? subjectUri : undefined;
 }
 
 /** Reply context is the immediate parent; thread roots are never hydrated as substitutes. */

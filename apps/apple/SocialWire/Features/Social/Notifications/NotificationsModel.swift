@@ -22,7 +22,28 @@ final class NotificationsModel {
         }
 
         struct Record: Decodable, Sendable, Equatable {
+            struct Subject: Decodable, Sendable, Equatable {
+                let uri: String?
+            }
+
             let text: String?
+            let subject: Subject?
+
+            init(text: String?, subject: Subject? = nil) {
+                self.text = text
+                self.subject = subject
+            }
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                text = try? container.decodeIfPresent(String.self, forKey: .text)
+                // Follow and block records use a DID string subject; only strong references carry a URI.
+                subject = try? container.decodeIfPresent(Subject.self, forKey: .subject)
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case text, subject
+            }
         }
 
         let uri: String
@@ -77,18 +98,27 @@ final class NotificationsModel {
         }
     }
 
+    /// Matches Bluesky: only events within 48 hours combine, so older activity keeps its own row.
     var visibleGroups: [NotificationGroup] {
-        var order: [String] = []
-        var grouped: [String: [NotificationItem]] = [:]
+        var groups: [NotificationGroup] = []
+        var openGroupIndex: [String: Int] = [:]
+        var windowCount: [String: Int] = [:]
         for notification in visibleNotifications {
-            let key = groupKey(for: notification)
-            if grouped[key] == nil { order.append(key) }
-            grouped[key, default: []].append(notification)
+            let base = groupKey(for: notification)
+            if let index = openGroupIndex[base],
+               abs(groups[index].latest.indexedAt.timeIntervalSince(notification.indexedAt)) < Self.groupWindow {
+                groups[index].notifications.append(notification)
+                continue
+            }
+            let count = windowCount[base, default: 0]
+            windowCount[base] = count + 1
+            openGroupIndex[base] = groups.count
+            groups.append(NotificationGroup(key: count == 0 ? base : "\(base)#\(count)", notifications: [notification]))
         }
-        return order.compactMap { key in
-            grouped[key].map { NotificationGroup(key: key, notifications: $0) }
-        }
+        return groups
     }
+
+    private static let groupWindow: TimeInterval = 48 * 60 * 60
 
     func load(using request: @escaping AppServices.AppViewRequest) async {
         guard notifications.isEmpty, !isLoading else { return }
@@ -182,7 +212,11 @@ final class NotificationsModel {
     func postURI(for notification: NotificationItem) -> String? {
         switch notification.reason {
         case "like", "like-via-repost", "repost", "repost-via-repost":
-            notification.reasonSubject
+            // Via-repost events name the viewer's repost record as reasonSubject;
+            // the like/repost record's strong reference still names the original post.
+            [notification.reasonSubject, notification.record.subject?.uri]
+                .compactMap { $0 }
+                .first { $0.contains("/app.bsky.feed.post/") }
         case "mention", "subscribed-post":
             notification.uri
         default:
@@ -223,10 +257,25 @@ final class NotificationsModel {
     }
 
     private func groupKey(for notification: NotificationItem) -> String {
-        if notification.reason == "reply" {
+        switch notification.reason {
+        case "like", "repost", "like-via-repost", "repost-via-repost":
+            // Without a usable target, combining actions could hide unrelated posts.
+            if let subject = postURI(for: notification) {
+                return "\(notification.reason)|\(subject)"
+            }
+            return notification.id
+        case "follow":
+            return "follow|follow"
+        case "starterpack-joined":
+            if let subject = notification.reasonSubject {
+                return "\(notification.reason)|\(subject)"
+            }
+            return notification.id
+        default:
+            // Replies, mentions, quotes, posts, verification changes and unknown
+            // reasons each carry their own content and must remain visible.
             return notification.id
         }
-        return "\(notification.reason)|\(notification.reasonSubject ?? notification.reason)"
     }
 
     private static var decoder: JSONDecoder {
