@@ -1,5 +1,6 @@
 "use client";
 
+import { LoaderCircle } from "lucide-react";
 import { READ_STATE_RESTORING_MESSAGE, readStateStatusMessage } from "@/lib/pdsReadStateMessages";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceReadStateStatus } from "@/contexts/PDSReadStateStatusContext";
@@ -16,13 +17,19 @@ export function PDSReadStateSettingsSection() {
     <p className="mt-2 text-sm text-muted-foreground">{inSpace ? PDS_SPACE_READ_HISTORY_NOTICE : status?.authority === "pds" && !movingToSpace ? PDS_PUBLIC_READ_HISTORY_NOTICE : PDS_READ_HISTORY_NOTICE}</p>
     {status?.authority === "pds" ? <p className="mt-2 text-sm">{outbox?.entries.length
       ? `${outbox.entries.length} ${outbox.entries.length === 1 ? "change is" : "changes are"} waiting to sync.` : status.projectionReady === false ? READ_STATE_RESTORING_MESSAGE : inSpace ? "Your personal Space stores your read history." : "Your PDS stores your read history."}</p>
-      : <><p className="mt-2 text-sm text-muted-foreground">Migration includes your existing read and unread history and is verified before your PDS becomes authoritative.</p>
-        <Button className="mt-3" disabled={!status || migrating || validation?.pending} onClick={() => { void migrate(); }}>
-          {migrating ? "Moving Read History…" : "Retry Read History Sync"}
-        </Button></>}
-    <Button variant="outline" className="mt-3" disabled={migrating || validation?.pending} onClick={() => { void validate(); }}>
-      Validate Read History Sync
-    </Button>
+      : <p className="mt-2 text-sm text-muted-foreground">Migration includes your existing read and unread history and is verified before your PDS becomes authoritative.</p>}
+    <div className="mt-3 flex flex-wrap items-center gap-3">
+      {(status?.authority !== "pds" || migrating) && (
+        <Button aria-busy={migrating || undefined} disabled={!status || migrating || validation?.pending} onClick={() => { void migrate(); }}>
+          {migrating && <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />}
+          {migrating ? "Retrying Read History Sync…" : "Retry Read History Sync"}
+        </Button>
+      )}
+      <Button variant="outline" aria-busy={validation?.pending || undefined} disabled={migrating || validation?.pending} onClick={() => { void validate(); }}>
+        {validation?.pending && <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />}
+        {validation?.pending ? "Validating Read History…" : "Validate Read History Sync"}
+      </Button>
+    </div>
     {validation && <p role={validation.failed ? "alert" : "status"} className="mt-2 text-sm">{validation.message}</p>}
     {outbox?.spaceMigration?.cleanupPending ? <p role="status" className="mt-2 text-sm text-muted-foreground">Finishing migration of the previous public history. It remains public until cleanup succeeds.</p> : null}
     {message && !(message === READ_STATE_RESTORING_MESSAGE && !outbox?.entries.length && status?.authority === "pds")
