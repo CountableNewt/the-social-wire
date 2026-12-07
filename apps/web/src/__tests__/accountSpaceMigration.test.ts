@@ -2,6 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { checkAccountSpaceMigration, migrateAccountSpace } from "@/lib/accountSpaceMigration";
 import { publicMigrationCollections } from "@/lib/accountSpaceCollections";
+import { personalSpaceClient } from "@/lib/personalSpaceClient";
 import * as Legacy from "@/lib/articles/articleDraftLegacyClient";
 import * as Storage from "@/lib/articles/articleDraftStorage";
 import * as Private from "@/lib/privateContentMigration";
@@ -140,4 +141,11 @@ test("a full migration canonicalizes legacy preference keys and confirms histori
   expect(f.rows.has(revision + "/hold")).toBe(true);
   expect(f.rows.has(revision + "/schedule")).toBe(false);
   expect(f.actor()?.spacesMigrationCompleted).toBe(true);
+});
+
+test("a previously migrated account cannot write preferences back to a PDS without Spaces, even on a fresh OAuth handle", async () => {
+  const f = fixture(true); f.unsupported();
+  await expect(personalSpaceClient(f.session).putRecord(pref, "self", { $type: pref })).rejects.toThrow("migrated personal Space is unavailable");
+  expect(f.calls).toEqual(["com.atproto.space.getSpace", "com.atproto.repo.getRecord"]);
+  expect(f.rows.has(pref + "/self")).toBe(false);
 });

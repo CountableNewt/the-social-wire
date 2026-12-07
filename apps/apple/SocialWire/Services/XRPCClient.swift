@@ -470,6 +470,7 @@ final class XRPCClient {
     }
 
     func putRecord<Record: Encodable>(collection: String, rkey: String, record: Record, expectedViewer: String? = nil) async throws {
+        let expectedViewer = expectedViewer ?? currentViewerDID
         if Self.historicalPrivateCollections.contains(collection) {
             let personal = try await personalSpaceClient()
             if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
@@ -574,14 +575,16 @@ final class XRPCClient {
     }
 
     func deleteRecord(collection: String, rkey: String, expectedViewer: String? = nil) async throws {
+        let expectedViewer = expectedViewer ?? currentViewerDID
         if Self.historicalPrivateCollections.contains(collection) {
             let personal = try await personalSpaceClient()
             if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
-            if try await personal.publicRecord(collection: collection, rkey: rkey) == nil,
-               try await personal.ensure() != nil,
+            let existing = try await personal.publicRecord(collection: collection, rkey: rkey)
+            if try await personal.ensure() != nil,
                try await personal.getRecord(collection: collection, rkey: rkey) != nil {
+                // Delete a shadowed private copy first so removing the public row cannot resurrect it.
                 try await personal.deleteRecord(collection: collection, rkey: rkey)
-                return
+                if existing == nil { return }
             }
         }
         if Self.privateConfigurationCollections.contains(collection) {

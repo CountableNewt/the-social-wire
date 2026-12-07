@@ -4,7 +4,9 @@ import { includesMigrationRecord, publicMigrationCollections } from "./accountSp
 
 const actorCollection = "app.thesocialwire.actor";
 type Actor = { cid: string; value: Record<string, unknown> };
-async function request(session: OAuthSession, method: string, fields: Record<string, unknown>, signal: AbortSignal, write = false) {
+type Session = Pick<OAuthSession, "did" | "fetchHandler">;
+
+async function request(session: Session, method: string, fields: Record<string, unknown>, signal: AbortSignal, write = false) {
   signal.throwIfAborted();
   const query = new URLSearchParams(Object.entries(fields).map(([key, value]) => [key, String(value)]));
   const response = await session.fetchHandler("/xrpc/" + method + (write ? "" : "?" + query), {
@@ -18,7 +20,7 @@ async function request(session: OAuthSession, method: string, fields: Record<str
   return body;
 }
 
-export async function readActor(session: OAuthSession, signal: AbortSignal): Promise<Actor | undefined> {
+export async function readActor(session: Session, signal: AbortSignal): Promise<Actor | undefined> {
   try {
     const row = await request(session, "com.atproto.repo.getRecord", { repo: session.did, collection: actorCollection, rkey: "self" }, signal);
     if (row.uri !== `at://${session.did}/${actorCollection}/self` || !row.cid || typeof row.cid !== "string" || row.value?.$type !== actorCollection)

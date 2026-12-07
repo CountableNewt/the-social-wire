@@ -25,7 +25,7 @@ function canonical(value: unknown): string {
 /** Personal data never falls back to the public repo after a supported Space fails. */
 export class PersonalSpaceClient {
   private ready?: Promise<string | null>;
-  accountMigrationComplete = false;
+  accountMigrationComplete?: boolean;
   readonly pendingCleanupCollections = new Set<string>();
   private copiedCollections = new Set<string>();
   private delegationRequest?: Promise<string>;
@@ -74,7 +74,10 @@ export class PersonalSpaceClient {
     try {
       const space = await this.ready;
       // Retry unsupported hosts on future calls, allowing PDS upgrades without logout.
-      if (!space) this.ready = undefined;
+      if (!space) {
+        this.ready = undefined;
+        if (this.accountMigrationComplete) throw new Error("Your migrated personal Space is unavailable on this PDS. Private data remains in your Space.");
+      }
       return space;
     } catch (error) { this.ready = undefined; throw error; }
   }
@@ -243,8 +246,20 @@ export class PersonalSpaceClient {
     return result.token;
   }
 
-  async getRecordIfSupported<T>(collection: string, rkey: string): Promise<PersonalSpaceRecord<T> | null | undefined> {
+  private async preferenceSpace(): Promise<string | null> {
     const space = await this.ensure();
+    if (space || this.accountMigrationComplete !== undefined) return space;
+    // A renewed OAuth handle can first be used by a mounted editor after login.
+    // Check its owner before a missing Space endpoint could send preferences publicly.
+    const { readActor } = await import("./accountSpaceMigrationRepository");
+    const actor = await readActor(this.session, AbortSignal.timeout(20_000));
+    this.accountMigrationComplete = actor?.value.spacesMigrationCompleted === true;
+    if (this.accountMigrationComplete) throw new Error("Your migrated personal Space is unavailable on this PDS. Private data remains in your Space.");
+    return null;
+  }
+
+  async getPreferencesIfSupported<T>(collection: string, rkey: string): Promise<PersonalSpaceRecord<T> | null | undefined> {
+    const space = await this.preferenceSpace();
     return space ? this.read<T>(space, collection, rkey) : undefined;
   }
 
@@ -282,7 +297,7 @@ export class PersonalSpaceClient {
   }
 
   async putRecord<T>(collection: string, rkey: string, record: T): Promise<PersonalSpaceRecord<T> | undefined> {
-    const space = await this.ensure();
+    const space = collection === "app.thesocialwire.preferences" ? await this.preferenceSpace() : await this.ensure();
     if (!space) return undefined;
     const result = await this.request("com.atproto.space.putRecord", { space, repo: this.session.did, collection, rkey, record }, true);
     return this.validateRecord<T>({ ...result, value: record }, space, collection, rkey);

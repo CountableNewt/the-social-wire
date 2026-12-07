@@ -50,7 +50,7 @@ final class PersonalSpaceClient {
 
     func ensure() async throws -> String? {
         if let ready { return ready }
-        if unsupported { return nil }
+        if unsupported { return try unsupportedSpace() }
         let task: Task<String?, Error>
         if let opening { task = opening }
         else {
@@ -61,11 +61,16 @@ final class PersonalSpaceClient {
             ready = try await task.value
             unsupported = ready == nil
             opening = nil
-            return ready
+            return try ready ?? unsupportedSpace()
         } catch {
             opening = nil
             throw error
         }
+    }
+
+    private func unsupportedSpace() throws -> String? {
+        if loginMigrationComplete { throw SocialWireError.badResponse("Your Migrated Account Requires Access to Its Personal Space.") }
+        return nil
     }
 
     private func open() async throws -> String? {

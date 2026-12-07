@@ -40,10 +40,8 @@ async function hasUnmigratedHistoryOrDrafts(session: OAuthSession, signal: Abort
 export async function checkAccountSpaceMigration(session: OAuthSession, signal: AbortSignal): Promise<Check> {
   const actor = await readActor(session, signal) ?? await writeActor(session, false, signal);
   const client = personalSpaceClient(session);
-  if (actor.value.spacesMigrationCompleted === true) {
-    client.accountMigrationComplete = true;
-    return { state: "ready" };
-  }
+  client.accountMigrationComplete = actor.value.spacesMigrationCompleted === true;
+  if (client.accountMigrationComplete) return { state: "ready" };
   if (!await client.ensure()) return { state: "unsupported" };
   const head = await repoHead(session, signal);
   const publicCollections = await publicInventory(session, signal);

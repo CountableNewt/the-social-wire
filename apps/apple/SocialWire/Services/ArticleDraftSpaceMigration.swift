@@ -76,7 +76,7 @@ struct ArticleDraftSpaceMigration {
                       assets.contains(where: { $0.object?["id"] == .string(local) && $0.object?["mimeType"] == asset["contentType"] }),
                       case let .number(length) = asset["byteLength"], length == length.rounded(), length > 0, length <= 1_000_000,
                       let sha = asset["sha256"]?.string else { throw invalidDraft }
-                if try await verifiedFile(id: id, sha: sha, length: Int(length)) { continue }
+                if try await verifiedBytes(id: id, sha: sha, length: Int(length)) != nil { continue }
                 let bytes = try await request("app.thesocialwire.socialDraft.getAttachment", ["assetId": assetId], nil)
                 guard Double(bytes.count) == length, Self.hash(bytes) == sha else { throw invalidDraft }
                 try await storeFile(bytes, id: id, sha: sha)
@@ -86,19 +86,53 @@ struct ArticleDraftSpaceMigration {
         try await verifyOrCreate(collection: head, key: id, value: .object(pointer))
     }
 
+    /// A deleted draft has intentionally purged its files. A live successor must still have a
+    /// readable document and every bound attachment before its frozen legacy source is accepted.
     private func hasLaterRevision(id: String, revision: Double) async throws -> Bool {
-        guard revision < 9_007_199_254_740_991 else { throw invalidDraft }
-        let next = Int(revision) + 1
-        guard let row = try await client.getRecord(collection: "app.thesocialwire.articleDraftRevision", rkey: "\(id):\(next)") else { return false }
-        guard row.value.object?["draftId"] == .string(id), row.value.object?["revision"] == .number(Double(next)) else { throw invalidDraft }
+        func pointer(_ number: Int) async throws -> [String: JSONValue]? {
+            let key = "\(id):\(number)"
+            guard let row = try await client.getRecord(collection: "app.thesocialwire.articleDraftRevision", rkey: key) else { return nil }
+            guard let fields = row.value.object, fields["draftId"] == .string(id), fields["revision"] == .number(Double(number)),
+                  fields["version"] == .number(1), case .bool = fields["deleted"],
+                  UUID(uuidString: fields["mutationId"]?.string ?? "") != nil else { throw invalidDraft }
+            return fields
+        }
+        let base = Int(revision)
+        var low = base + 1
+        guard var latest = try await pointer(low) else { return false }
+        var step = 2
+        while base + step <= 9_007_199_254_740_991, let candidate = try await pointer(base + step) {
+            low = base + step
+            latest = candidate
+            step *= 2
+        }
+        var high = min(base + step, 9_007_199_254_740_992)
+        while high - low > 1 {
+            let middle = low + (high - low) / 2
+            if let candidate = try await pointer(middle) { low = middle; latest = candidate }
+            else { high = middle }
+        }
+        if latest["deleted"] == .bool(true) { return true }
+        guard let sha = latest["sha256"]?.string, case let .number(length) = latest["byteLength"],
+              length > 0, length <= 2 * 1024 * 1024, length == length.rounded(),
+              let bytes = try await verifiedBytes(id: id, sha: sha, length: Int(length)),
+              let doc = try JSONDecoder().decode(JSONValue.self, from: bytes).object,
+              doc["draftId"] == .string(id), doc["revision"] == latest["revision"], doc["mutationId"] == latest["mutationId"],
+              doc["updatedAt"] == latest["updatedAt"], doc["deleted"] == .bool(false),
+              let assets = doc["attachments"]?.array else { throw invalidDraft }
+        for binding in assets {
+            guard let asset = binding.object?["asset"]?.object, let sha = asset["sha256"]?.string,
+                  case let .number(length) = asset["byteLength"], length > 0, length <= 1_000_000, length == length.rounded(),
+                  try await verifiedBytes(id: id, sha: sha, length: Int(length)) != nil else { throw invalidDraft }
+        }
         return true
     }
 
-    private func verifiedFile(id: String, sha: String, length: Int) async throws -> Bool {
+    private func verifiedBytes(id: String, sha: String, length: Int) async throws -> Data? {
         guard sha.utf8.count == 64, sha.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { throw invalidDraft }
         var bytes = Data()
         for part in 0..<((length + 32_767) / 32_768) {
-            guard let row = try await client.getRecord(collection: "app.thesocialwire.articleDraftChunk", rkey: "\(id):\(sha):\(part)") else { return false }
+            guard let row = try await client.getRecord(collection: "app.thesocialwire.articleDraftChunk", rkey: "\(id):\(sha):\(part)") else { return nil }
             guard let fields = row.value.object, fields["version"] == .number(1), fields["part"] == .number(Double(part)),
                   fields["draftId"] == .string(id), fields["sha256"] == .string(sha),
                   let text = fields["data"]?.string, let chunk = Data(base64Encoded: text),
@@ -106,7 +140,7 @@ struct ArticleDraftSpaceMigration {
             bytes.append(chunk)
         }
         guard bytes.count == length, Self.hash(bytes) == sha else { throw invalidDraft }
-        return true
+        return bytes
     }
 
     private static func hash(_ data: Data) -> String {

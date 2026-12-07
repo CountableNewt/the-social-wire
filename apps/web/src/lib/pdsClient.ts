@@ -1167,7 +1167,7 @@ export class PDSClient {
 
   async getPreferences(): Promise<RepoRecord<PreferencesRecord> | null> {
     this.assertStandardReaderViewer();
-    const personal = await personalSpaceClient(this.oauthSession).getRecordIfSupported<PreferencesRecord>(COLLECTION_PREFERENCES, PREFERENCES_RKEY);
+    const personal = await personalSpaceClient(this.oauthSession).getPreferencesIfSupported<PreferencesRecord>(COLLECTION_PREFERENCES, PREFERENCES_RKEY);
     this.assertStandardReaderViewer();
     if (personal !== undefined) return personal;
     try {
