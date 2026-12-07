@@ -16,7 +16,7 @@ var historicalWebScopeDeclaration = strings.Join(strings.Fields(historicalWebSco
 // Published metadata additionally retains the previous literal connection grant.
 const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=update&action=delete " +
 	"repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete " +
-	"space:app.thesocialwire.personal?manage=create space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision " +
+	"space:app.thesocialwire.personal?manage=create space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision space:app.thesocialwire.personal?collection=app.thesocialwire.articleDraftHead&collection=app.thesocialwire.articleDraftRevision&collection=app.thesocialwire.articleDraftChunk&collection=app.thesocialwire.entryReadState&collection=com.thesocialwire.entryReadState&collection=com.thesocialwire.preferences " +
 	"atproto " +
 	"repo:app.thesocialwire.actor?action=create&action=update " +
 	"repo:app.thesocialwire.articleDraftHead?action=delete " +

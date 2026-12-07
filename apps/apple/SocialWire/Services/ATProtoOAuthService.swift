@@ -22,6 +22,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete",
         "space:app.thesocialwire.personal?manage=create",
         "space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision",
+        "space:app.thesocialwire.personal?collection=app.thesocialwire.articleDraftHead&collection=app.thesocialwire.articleDraftRevision&collection=app.thesocialwire.articleDraftChunk&collection=app.thesocialwire.entryReadState&collection=com.thesocialwire.entryReadState&collection=com.thesocialwire.preferences",
         "atproto",
         "repo:app.thesocialwire.actor?action=create&action=update",
         "repo:app.thesocialwire.articleDraftHead?action=delete",
@@ -436,7 +437,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         let tokens = try await exchangeCode(code: code, verifier: verifier, tokenEndpoint: tokenEndpoint)
         guard sessionRevision == revision else { throw CancellationError() }
         guard tokens.subject == did else { throw SocialWireError.badResponse("OAuth Account Did Not Match The Requested Account.") }
-        if requireSpace && !OAuthScopePermissions.grants(tokens.scope ?? requestedScopes, contain: [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope], actorDID: did) {
+        if requireSpace && !OAuthScopePermissions.grants(tokens.scope ?? requestedScopes, contain: [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope, PersonalSpaceClient.migrationScope], actorDID: did) {
             throw SocialWireError.badResponse("The delegated account did not grant the personal Space permissions needed for drafts and scheduling. Reauthorize the account and approve personal Space access.")
         }
         await persist(did: did, pdsURL: pdsURL, tokenEndpoint: tokenEndpoint,

@@ -24,7 +24,7 @@ enum OAuthScopePermissions {
         let tokens = Set((raw ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
         return required.allSatisfy { wanted in
             if tokens.contains(wanted) { return true }
-            if wanted == PersonalSpaceClient.scope || wanted == PersonalSpaceClient.schedulingScope {
+            if [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope, PersonalSpaceClient.migrationScope].contains(wanted) {
                 return coversPersonalSpace(tokens, required: wanted, actorDID: actorDID)
             }
             // These published include bundles authorize the corresponding record families.
@@ -56,8 +56,13 @@ enum OAuthScopePermissions {
     // A PDS can spell out the default actions and materialize the Space type's
     // declared collections or its self authority when issuing a token.
     private static func coversPersonalSpace(_ tokens: Set<String>, required: String, actorDID: String?) -> Bool {
-        let scheduledOnly = required == PersonalSpaceClient.schedulingScope
-        let needed = scheduledOnly ? PersonalSpaceClient.schedulingCollections : PersonalSpaceClient.declaredCollections
+        let explicitCollections = required != PersonalSpaceClient.scope
+        let needed: Set<String>
+        switch required {
+        case PersonalSpaceClient.schedulingScope: needed = PersonalSpaceClient.schedulingCollections
+        case PersonalSpaceClient.migrationScope: needed = PersonalSpaceClient.migrationCollectionsExplicit
+        default: needed = PersonalSpaceClient.declaredCollections.subtracting(PersonalSpaceClient.schedulingCollections.union(PersonalSpaceClient.migrationCollectionsExplicit))
+        }
         let actions: Set<String> = ["read", "create", "update", "delete"]
         var covered: [String: Set<String>] = [:]
         var canCreate = false
@@ -81,11 +86,11 @@ enum OAuthScopePermissions {
             canCreate = canCreate || manage.contains("create")
             let selected = Set(values("collection"))
             // A bare grant cannot prove a prior token materialized the scheduling collections.
-            let targets = selected.contains("*") || (selected.isEmpty && !scheduledOnly) ? needed : selected
+            let targets = selected.contains("*") || (selected.isEmpty && !explicitCollections) ? needed : selected
             for action in operations.isEmpty ? actions : operations {
                 covered[action, default: []].formUnion(action == "read" ? needed : targets)
             }
         }
-        return (scheduledOnly || canCreate) && actions.allSatisfy { needed.isSubset(of: covered[$0] ?? []) }
+        return (explicitCollections || canCreate) && actions.allSatisfy { needed.isSubset(of: covered[$0] ?? []) }
     }
 }

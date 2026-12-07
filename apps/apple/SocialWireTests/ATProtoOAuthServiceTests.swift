@@ -37,13 +37,15 @@ struct ATProtoOAuthServiceTests {
     @Test("Materialized delegate Space grants must cover each scheduling collection for the linked actor")
     func privateSchedulingGrants() {
         let did = "did:plc:brand"
-        let required: Set<String> = [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope]
+        let required: Set<String> = [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope, PersonalSpaceClient.migrationScope]
         let fields = PersonalSpaceClient.declaredCollections.sorted().map { "collection=" + $0 }
         let materialized = "space:app.thesocialwire.personal?authority=did%3Aplc%3Abrand&manage=create&action=update&action=create&action=read&action=delete&" + fields.joined(separator: "&")
         #expect(OAuthScopePermissions.grants(materialized, contain: required, actorDID: did))
         #expect(!OAuthScopePermissions.grants(materialized, contain: required, actorDID: "did:plc:other"))
         #expect(!OAuthScopePermissions.grants(materialized.replacingOccurrences(of: "&collection=at.skej.schedule", with: ""), contain: required, actorDID: did))
         #expect(!OAuthScopePermissions.grants(materialized.replacingOccurrences(of: "&action=create", with: ""), contain: required, actorDID: did))
+        #expect(!OAuthScopePermissions.grants(materialized.replacingOccurrences(of: "&collection=com.thesocialwire.entryReadState", with: ""), contain: required, actorDID: did))
+        #expect(!OAuthScopePermissions.grants([PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope].joined(separator: " "), contain: required, actorDID: did))
         #expect(!OAuthScopePermissions.grants(PersonalSpaceClient.scope, contain: required, actorDID: did))
         #expect(OAuthScopePermissions.grants(ATProtoOAuthService.scopes, contain: required, actorDID: did))
     }

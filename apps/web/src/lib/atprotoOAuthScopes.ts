@@ -1,4 +1,4 @@
-import { SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
+import { MIGRATION_SPACE_SCOPE, SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
 import { PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
@@ -174,6 +174,7 @@ export const AT_PROTO_OAUTH_SCOPES = [
   ...PDS_READ_STATE_REPO_SCOPES,
   PERSONAL_SPACE_SCOPE,
   SCHEDULE_SPACE_SCOPE,
+  MIGRATION_SPACE_SCOPE,
   "atproto",
   ...SPACES_MIGRATION_REPO_SCOPES,
   ...SOCIAL_WIRE_REPO_SCOPES,

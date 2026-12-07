@@ -7,6 +7,8 @@ final class PersonalSpaceClient {
     static let spaceType = "app.thesocialwire.personal"
     nonisolated static let scope = "space:app.thesocialwire.personal?manage=create"
     nonisolated static let schedulingScope = "space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision"
+    nonisolated static let migrationScope = "space:app.thesocialwire.personal?collection=app.thesocialwire.articleDraftHead&collection=app.thesocialwire.articleDraftRevision&collection=app.thesocialwire.articleDraftChunk&collection=app.thesocialwire.entryReadState&collection=com.thesocialwire.entryReadState&collection=com.thesocialwire.preferences"
+    nonisolated static let migrationCollectionsExplicit: Set<String> = ["app.thesocialwire.articleDraftHead", "app.thesocialwire.articleDraftRevision", "app.thesocialwire.articleDraftChunk", "app.thesocialwire.entryReadState", "com.thesocialwire.entryReadState", "com.thesocialwire.preferences"]
     nonisolated static let schedulingCollections: Set<String> = ["at.skej.schedule", "community.lexicon.calendar.event", "app.thesocialwire.scheduleRevision"]
     nonisolated static let declaredCollections: Set<String> = [
         "app.thesocialwire.preferences",

@@ -1,3 +1,4 @@
+import { MIGRATION_SPACE_SCOPE } from "@/lib/spaceMigrationOAuthScopes";
 import { hasDelegatedSpaceGrant } from "@/lib/brandAccounts/delegatedSpaceGrant";
 import { PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { expect, it } from "bun:test";
@@ -22,9 +23,11 @@ it("keeps brand private draft grants equal to Web and rewrites only their networ
 
 it("accepts issued Space grants only when the delegate can manage its own space and write all scheduling collections", () => {
   const did = "did:plc:publisher";
-  const requested = [PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE].join(" ");
+  const requested = [PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE, MIGRATION_SPACE_SCOPE].join(" ");
   expect(hasDelegatedSpaceGrant(requested, did)).toBe(true);
   expect(hasDelegatedSpaceGrant(PERSONAL_SPACE_SCOPE, did)).toBe(false);
+  expect(hasDelegatedSpaceGrant([PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE].join(" "), did)).toBe(false);
+  expect(hasDelegatedSpaceGrant(requested.replace("&collection=com.thesocialwire.entryReadState", ""), did)).toBe(false);
   const resolved = requested.replaceAll("?", "?authority=did%3Aplc%3Apublisher&");
   expect(hasDelegatedSpaceGrant(resolved, did)).toBe(true);
   expect(hasDelegatedSpaceGrant(resolved, "did:plc:operator")).toBe(false);
