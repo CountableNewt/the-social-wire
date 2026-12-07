@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/config"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/drafts"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reader"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 )
@@ -89,7 +90,7 @@ func SpaceSchemaTaskHandler(env config.Env) http.Handler {
 		if err = reader.MigrateSpaces(ctx, db); err != nil {
 			return err
 		}
-		return reader.VerifySpacesSchema(ctx, db.Reader())
+		return drafts.MigrateArticleSpaceSchema(ctx, db)
 	})
 }
 func (t *spaceSchemaTask) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +144,7 @@ func (t *spaceSchemaTask) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"environment": t.env.String("APP_ENV"), "revision": input.Revision, "schema": reader.SpaceSchemaVersion, "initialized": input.Action == "initialize", "ready": true})
+	_ = json.NewEncoder(w).Encode(map[string]any{"environment": t.env.String("APP_ENV"), "revision": input.Revision, "schema": "appview-spaces-v2-article-fence", "initialized": input.Action == "initialize", "ready": true})
 }
 func SpaceSchemaTaskMain() {
 	env := config.Env{}
