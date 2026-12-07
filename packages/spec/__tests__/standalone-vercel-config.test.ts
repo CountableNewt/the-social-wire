@@ -120,7 +120,7 @@ describe("standalone Vercel AppView contract", () => {
   it("routes shared-origin APIs and API hosts while retaining Next pages and handlers", () => {
     const route = (path: string, host = "preview.vercel.app") => backend.rewrites.find(rule => {
       const hostRule = "has" in rule ? rule.has : undefined;
-      return (!hostRule || hostRule.some(condition => condition.value === host)) &&
+      return (!hostRule || hostRule.some(condition => condition.value.eq === host)) &&
         (rule.source === path || (rule.source.endsWith("(.*)") && path.startsWith(rule.source.slice(0, -4))));
     })?.destination.service;
     for (const registered of registeredGoRoutes()) {
@@ -128,7 +128,7 @@ describe("standalone Vercel AppView contract", () => {
       const hostOwnedMetadata = ["/oauth-client-metadata.json", "/oauth/client-metadata.json", "/ios-client-metadata.json"].includes(path);
       expect(route(path), registered).toBe(hostOwnedMetadata ? "web" : appViewSurfaceForPath(path));
       for (const host of ["api.thesocialwire.app", "api.testing.thesocialwire.app"]) {
-        expect(route(path, host), `${host}${path}`).toBe(appViewSurfaceForPath(path));
+        expect(route(path, host), `${host}${path}`).toBe(path === "/ios-client-metadata.json" ? "web" : appViewSurfaceForPath(path));
       }
     }
     for (const path of ["/", "/read", "/saved", "/callback", "/client-metadata.json", "/oauth-client-metadata.json", "/ios-client-metadata.json", "/api/oembed", "/api/latr-gateway/v1/latr/saves", "/_next/static/app.js"]) {
@@ -139,11 +139,42 @@ describe("standalone Vercel AppView contract", () => {
     }
     expect(backend.services.web).toEqual({
       root: "apps/web", framework: "nextjs",
-      installCommand: "cd ../.. && bun install --frozen-lockfile", buildCommand: "bun run build",
+      installCommand: "cd ../.. && bun install --frozen-lockfile",
+      buildCommand: "bun ../../scripts/generate-native-oauth-metadata.ts public && bun run build",
     });
     expect(backend.regions).toEqual(["sfo1"]);
     expect(existsSync(join(root, "apps/web/vercel.json"))).toBe(false);
     expect(existsSync(join(root, "services/appview/vercel.ts"))).toBe(false);
+  });
+
+  it("serves each native client identity from a static Web file on its exact API host", () => {
+    const directory = mkdtempSync(join(tmpdir(), "native-oauth-metadata-"));
+    try {
+      const generation = spawnSync(process.execPath, [join(root, "scripts/generate-native-oauth-metadata.ts"), directory], { encoding: "utf8" });
+      expect(generation.status, generation.stderr).toBe(0);
+      const template = JSON.parse(readFileSync(join(root, "apps/web/public/ios-client-metadata.json"), "utf8"));
+      for (const [host, callback] of [
+        ["api.testing.thesocialwire.app", "app.thesocialwire.testing.api:/oauth/callback"],
+        ["api.thesocialwire.app", "app.thesocialwire.api:/oauth/callback"],
+      ]) {
+        const rule = backend.rewrites.find(rule => rule.source === "/ios-client-metadata.json" &&
+          "has" in rule && rule.has?.some(condition => condition.value.eq === host));
+        expect(rule?.destination.service).toBe("web");
+        const destination = rule?.destination;
+        if (!destination || !("path" in destination)) throw new Error("Missing static Web file");
+        expect(JSON.parse(readFileSync(join(directory, destination.path), "utf8"))).toEqual({
+          ...template,
+          client_id: `https://${host}/ios-client-metadata.json`,
+          client_uri: `https://${host}`,
+          redirect_uris: [callback],
+        });
+      }
+      expect(backend.headers).toContainEqual({
+        source: "/ios-client-metadata.json", headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("builds all sibling Go files and gates store initialization to explicitly authorized release builds", () => {
