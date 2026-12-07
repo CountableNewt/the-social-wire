@@ -1,4 +1,4 @@
-import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
+import { PERSONAL_SPACE_SCOPE, SCHEDULE_SPACE_SCOPE } from "@/lib/personalSpaceClient";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import {
@@ -172,6 +172,7 @@ export const BLUESKY_VIDEO_SCOPES = [
 export const AT_PROTO_OAUTH_SCOPES = [
   ...PDS_READ_STATE_REPO_SCOPES,
   PERSONAL_SPACE_SCOPE,
+  SCHEDULE_SPACE_SCOPE,
   "atproto",
   ...SOCIAL_WIRE_REPO_SCOPES,
   ...ARTICLE_PUBLISHING_SCOPES,

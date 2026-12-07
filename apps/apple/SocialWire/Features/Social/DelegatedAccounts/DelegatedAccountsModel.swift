@@ -32,15 +32,24 @@ final class DelegatedAccountsModel {
 
     static var isEnabled: Bool { SocialWireAPIEnvironment.brandAccountsEnabled }
 
-    func restore() async {
+    func reloadLinkedAccounts() {
         guard Self.isEnabled, currentOwnerDID() == ownerDID else { return }
         let existing = Dictionary(uniqueKeysWithValues: accounts.map { ($0.did, $0) })
         accounts = registry.accounts(ownerDID: ownerDID).map { record in
             if let account = existing[record.did], account.record == record { return account }
             return DelegatedAccount(record: record, keychain: keychain)
         }
+    }
+
+    func isCurrent(_ account: DelegatedAccount) -> Bool {
+        currentOwnerDID() == ownerDID && registry.accounts(ownerDID: ownerDID).contains(account.record)
+    }
+
+    func restore() async {
+        guard Self.isEnabled, currentOwnerDID() == ownerDID else { return }
+        reloadLinkedAccounts()
         for account in accounts where !account.isSignedIn {
-            await account.auth.restoreSession()
+            await account.restoreSession()
         }
         for account in accounts where account.profile == nil {
             await account.loadProfile()
@@ -70,7 +79,7 @@ final class DelegatedAccountsModel {
         let pending = ATProtoOAuthService(keychain: NamespacedOAuthSessionStore(base: keychain, namespace: record.slot))
         do {
             errorMessage = nil
-            try await pending.signIn(handle: handle)
+            try await pending.signIn(handle: handle, requireDelegatedSpace: true)
             guard currentOwnerDID() == ownerDID else { throw DelegatedAccountError.accountChanged }
             guard let did = pending.session?.did else { return false }
             let linked = DelegatedAccountRecord(did: did, slot: record.slot)

@@ -16,6 +16,17 @@ final class SocialWireAppModel {
     let userInputFeedbackService: UserInputFeedbackService
     private let rss = RSSService()
     let gateway: SocialWireGatewayClient
+    let scheduledContentPrivacy = ScheduledContentPrivacy()
+#if os(iOS)
+    @ObservationIgnored private var linkedActors: DelegatedAccountsModel?
+    func delegatedAccounts(for did: String) -> DelegatedAccountsModel {
+        if let linkedActors, linkedActors.ownerDID == did { return linkedActors }
+        let model = DelegatedAccountsModel(ownerDID: did, currentOwnerDID: { [weak self] in self?.viewerDID })
+        model.reloadLinkedAccounts()
+        linkedActors = model
+        return model
+    }
+#endif
     let standardReaderLists: StandardReaderListsModel
     @ObservationIgnored private var readerSessionIdentity: ReaderSessionIdentity
     let readStateSync: PDSReadStateSyncService
@@ -226,6 +237,10 @@ final class SocialWireAppModel {
         latrGateway = LatrGatewayClient(auth: authService, urlSession: latrURLSession)
         authService.setSessionChangeHandler { [weak self] session in
             if let self, !self.readerSessionIdentity.matches(session: session, loginIdentity: self.authService.loginIdentity) {
+                self.scheduledContentPrivacy.reset()
+#if os(iOS)
+                self.linkedActors = nil
+#endif
                 self.invalidateReaderRequests()
                 self.sidebarRefreshRevision += 1
                 self.restoredFeedViewerDID = nil

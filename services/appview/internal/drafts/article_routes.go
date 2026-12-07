@@ -20,6 +20,7 @@ func (s *Service) Register(group *httpx.Group) {
 	const prefix = "/xrpc/app.thesocialwire.articleDraft."
 	group.Get(prefix+"list", s.articleRoute("list"))
 	group.Get(prefix+"get", s.articleRoute("get"))
+	group.Post(prefix+"beginSpaceMigration", s.articleRoute("beginSpaceMigration"))
 	group.Post(prefix+"put", s.articleRoute("put"))
 	group.Post(prefix+"delete", s.articleRoute("delete"))
 	s.registerSocial(group)
@@ -62,6 +63,19 @@ func (s *Service) articleRoute(operation string) httpx.Handler {
 func (s *Service) handleArticle(r *http.Request, owner, operation string) (any, error) {
 	ctx := r.Context()
 	switch operation {
+	case "beginSpaceMigration":
+		var input map[string]json.RawMessage
+		if err := httpx.DecodeJSON(r, &input, 1024); err != nil || input == nil || len(input) != 0 {
+			return nil, errInvalid
+		}
+		err := s.db.Write(ctx, func(tx *sql.Tx) error {
+			if err := s.checkOwner(ctx, tx, owner); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO private_article_space_owners(owner) VALUES(?)", owner)
+			return err
+		})
+		return map[string]bool{"legacyWritesFrozen": true}, err
 	case "list":
 		limit := 20
 		var err error
@@ -203,6 +217,8 @@ func draftFailure(w http.ResponseWriter, err error) error {
 		status, code, message = http.StatusBadRequest, "InvalidRequest", "Invalid private article draft request"
 	case errors.Is(err, sql.ErrNoRows):
 		status, code, message = http.StatusNotFound, "NotFound", "Private article draft not found"
+	case errors.Is(err, errArticleInSpace):
+		status, code, message = http.StatusConflict, "ArticleDraftsInSpace", "Open the current version of The Social Wire to edit article drafts in your personal Space."
 	case errors.Is(err, errConflict):
 		status, code, message = http.StatusConflict, "Conflict", "Private draft revision conflict"
 	case errors.Is(err, errQuota):

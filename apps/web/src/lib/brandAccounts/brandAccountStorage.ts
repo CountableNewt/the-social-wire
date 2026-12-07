@@ -4,7 +4,7 @@ export const BRAND_LINK_STATE_PREFIX = "the-social-wire.brand-link:";
 export const BRAND_ACCOUNTS_PATH = "/brand-accounts";
 const LINK_TTL = 15 * 60 * 1000;
 const listeners = new Set<() => void>();
-export interface BrandLinkIntent { ownerDid: string; nonce: string; expiresAt: number; clientId: string; targetDid?: string }
+export interface BrandLinkIntent { ownerDid: string; nonce: string; expiresAt: number; clientId: string; targetDid?: string; requiresPersonalSpace?: boolean }
 const validDid = (value: unknown): value is string => typeof value === "string" && /^did:[a-z]+:[^\s/?#]+$/.test(value);
 function readRegistry(ownerDid: string): string[] {
   if (!validDid(ownerDid)) return [];
@@ -39,11 +39,11 @@ export function addBrandAccount(ownerDid: string, brandDid: string): void {
 export function removeBrandAccount(ownerDid: string, brandDid: string): void {
   window.localStorage.setItem(REGISTRY_PREFIX + ownerDid, JSON.stringify(readRegistry(ownerDid).filter(did => did !== brandDid))); notifyBrandAccountsChanged();
 }
-export function createBrandLinkIntent(ownerDid: string, clientId: string, targetDid?: string): BrandLinkIntent {
+export function createBrandLinkIntent(ownerDid: string, clientId: string, targetDid?: string, requiresPersonalSpace = false): BrandLinkIntent {
   if (!validDid(ownerDid)) throw new Error("Sign In To Your Personal Account First.");
   // A fresh explicit link supersedes an abandoned redirect in this tab.
   // Only the newly issued nonce can complete the link.
-  const intent = { ownerDid, clientId, targetDid, nonce: crypto.randomUUID(), expiresAt: Date.now() + LINK_TTL };
+  const intent = { ownerDid, clientId, targetDid, requiresPersonalSpace, nonce: crypto.randomUUID(), expiresAt: Date.now() + LINK_TTL };
   window.sessionStorage.setItem(LINK_KEY, JSON.stringify(intent)); return intent;
 }
 export function readBrandLinkIntent(): BrandLinkIntent | null {

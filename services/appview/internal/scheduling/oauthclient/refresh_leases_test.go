@@ -50,7 +50,7 @@ func TestSeparateClientsAndDatabaseHandlesRotateOneRefreshTokenOnce(t *testing.T
 		t.Fatal(err)
 	}
 	defer b.Close()
-	record := `{"accessToken":"old-token","tokenType":"DPoP","refreshToken":"single-use","scope":"atproto","sub":"` + actor + `","pdsEndpoint":"` + pdsOrigin + `","tokenEndpoint":"` + serverOrigin + `/token"}`
+	record := `{"accessToken":"old-token","tokenType":"DPoP","refreshToken":"single-use","scope":"` + Scope + `","sub":"` + actor + `","pdsEndpoint":"` + pdsOrigin + `","tokenEndpoint":"` + serverOrigin + `/token"}`
 	if err := a.CreateOAuthSession(t.Context(), scheduledata.OAuthSession{DID: actor, TokenJSON: record, DPoPKeyJSON: legacyKey}, "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestSeparateClientsAndDatabaseHandlesRotateOneRefreshTokenOnce(t *testing.T
 }
 
 func TestUnknownTokenExchangeOutcomeCannotRetryAfterLeaseRelease(t *testing.T) {
-	store := &testStore{session: Session{DID: actor, TokenJSON: `{"accessToken":"old","tokenType":"DPoP","refreshToken":"single-use","scope":"atproto","sub":"` + actor + `","pdsEndpoint":"` + pdsOrigin + `","tokenEndpoint":"` + serverOrigin + `/token"}`, DPoPKeyJSON: legacyKey}}
+	store := &testStore{session: Session{DID: actor, TokenJSON: `{"accessToken":"old","tokenType":"DPoP","refreshToken":"single-use","scope":"` + Scope + `","sub":"` + actor + `","pdsEndpoint":"` + pdsOrigin + `","tokenEndpoint":"` + serverOrigin + `/token"}`, DPoPKeyJSON: legacyKey}}
 	original, err := load(t.Context(), actor, store)
 	if err != nil {
 		t.Fatal(err)

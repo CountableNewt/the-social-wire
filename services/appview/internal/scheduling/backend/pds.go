@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 type rpcFunc func(context.Context, string, string, string, url.Values, []byte) ([]byte, error)
 
 type pds struct {
+	private    *privateScheduleStore
 	rpc        rpcFunc
 	isNotFound func(error) bool
 }
@@ -50,6 +52,13 @@ func (p pds) query(ctx context.Context, did, nsid string, query url.Values, resu
 }
 
 func (p pds) get(ctx context.Context, did, collection, rkey string) (*storedRecord, error) {
+	if p.private != nil && (collection == scheduling.ScheduleCollection || collection == scheduling.CalendarCollection) {
+		return p.private.get(ctx, did, collection, rkey)
+	}
+	return p.getPublic(ctx, did, collection, rkey)
+}
+
+func (p pds) getPublic(ctx context.Context, did, collection, rkey string) (*storedRecord, error) {
 	var record storedRecord
 	err := p.query(ctx, did, "com.atproto.repo.getRecord", url.Values{
 		"repo": {did}, "collection": {collection}, "rkey": {rkey},
@@ -67,16 +76,33 @@ func (p pds) get(ctx context.Context, did, collection, rkey string) (*storedReco
 }
 
 func (p pds) connection(ctx context.Context, did string) error {
+	if p.private != nil {
+		return p.private.ensure(ctx, did)
+	}
 	_, err := p.rpc(ctx, did, http.MethodGet, "com.atproto.repo.listRecords",
 		url.Values{"repo": {did}, "collection": {scheduling.ScheduleCollection}, "limit": {"1"}}, nil)
 	return err
 }
 
 func (p pds) schedules(ctx context.Context, did string) (map[string]storedRecord, error) {
-	query := url.Values{"repo": {did}, "collection": {scheduling.ScheduleCollection}, "limit": {"100"}}
+	if p.private != nil {
+		return p.private.schedules(ctx, did)
+	}
+	return p.publicSchedules(ctx, did)
+}
+func (p pds) publicSchedules(ctx context.Context, did string) (map[string]storedRecord, error) {
+	return p.publicCollection(ctx, did, scheduling.ScheduleCollection)
+}
+
+// Six maximum-size records fit within the outbound client's bounded 8 MiB response.
+const schedulePageLimit = 6
+const schedulePageCountLimit = 2000
+
+func (p pds) publicCollection(ctx context.Context, did, collection string) (map[string]storedRecord, error) {
+	query := url.Values{"repo": {did}, "collection": {collection}, "limit": {strconv.Itoa(schedulePageLimit)}}
 	records := map[string]storedRecord{}
 	cursors := map[string]bool{}
-	for range 100 {
+	for range schedulePageCountLimit {
 		var page struct {
 			Records []storedRecord `json:"records"`
 			Cursor  string         `json:"cursor"`
@@ -84,14 +110,17 @@ func (p pds) schedules(ctx context.Context, did string) (map[string]storedRecord
 		if err := p.query(ctx, did, "com.atproto.repo.listRecords", query, &page); err != nil {
 			return nil, err
 		}
-		if page.Records == nil || len(page.Records) > 100 {
+		if page.Records == nil || len(page.Records) > schedulePageLimit {
 			return nil, errors.New("invalid scheduling PDS page")
 		}
 		for _, record := range page.Records {
 			uri, ok := atproto.ParseRecordURI(record.URI)
-			if !ok || uri.Repo != did || uri.Collection != scheduling.ScheduleCollection ||
+			if !ok || uri.Repo != did || uri.Collection != collection ||
 				!scheduling.ValidRecordKey(uri.RKey) || record.CID == "" || record.Value == nil {
 				return nil, errors.New("unexpected PDS schedule")
+			}
+			if _, duplicate := records[uri.RKey]; duplicate {
+				return nil, scheduleConflict()
 			}
 			records[uri.RKey] = record
 		}
@@ -108,6 +137,12 @@ func (p pds) schedules(ctx context.Context, did string) (map[string]storedRecord
 }
 
 func (p pds) write(ctx context.Context, did, collection, rkey string, value scheduling.Record, previous *storedRecord) (recordRef, error) {
+	if p.private != nil && (collection == scheduling.ScheduleCollection || collection == scheduling.CalendarCollection) {
+		return p.private.write(ctx, did, collection, rkey, value, previous)
+	}
+	return p.writePublic(ctx, did, collection, rkey, value, previous)
+}
+func (p pds) writePublic(ctx context.Context, did, collection, rkey string, value scheduling.Record, previous *storedRecord) (recordRef, error) {
 	method := "com.atproto.repo.putRecord"
 	input := map[string]any{"repo": did, "collection": collection, "rkey": rkey, "record": value}
 	// Requiring validation rejects custom lexicons on PDSs that do not install

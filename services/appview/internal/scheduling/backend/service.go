@@ -72,9 +72,10 @@ func Open(ctx context.Context, core config.Core, env config.Env, client *http.Cl
 		},
 		isNotFound: func(err error) bool {
 			var response *oauthclient.XRPCError
-			return errors.As(err, &response) && (response.Status == http.StatusNotFound || response.Code == "RecordNotFound")
+			return errors.As(err, &response) && (response.Code == "RecordNotFound")
 		},
 	}
+	service.pds.private = &privateScheduleStore{public: service.pds}
 	return service, nil
 }
 

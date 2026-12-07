@@ -53,7 +53,9 @@ final class XRPCClient {
         try requireSocialViewer(expectedViewer)
         // getSpace must reach old PDSes to distinguish unsupported methods from missing consent.
         if method.hasPrefix("com.atproto.space."), method != "com.atproto.space.getSpace" {
-            try auth.requireScopes([PersonalSpaceClient.scope])
+            guard let session = auth.session,
+                  OAuthScopePermissions.grants(session.scope, contain: [PersonalSpaceClient.scope], actorDID: session.did)
+            else { throw PersonalSpaceRequestError(status: 403, code: "InsufficientScope") }
         }
         if method == "com.atproto.repo.deleteRecord", let body,
            let envelope = try JSONDecoder().decode(JSONValue.self, from: body).object {

@@ -34,7 +34,7 @@ func (e *XRPCError) Error() string {
 
 func IsAuthFailure(err error) bool {
 	var upstream *XRPCError
-	return errors.Is(err, ErrNotConfigured) ||
+	return errors.Is(err, ErrNotConfigured) || errors.Is(err, ErrInsufficientScope) ||
 		(errors.As(err, &upstream) && (upstream.Status == http.StatusUnauthorized || upstream.Status == http.StatusForbidden ||
 			(upstream.Status == http.StatusBadRequest && upstream.Code == "invalid_grant")))
 }
@@ -52,7 +52,7 @@ func sanitizedCode(body []byte) string {
 	switch response.Code {
 	case "invalid_grant", "invalid_client", "invalid_client_metadata", "invalid_scope", "use_dpop_nonce",
 		"RecordNotFound", "InvalidRequest", "ExpiredToken", "AuthenticationRequired", "InvalidToken",
-		"RecordAlreadyExists", "InvalidSwap", "RateLimitExceeded", "InvalidRecord", "InvalidRecordKey", "InvalidType", "LexiconNotFound":
+		"RecordAlreadyExists", "SpaceAlreadyExists", "SpaceNotFound", "RepoNotFound", "MethodNotImplemented", "InvalidSwap", "RateLimitExceeded", "InvalidRecord", "InvalidRecordKey", "InvalidType", "LexiconNotFound":
 		return response.Code
 	}
 	return ""

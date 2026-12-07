@@ -639,6 +639,13 @@
     {
       "surface": "openapi",
       "method": "POST",
+      "path": "/xrpc/app.thesocialwire.articleDraft.beginSpaceMigration",
+      "classification": "xrpc-migration",
+      "xrpcNsid": "app.thesocialwire.articleDraft.beginSpaceMigration"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
       "path": "/xrpc/app.thesocialwire.articleDraft.put",
       "classification": "xrpc-migration",
       "xrpcNsid": "app.thesocialwire.articleDraft.put"
@@ -684,6 +691,13 @@
       "path": "/xrpc/at.skej.schedule.cancel",
       "classification": "foreign-xrpc",
       "xrpcNsid": "at.skej.schedule.cancel"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/at.skej.schedule.migratePrivate",
+      "classification": "foreign-xrpc",
+      "xrpcNsid": "at.skej.schedule.migratePrivate"
     },
     {
       "surface": "openapi",

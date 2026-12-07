@@ -4,6 +4,8 @@ import { OAuthRequestAuthorizationError } from "@/lib/oauthScopeRecovery";
 export const PERSONAL_SPACE_TYPE = "app.thesocialwire.personal";
 export const PERSONAL_CONFIGURATION_COLLECTIONS = ["app.thesocialwire.folder", "app.thesocialwire.publicationPrefs", "site.standard.graph.subscription", "app.skyreader.feed.subscription"] as const;
 export const PERSONAL_SPACE_SCOPE = `space:${PERSONAL_SPACE_TYPE}?manage=create`;
+export const SCHEDULE_SPACE_COLLECTIONS = ["at.skej.schedule", "community.lexicon.calendar.event", "app.thesocialwire.scheduleRevision"];
+export const SCHEDULE_SPACE_SCOPE = `space:${PERSONAL_SPACE_TYPE}?${SCHEDULE_SPACE_COLLECTIONS.map(collection => "collection=" + collection).join("&")}`;
 export type PersonalSpaceRecord<T> = { uri: string; cid: string; value: T; space: string };
 
 export class PersonalSpaceRequestError extends Error {

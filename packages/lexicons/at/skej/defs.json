@@ -149,6 +149,10 @@
         "publishedCid": {
           "type": "string",
           "format": "cid"
+        },
+        "calendarShareProof": {
+          "type": "string",
+          "description": "Actor-issued authorization for sharing a private schedule to another calendar."
         }
       }
     },

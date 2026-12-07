@@ -1,3 +1,4 @@
+import { hasDelegatedSpaceGrant } from "./delegatedSpaceGrant";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, validateProgressiveOAuthIntent } from "@/lib/progressiveOAuthIntent";
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { BrowserOAuthClient, OAuthClient, OAuthCallbackError, type BrowserOAuthClientLoadOptions, type BrowserOAuthClientOptions } from "@atproto/oauth-client-browser";
@@ -119,6 +120,9 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
         assertAvailable();
         const intent = validateBrandLinkIntent(appState, this.primaryDid());
         if (intent.targetDid && intent.targetDid !== tokenSet.sub) throw new Error("Delegated Authorization Returned A Different Account.");
+        if (intent.requiresPersonalSpace && !hasDelegatedSpaceGrant(tokenSet.scope ?? "", tokenSet.sub)) {
+          throw new Error("This delegated account did not grant the requested personal Space access. Reauthorize Account to approve access for drafts and schedules.");
+        }
         assertBrandAccountAvailable(intent.ownerDid, tokenSet.sub);
         await requireOwnerSession();
         const previous = await this.runtime.usingLock(`@atproto-oauth-client-${tokenSet.sub}`, async () => {

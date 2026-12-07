@@ -17,13 +17,14 @@ import (
 )
 
 // Scope is the published scheduling client permission set in metadata order.
-const Scope = "atproto repo:at.skej.schedule?action=create&action=update repo:community.lexicon.calendar.event?action=create&action=update repo:app.bsky.feed.post?action=create repo:site.standard.document?action=create blob:image/*"
+const Scope = "atproto space:app.thesocialwire.personal?manage=create&collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision repo:at.skej.schedule?action=delete repo:community.lexicon.calendar.event?action=delete repo:app.bsky.feed.post?action=create repo:site.standard.document?action=create blob:image/*"
 
 var (
 	ErrIdentity            = errors.New("could not resolve the scheduling account")
 	ErrAuthorizationServer = errors.New("OAuth server does not support scheduling authorization")
 	ErrState               = errors.New("OAuth state is missing or contains invalid authorization metadata")
 	ErrToken               = errors.New("OAuth did not grant the requested scheduling account and permissions")
+	ErrInsufficientScope   = errors.New("scheduling authorization is missing required permissions")
 	ErrNotConfigured       = errors.New("scheduling OAuth session is not configured")
 )
 var plcDID = regexp.MustCompile(`^did:plc:[a-z2-7]{24}$`)
@@ -178,8 +179,11 @@ func (c *Client) Complete(ctx context.Context, state State, code string) (Sessio
 	if err != nil {
 		return Session{}, err
 	}
-	if !validToken(reply, state.InitiatorDID) || reply.RefreshToken == "" {
+	if !validActorToken(reply, state.InitiatorDID) || reply.RefreshToken == "" {
 		return Session{}, ErrToken
+	}
+	if !hasScopes(reply.Scope, state.InitiatorDID) {
+		return Session{}, ErrInsufficientScope
 	}
 	handle := state.Handle
 	if handle == "" {
@@ -200,26 +204,9 @@ func (c *Client) requestToken(ctx context.Context, target *url.URL, key *ecdsa.P
 	return reply, nil
 }
 
-func validToken(token tokenReply, did string) bool {
-	return validActorToken(token, did) && hasScopes(token.Scope)
-}
-
 func validActorToken(token tokenReply, did string) bool {
 	return token.Subject == did && token.AccessToken != "" && len(token.AccessToken) <= 32<<10 &&
 		!strings.ContainsAny(token.AccessToken, " \r\n\t") && strings.EqualFold(token.Type, "dpop")
-}
-
-func hasScopes(scope string) bool {
-	has := make(map[string]bool)
-	for _, value := range strings.Fields(scope) {
-		has[value] = true
-	}
-	for _, scope := range strings.Fields(Scope) {
-		if !has[scope] {
-			return false
-		}
-	}
-	return true
 }
 
 func encodeSession(session Session, reply tokenReply, pds, token string) (Session, error) {

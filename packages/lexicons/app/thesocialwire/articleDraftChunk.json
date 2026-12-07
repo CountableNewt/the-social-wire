@@ -1,0 +1,43 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.articleDraftChunk",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "Private immutable 32 KiB article document or attachment chunk in a personal Space, keyed by draft UUID, SHA-256 of the complete file, and zero-based part number separated by colons.",
+      "record": {
+        "type": "object",
+        "required": [
+          "version",
+          "draftId",
+          "sha256",
+          "part",
+          "data"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1
+          },
+          "draftId": {
+            "type": "string",
+            "maxLength": 36
+          },
+          "sha256": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 43692
+          }
+        }
+      }
+    }
+  }
+}

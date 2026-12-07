@@ -29,10 +29,10 @@ final class SocialEnvironment {
     var selectedSection = SocialSection.feeds
 
     init(viewerDID: String, services: AppServices, gateway: SocialWireGatewayClient,
-         xrpc: XRPCClient, auth: ATProtoOAuthService, currentOwnerDID: @escaping () -> String?) {
+         xrpc: XRPCClient, auth: ATProtoOAuthService, delegatedAccounts: DelegatedAccountsModel) {
         self.viewerDID = viewerDID
         self.services = services
-        delegatedAccounts = DelegatedAccountsModel(ownerDID: viewerDID, currentOwnerDID: currentOwnerDID)
+        self.delegatedAccounts = delegatedAccounts
         let resolver = ATProtoResolver()
         let resolveHandle: PostFacetEncoder.HandleResolver = { try? await resolver.resolveDID(handleOrDID: $0) }
         scheduling = SchedulingModel(client: SkejSchedulingClient(gateway: gateway, viewerDID: viewerDID, resolveHandle: resolveHandle))

@@ -20,10 +20,13 @@ enum OAuthScopePermissions {
         })
     }
 
-    static func grants(_ raw: String?, contain required: Set<String>) -> Bool {
+    static func grants(_ raw: String?, contain required: Set<String>, actorDID: String? = nil) -> Bool {
         let tokens = Set((raw ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
         return required.allSatisfy { wanted in
             if tokens.contains(wanted) { return true }
+            if wanted == PersonalSpaceClient.scope || wanted == PersonalSpaceClient.schedulingScope {
+                return coversPersonalSpace(tokens, required: wanted, actorDID: actorDID)
+            }
             // These published include bundles authorize the corresponding record families.
             if wanted == "repo:app.bsky.feed.post?action=create", tokens.contains("include:app.bsky.authCreatePosts?aud=did:web:api.bsky.app%23bsky_appview") { return true }
 
@@ -50,4 +53,39 @@ enum OAuthScopePermissions {
         }
     }
 
+    // A PDS can spell out the default actions and materialize the Space type's
+    // declared collections or its self authority when issuing a token.
+    private static func coversPersonalSpace(_ tokens: Set<String>, required: String, actorDID: String?) -> Bool {
+        let scheduledOnly = required == PersonalSpaceClient.schedulingScope
+        let needed = scheduledOnly ? PersonalSpaceClient.schedulingCollections : PersonalSpaceClient.declaredCollections
+        let actions: Set<String> = ["read", "create", "update", "delete"]
+        var covered: [String: Set<String>] = [:]
+        var canCreate = false
+        for token in tokens {
+            let pieces = token.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+            guard pieces.first == "space:app.thesocialwire.personal" else { continue }
+            var query = URLComponents()
+            if pieces.count == 2 {
+                // Parsing a URL avoids assigning malformed percent escapes to URLComponents.
+                guard let parsed = URLComponents(string: "https://scope.invalid/?" + pieces[1]) else { continue }
+                query = parsed
+            }
+            let items = query.queryItems ?? []
+            guard query.fragment == nil, items.allSatisfy({ ["authority", "skey", "action", "collection", "manage"].contains($0.name) && $0.value?.isEmpty == false }) else { continue }
+            func values(_ name: String) -> [String] { items.filter { $0.name == name }.compactMap(\.value) }
+            let authority = values("authority"), keys = values("skey")
+            guard authority.isEmpty || authority == ["self"] || (actorDID.map { authority == [$0] } ?? false),
+                  keys.isEmpty || keys == ["*"] || keys == ["self"] else { continue }
+            let operations = Set(values("action")), manage = Set(values("manage"))
+            guard operations.isSubset(of: actions.union(["read_self"])), manage.isSubset(of: ["create", "update", "delete"]) else { continue }
+            canCreate = canCreate || manage.contains("create")
+            let selected = Set(values("collection"))
+            // A bare grant cannot prove a prior token materialized the scheduling collections.
+            let targets = selected.contains("*") || (selected.isEmpty && !scheduledOnly) ? needed : selected
+            for action in operations.isEmpty ? actions : operations {
+                covered[action, default: []].formUnion(action == "read" ? needed : targets)
+            }
+        }
+        return (scheduledOnly || canCreate) && actions.allSatisfy { needed.isSubset(of: covered[$0] ?? []) }
+    }
 }

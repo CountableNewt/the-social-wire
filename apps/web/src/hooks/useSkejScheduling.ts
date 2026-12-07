@@ -97,7 +97,7 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
         if (!ready.connected) throw new Error("Connect This Account to Add Calendar Holds.");
       }
       operator.assertCurrentActor();
-      const result = await shareSkejSchedule(operator, item.scheduleUri);
+      const result = await shareSkejSchedule(operator, item.scheduleUri, item.calendarShareProof);
       operator.assertCurrentActor();
       rememberSharing(item, result.sharingStatus, targetDid);
       return result;

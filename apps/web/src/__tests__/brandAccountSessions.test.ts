@@ -20,12 +20,12 @@ beforeEach(() => {
   restores.push(() => personal.mockRestore());
 });
 afterEach(async () => { for (const client of clients.splice(0)) await client[Symbol.asyncDispose](); restores.splice(0).reverse().forEach(restore => restore()); window.localStorage.clear(); window.sessionStorage.clear(); });
-function clientFixture(sub = brand, targetDid?: string) {
+function clientFixture(sub = brand, targetDid?: string, requiresPersonalSpace = false) {
   const client = new BrandAwareOAuthClient({ handleResolver: "https://bsky.social", clientMetadata: atprotoLoopbackClientMetadata(buildAtprotoLoopbackClientId({ redirect_uris: ["http://127.0.0.1:3016/callback"], scope: "atproto" })) }, () => Auth.getStoredOAuthDid()); clients.push(client);
-  const intent = createBrandLinkIntent(owner, client.clientMetadata.client_id, targetDid), state = BRAND_LINK_STATE_PREFIX + intent.nonce;
+  const intent = createBrandLinkIntent(owner, client.clientMetadata.client_id, targetDid, requiresPersonalSpace), state = BRAND_LINK_STATE_PREFIX + intent.nonce;
   const del = mock(async (_key: string) => { void _key; });
   Object.defineProperty(client, "stateStore", { value: { get: async () => ({ appState: state, iss: "https://pds.example.com", authMethod: "none", verifier: "verifier", dpopKey: {} }), del } });
-  const revokeNew = mock(async (_token: string) => { void _token; }), exchange = mock(async () => ({ sub, access_token: "new-test-token", refresh_token: "new-test-refresh" }));
+  const revokeNew = mock(async (_token: string) => { void _token; }), exchange = mock(async (): Promise<{ sub: string; access_token: string; refresh_token: string; scope?: string }> => ({ sub, access_token: "new-test-token", refresh_token: "new-test-refresh" }));
   Object.defineProperty(client, "serverFactory", { value: { fromIssuer: async () => ({ issuer: "https://pds.example.com", serverMetadata: { authorization_response_iss_parameter_supported: true }, clientMetadata: client.clientMetadata, authMethod: "none", exchangeCode: exchange, revoke: revokeNew }) } });
   const previous = { tokenSet: { sub, iss: "https://pds.example.com", access_token: "old-access", refresh_token: "old-refresh" } };
   let saved: unknown = previous;
@@ -238,4 +238,13 @@ test("disabled brand notification preferences neither enable integrations nor ov
   preferences.setIncludeBrandNotifications(owner, false);
   process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true";
   expect(preferences.includeBrandNotifications(owner)).toBe(true);
+});
+
+test("a reduced delegated Space grant cannot replace the existing session", async () => {
+  const f = clientFixture(brand, brand, true);
+  f.exchange.mockResolvedValue({ sub: brand, access_token: "new-test-token", refresh_token: "new-test-refresh",
+    scope: "atproto space:app.thesocialwire.personal?action=read" });
+  await expect(f.client.callback(f.params)).rejects.toThrow("requested personal Space access");
+  expect(f.stored).not.toHaveBeenCalled();
+  expect(f.revokeNew.mock.calls).toEqual([["new-test-refresh"]]);
 });

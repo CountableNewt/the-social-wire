@@ -68,5 +68,16 @@ func verifyRuntimeSchema(ctx context.Context, db *sqlitedb.DB, draftsEnabled boo
 	if err := reader.VerifySpacesSchema(ctx, db.Reader()); err != nil {
 		return fmt.Errorf("Spaces schema is not ready; run the additive Spaces initializer: %w", err)
 	}
+	if draftsEnabled {
+		var objects int
+		if err := db.Reader().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE
+          (type='table' AND name='private_article_space_owners') OR
+          (type='trigger' AND tbl_name='private_article_drafts' AND name IN ('private_article_space_fence_INSERT','private_article_space_fence_UPDATE','private_article_space_fence_DELETE'))`).Scan(&objects); err != nil {
+			return err
+		}
+		if objects != 4 {
+			return errors.New("article Space migration schema is not ready; run AppView --initialize-only")
+		}
+	}
 	return sqlitedb.VerifyPortableSchema(ctx, db.Reader())
 }

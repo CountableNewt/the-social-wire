@@ -29,8 +29,22 @@ struct ATProtoOAuthServiceTests {
         for supported in [true, false] {
             let scopes = ATProtoOAuthService.personalSpaceAwareScopes(ATProtoOAuthService.scopes, supported: supported)
             let request = ATProtoOAuthService.parRequestFields(codeChallenge: "challenge", state: "state", loginHint: "did:plc:brand", requestedScopes: scopes)
-            #expect(Set((request["scope"] ?? "").split(separator: " ")) == (supported ? catalog : catalog.subtracting([grant])))
+            #expect(Set((request["scope"] ?? "").split(separator: " ")) == (supported ? catalog : catalog.subtracting([grant, Substring(PersonalSpaceClient.schedulingScope)])))
         }
+    }
+
+    @Test("Materialized delegate Space grants must cover each scheduling collection for the linked actor")
+    func privateSchedulingGrants() {
+        let did = "did:plc:brand"
+        let required: Set<String> = [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope]
+        let fields = PersonalSpaceClient.declaredCollections.sorted().map { "collection=" + $0 }
+        let materialized = "space:app.thesocialwire.personal?authority=did%3Aplc%3Abrand&manage=create&action=update&action=create&action=read&action=delete&" + fields.joined(separator: "&")
+        #expect(OAuthScopePermissions.grants(materialized, contain: required, actorDID: did))
+        #expect(!OAuthScopePermissions.grants(materialized, contain: required, actorDID: "did:plc:other"))
+        #expect(!OAuthScopePermissions.grants(materialized.replacingOccurrences(of: "&collection=at.skej.schedule", with: ""), contain: required, actorDID: did))
+        #expect(!OAuthScopePermissions.grants(materialized.replacingOccurrences(of: "&action=create", with: ""), contain: required, actorDID: did))
+        #expect(!OAuthScopePermissions.grants(PersonalSpaceClient.scope, contain: required, actorDID: did))
+        #expect(OAuthScopePermissions.grants(ATProtoOAuthService.scopes, contain: required, actorDID: did))
     }
 
     @Test("L@tr bundle grants canonical metadata only and legacy deletes remain explicit")

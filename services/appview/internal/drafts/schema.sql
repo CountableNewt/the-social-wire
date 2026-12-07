@@ -38,3 +38,17 @@ CREATE TABLE IF NOT EXISTS private_social_draft_upload_chunks(
  expires_at REAL NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(owner,asset_id,part),FOREIGN KEY(owner,asset_id) REFERENCES private_social_draft_assets(owner,asset_id));
 CREATE INDEX IF NOT EXISTS private_social_draft_upload_chunks_cleanup ON private_social_draft_upload_chunks(expires_at,owner,asset_id,part);
+
+CREATE TABLE IF NOT EXISTS private_article_space_owners(owner TEXT PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS private_article_space_fence_INSERT
+BEFORE INSERT ON private_article_drafts
+WHEN EXISTS(SELECT 1 FROM private_article_space_owners WHERE owner=NEW.owner)
+BEGIN SELECT RAISE(ABORT,'ArticleDraftsInSpace'); END;
+CREATE TRIGGER IF NOT EXISTS private_article_space_fence_UPDATE
+BEFORE UPDATE ON private_article_drafts
+WHEN EXISTS(SELECT 1 FROM private_article_space_owners WHERE owner=OLD.owner)
+BEGIN SELECT RAISE(ABORT,'ArticleDraftsInSpace'); END;
+CREATE TRIGGER IF NOT EXISTS private_article_space_fence_DELETE
+BEFORE DELETE ON private_article_drafts
+WHEN EXISTS(SELECT 1 FROM private_article_space_owners WHERE owner=OLD.owner)
+BEGIN SELECT RAISE(ABORT,'ArticleDraftsInSpace'); END;

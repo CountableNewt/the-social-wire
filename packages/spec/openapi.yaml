@@ -1273,6 +1273,32 @@ paths:
         "409": { description: Scheduling connection or record state requires attention. }
         "404": { description: Scheduling is unavailable or the record is missing. }
 
+  /xrpc/at.skej.schedule.migratePrivate:
+    post:
+      summary: Verify private schedule copies and retire matching public records
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/at/skej/schedule/migratePrivate.json"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [accountDid], properties: { accountDid: { type: string } } }
+      responses:
+        "200":
+          description: Owner-scoped result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [verified, privateScheduledPosts, privateScheduledArticles, publicRemaining]
+                properties:
+                  verified: { type: boolean }
+                  privateScheduledPosts: { type: integer }
+                  privateScheduledArticles: { type: integer }
+                  publicRemaining: { type: integer }
+        "401": { description: Sign-in required }
+        "409": { description: Migration needs attention }
+        "503": { description: Storage unavailable }
   /xrpc/at.skej.schedule.share:
     post:
       summary: Share a schedule calendar hold with the operator
@@ -1292,6 +1318,9 @@ paths:
                 scheduleUri:
                   type: string
                   description: Canonical at.skej.schedule AT-URI belonging to the publishing account.
+                calendarShareProof:
+                  type: string
+                  description: Owner-issued authorization required to share with a different account.
       responses:
         "200":
           description: Calendar projection shared to the verified operator.
@@ -1354,6 +1383,29 @@ paths:
     get: {"operationId": "articleDraftList", "summary": "List Private Article Drafts", "description": "Owner-only encrypted server-private article drafts. Authentication required; owner comes only from the authenticated DID. Never publishes drafts or images to the PDS. Responses use private, no-store and nosniff. Storage unavailable returns Unavailable. Saves use expectedRevision CAS and durable mutationId idempotency; tombstones never resurrect. Explicit Publish/Schedule remain separate actions. UUID ascending keyset pagination includes deletion tombstones and uses an exclusive cursor. Clients resolve unlocked cross-device conflicts by payload.updatedAt (latest edit wins); ties, deletion tombstones, and publication/schedule claims prefer the server.", "tags": ["Article Drafts"], "security": [{"ATProtoOAuthDPoP": []}], "responses": {"200": {"description": "Private article draft snapshots", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "private, no-store"}}, "X-Content-Type-Options": {"schema": {"type": "string", "const": "nosniff"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArticleDraftListResult"}}}}, "400": {"description": "InvalidRequest"}, "401": {"description": "Unauthorized"}, "404": {"description": "NotFound"}, "409": {"description": "Conflict or UploadPending"}, "413": {"description": "Quota"}, "503": {"description": "Unavailable"}}, "parameters": [{"in": "query", "name": "cursor", "schema": {"type": "string", "minLength": 36, "maxLength": 36, "description": "Canonical lowercase UUID. This private identifier is not a PDS record.", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}}, {"in": "query", "name": "limit", "schema": {"type": "integer", "minimum": 1, "maximum": 20, "default": 20}}]}
   /xrpc/app.thesocialwire.articleDraft.get:
     get: {"operationId": "articleDraftGet", "summary": "Get Private Article Draft", "description": "Owner-only encrypted server-private article drafts. Authentication required; owner comes only from the authenticated DID. Never publishes drafts or images to the PDS. Responses use private, no-store and nosniff. Storage unavailable returns Unavailable. Saves use expectedRevision CAS and durable mutationId idempotency; tombstones never resurrect. Explicit Publish/Schedule remain separate actions. Clients resolve unlocked cross-device conflicts by payload.updatedAt (latest edit wins); ties, deletion tombstones, and publication/schedule claims prefer the server.", "tags": ["Article Drafts"], "security": [{"ATProtoOAuthDPoP": []}], "responses": {"200": {"description": "Private article draft snapshot", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "private, no-store"}}, "X-Content-Type-Options": {"schema": {"type": "string", "const": "nosniff"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArticleDraftDocument"}}}}, "400": {"description": "InvalidRequest"}, "401": {"description": "Unauthorized"}, "404": {"description": "NotFound"}, "409": {"description": "Conflict or UploadPending"}, "413": {"description": "Quota"}, "503": {"description": "Unavailable"}}, "parameters": [{"in": "query", "name": "draftId", "required": true, "schema": {"type": "string", "minLength": 36, "maxLength": 36, "description": "Canonical lowercase UUID. This private identifier is not a PDS record.", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}}]}
+  /xrpc/app.thesocialwire.articleDraft.beginSpaceMigration:
+    post:
+      summary: Freeze legacy article draft writes for the authenticated owner
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/articleDraft/beginSpaceMigration.json"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        "200":
+          description: Owner-scoped result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [legacyWritesFrozen]
+                properties:
+                  legacyWritesFrozen: { type: boolean }
+        "401": { description: Sign-in required }
+        "409": { description: Migration needs attention }
+        "503": { description: Storage unavailable }
   /xrpc/app.thesocialwire.articleDraft.put:
     post: {"operationId": "articleDraftPut", "summary": "Put Private Article Draft", "description": "Owner-only encrypted server-private article drafts. Authentication required; owner comes only from the authenticated DID. Never publishes drafts or images to the PDS. Responses use private, no-store and nosniff. Storage unavailable returns Unavailable. Saves use expectedRevision CAS and durable mutationId idempotency; tombstones never resurrect. Explicit Publish/Schedule remain separate actions. Clients resolve unlocked cross-device conflicts by payload.updatedAt (latest edit wins); ties, deletion tombstones, and publication/schedule claims prefer the server.", "tags": ["Article Drafts"], "security": [{"ATProtoOAuthDPoP": []}], "responses": {"200": {"description": "Private article draft snapshot", "headers": {"Cache-Control": {"schema": {"type": "string", "const": "private, no-store"}}, "X-Content-Type-Options": {"schema": {"type": "string", "const": "nosniff"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArticleDraftDocument"}}}}, "400": {"description": "InvalidRequest"}, "401": {"description": "Unauthorized"}, "404": {"description": "NotFound"}, "409": {"description": "Conflict or UploadPending"}, "413": {"description": "Quota"}, "503": {"description": "Unavailable"}}, "requestBody": {"required": true, "description": "Bounded to 2 MiB; draft payload is bounded to 512 KiB and the account to 200 live drafts, 1000 total rows including tombstones, and 32 MiB of text.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArticleDraftPutInput"}}}}}
   /xrpc/app.thesocialwire.articleDraft.delete:

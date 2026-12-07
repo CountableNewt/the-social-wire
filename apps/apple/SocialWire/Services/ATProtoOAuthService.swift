@@ -21,6 +21,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "repo:app.thesocialwire.readState?action=create&action=update&action=delete",
         "repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete",
         "space:app.thesocialwire.personal?manage=create",
+        "space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision",
         "atproto",
         "repo:app.thesocialwire.folder?action=create&action=update&action=delete",
         "repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
@@ -126,7 +127,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     /// Network/background callers can fail without launching an unexpected browser.
     func requireScopes(_ required: Set<String>) throws {
         guard let current = session else { throw SocialWireError.notAuthenticated }
-        guard Self.grants(current.scope, contain: required) else {
+        guard OAuthScopePermissions.grants(current.scope, contain: required, actorDID: current.did) else {
             throw SocialWireError.badResponse("Sign Out And Sign In Again To Update Your Account Permissions.")
         }
     }
@@ -286,15 +287,15 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         return clientID
     }
 
-    func signIn(handle: String) async throws {
+    func signIn(handle: String, requireDelegatedSpace: Bool = false) async throws {
         sessionRevision = UUID()
         refreshTask?.cancel()
         refreshTask = nil
         reauthorizationRequired = false
-        try await authorize(handle: handle)
+        try await authorize(handle: handle, requireDelegatedSpace: requireDelegatedSpace)
     }
 
-    private func authorize(handle: String) async throws {
+    private func authorize(handle: String, requireDelegatedSpace: Bool) async throws {
         let revision = sessionRevision
         defer { resetPendingOAuthState() }
         let did = try await resolver.resolveDID(handleOrDID: handle)
@@ -368,7 +369,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
                     return
                 }
             }
-            try await handleCallbackURL(callbackURL)
+            try await handleCallbackURL(callbackURL, requireSpace: requireDelegatedSpace && supportsSpaces)
             Self.logger.notice("OAuth sign-in completed successfully")
         } catch {
             Self.logger.error("OAuth sign-in failed: \(error.localizedDescription, privacy: .public)")
@@ -379,7 +380,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         }
     }
 
-    private func handleCallbackURL(_ url: URL) async throws {
+    private func handleCallbackURL(_ url: URL, requireSpace: Bool) async throws {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw SocialWireError.badResponse("Invalid OAuth callback URL.")
         }
@@ -425,6 +426,9 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         let tokens = try await exchangeCode(code: code, verifier: verifier, tokenEndpoint: tokenEndpoint)
         guard sessionRevision == revision else { throw CancellationError() }
         guard tokens.subject == did else { throw SocialWireError.badResponse("OAuth Account Did Not Match The Requested Account.") }
+        if requireSpace && !OAuthScopePermissions.grants(tokens.scope ?? requestedScopes, contain: [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope], actorDID: did) {
+            throw SocialWireError.badResponse("The delegated account did not grant the personal Space permissions needed for drafts and scheduling. Reauthorize the account and approve personal Space access.")
+        }
         await persist(did: did, pdsURL: pdsURL, tokenEndpoint: tokenEndpoint,
             tokens: tokens, expectedRevision: revision, fallbackScope: requestedScopes)
         guard sessionRevision == revision else { throw CancellationError() }
@@ -658,7 +662,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
 
     static func personalSpaceAwareScopes(_ scopes: String, supported: Bool) -> String {
         guard !supported else { return scopes }
-        return scopes.split(separator: " ").filter { $0 != "space:app.thesocialwire.personal?manage=create" }.joined(separator: " ")
+        return scopes.split(separator: " ").filter { $0 != PersonalSpaceClient.scope && $0 != PersonalSpaceClient.schedulingScope }.joined(separator: " ")
     }
 
     static func personalSpaceCapability(status: Int, data: Data) throws -> Bool {
