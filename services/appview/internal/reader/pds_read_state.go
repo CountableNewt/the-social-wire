@@ -57,8 +57,10 @@ func (s *service) readStateStatus(w http.ResponseWriter, r *http.Request) error 
 	viewer := reqctx.ViewerDID(r.Context())
 	status, err := pdsStatusFromPool(r.Context(), s.db.Reader(), viewer)
 	if err != nil {
+		logDatabaseFailure(r.Context(), "read-state-status", err)
 		return err
 	}
+	s.reconcileForRequest(r.Context(), viewer, status)
 	return pdsJSON(w, status)
 }
 

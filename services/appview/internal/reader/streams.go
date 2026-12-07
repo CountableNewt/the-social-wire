@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -140,6 +141,14 @@ func (s *service) bootstrap(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// Only preparation failures can be retried without replaying source workers.
+func refreshPreparationError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &httpx.Error{Status: http.StatusServiceUnavailable, Name: "FeedRefreshPreparationTimedOut", Message: "Feed refresh timed out before checking publications. Please retry.", Err: err}
+	}
+	return err
+}
+
 func (s *service) refreshFeed(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
 		Kind string `json:"kind"`
@@ -163,14 +172,14 @@ func (s *service) refreshFeed(w http.ResponseWriter, r *http.Request) error {
 	auth := reqctx.AuthFrom(ctx)
 	requested, err := scopes(ctx, s.db.Reader(), auth.DID, string(kind), selector.ID)
 	if err != nil {
-		return err
+		return refreshPreparationError(err)
 	}
 	if s.prepareRefresh != nil {
 		for _, scope := range requested {
 			if scope.AuthorDID == atproto.RSSAuthorDID {
 				ctx, err = s.prepareRefresh(ctx, auth)
 				if err != nil {
-					return err
+					return refreshPreparationError(err)
 				}
 				break
 			}

@@ -8,8 +8,6 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { AppSidebar } from "@/components/AppSidebar/AppSidebar";
-import { PublicationSidebarProvider } from "@/contexts/PublicationSidebarContext";
-import { ReadRouteProvider } from "@/contexts/ReadRouteContext";
 import { ReadSidebarScopeProvider } from "@/contexts/ReadSidebarScopeContext";
 import {
   SidebarProvider,
@@ -56,34 +54,30 @@ export default function ReadLayout({
     <SidebarProvider
       className={`${appViewportHeightClasses} overflow-hidden overscroll-none [--reader-shell-width:70rem]`}
     >
-      <PublicationSidebarProvider>
-        <ReadRouteProvider>
-          <ReadSidebarScopeProvider>
-            <ClosePublicationsSheetOnMobilePubRoute
-              selectedPubId={selectedPubId}
-            />
-            <Suspense fallback={null}>
-              <AppSidebar
-                selectedPubId={selectedPubId}
-                onSelectPub={(pubId) =>
-                  router.push(`/read/${encodeURIComponent(pubId)}`)
-                }
-              />
-            </Suspense>
-            <Suspense
-              fallback={
-                <SidebarInset className={`flex min-h-0 flex-1 flex-col overflow-hidden ${appMobileNavigationPaddingClasses}`}>
-                  <main className="flex min-h-0 flex-1 overflow-hidden">
-                    {children}
-                  </main>
-                </SidebarInset>
-              }
-            >
-              <ReadContentInset>{children}</ReadContentInset>
-            </Suspense>
-          </ReadSidebarScopeProvider>
-        </ReadRouteProvider>
-      </PublicationSidebarProvider>
+      <ReadSidebarScopeProvider>
+        <ClosePublicationsSheetOnMobilePubRoute
+          selectedPubId={selectedPubId}
+        />
+        <Suspense fallback={null}>
+          <AppSidebar
+            selectedPubId={selectedPubId}
+            onSelectPub={(pubId) =>
+              router.push(`/read/${encodeURIComponent(pubId)}`)
+            }
+          />
+        </Suspense>
+        <Suspense
+          fallback={
+            <SidebarInset className={`flex min-h-0 flex-1 flex-col overflow-hidden ${appMobileNavigationPaddingClasses}`}>
+              <main className="flex min-h-0 flex-1 overflow-hidden">
+                {children}
+              </main>
+            </SidebarInset>
+          }
+        >
+          <ReadContentInset>{children}</ReadContentInset>
+        </Suspense>
+      </ReadSidebarScopeProvider>
     </SidebarProvider>
   );
 }

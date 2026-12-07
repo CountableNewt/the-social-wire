@@ -112,12 +112,31 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	if err != nil {
 		return err
 	}
+	// An authenticated, fully verified journal with the installed digest
+	// needs no writes. Re-read after scanning so a concurrent installation
+	// or a newly stale projection is still observed.
+	isInstalled := func(status readstate.Status) bool {
+		return status.Storage == "space" && status.ProjectionReady && status.ManifestCID != nil && *status.ManifestCID == digest
+	}
+	if isInstalled(prior) {
+		current, err := pdsStatus(ctx, s.db.Reader(), viewer)
+		if err != nil {
+			return err
+		}
+		if isInstalled(current) {
+			return pdsJSON(w, current)
+		}
+	}
 	location, _ := json.Marshal(map[string]string{"storage": "space", "spaceUri": scope.SpaceURI})
 	var status readstate.Status
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		current, err := pdsStatus(ctx, tx, viewer)
 		if err != nil {
 			return err
+		}
+		if isInstalled(current) {
+			status = current
+			return nil
 		}
 		if current.Storage != "space" {
 			if current.Storage != prior.Storage || current.Authority != prior.Authority ||
@@ -186,10 +205,16 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 		if err := installProjection(ctx, tx, viewer, string(location), digest, journal.Projection); err != nil {
 			return err
 		}
+		commits := projectionBatch{tx: tx, insert: "INSERT INTO appview_space_journal_commits", row: "(?,?,?)"}
 		for _, ref := range references {
-			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO appview_space_journal_commits VALUES(?,?,?)", viewer, ref.URI, ref.CID); err != nil {
-				return err
+			if _, exists := known[ref.URI]; !exists {
+				if err := commits.add(ctx, viewer, ref.URI, ref.CID); err != nil {
+					return err
+				}
 			}
+		}
+		if err := commits.flush(ctx); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM appview_space_read_state_migration WHERE viewer_did=?", viewer); err != nil {
 			return err

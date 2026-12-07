@@ -96,7 +96,11 @@ export function effectivePublicationUnreadCount(
   isEntryRead: (entryId: string) => boolean,
   options?: EffectivePublicationUnreadCountOptions
 ): number {
-  const cached = getCachedEntriesForPublication(queryClient, viewerDid, publicationId);
+  return reconcileCachedUnreadCount(serverCount, getCachedEntriesForPublication(queryClient, viewerDid, publicationId), isEntryRead, options);
+}
+
+function reconcileCachedUnreadCount(serverCount: number, cached: EntryListItem[],
+  isEntryRead: (entryId: string) => boolean, options?: EffectivePublicationUnreadCountOptions): number {
   if (cached.length === 0) return serverCount;
 
   const cachedUnread = countUnreadCachedEntries(cached, isEntryRead, options?.pendingEntryReadState);
@@ -107,6 +111,59 @@ export function effectivePublicationUnreadCount(
     return Math.min(reconciled, serverCount);
   }
   return reconciled;
+}
+
+/** Calculate all sidebar badges against one snapshot of this viewer's cached pages. */
+export function sidebarPublicationUnreadCounts(
+  queryClient: QueryClient,
+  publications: ReadonlyArray<{ publicationId: string }>,
+  serverCounts: Map<string, number> | undefined,
+  viewerDid?: string,
+  isEntryRead?: (entryId: string) => boolean,
+  options?: Pick<EffectivePublicationUnreadCountOptions, "pendingEntryReadState" | "entryReadAt"> & {
+    unreadCountedAt?: (publicationId: string) => string | undefined;
+  }
+): Map<string, number> {
+  const result = new Map<string, number>();
+  if (!serverCounts?.size || !publications.length) return result;
+  const counts = normalizedUnreadCounts(serverCounts);
+  const cached = new Map<string, EntryListItem[]>();
+  for (const { publicationId } of publications) {
+    const key = normalizeAtRepoParam(publicationId);
+    const count = counts.get(key);
+    if (count == null) continue;
+    result.set(publicationId, count);
+    if (!cached.has(key)) cached.set(key, []);
+  }
+  if (!viewerDid || !isEntryRead || !cached.size) return result;
+
+  // Preserve single-publication lookup precedence: publication-specific pages
+  // precede aggregate pages when a cached row has contradictory read flags.
+  for (const [key, data] of queryClient.getQueriesData<InfiniteData<EntriesPage>>({ queryKey: ["entries", viewerDid] })) {
+    const rows = typeof key[2] === "string" ? cached.get(key[2]) : undefined;
+    if (!rows) continue;
+    for (const page of data?.pages ?? []) {
+      for (const entry of page.entries) rows.push(entry);
+    }
+  }
+  for (const [, data] of queryClient.getQueriesData<InfiniteData<EntriesPage>>({ queryKey: ["aggregateEntries", viewerDid] })) {
+    for (const page of data?.pages ?? []) {
+      for (const entry of page.entries) {
+        if (entry.publicationId) cached.get(normalizeAtRepoParam(entry.publicationId))?.push(entry);
+      }
+    }
+  }
+  for (const [id, count] of result) {
+    const rows = cached.get(normalizeAtRepoParam(id));
+    if (!rows?.length) continue;
+    result.set(id, reconcileCachedUnreadCount(count, rows, isEntryRead, {
+      capRaiseToServerCount: true,
+      pendingEntryReadState: options?.pendingEntryReadState,
+      entryReadAt: options?.entryReadAt,
+      countedAt: options?.unreadCountedAt?.(id),
+    }));
+  }
+  return result;
 }
 
 /** Per-publication count timestamps, resolving publication ID aliases like the count map. */
@@ -157,16 +214,21 @@ export function sumUnreadForPublications(
   return sum;
 }
 
-/** A total is unknown while any publication lacks a complete count baseline. */
-export function completeUnreadTotalForPublications(
-  publications: Array<{ publicationId: string }>,
-  publicationUnreadCounts: Map<string, number>
-): number | undefined {
+function normalizedUnreadCounts(publicationUnreadCounts: Map<string, number>): Map<string, number> {
   const counts = new Map<string, number>();
   for (const [id, count] of publicationUnreadCounts) {
     const key = normalizeAtRepoParam(id);
     if (!counts.has(key)) counts.set(key, count);
   }
+  return counts;
+}
+
+/** A total is unknown while any publication lacks a complete count baseline. */
+export function completeUnreadTotalForPublications(
+  publications: Array<{ publicationId: string }>,
+  publicationUnreadCounts: Map<string, number>
+): number | undefined {
+  const counts = normalizedUnreadCounts(publicationUnreadCounts);
   const seen = new Set<string>();
   let sum = 0;
   for (const pub of publications) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -89,5 +90,64 @@ func TestProjectionWritesFolderFeedAndReadsSwiftBootstrapSnapshot(t *testing.T) 
 	var found string
 	if err := db.Reader().QueryRow("SELECT publication_id FROM appview_publication_scopes WHERE viewer_did=?", sidebar.ViewerDID).Scan(&found); err != sql.ErrNoRows {
 		t.Fatalf("obsolete scope remained: %v, %s", err, found)
+	}
+}
+
+func TestPersistBatchesKeepMembershipAtomicAndUnchangedScopesStable(t *testing.T) {
+	ctx := t.Context()
+	db, err := sqlitedb.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := thinstore.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	service := New(db, nil)
+	sidebar := newSidebar("did:plc:viewer")
+	for i := range 150 {
+		row := standardRow(atproto.RepoRecord{URI: fmt.Sprintf("at://did:plc:author/site.standard.publication/news%d", i),
+			Value: map[string]any{"title": "News"}}, sidebar.RefreshedAt)
+		sidebar.AllRows = append(sidebar.AllRows, row)
+		sidebar.UnfolderedRows = append(sidebar.UnfolderedRows, row)
+	}
+	if err := service.persist(ctx, sidebar); err != nil {
+		t.Fatal(err)
+	}
+	checkCount := func(query string, want int) {
+		t.Helper()
+		var count int
+		if err := db.Reader().QueryRow(query).Scan(&count); err != nil || count != want {
+			t.Fatalf("%s: got %d want %d (%v)", query, count, want, err)
+		}
+	}
+	checkCount("SELECT count(*) FROM appview_feed_publications", 300)
+	checkCount("SELECT count(*) FROM appview_viewer_feeds", 152)
+	checkCount("SELECT count(*) FROM appview_publication_scopes", 150)
+	if _, err := db.Writer().Exec("CREATE TRIGGER no_redundant_updates BEFORE UPDATE ON appview_publication_scopes BEGIN SELECT RAISE(ABORT,'unexpected scope update'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.persist(ctx, sidebar); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fail partway through replacing the memberships. The previous snapshot
+	// must remain usable after the transaction rolls back.
+	if _, err := db.Writer().Exec("CREATE TRIGGER stop_refresh BEFORE INSERT ON appview_feed_publications WHEN (SELECT count(*) FROM appview_feed_publications)=100 BEGIN SELECT RAISE(ABORT,'simulated failure'); END"); err != nil {
+		t.Fatal(err)
+	}
+	sidebar.AllRows = sidebar.AllRows[:80]
+	sidebar.UnfolderedRows = sidebar.UnfolderedRows[:80]
+	if err := service.persist(ctx, sidebar); err == nil {
+		t.Fatal("expected simulated failure")
+	}
+	checkCount("SELECT count(*) FROM appview_feed_publications", 300)
+	checkCount("SELECT count(*) FROM appview_viewer_feeds", 152)
+	cached, err := service.Cached(ctx, sidebar.ViewerDID)
+	if err != nil || cached == nil || len(cached.AllRows) != 150 {
+		t.Fatalf("incomplete cached snapshot after rollback: %v", err)
 	}
 }

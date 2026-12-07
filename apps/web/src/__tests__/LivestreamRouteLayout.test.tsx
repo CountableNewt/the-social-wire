@@ -4,8 +4,6 @@ import * as Auth from "@/hooks/useAuth";
 import * as Mobile from "@/hooks/use-mobile";
 import * as Navigation from "next/navigation";
 import * as Sidebar from "@/components/AppSidebar/AppSidebar";
-import * as Publications from "@/contexts/PublicationSidebarContext";
-import * as Reader from "@/contexts/ReadRouteContext";
 import LivestreamPage from "@/app/livestream/page";
 import * as Workspace from "@/components/Livestream/LivestreamWorkspace";
 import LivestreamLayout from "@/app/livestream/layout";
@@ -39,17 +37,13 @@ test("waits for account restoration before redirecting signed-out visitors", asy
 
 test("uses the shared bounded sidebar shell for an authenticated workspace and retains reader navigation", async () => {
   authState = { session: { did: "did:plc:alice" }, isLoading: false } as ReturnType<typeof Auth.useAuth>;
-  const publications = spyOn(Publications, "PublicationSidebarProvider").mockImplementation(({ children }) => <div data-testid="publication-provider">{children}</div>);
-  const reader = spyOn(Reader, "ReadRouteProvider").mockImplementation(({ children }) => <div data-testid="read-provider">{children}</div>);
   const sidebar = spyOn(Sidebar, "AppSidebar").mockImplementation(({ showPublicationsRail, onSelectPub }) => <nav aria-label="Test Sidebar" data-rail={String(showPublicationsRail)}><button onClick={() => onSelectPub?.("at://did:plc:alice/site.standard.publication/p")}>Open Publication</button></nav>);
-  restores.push(() => publications.mockRestore(), () => reader.mockRestore(), () => sidebar.mockRestore());
+  restores.push(() => sidebar.mockRestore());
   await act(async () => { render(<LivestreamLayout><p>Workspace Content</p></LivestreamLayout>); });
   expect(screen.getByRole("navigation", { name: "Test Sidebar" }).getAttribute("data-rail")).toBe("false");
   const content = screen.getByText("Workspace Content");
   expect(content.closest('[data-slot="sidebar-inset"]')).not.toBeNull();
   expect(content.closest('[data-slot="sidebar-wrapper"]')?.className).toContain("overflow-hidden");
-  expect(screen.getByTestId("publication-provider").contains(content)).toBe(true);
-  expect(screen.getByTestId("read-provider").contains(content)).toBe(true);
   expect(replace).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Open Publication" }));
   expect(push).toHaveBeenCalledWith("/read/at%3A%2F%2Fdid%3Aplc%3Aalice%2Fsite.standard.publication%2Fp");

@@ -69,6 +69,7 @@ import { useClientHydrated } from "@/hooks/useClientHydrated";
 import { AllFeedSidebarButton } from "./AllFeedSidebarButton";
 import {
   currentAppSidebarFeed,
+  sidebarFeedDataNeeds,
   isAllFeedRouteSelected,
 } from "./appSidebarFeedSelection";
 import { MobileFeedNavigation } from "./MobileFeedNavigation";
@@ -166,41 +167,38 @@ export function AppSidebar({
     sidebarDependentDataEnabled && bootstrapStreamComplete;
   const configuredReadLater = useConfiguredReadLaterService();
   const usingSemble = configuredReadLater.serviceId === "semble";
+  const { preferences: feedPreferences } = useFeedDisplayPreferences();
+  const { savedRail, archiveRail, needsSaved, needsArchive, prefetchReader } =
+    sidebarFeedDataNeeds(pathname, showPublicationsRail, feedPreferences);
   const { data: savedLinks = [] } = useLatrMergedHttpsSaves("active", {
-    enabled: sidebarDependentDataEnabled && !usingSemble,
+    enabled: sidebarDependentDataEnabled && !usingSemble && needsSaved,
   });
   const { data: archivedLinks = [] } = useLatrMergedHttpsSaves("archived", {
-    enabled: sidebarDependentDataEnabled && !usingSemble,
+    enabled: sidebarDependentDataEnabled && !usingSemble && needsArchive,
   });
   const sembleItems = useSembleCollectionItems(
     configuredReadLater.sembleConnection?.collectionUri,
-    { enabled: sidebarDependentDataEnabled && usingSemble },
+    { enabled: sidebarDependentDataEnabled && usingSemble && needsSaved },
   );
-  const { preferences: feedPreferences } = useFeedDisplayPreferences();
+  const readLaterRail = savedRail || archiveRail;
   const savedSidebarRows = useMemo(
     () =>
-      publicationSidebarProjection
+      readLaterRail && publicationSidebarProjection
         ? sidebarPublicationRows(publicationSidebarProjection)
         : [],
-    [publicationSidebarProjection],
+    [readLaterRail, publicationSidebarProjection],
   );
   const savedSources = useMemo(
-    () =>
-      savedFeedSources(
-        usingSemble
-          ? []
-          : pathname.startsWith("/archive")
-            ? archivedLinks
-            : savedLinks,
-        savedSidebarRows,
-      ),
-    [archivedLinks, pathname, savedLinks, savedSidebarRows, usingSemble],
+    () => readLaterRail && !usingSemble
+      ? savedFeedSources(archiveRail ? archivedLinks : savedLinks, savedSidebarRows)
+      : [],
+    [readLaterRail, usingSemble, archiveRail, archivedLinks, savedLinks, savedSidebarRows],
   );
   const selectedSavedSource = searchParams.get("source");
   const selectedSavedCategory = parseSavedLinkCategory(searchParams.get("type"));
   const savedCategoryCounts = useMemo(
-    () => countSavedLinkCategories(savedLinks),
-    [savedLinks],
+    () => countSavedLinkCategories(savedRail ? savedLinks : []),
+    [savedLinks, savedRail],
   );
   const selectSavedCategory = (category: SavedLinkCategory | null) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -227,7 +225,7 @@ export function AppSidebar({
 
   usePrefetchSidebarPublicationEntries(
     allPublicationRows,
-    hasSidebarSnapshot && !!session && bootstrapStreamComplete,
+    secondaryReaderSyncEnabled && prefetchReader,
     selectedPubId ?? streamSelectedPublicationId,
     unreadCountsByPublicationId
   );
@@ -452,9 +450,6 @@ export function AppSidebar({
     }
   }, [currentFeed, setPublicationTab]);
 
-  const savedRail =
-    !selectedListUri &&
-    (pathname.startsWith("/saved") || pathname.startsWith("/archive"));
   const publicationsRail = showPublicationsRail && (selectedListUri || (
         currentFeed !== "social")) ? (
         <FloatingChromeSurface className={`${floatingSidebarLayoutClassName} mx-2 flex flex-col self-stretch lg:self-start gap-0 group-data-[collapsible=icon]:overflow-hidden lg:fixed lg:mx-0 lg:bottom-4 lg:right-4 lg:top-[calc(var(--environment-banner-height,0px)+1rem)] lg:z-30 lg:w-60 lg:h-auto lg:max-h-[calc(100svh-var(--environment-banner-height,0px)-2rem)] lg:overflow-y-auto lg:overscroll-contain`}>
@@ -466,7 +461,7 @@ export function AppSidebar({
               onSelectCategory={selectSavedCategory}
             />
           ) : null}
-          {savedRail ? null : (
+          {readLaterRail ? null : (
             <div className="hidden shrink-0 items-center px-2 pb-2 lg:flex">
               <p className="text-base font-bold text-sidebar-foreground">
                 Publications
@@ -474,7 +469,7 @@ export function AppSidebar({
             </div>
           )}
           <SidebarGroup className="p-0">
-            {!selectedListUri && !savedRail && currentFeed && currentFeed !== "social" ? (
+            {!selectedListUri && !readLaterRail && currentFeed && currentFeed !== "social" ? (
               <AllFeedSidebarButton
                 feed={currentFeed}
                 isActive={allFeedSelected}
@@ -491,7 +486,7 @@ export function AppSidebar({
                   onSelectPub={(publicationId) => { setOpenMobile(false); onSelectPub(publicationId); }}
                   onRetry={() => { void selectedList.refetch(); }}
                 />
-              ) : savedRail ? (
+              ) : readLaterRail ? (
                 <SavedFeedSourcesSection
                   sources={savedSources}
                   selectedSource={selectedSavedSource}

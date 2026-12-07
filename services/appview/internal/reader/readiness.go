@@ -2,6 +2,7 @@ package reader
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -34,7 +35,7 @@ type reconcileState struct {
 // the projection rebuilds; gating confirmation would prevent recovery itself.
 func readsProjection(path string) bool {
 	switch path {
-	case "/xrpc/app.thesocialwire.appview.exportReadState",
+	case readStateStatusPath, "/xrpc/app.thesocialwire.appview.exportReadState",
 		"/xrpc/app.thesocialwire.appview.beginSpaceReadState",
 		"/xrpc/app.thesocialwire.appview.confirmSpaceReadState",
 		"/xrpc/app.thesocialwire.appview.confirmReadState":
@@ -79,7 +80,10 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 				return httpx.Errorf(http.StatusBadGateway, "Personal configuration authorization failed")
 			}
 			r = r.WithContext(personalspace.WithReader(r.Context(), auth.DID, reader))
-			if _, err := s.db.Writer().ExecContext(r.Context(), "INSERT OR IGNORE INTO appview_personal_configuration VALUES(?)", auth.DID); err != nil {
+			if err := s.rememberPersonalConfiguration(r.Context(), auth.DID); err != nil {
+				if r.URL.Path == "/xrpc/app.thesocialwire.appview.refreshFeed" {
+					return refreshPreparationError(err)
+				}
 				return err
 			}
 		}
@@ -91,12 +95,25 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 			s.reconcileForRequest(r.Context(), auth.DID, status)
 		} else {
 			logDatabaseFailure(r.Context(), "read-state-status", err)
+			if r.URL.Path == "/xrpc/app.thesocialwire.appview.refreshFeed" && errors.Is(err, context.DeadlineExceeded) {
+				return refreshPreparationError(err)
+			}
 		}
-		if (err == nil && status.ProjectionReady) || r.URL.Path == readStateStatusPath {
+		if err == nil && status.ProjectionReady {
 			return next(w, r)
 		}
 		return feedError(w, r, http.StatusServiceUnavailable, "ReadStateNotReady", "Read state is syncing. Please retry shortly.", true)
 	}
+}
+
+// Once private configuration is recorded, feed reads need no writer lock.
+func (s *service) rememberPersonalConfiguration(ctx context.Context, did string) error {
+	var known bool
+	if err := s.db.Reader().QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM appview_personal_configuration WHERE viewer_did=?)", did).Scan(&known); err != nil || known {
+		return err
+	}
+	_, err := s.db.Writer().ExecContext(ctx, "INSERT OR IGNORE INTO appview_personal_configuration VALUES(?)", did)
+	return err
 }
 
 // reconcile verifies a PDS-authoritative viewer's current manifest in the

@@ -47,3 +47,11 @@ it("rejects malformed publication payloads", () => {
   expect(parseFeedRefreshStreamEvent({ kind: "publication", publication: { publicationId: "a", status: "checked", indexed: -1, completed: 1, total: 1 } })).toBeUndefined();
   expect(parseFeedRefreshStreamEvent({ kind: "started", started: { total: 4 } })).toEqual({ kind: "started", total: 4 });
 });
+
+
+it("retries once when the server timed out before checking any sources", async () => {
+  const fetch = respondWith(['{"kind":"done","done":{"total":0,"indexed":0,"unavailable":0}}\n']);
+  fetch.mockResolvedValueOnce(Response.json({ error: "FeedRefreshPreparationTimedOut" }, { status: 503 }));
+  await consumeFeedRefreshStream({ oauthSession: {} as OAuthSession, selector: { kind: "subscribed" }, onEvent: () => {} });
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

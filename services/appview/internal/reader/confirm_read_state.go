@@ -242,21 +242,14 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 			return err
 		}
 	}
-	exact, err := tx.PrepareContext(ctx, `INSERT INTO appview_pds_read_state_exact VALUES(?,?,?,?,?)
+	exact := projectionBatch{tx: tx, insert: "INSERT INTO appview_pds_read_state_exact", row: "(?,?,?,?,?)", conflict: `
 		ON CONFLICT(viewer_did,subject_uri) DO UPDATE SET sequence=excluded.sequence,is_read=excluded.is_read,acted_at=excluded.acted_at
-		WHERE sequence < excluded.sequence`)
-	if err != nil {
-		return err
-	}
-	defer exact.Close()
-	boundaries, err := tx.PrepareContext(ctx, "INSERT OR REPLACE INTO appview_pds_read_state_boundaries (viewer_did,sequence,rule_key,is_read,acted_at,author_did,scope_keys,boundary_at,boundary_uri,boundary_at_us) VALUES(?,?,?,?,?,?,?,?,?,?)")
-	if err != nil {
-		return err
-	}
-	defer boundaries.Close()
+		WHERE sequence < excluded.sequence`}
+	boundaries := projectionBatch{tx: tx, insert: `INSERT OR REPLACE INTO appview_pds_read_state_boundaries
+		(viewer_did,sequence,rule_key,is_read,acted_at,author_did,scope_keys,boundary_at,boundary_uri,boundary_at_us)`, row: "(?,?,?,?,?,?,?,?,?,?)"}
 	for _, op := range projection.Operations {
 		for _, id := range op.SubjectURIs {
-			if _, err := exact.ExecContext(ctx, viewer, id, op.Sequence, op.State == readstate.StateRead, op.ActedAt); err != nil {
+			if err := exact.add(ctx, viewer, id, op.Sequence, op.State == readstate.StateRead, op.ActedAt); err != nil {
 				return err
 			}
 		}
@@ -277,11 +270,17 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 			if err != nil {
 				return err
 			}
-			if _, err := boundaries.ExecContext(ctx, viewer, op.Sequence, string(key), op.State == readstate.StateRead,
+			if err := boundaries.add(ctx, viewer, op.Sequence, string(key), op.State == readstate.StateRead,
 				op.ActedAt, boundary.Scope.AuthorDID, string(keys), boundary.CreatedAt, boundary.EntryID, boundaryMicros); err != nil {
 				return err
 			}
 		}
+	}
+	if err := exact.flush(ctx); err != nil {
+		return err
+	}
+	if err := boundaries.flush(ctx); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO read_marks
 		SELECT ?,e.subject_uri,e.acted_at FROM appview_pds_read_state_exact e
@@ -316,6 +315,6 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 	if err := invalidateCaches(ctx, tx, viewer); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE appview_pds_projection_write SET active=0 WHERE singleton=1")
+	_, err := tx.ExecContext(ctx, "UPDATE appview_pds_projection_write SET active=0 WHERE singleton=1")
 	return err
 }
