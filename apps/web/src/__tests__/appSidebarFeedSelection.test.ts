@@ -2,8 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import {
   currentAppSidebarFeed,
+  sidebarFeedDataNeeds,
   isAllFeedRouteSelected,
 } from "@/components/AppSidebar/appSidebarFeedSelection";
+
+import { DEFAULT_FEED_DISPLAY_PREFERENCES } from "@/lib/feedPreferences";
 
 describe("app sidebar feed selection", () => {
   it("recognizes Social without selecting reader Following", () => {
@@ -90,4 +93,15 @@ it("does not select retired Media routes", () => {
   const state = { feedParam: null, folderParam: null, publicationTab: "subscribed" as const };
   expect(currentAppSidebarFeed({ ...state, pathname: "/media/photos" })).toBeNull();
   expect(currentAppSidebarFeed({ ...state, pathname: "/media/short-videos" })).toBeNull();
+});
+
+it("reserves article prefetch for reader routes and loads saved lists only where needed", () => {
+  const hiddenCounts = { ...DEFAULT_FEED_DISPLAY_PREFERENCES, feedsWithUnreadCounts: [] };
+  expect(sidebarFeedDataNeeds("/social/messages", false, hiddenCounts)).toEqual({
+    prefetchReader: false, needsSaved: false, needsArchive: false, archiveRail: false, savedRail: false,
+  });
+  expect(sidebarFeedDataNeeds("/read/news", true, hiddenCounts).prefetchReader).toBe(true);
+  expect(sidebarFeedDataNeeds("/saved", true, hiddenCounts).needsSaved).toBe(true);
+  expect(sidebarFeedDataNeeds("/archive", true, hiddenCounts).needsArchive).toBe(true);
+  expect(sidebarFeedDataNeeds("/social", false, DEFAULT_FEED_DISPLAY_PREFERENCES).needsSaved).toBe(true);
 });

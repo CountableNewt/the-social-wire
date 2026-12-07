@@ -162,3 +162,17 @@ func TestPersonalConfigurationAdmissionIsIndependentOfProjectionReadiness(t *tes
 		t.Fatalf("list unnecessarily gated: %v", err)
 	}
 }
+
+func TestKnownPersonalConfigurationNeedsNoRepeatWrite(t *testing.T) {
+	db := testReaderDB(t)
+	s := service{db: db}
+	if err := s.rememberPersonalConfiguration(t.Context(), testViewer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer().Exec("CREATE TRIGGER reject_repeat BEFORE INSERT ON appview_personal_configuration BEGIN SELECT RAISE(ABORT, 'unexpected repeat write'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.rememberPersonalConfiguration(t.Context(), testViewer); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -20,7 +20,7 @@ function fixture() {
   const status = mock(async (): Promise<ReadStateStatus> => ready);
   const snapshot = mock(async (): Promise<OutboxState> => ({ viewerDid: oauth.did, entries: [] }));
   const release = mock(() => { });
-  const runtime = { bootstrap, status, snapshot, retain: () => release } as unknown as PDSReadStateSync;
+  const runtime = { bootstrap, status, lastKnownStatus: ready, snapshot, retain: () => release } as unknown as PDSReadStateSync;
   const load = spyOn(Runtime, "loadPDSReadStateSync").mockResolvedValue(runtime);
   const enabled = spyOn(Runtime, "pdsReadStateEnabled").mockReturnValue(true);
   const warning = spyOn(console, "warn").mockImplementation(() => { });
@@ -34,7 +34,7 @@ function fixture() {
   }[] = [];
   const original = globalThis.setTimeout;
   globalThis.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
-    if ([5000, 15000, 30000].includes(delay ?? 0) && typeof handler === "function") {
+    if ([5000, 15000, 30000, 300000].includes(delay ?? 0) && typeof handler === "function") {
       timers.push({ delay: delay!, run: () => handler(...args) });
       return original(() => { }, 100000);
     }
@@ -53,8 +53,9 @@ test("cached healthy status cannot clear bootstrap failure; authoritative retry 
   const hook = renderHook(usePDSReadStateStatus);
   await waitFor(() => expect(hook.result.current.error).toContain("unavailable"));
   env.changed();
-  await waitFor(() => expect(env.status.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(env.snapshot.mock.calls.length).toBeGreaterThan(1));
   expect(hook.result.current.error).toContain("unavailable");
+  expect(env.status).not.toHaveBeenCalled();
   expect(env.timers.map(timer => timer.delay)).toEqual([5000]);
   await act(async () => env.timers[0].run());
   await waitFor(() => expect(hook.result.current.error).toBeUndefined());
@@ -70,19 +71,19 @@ for (const [code, message] of [["reauthorize", "Sign in again"], ["outbox_unavai
     expect(env.warning).toHaveBeenCalledWith("Read history bootstrap failed", { category: code });
   });
 }
-test("transient retries are bounded and hidden pages wait for foreground", async () => {
+test("transient retries slow to five minutes and hidden pages wait for foreground", async () => {
   const env = fixture();
   env.bootstrap.mockRejectedValue(new PDSRequestError(503));
   const hook = renderHook(usePDSReadStateStatus);
   await waitFor(() => expect(env.timers).toHaveLength(1));
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     await act(async () => env.timers[i].run());
     await waitFor(() => expect(env.bootstrap).toHaveBeenCalledTimes(i + 2));
   }
-  expect(env.timers.map(timer => timer.delay)).toEqual([5000, 15000, 30000]);
+  expect(env.timers.map(timer => timer.delay)).toEqual([5000, 15000, 30000, 300000, 300000]);
   env.visibility("hidden");
   act(() => window.dispatchEvent(new window.Event("online")));
-  expect(env.bootstrap).toHaveBeenCalledTimes(4);
+  expect(env.bootstrap).toHaveBeenCalledTimes(5);
   env.bootstrap.mockResolvedValue(undefined);
   env.visibility("visible");
   await waitFor(() => expect(hook.result.current.error).toBeUndefined());
@@ -105,14 +106,14 @@ test("foreground events share bootstrap and old account failure cannot paint new
 });
 test("late cached refresh error cannot replace successful recovery", async () => {
   const env = fixture();
-  const old = deferred<ReadStateStatus>();
+  const old = deferred<OutboxState>();
   const hook = renderHook(usePDSReadStateStatus);
-  await waitFor(() => expect(env.status).toHaveBeenCalledTimes(1));
-  env.status.mockReturnValueOnce(old.promise);
+  await waitFor(() => expect(env.snapshot).toHaveBeenCalledTimes(1));
+  env.snapshot.mockReturnValueOnce(old.promise);
   env.changed();
-  await waitFor(() => expect(env.status).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(env.snapshot).toHaveBeenCalledTimes(2));
   act(() => window.dispatchEvent(new window.Event("online")));
-  await waitFor(() => expect(env.status).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(env.snapshot).toHaveBeenCalledTimes(3));
   await act(async () => old.reject(new PDSRequestError(503)));
   expect(hook.result.current.error).toBeUndefined();
 });
@@ -149,7 +150,7 @@ test("confirmed correction rechecks full bootstrap while queued and error events
   await waitFor(() => expect(hook.result.current.error).toContain("verification failed"));
   env.changed("queued");
   env.changed("error");
-  await waitFor(() => expect(env.status.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(env.snapshot.mock.calls.length).toBeGreaterThan(1));
   expect(env.bootstrap).toHaveBeenCalledTimes(1);
   expect(env.timers).toHaveLength(0);
   expect(hook.result.current.error).toContain("verification failed");

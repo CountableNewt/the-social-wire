@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 
@@ -9,6 +9,8 @@ import {
   distinctCachedEntryIdsForPublications,
   effectivePublicationUnreadCount,
   flattenCachedInfiniteEntries,
+  findUnreadCountInMap,
+  sidebarPublicationUnreadCounts,
   publicationEntryIsCached,
   sumUnreadForPublications,
   completeUnreadTotalForPublications,
@@ -341,5 +343,48 @@ describe("completeUnreadTotalForPublications", () => {
   it("uses full known counts and preserves authoritative zeros", () => {
     expect(completeUnreadTotalForPublications([{ publicationId: "one" }, { publicationId: "two" }, { publicationId: "one" }], new Map([["one", 210], ["two", 0]]))).toBe(210);
     expect(completeUnreadTotalForPublications([{ publicationId: "zero" }], new Map([["zero", 0]]))).toBe(0);
+  });
+});
+
+describe("sidebarPublicationUnreadCounts", () => {
+  it("matches individual lookups for every badge while reading each query family once", () => {
+    const client = new QueryClient();
+    const ids = Array.from({ length: 160 }, (_, i) => `at://did:plc:viewer/site.standard.publication/pub${i}`);
+    const [first, second] = ids as [string, string, ...string[]];
+    const alias = encodeURIComponent(first);
+    const publications = [...ids, alias, "unknown"].map(publicationId => ({ publicationId }));
+    const counts = new Map<string, number>([[alias, 10], ...ids.map((id, i): [string, number] => [id, i % 4])]);
+    const data = (entries: EntryListItem[]) => ({ pages: [{ entries }], pageParams: [undefined] });
+    const duplicate = { ...makeEntry("duplicate"), publicationId: first, isRead: false };
+    const fresh = { ...makeEntry("fresh"), publicationId: second };
+    const aggregate = ids.map(id => ({ ...makeEntry(id + "/document"), publicationId: encodeURIComponent(id) }));
+    // Aggregate first in insertion order, with a conflicting read flag. The
+    // single-publication lookup gives its own query family precedence.
+    client.setQueryData(["aggregateEntries", viewerDid, "subscribed"], data([{ ...duplicate, isRead: true }, fresh, ...aggregate]));
+    client.setQueryData(["aggregateEntries", viewerDid, "following"], data([duplicate, fresh]));
+    client.setQueryData(["entries", viewerDid, first, "all"], data([duplicate, makeEntry("no-publication")]));
+    client.setQueryData(["entries", viewerDid, second, "all"], data([duplicate]));
+    client.setQueryData(["entries", viewerDid, alias, "all"], data([makeEntry("noncanonical-key")]));
+    client.setQueryData(["entries", "other-viewer", first, "all"], data([makeEntry("private")]));
+    const isEntryRead = (id: string) => id === "duplicate" || id === "no-publication" || id === "noncanonical-key" || id === "private";
+    const options = {
+      pendingEntryReadState: (id: string) => id === "fresh" ? false : undefined,
+      entryReadAt: (id: string) => id === "no-publication" ? "2026-01-01T00:00:00Z" : undefined,
+      unreadCountedAt: () => "2026-02-01T00:00:00Z",
+    };
+    const expected = new Map<string, number>();
+    for (const { publicationId } of publications) {
+      const count = findUnreadCountInMap(counts, publicationId);
+      if (count != null) expected.set(publicationId, effectivePublicationUnreadCount(count, client, viewerDid,
+        publicationId, isEntryRead, { ...options, countedAt: options.unreadCountedAt(), capRaiseToServerCount: true }));
+    }
+    const reads = spyOn(client, "getQueriesData");
+    expect([...sidebarPublicationUnreadCounts(client, publications, counts, viewerDid, isEntryRead, options)]).toEqual([...expected]);
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(sidebarPublicationUnreadCounts(client, publications, undefined, viewerDid, isEntryRead).size).toBe(0);
+    expect(sidebarPublicationUnreadCounts(client, publications, counts).get(first)).toBe(10);
+    expect(reads).toHaveBeenCalledTimes(2);
+    reads.mockRestore();
+    client.clear();
   });
 });

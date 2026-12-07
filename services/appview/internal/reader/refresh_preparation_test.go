@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
@@ -71,5 +73,12 @@ func TestFeedRefreshPreparesRSSAuthorizationOnceBeforeWorkers(t *testing.T) {
 	w = httptest.NewRecorder()
 	if err := s.refreshFeed(w, r); !errors.Is(err, failure) || w.Body.Len() != 0 || workers.Load() != 2 {
 		t.Fatalf("failed preparation streamed false success: %v %s", err, w.Body.String())
+	}
+	s.prepareRefresh = func(context.Context, *reqctx.Auth) (context.Context, error) { return nil, context.DeadlineExceeded }
+	r = httptest.NewRequest("POST", "/xrpc/app.thesocialwire.appview.refreshFeed", strings.NewReader(`{"kind":"subscribed"}`))
+	r = r.WithContext(reqctx.WithAuth(r.Context(), &reqctx.Auth{DID: testViewer}))
+	var temporary *httpx.Error
+	if err := s.refreshFeed(w, r); !errors.As(err, &temporary) || temporary.Name != "FeedRefreshPreparationTimedOut" || temporary.Status != http.StatusServiceUnavailable || workers.Load() != 2 {
+		t.Fatalf("unexpected timeout: %v", err)
 	}
 }

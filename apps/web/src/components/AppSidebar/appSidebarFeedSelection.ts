@@ -1,4 +1,4 @@
-import type { ReaderNavigationFeed } from "@/lib/feedPreferences";
+import { feedDisplaysUnreadCount, type FeedDisplayPreferences, type ReaderNavigationFeed } from "@/lib/feedPreferences";
 import type { PublicationTab } from "./appSidebarConstants";
 
 export function currentAppSidebarFeed({
@@ -35,4 +35,16 @@ export function isAllFeedRouteSelected({
     return !sourceParam;
   }
   return pathname === "/read" && !folderParam;
+}
+
+/** Only load lists for a visible badge or rail, and prefetch articles inside the reader. */
+export function sidebarFeedDataNeeds(pathname: string, showRail: boolean, preferences: FeedDisplayPreferences) {
+  const savedRail = showRail && (pathname === "/saved" || pathname.startsWith("/saved/"));
+  const archiveRail = showRail && (pathname === "/archive" || pathname.startsWith("/archive/"));
+  return {
+    savedRail, archiveRail,
+    needsSaved: savedRail || feedDisplaysUnreadCount(preferences, "readLater"),
+    needsArchive: archiveRail || feedDisplaysUnreadCount(preferences, "archive"),
+    prefetchReader: pathname === "/read" || pathname.startsWith("/read/"),
+  };
 }

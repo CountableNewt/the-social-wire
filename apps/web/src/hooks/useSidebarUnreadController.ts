@@ -6,8 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEntriesCacheEpoch } from "@/hooks/useEntriesCacheEpoch";
 import type { DiscoveredPublication } from "@/lib/atprotoClient";
 import {
-  effectivePublicationUnreadCount,
-  findUnreadCountInMap,
+  sidebarPublicationUnreadCounts,
   completeUnreadTotalForPublications,
 } from "@/lib/unreadCounts";
 
@@ -39,35 +38,8 @@ export function useSidebarUnreadController(
   return useMemo(() => {
     void entriesEpoch;
     void readEpoch;
-    const map = new Map<string, number>();
-    for (const pub of publications) {
-      const knownServerCount = unreadCountsByPublicationId
-        ? findUnreadCountInMap(unreadCountsByPublicationId, pub.publicationId)
-        : undefined;
-      // A cached article page is only a lower bound, never a publication total.
-      // Leave unknown counts absent until bootstrap or count recovery supplies one.
-      if (knownServerCount == null) continue;
-      const serverCount = knownServerCount;
-      map.set(
-        pub.publicationId,
-        isEntryRead && viewerDid
-          ? effectivePublicationUnreadCount(
-              serverCount,
-              queryClient,
-              viewerDid,
-              pub.publicationId,
-              isEntryRead,
-              {
-                capRaiseToServerCount: knownServerCount != null,
-                pendingEntryReadState,
-                entryReadAt,
-                countedAt: unreadCountedAt?.(pub.publicationId),
-              }
-            )
-          : serverCount
-      );
-    }
-    return map;
+    return sidebarPublicationUnreadCounts(queryClient, publications, unreadCountsByPublicationId, viewerDid, isEntryRead,
+      { pendingEntryReadState, entryReadAt, unreadCountedAt });
     // entriesEpoch drives recomputation when prefetch/bootstrap fills entry cache
   }, [
     publications,

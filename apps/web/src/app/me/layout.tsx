@@ -8,8 +8,6 @@ import {
 import { useRouter } from "next/navigation";
 import { AccountHeader } from "@/components/Account/AccountHeader";
 import { AppSidebar } from "@/components/AppSidebar/AppSidebar";
-import { PublicationSidebarProvider } from "@/contexts/PublicationSidebarContext";
-import { ReadRouteProvider } from "@/contexts/ReadRouteContext";
 import { useAuth } from "@/hooks/useAuth";
 import {
   SidebarInset,
@@ -40,23 +38,19 @@ export default function MeLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <SidebarProvider className={`${appViewportHeightClasses} overflow-hidden overscroll-none [--reader-shell-width:80rem]`}>
-      <PublicationSidebarProvider>
-      <ReadRouteProvider>
-        <Suspense fallback={null}>
-          <AppSidebar
-            selectedPubId={null}
-            onSelectPub={(pubId) =>
-              router.push(`/read/${encodeURIComponent(pubId)}`)
-            }
-            showPublicationsRail={false}
-          />
-        </Suspense>
-        <SidebarInset className={`flex min-h-0 flex-1 flex-col overflow-hidden ${appMobileNavigationPaddingClasses}`}>
-          <AccountHeader />
-          <main data-feed-header-shell className="flex min-h-0 flex-1 overflow-hidden">{children}</main>
-        </SidebarInset>
-      </ReadRouteProvider>
-      </PublicationSidebarProvider>
+      <Suspense fallback={null}>
+        <AppSidebar
+          selectedPubId={null}
+          onSelectPub={(pubId) =>
+            router.push(`/read/${encodeURIComponent(pubId)}`)
+          }
+          showPublicationsRail={false}
+        />
+      </Suspense>
+      <SidebarInset className={`flex min-h-0 flex-1 flex-col overflow-hidden ${appMobileNavigationPaddingClasses}`}>
+        <AccountHeader />
+        <main data-feed-header-shell className="flex min-h-0 flex-1 overflow-hidden">{children}</main>
+      </SidebarInset>
     </SidebarProvider>
   );
 }

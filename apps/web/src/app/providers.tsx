@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceBoundary } from "@/components/WorkspaceBoundary";
 import { PortableAppearanceSync } from "@/components/PortableAppearanceSync";
 import { AnalyticsTrafficObserver } from "@/components/AnalyticsTrafficObserver";
 import { Suspense, useState } from "react";
@@ -83,7 +84,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <Suspense fallback={null}><TabUsageObserver /></Suspense>
           <SocialViewerCacheCleanup />
           <PortableAppearanceSync />
-          <ArticleModerationProvider><SocialVerificationProvider>{children}</SocialVerificationProvider></ArticleModerationProvider>
+          <ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider>
         </AuthProvider>
       </PersistQueryClientProvider>
     </AppearanceProvider>

@@ -29,7 +29,7 @@ export function usePDSReadStateStatus() {
     let reconnecting: Promise<void> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryAttempt = 0;
-    const retryDelays = [5000, 15000, 30000];
+    const retryDelays = [5000, 15000, 30000, 300000];
     const clearRetry = () => { clearTimeout(retryTimer); retryTimer = undefined; };
     // Retain only after the lazily loaded runtime arrives, and never after cleanup.
     let loaded: Promise<PDSReadStateSync | undefined> | undefined;
@@ -46,7 +46,10 @@ export function usePDSReadStateStatus() {
         runtime = await load();
         if (!runtime)
           return;
-        const [status, outbox] = await Promise.all([runtime.status(), runtime.snapshot()]);
+        // Bootstrap and sync events already update this receipt. Rendering the
+        // notice must not repeat a failed status lookup during an outage.
+        const outbox = await runtime.snapshot();
+        const status = runtime.lastKnownStatus ?? outbox.verifiedAuthority;
         if (current && request === revision)
           setSnapshot({ viewer, status, outbox,
             error: runtime.localError ?? bootstrapFailure ?? readStateStatusMessage(status, outbox) });
@@ -83,9 +86,11 @@ export function usePDSReadStateStatus() {
           console.warn("Read history bootstrap failed", { category: readStateFailureCategory(error) });
           bootstrapFailure = readStateErrorMessage(error) ?? unavailableMessage;
           await refresh();
-          if (current && isTransientReadStateFailure(error) && retryAttempt < retryDelays.length
+          if (current && isTransientReadStateFailure(error)
             && document.visibilityState === "visible") {
-            retryTimer = setTimeout(() => { retryTimer = undefined; void reconnect(); }, retryDelays[retryAttempt++]);
+            const delay = retryDelays[retryAttempt];
+            retryAttempt = Math.min(retryAttempt + 1, retryDelays.length - 1);
+            retryTimer = setTimeout(() => { retryTimer = undefined; void reconnect(); }, delay);
           }
         }
       })().finally(() => { reconnecting = undefined; });

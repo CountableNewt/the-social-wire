@@ -2317,6 +2317,8 @@ paths:
           description: InvalidRequest — unknown `kind` or missing `id`.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: FeedRefreshPreparationTimedOut indicates a timeout before any publication checks started. Clients may retry the refresh.
 
   /v1/appview/feed:
     get:

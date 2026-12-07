@@ -54,12 +54,20 @@ export async function consumeFeedRefreshStream(args: {
   onEvent: (event: FeedRefreshStreamEvent) => void;
 }): Promise<void> {
   const { oauthSession, selector, signal, onEvent } = args;
-  const res = await gatewayFetch(oauthSession, socialWireXrpc.refreshFeed, {
+  const start = () => gatewayFetch(oauthSession, socialWireXrpc.refreshFeed, {
     method: "POST",
     headers: { Accept: "application/x-ndjson", "Content-Type": "application/json" },
     body: JSON.stringify(selector),
     signal,
   });
+  let res = await start();
+  if (res.status === 503) {
+    const failure = await res.json().catch(() => null);
+    if (failure?.error === "FeedRefreshPreparationTimedOut") {
+      signal?.throwIfAborted();
+      res = await start();
+    }
+  }
   if (!res.ok) throw new Error(`Feed refresh failed (${res.status})`);
   if (!res.body) throw new Error("Feed refresh returned no body");
 

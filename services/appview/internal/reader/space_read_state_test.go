@@ -215,6 +215,15 @@ func TestSpaceReadStateKnownCommitsCannotDisappear(t *testing.T) {
 	if err := s.confirmSpaceReadState(httptest.NewRecorder(), spaceReadStateTestRequest()); err != nil {
 		t.Fatalf("append confirmation: %v", err)
 	}
+	// Confirming a complete, unchanged PDS journal should not rebuild rows,
+	// invalidate the sidebar, or dirty the unread counters.
+	if _, err := db.Writer().Exec(`CREATE TRIGGER reject_redundant_install BEFORE UPDATE ON appview_pds_projection_write
+		BEGIN SELECT RAISE(ABORT,'redundant projection install'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.confirmSpaceReadState(httptest.NewRecorder(), spaceReadStateTestRequest()); err != nil {
+		t.Fatalf("unchanged journal: %v", err)
+	}
 	before, err := pdsStatus(ctx, db.Reader(), testViewer)
 	if err != nil {
 		t.Fatal(err)

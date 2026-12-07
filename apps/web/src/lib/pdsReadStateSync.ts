@@ -84,6 +84,7 @@ export class PDSReadStateSync {
         return { ...state, verifiedAuthority: status };
       });
   }
+  get lastKnownStatus(): ReadStateStatus | undefined { return this.statusValue; }
   async status(force = false): Promise<ReadStateStatus> {
     if (!this.statusValue) this.statusValue = (await this.store.read(this.oauth.did)).verifiedAuthority;
     // Once verified, authority is monotonic. Keep the server receipt for offline enqueue;
