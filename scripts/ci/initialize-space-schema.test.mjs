@@ -63,7 +63,7 @@ function fullFlow(branch = 'dev', options = {}) {
       if (path === '/v2/deployments/dpl_restored/aliases') return stringify({ aliases: options.restoredAliases ? ['unexpected.example'] : [] });
       if (path === '/v13/deployments/dpl_accepted') return stringify(runtime('dpl_accepted', oldURL));
       if (path === `/v13/deployments/${restoredURL}`) return stringify(runtime('dpl_restored', restoredURL));
-      if (path === `/v13/deployments/${taskURL}` || path === '/v13/deployments/dpl_task' && method === 'GET') return stringify({ id: 'dpl_task', url: taskURL, projectId: project, teamId: team, readyState: 'READY', target: context.target === 'production' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: revision }, meta: { tangledCommitSha: revision, tangledPipelineId: context.pipeline, tangledVerificationPipelineId: context.verificationPipeline, spaceSchemaTask: 'appview-spaces-v1', spaceSchemaChallengeHash: config.env.SPACE_SCHEMA_CHALLENGE_HASH }, services: [config.services['space-schema-initializer']].map(service => ({ ...service, name: 'space-schema-initializer' })), env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'], ...(path === '/v13/deployments/dpl_task' ? options.cleanupIdentity ?? {} : {}) });
+      if (path === `/v13/deployments/${taskURL}` || path === '/v13/deployments/dpl_task' && method === 'GET') return stringify({ id: 'dpl_task', url: taskURL, projectId: project, teamId: team, readyState: 'READY', target: context.target === 'production' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: revision }, meta: { tangledCommitSha: revision, tangledPipelineId: context.pipeline, tangledVerificationPipelineId: context.verificationPipeline, spaceSchemaTask: 'appview-spaces-v2-article-fence', spaceSchemaChallengeHash: config.env.SPACE_SCHEMA_CHALLENGE_HASH }, services: [config.services['space-schema-initializer']].map(service => ({ ...service, name: 'space-schema-initializer' })), env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'], ...(path === '/v13/deployments/dpl_task' ? options.cleanupIdentity ?? {} : {}) });
       if (path === '/v2/deployments/dpl_task/aliases') return stringify({ aliases: options.cleanupAliases && mutated ? ['unexpected.example'] : [] });
       if (path === '/v13/deployments/dpl_task' && method === 'DELETE') { if (options.failDelete) throw new Error('opaque deletion failure'); taskDeleted = true; if (options.deleteRemovesSchedule) present = false; return options.emptyDelete ? '' : stringify(options.deleteReceipt ?? { uid: 'dpl_task', state: 'DELETED' }); }
       throw new Error(`Unexpected API ${path}`);
@@ -83,7 +83,7 @@ function fullFlow(branch = 'dev', options = {}) {
       const file = args[args.indexOf('--data-binary') + 1].slice(1), body = JSON.parse(readFileSync(file, 'utf8'));
       if (body.action === 'initialize') { mutated++; if (options.failSQL) throw new Error('SQL result uncertain'); }
       assert.equal(state, 'inactive'); assert.equal(clock >= Date.UTC(2026, 11, 5) + 300_000, true, 'drain precedes SQL');
-      return stringify({ environment: context.appEnv, revision, schema: 'appview-spaces-v1', initialized: body.action === 'initialize', ready: true });
+      return stringify({ environment: context.appEnv, revision, schema: 'appview-spaces-v2-article-fence', initialized: body.action === 'initialize', ready: true });
     }
     throw new Error(`Unexpected CLI ${args[0]}`);
   };

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { assertCurrentBranch, command, deploymentArguments, deploymentContext, prepareSourceArchive, waitForVerification, verifyPreviewDomainStaging } from './tangled-deploy.mjs';
 import { verifyCheckout } from './tangled-verify.mjs';
 
-export const schema = 'appview-spaces-v1';
+export const schema = 'appview-spaces-v2-article-fence';
 export const workflow = 'initialize-space-schema.yml';
 export const team = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 export const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
