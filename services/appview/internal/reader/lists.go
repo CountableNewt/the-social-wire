@@ -120,6 +120,7 @@ func (s *standardLists) listRoute(refresh bool) httpx.Handler {
 		if err != nil {
 			return err
 		}
+		response.Lists = s.enrich(ctx, reqctx.ViewerDID(ctx), response.Lists)
 		return httpx.OK(w, response)
 	}
 }
@@ -158,7 +159,7 @@ func (s *standardLists) searchRoute(w http.ResponseWriter, r *http.Request) erro
 			}
 		}
 	}
-	s.enrich(ctx, viewer, summary)
+	summary = s.enrich(ctx, viewer, summary)
 	response := sortedLists(summary, complete)
 	response.CreatorDID = did
 	return httpx.OK(w, response)
@@ -181,7 +182,7 @@ func (s *standardLists) resolveRoute(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	result := []standardList{row}
-	s.enrich(r.Context(), viewer, result)
+	result = s.enrich(r.Context(), viewer, result)
 	return httpx.OK(w, map[string]any{"list": result[0]})
 }
 
@@ -318,7 +319,6 @@ func (s *standardLists) load(ctx context.Context, viewer string) (standardListsR
 			lists = append(lists, row)
 		}
 	}
-	s.enrich(ctx, viewer, lists)
 	return sortedLists(lists, complete), nil
 }
 
@@ -394,22 +394,36 @@ func sortedLists(lists []standardList, complete bool) standardListsResponse {
 	return standardListsResponse{Lists: lists, RefreshedAt: time.Now().UTC().Format(time.RFC3339), Complete: complete}
 }
 
-func (s *standardLists) enrich(ctx context.Context, viewer string, lists []standardList) {
+func (s *standardLists) enrich(ctx context.Context, viewer string, lists []standardList) []standardList {
+	if !slices.ContainsFunc(lists, func(list standardList) bool { return len(list.Publications) != 0 }) {
+		return lists
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
 	sidebar, err := s.publications.Cached(ctx, viewer)
 	if err != nil || sidebar == nil {
-		return
+		return lists
 	}
+	return enrichListsFromSidebar(lists, sidebar)
+}
+
+func enrichListsFromSidebar(lists []standardList, sidebar *publications.Sidebar) []standardList {
+	// The shared cache contains public metadata only. Attach private sidebar
+	// details to a copy for this request.
+	lists = slices.Clone(lists)
 	byID := map[string]publications.Row{}
 	for _, row := range sidebar.AllRows {
 		byID[row.PublicationID] = row
 	}
 	for i, list := range lists {
+		lists[i].PublicationDetails = []listPublication{}
 		for _, uri := range list.Publications {
 			if row, ok := byID[uri]; ok {
 				lists[i].PublicationDetails = append(lists[i].PublicationDetails, listPublication{uri, row.Title, row.AuthorDID, row.AuthorHandle, row.IconURL, row.AvatarURL})
 			}
 		}
 	}
+	return lists
 }
 
 func (s *standardLists) feedScopes(ctx context.Context, viewer string, list standardList) []thinstore.PublicationScope {
