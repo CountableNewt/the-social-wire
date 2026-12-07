@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
 
@@ -36,5 +37,33 @@ func TestListShareURLAndBoundCursor(t *testing.T) {
 		if _, err := decodeListCursor(*encoded, other); err == nil {
 			t.Fatal("cursor accepted under different viewer or filter")
 		}
+	}
+}
+
+func TestListEnrichmentStaysRequestScoped(t *testing.T) {
+	metadata := []standardList{{Publications: []string{testPub}, PublicationDetails: []listPublication{}}}
+	sidebar := &publications.Sidebar{AllRows: []publications.Row{{PublicationID: testPub, Title: "Private title"}}}
+	enriched := enrichListsFromSidebar(metadata, sidebar)
+	if len(enriched[0].PublicationDetails) != 1 || enriched[0].PublicationDetails[0].Title != "Private title" || len(metadata[0].PublicationDetails) != 0 {
+		t.Fatalf("request enrichment mutated shared PDS metadata: %v, %v", enriched, metadata)
+	}
+}
+
+func TestListsWithoutPublicationsDoNotNeedSidebarStorage(t *testing.T) {
+	service := standardLists{}
+	rows := []standardList{{Name: "Authors", Users: []string{testViewer}}}
+	if got := service.enrich(t.Context(), testViewer, rows); len(got) != 1 || got[0].Name != "Authors" {
+		t.Fatalf("missing public list: %v", got)
+	}
+}
+
+func TestPublicListMetadataRoutes(t *testing.T) {
+	for _, path := range []string{"/v1/lists", "/v1/lists/resolve", "/v1/lists/search", "/v1/lists/refresh"} {
+		if !publicListMetadata(path) || !usesPersonalConfiguration(path) || readsProjection(path) {
+			t.Fatalf("list metadata must accept scoped enrichment without requiring a reader projection: %s", path)
+		}
+	}
+	if publicListMetadata("/v1/publications/refresh") || publicListMetadata("/v1/appview/bootstrap-stream") {
+		t.Fatal("private configuration route skipped its durable marker")
 	}
 }

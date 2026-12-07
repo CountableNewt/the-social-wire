@@ -47,12 +47,19 @@ func readsProjection(path string) bool {
 	return strings.HasPrefix(path, "/v1/appview/") || strings.HasPrefix(path, "/xrpc/app.thesocialwire.appview.")
 }
 
+func publicListMetadata(path string) bool {
+	switch path {
+	case "/v1/lists", "/v1/lists/search", "/v1/lists/resolve", "/v1/lists/refresh":
+		return true
+	}
+	return false
+}
+
 // Configuration credentials are independent of history readiness. Public list
 // metadata can be served while history rebuilds, with private sidebar enrichment.
 func usesPersonalConfiguration(path string) bool {
 	switch path {
-	case "/v1/lists", "/v1/lists/search", "/v1/lists/resolve", "/v1/lists/refresh",
-		"/v1/publications/sidebar", "/v1/publications/refresh", "/v1/appview/bootstrap-stream",
+	case "/v1/publications/sidebar", "/v1/publications/refresh", "/v1/appview/bootstrap-stream",
 		"/v1/appview/mark-all-read", "/v1/appview/enroll",
 		"/xrpc/app.thesocialwire.appview.enrollSources", "/xrpc/app.thesocialwire.appview.refreshFeed",
 		"/xrpc/app.thesocialwire.publication.getSidebar", "/xrpc/app.thesocialwire.publication.refreshSidebar",
@@ -60,7 +67,7 @@ func usesPersonalConfiguration(path string) bool {
 		"/xrpc/app.thesocialwire.appview.prepareReadState", "/xrpc/app.thesocialwire.appview.markAllRead":
 		return true
 	}
-	return false
+	return publicListMetadata(path)
 }
 
 // requireReadState runs after authentication and before cached bootstrap/feed
@@ -80,6 +87,11 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 				return httpx.Errorf(http.StatusBadGateway, "Personal configuration authorization failed")
 			}
 			r = r.WithContext(personalspace.WithReader(r.Context(), auth.DID, reader))
+			// List records are public PDS data. Their optional sidebar details
+			// check the request credential separately and never update configuration.
+			if publicListMetadata(r.URL.Path) {
+				return next(w, r)
+			}
 			if err := s.rememberPersonalConfiguration(r.Context(), auth.DID); err != nil {
 				if r.URL.Path == "/xrpc/app.thesocialwire.appview.refreshFeed" {
 					return refreshPreparationError(err)

@@ -56,6 +56,7 @@ func (s *service) bootstrap(w http.ResponseWriter, r *http.Request) error {
 			defer close(finished)
 			defer close(response)
 			if result, err := s.lists.list(ctx, auth.DID, false); err == nil {
+				result.Lists = enrichListsFromSidebar(result.Lists, sidebar)
 				response <- result
 			}
 		}()
