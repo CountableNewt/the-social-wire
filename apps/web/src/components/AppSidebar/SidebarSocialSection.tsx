@@ -17,12 +17,13 @@ export const SOCIAL_DESTINATIONS = [
   { name: "Feeds", section: "feeds", icon: Rss, href: "/social/feeds" },
 ] as const;
 
-export function SidebarSocialSection({ active, activeSection = "home", onHome, onNavigate, notificationCount = 0, messageCount = 0 }: {
+export function SidebarSocialSection({ active, activeSection = "home", onHome, onHomeIntent, onNavigate, notificationCount = 0, messageCount = 0 }: {
   active: boolean;
   notificationCount?: number;
   messageCount?: number;
   activeSection?: string;
   onHome: () => void;
+  onHomeIntent?: () => void;
   onNavigate?: (href: string) => void;
 }) {
   return <SidebarGroup className="pb-1 pt-1">
@@ -31,7 +32,7 @@ export function SidebarSocialSection({ active, activeSection = "home", onHome, o
       {SOCIAL_DESTINATIONS.map(({ name, section, icon: Icon, href }) => {
         const selected = active && activeSection === section;
         return <SidebarMenuItem key={section}>
-          <SidebarMenuButton type="button" aria-label={`Social ${name}`} aria-current={selected ? "page" : undefined} isActive={selected} tooltip={name} onClick={() => {
+          <SidebarMenuButton type="button" aria-label={`Social ${name}`} aria-current={selected ? "page" : undefined} isActive={selected} tooltip={name} onPointerEnter={section === "home" ? onHomeIntent : undefined} onFocus={section === "home" ? onHomeIntent : undefined} onClick={() => {
             if (section === "home") { requestSocialHomeRefresh(); onHome(); }
             else onNavigate?.(href);
           }}>

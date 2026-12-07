@@ -36,6 +36,14 @@ describe("SidebarSocialSection", () => {
       expect(consumeSocialHomeRefresh()).toBe(true);
     } finally { window.removeEventListener(SOCIAL_HOME_REFRESH_EVENT, refresh); }
   });
+  it("warms Home on navigation intent without starting a refresh", async () => {
+    const intent = mock(() => {});
+    const { onHome } = await renderSection({ onHomeIntent: intent });
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "Social Home" }));
+    expect(intent).toHaveBeenCalledTimes(1);
+    expect(onHome).not.toHaveBeenCalled();
+    expect(consumeSocialHomeRefresh()).toBe(false);
+  });
   it("shows enabled destinations without expansion controls or settings", async () => {
     const onNavigate = mock((href: string) => { void href; });
     const { onHome } = await renderSection({ active: true, activeSection: "bookmarks", onNavigate });

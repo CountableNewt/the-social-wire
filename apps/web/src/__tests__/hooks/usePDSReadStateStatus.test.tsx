@@ -1,11 +1,14 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import * as Auth from "@/hooks/useAuth";
 import * as Runtime from "@/lib/pdsReadStateRuntime";
 import type { PDSReadStateSync } from "@/lib/pdsReadStateSync";
 import { usePDSReadStateStatus } from "@/hooks/usePDSReadStateStatus";
+import { PDSReadStateStatusProvider } from "@/contexts/PDSReadStateStatusContext";
+import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNotice";
+import { PDSReadStateSettingsSection } from "@/components/Account/PDSReadStateSettingsSection";
 const restores: (() => void)[] = [];
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 const ready: ReadStateStatus = { authority: "pds", migrationState: "verified", legacyRevision: 0, projectionReady: true };
@@ -212,4 +215,31 @@ test("a fresh incomplete migration result replaces the prior Settings authority 
   await act(async () => hook.result.current.validate());
   expect(hook.result.current.status).toEqual(appview);
   expect(hook.result.current.validation?.message).toContain("Retry Read History Sync");
+});
+
+test("opening Settings shares the mounted notice's bootstrap and explicit validation still runs fresh", async () => {
+  const env = fixture();
+  const validate = mock<PDSReadStateSync["validateSync"]>(async () => ({ status: ready, outbox: await env.snapshot() }));
+  env.runtime.validateSync = validate;
+  function Workspace({ settingsOpen }: { settingsOpen: boolean }) {
+    return <PDSReadStateStatusProvider>
+      <PDSReadStateSyncNotice />
+      {settingsOpen && <PDSReadStateSettingsSection />}
+    </PDSReadStateStatusProvider>;
+  }
+  const view = render(<Workspace settingsOpen={false} />);
+  await waitFor(() => expect(env.snapshot).toHaveBeenCalledTimes(1));
+  view.rerender(<Workspace settingsOpen />);
+  view.rerender(<Workspace settingsOpen={false} />);
+  view.rerender(<Workspace settingsOpen />);
+  expect(env.bootstrap).toHaveBeenCalledTimes(1);
+  expect(env.load).toHaveBeenCalledTimes(1);
+  expect(validate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Validate Read History Sync" }));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Verified your public PDS"));
+  expect(validate).toHaveBeenCalledTimes(1);
+  expect(env.bootstrap).toHaveBeenCalledTimes(1);
+  env.visibility("hidden");
+  env.visibility("visible");
+  await waitFor(() => expect(env.bootstrap).toHaveBeenCalledTimes(2));
 });
