@@ -7,7 +7,7 @@ export const PERSONAL_SPACE_SCOPE = `space:${PERSONAL_SPACE_TYPE}?manage=create`
 export type PersonalSpaceRecord<T> = { uri: string; cid: string; value: T; space: string };
 
 export class PersonalSpaceRequestError extends Error {
-  constructor(readonly status: number, readonly code: string) {
+  constructor(readonly status: number, readonly code: string, readonly retryAfter?: string, readonly rateLimitReset?: string, readonly method?: string) {
     super(`Personal Space request failed (${status}, ${code}).`);
   }
 }
@@ -22,6 +22,8 @@ function canonical(value: unknown): string {
 export class PersonalSpaceClient {
   private ready?: Promise<string | null>;
   readonly pendingCleanupCollections = new Set<string>();
+  private copiedCollections = new Set<string>();
+  private delegationRequest?: Promise<string>;
   private collections = new Map<string, Promise<void>>();
   private migrations = new Map<string, Promise<PersonalSpaceRecord<unknown> | null | undefined>>();
   constructor(private readonly session: Pick<OAuthSession, "did" | "fetchHandler"> & Partial<Pick<OAuthSession,"getTokenInfo">>) {}
@@ -33,9 +35,10 @@ export class PersonalSpaceClient {
       signal: AbortSignal.timeout(20_000),
       ...(write ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) } : {}),
     });
-    const body: unknown = await response.json();
+    const body: unknown = response.ok ? await response.json() : await response.json().catch(() => null);
     if (!response.ok) throw new PersonalSpaceRequestError(response.status,
-      body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "UnknownError");
+      body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "UnknownError",
+      response.headers.get("retry-after") ?? undefined, response.headers.get("ratelimit-reset") ?? undefined, method);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid Personal Space response.");
     return body as Record<string, unknown>;
   }
@@ -168,7 +171,6 @@ export class PersonalSpaceClient {
       if (typeof window !== "undefined") window.dispatchEvent(new window.CustomEvent("socialwire:personal-space-cleanup", { detail: { viewerDid:this.session.did } }));
       return;
     }
-    this.pendingCleanupCollections.delete(collection);
   }
 
   private async archiveLegacy(legacy: Record<string, unknown>): Promise<void> {
@@ -184,14 +186,20 @@ export class PersonalSpaceClient {
   }
 
   /** Copy each complete public collection before retiring its source records. */
-  async migrateCollection(collection: string): Promise<boolean> {
+  async migrateCollection(collection: string, { retryCleanup = true } = {}): Promise<boolean> {
     if (!await this.ensure()) return false;
+    if (!retryCleanup && this.copiedCollections.has(collection)) return true;
     let pending = this.collections.get(collection);
     if (!pending) {
       pending = this.copyCollection(collection);
       this.collections.set(collection, pending);
     }
-    try { await pending; if (this.pendingCleanupCollections.has(collection)) this.collections.delete(collection); return true; }
+    try {
+      await pending;
+      this.copiedCollections.add(collection);
+      if (this.pendingCleanupCollections.has(collection) && this.collections.get(collection) === pending) this.collections.delete(collection);
+      return true;
+    }
     catch (error) { this.collections.delete(collection); throw error; }
   }
 
@@ -254,7 +262,12 @@ export class PersonalSpaceClient {
     return this.validateRecord({ ...result, value: record }, space, collection, rkey);
   }
 
-  async getDelegationToken(): Promise<string> {
+  getDelegationToken(): Promise<string> {
+    this.delegationRequest ??= this.requestDelegationToken().finally(() => { this.delegationRequest = undefined; });
+    return this.delegationRequest;
+  }
+
+  private async requestDelegationToken(): Promise<string> {
     const space = await this.requireSpace();
     const result = await this.request("com.atproto.space.getDelegationToken", { space });
     if (typeof result.token !== "string" || !result.token || result.token.length > 32_768)

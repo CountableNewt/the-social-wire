@@ -2,13 +2,17 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { appendSpaceReadStateIntent, browserReadStateLock, loadGeneration, loadV2Generation,
   loadSpaceReadStateJournal, migrationIntents, retryStaleReadStateExport, publishSpaceReadStateBaseline, recordCID, validateIntent,
   validateManifest, validateV2Manifest, initialDeviceReceipt, verifyDeviceAcknowledgement, originalIntentHash, packIntent,
+  SPACE_JOURNAL_SHARD_COLLECTION, validateSpaceJournalShard, verifySpaceJournalRecord,
   MANIFEST_COLLECTION, CHUNK_COLLECTION, ReadStateError, PDSRequestError, retryDelay,
   type Intent, type OutboxState, type OutboxStore, type ReadStateRepository, type ReadStateStatus,
   type RepositoryRecord, type SpaceReadStateRepository, type SpaceJournalBaseline, type LoadedV2Generation,
-  type LoadedGeneration, type OutboxEntry } from "@thesocialwire/read-state";
-import { personalSpaceClient, PersonalSpaceRequestError } from "./personalSpaceClient";
+  type LoadedGeneration, type OutboxEntry } from "@samclemente/social-wire-read-state";
+import { personalSpaceClient } from "./personalSpaceClient";
+import { readStateFailureCode } from "./pdsReadStateMessages";
 import { spaceFrozenManifest, spaceLegacyRecord } from "./spaceReadStateLegacyArchive";
 import type { PDSReadStateGateway } from "./pdsReadStateGateway";
+
+export type SpaceReadStatePhase = "checking" | "reading" | "migrating" | "confirming";
 
 type FrozenManifest = { generation: string; lastSequence: number; $type: typeof MANIFEST_COLLECTION; version: 3; spaceUri: string; source: RepositoryRecord };
 type FrozenGeneration = LoadedGeneration | LoadedV2Generation;
@@ -23,6 +27,22 @@ function frozenSource(record: RepositoryRecord, viewer: string, spaceUri: string
     if (value.version === 2) validateV2Manifest(value, viewer); else validateManifest(value, viewer);
     return marker.source;
   })();
+}
+
+// The export revision can advance when sidebar data changes. Reuse the original
+// action IDs for a partial upload, but always rebuild from the current fenced
+// export. Publishing still requires an exact CID match before reusing any shard.
+async function exportActionPrefix(repository: SpaceReadStateRepository, revision: number): Promise<string> {
+  const shard = await repository.getRecord(SPACE_JOURNAL_SHARD_COLLECTION, "baseline-0");
+  if (shard) {
+    await verifySpaceJournalRecord(shard, repository, SPACE_JOURNAL_SHARD_COLLECTION, "baseline-0");
+    validateSpaceJournalShard(shard.value, repository);
+    if (shard.value.kind === "baseline" && shard.value.ownerKey === "baseline" && shard.value.index === 0) {
+      const prior = /^(space-[0-9]+)-0$/.exec(shard.value.operations[0].actionId);
+      if (prior) return prior[1];
+    }
+  }
+  return `space-${revision}`;
 }
 
 /** Public CAS freezes the exact source before any immutable baseline shard is written. */
@@ -155,8 +175,9 @@ export class SpaceReadStateSync {
     throw new ReadStateError("outbox_unavailable");
   }
 
-  async bootstrap(status: ReadStateStatus): Promise<ReadStateStatus> {
+  async bootstrap(status: ReadStateStatus, progress?: (phase: SpaceReadStatePhase) => void): Promise<ReadStateStatus> {
     return browserReadStateLock(this.oauth.did, () => retryStaleReadStateExport(async () => {
+      progress?.("reading");
       const repository = await this.repo();
       let loaded = await loadSpaceReadStateJournal(repository);
       await this.store.update(this.oauth.did, state => {
@@ -177,16 +198,22 @@ export class SpaceReadStateSync {
       const verifiedSpace = status.storage === "space" ? status : (await this.store.read(this.oauth.did)).verifiedAuthority;
       // A restored AppView can lag behind the authenticated PDS journal.
       status = fresh.storage !== "space" && verifiedSpace?.storage === "space" ? verifiedSpace : fresh;
-      if (status.authority === "appview") status = await this.gateway.beginSpace(await personalSpaceClient(this.oauth).getDelegationToken());
+      if (!loaded.baseline) progress?.("migrating");
+      // Begin fences a new legacy export. An existing verified journal can go directly to server-side parity verification.
+      if (!loaded.baseline && status.authority === "appview") status = await this.gateway.beginSpace(await personalSpaceClient(this.oauth).getDelegationToken());
       if (status.storage === "space" && !loaded.baseline) {
         // Another device can finish migration between our journal scan and the status/begin request.
         loaded = await loadSpaceReadStateJournal(repository);
         if (!loaded.baseline) throw new ReadStateError("incomplete_generation");
       }
       let generation: FrozenGeneration | undefined;
-      if (!loaded.baseline || (await this.store.read(this.oauth.did)).entries.some(entry => entry.spaceLegacy || !entry.journalOrder)) {
-        if (status.authority === "pds" && (!loaded.baseline || loaded.baseline.sources.length)) generation = await this.generation(repository.spaceUri, loaded.baseline ?? undefined);
-      }
+      // On resume, the verified baseline identifies the frozen source even if
+      // AppView still reports legacy authority. Reconcile its device receipts
+      // before converting any pending actions from that source.
+      const needsFrozenGeneration = loaded.baseline
+        ? loaded.baseline.sources.length > 0 && (await this.store.read(this.oauth.did)).entries.some(entry => entry.spaceLegacy || !entry.journalOrder)
+        : status.authority === "pds";
+      if (needsFrozenGeneration) generation = await this.generation(repository.spaceUri, loaded.baseline ?? undefined);
       if (!loaded.baseline) {
         let baseline: SpaceJournalBaseline;
         if (generation) baseline = { operations: [...generation.projection.operations], lastSequence: generation.projection.lastSequence, sources: [{ uri: generation.record!.uri, cid: generation.record!.cid }] };
@@ -203,7 +230,7 @@ export class SpaceReadStateSync {
             if (cursor && (typeof cursor !== "string" || cursor.length > 4096 || cursors.has(cursor))) throw new ReadStateError("invalid_reference");
             if (cursor) cursors.add(cursor);
           } while (cursor);
-          const intents = migrationIntents({ id: `space-${status.legacyRevision}`, viewerDid: this.oauth.did, expectedManifestCid: null, rows, exportComplete: true });
+          const intents = migrationIntents({ id: await exportActionPrefix(repository, status.legacyRevision), viewerDid: this.oauth.did, expectedManifestCid: null, rows, exportComplete: true });
           baseline = { operations: intents.flatMap((intent, index) => packIntent(intent, index + 1).flat()), lastSequence: intents.length, sources: [] };
         }
         this.assertCurrent();
@@ -212,12 +239,20 @@ export class SpaceReadStateSync {
       }
       if (!loaded.baseline) throw new ReadStateError("incomplete_generation");
       await this.convertPending(loaded.maxLamport, generation);
+      progress?.("confirming");
       const confirmed = await this.gateway.confirmSpace(await personalSpaceClient(this.oauth).getDelegationToken());
       this.assertCurrent();
       if (confirmed.authority !== "pds" || confirmed.storage !== "space" || confirmed.migrationState !== "verified") throw new ReadStateError("incomplete_generation");
-      await this.store.update(this.oauth.did, state => ({ ...state, lastError: state.entries.length ? state.lastError : undefined, verifiedAuthority: confirmed }));
+      await this.store.update(this.oauth.did, state => ({ ...state, lastError: state.entries.length ? state.lastError : undefined,
+        verifiedAuthority: confirmed, spaceMigration: { ...state.spaceMigration, spaceUri: repository.spaceUri, journalVerified: true } }));
       this.initialized = true;
-      await this.cleanupPublicHistory();
+      try {
+        await this.cleanupPublicHistory();
+      } catch {
+        // Activation succeeded. Keep cleanupPending for the next bootstrap; the
+        // settings page already identifies the public records awaiting cleanup.
+        this.assertCurrent();
+      }
       return confirmed;
     }));
   }
@@ -232,7 +267,7 @@ export class SpaceReadStateSync {
     this.assertCurrent();
     if (client.pendingCleanupCollections.has(CHUNK_COLLECTION) || client.pendingCleanupCollections.has(MANIFEST_COLLECTION)) return;
     await this.store.update(this.oauth.did, current => ({ ...current,
-      spaceMigration: { spaceUri: current.spaceMigration!.spaceUri, cleanupPending: false } }));
+      spaceMigration: { ...current.spaceMigration!, cleanupPending: false } }));
   }
 
   async enqueue(intent: Intent, previewSubjectUris?: string[], assertEnqueueCurrent: () => void = this.assertCurrent): Promise<void> {
@@ -255,7 +290,7 @@ export class SpaceReadStateSync {
     });
   }
 
-  async flush(): Promise<ReadStateStatus | undefined> {
+  async flush(invalidateUnreadCounts?: () => void): Promise<ReadStateStatus | undefined> {
     if (!this.initialized || this.flushing) return undefined;
     this.flushing = true;
     try { return await browserReadStateLock(this.oauth.did, async () => {
@@ -263,19 +298,25 @@ export class SpaceReadStateSync {
       if (!entry || entry.retryAt > Date.now()) return undefined;
       try {
         if (!entry.journalOrder) throw new ReadStateError("conflict");
-        const loaded = await loadSpaceReadStateJournal(repository);
-        await appendSpaceReadStateIntent(repository, { intent: entry.intent, order: entry.journalOrder }, { beforeWrite: async () => { this.assertCurrent(); } });
-        const confirmed = await this.gateway.confirmSpace(await personalSpaceClient(this.oauth).getDelegationToken());
+        let maxLamport = entry.journalOrder.lamport;
+        await appendSpaceReadStateIntent(repository, { intent: entry.intent, order: entry.journalOrder }, {
+          beforeWrite: async () => { this.assertCurrent(); },
+          onVerifiedClock: value => { maxLamport = Math.max(maxLamport, value); },
+        });
+        const token = await personalSpaceClient(this.oauth).getDelegationToken();
+        invalidateUnreadCounts?.();
+        let confirmed: ReadStateStatus;
+        try { confirmed = await this.gateway.confirmSpace(token); }
+        finally { invalidateUnreadCounts?.(); }
         this.assertCurrent();
         if (confirmed.authority !== "pds" || confirmed.storage !== "space") throw new ReadStateError("incomplete_generation");
         await this.store.update(this.oauth.did, state => ({ ...state, lastError: undefined, verifiedAuthority: confirmed,
           entries: state.entries.filter(item => item.intent.actionId !== entry.intent.actionId),
-          journalDevice: state.journalDevice ? { ...state.journalDevice, lamport: Math.max(state.journalDevice.lamport, loaded.maxLamport) } : state.journalDevice }));
+          journalDevice: state.journalDevice ? { ...state.journalDevice, lamport: Math.max(state.journalDevice.lamport, maxLamport) } : state.journalDevice }));
         return confirmed;
       } catch (error) {
         this.assertCurrent();
-        const reason = error instanceof ReadStateError ? error.code
-          : error instanceof PersonalSpaceRequestError && [401, 403].includes(error.status) || error instanceof PDSRequestError && [401, 403].includes(error.status) ? "reauthorize" : "unavailable";
+        const reason = readStateFailureCode(error);
         await this.store.update(this.oauth.did, state => ({ ...state, lastError: reason,
           entries: state.entries.map(item => item.intent.actionId === entry.intent.actionId ? { ...item, attempts: item.attempts + 1,
             retryAt: Date.now() + (reason === "reauthorize" ? 60_000 : retryDelay(error, item.attempts + 1, Date.now(), Math.random())) } : item) }));

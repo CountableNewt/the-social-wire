@@ -86,6 +86,7 @@ describe("Social feed contracts", () => {
       expect(headers.get("atproto-proxy")).toBe("did:web:api.bsky.app#bsky_appview");
       expect(headers.get("atproto-accept-labelers")).toContain(customLabeler);
       expect(url.searchParams.get("cursor")).toBe("opaque+/=");
+      expect(url.searchParams.get("limit")).toBe("30");
       if (method.endsWith("getFeed")) expect(url.searchParams.get("feed")).toBe(feedUri);
       if (method.endsWith("getListFeed")) expect(url.searchParams.get("list")).toBe(listUri);
       return { feed: [], cursor: "next" };
@@ -101,7 +102,12 @@ describe("Social feed contracts", () => {
     const cid = "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
     const methods: string[] = [];
     const post = { uri: "at://did:plc:author/app.bsky.feed.post/reply", cid, author: { did: "did:plc:author", handle: "author.test" }, indexedAt: "2026-10-09T00:00:00Z", record: { $type: "app.bsky.feed.post", text: "A reply", createdAt: "2026-10-09T00:00:00Z", reply: { root: { uri: "at://did:plc:parent/app.bsky.feed.post/root", cid }, parent: { uri: "at://did:plc:parent/app.bsky.feed.post/root", cid } } } };
-    const session = fakeSession(method => { methods.push(method); if (method === "app.bsky.feed.getTimeline") return { feed: [{ post }], cursor: "next" }; throw new Error("Optional context must be deferred"); });
+    const session = fakeSession((method, url) => {
+      methods.push(method);
+      expect(url.searchParams.get("limit")).toBe("12");
+      if (method === "app.bsky.feed.getTimeline") return { feed: [{ post }], cursor: "next" };
+      throw new Error("Optional context must be deferred");
+    });
     const page = await getBlueskySocialPage({ session, feed: SOCIAL_FOLLOWING_FEED, moderation, deferReplyHydration: true });
     expect(page.feed[0]?.post.uri).toBe(post.uri);
     expect(page.cursor).toBe("next");

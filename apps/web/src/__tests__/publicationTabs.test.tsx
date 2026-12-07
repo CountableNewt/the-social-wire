@@ -16,7 +16,6 @@ import * as BulkReadActions from "@/hooks/useCachedBulkReadActions";
 
 beforeEach(() => {
   spyOn(BulkReadActions, "useCachedBulkReadActions").mockReturnValue({
-    cachedEntryIds: [],
     bulkDisabled: false,
     isMarkingRead: false,
     error: null,

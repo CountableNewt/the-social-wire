@@ -1,9 +1,10 @@
-import { SpaceReadStateSync, hasSpaceReadState } from "./spaceReadStateSync";
+import { readStateFailureCode } from "./pdsReadStateMessages";
+import { SpaceReadStateSync, hasSpaceReadState, type SpaceReadStatePhase } from "./spaceReadStateSync";
 import { personalSpaceClient } from "./personalSpaceClient";
 import { resumeReadStateMutations, stopReadStateMutations } from "./readStateMutationQueue";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { IndexedDBReadStateOutbox, ReadStateError, V2ReadStateOutbox, browserReadStateLock, migrateReadState, retryStaleReadStateExport,
-  MANIFEST_COLLECTION, collectReadStateGarbage, recordCID, validateManifest, validateV2Manifest, type Intent, type MigrationCheckpointStore, type OutboxState, type OutboxStore, type ReadStateStatus } from "@thesocialwire/read-state";
+  MANIFEST_COLLECTION, collectReadStateGarbage, recordCID, validateManifest, validateV2Manifest, type Intent, type MigrationCheckpointStore, type OutboxState, type OutboxStore, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import { IndexedDBReadStateGarbageCollectionStore, OAuthReadStateGarbageCollection, pdsReadStateGarbageCollectionEnabled } from "./pdsReadStateGarbageCollection";
 import { OAuthReadStateRepository } from "./pdsReadStateRepository";
 import { PDSReadStateGateway } from "./pdsReadStateGateway";
@@ -31,6 +32,10 @@ export class PDSReadStateSync {
   private statusValue?: ReadStateStatus;
   private timer?: ReturnType<typeof setInterval>;
   private bootstrapTask?: Promise<void>;
+  private workspacePrepared = false;
+  private workspaceTask?: Promise<void>;
+  private bootstrapPhase: SpaceReadStatePhase = "checking";
+  private readonly progressListeners = new Set<(phase: SpaceReadStatePhase) => void>();
   constructor(private readonly oauth: OAuthSession) {
     const assertCurrent = () => { if (!this.active) throw new ReadStateError("reauthorize"); };
     this.repository = new OAuthReadStateRepository(oauth, assertCurrent);
@@ -90,7 +95,9 @@ export class PDSReadStateSync {
     // Once verified, authority is monotonic. Keep the server receipt for offline enqueue;
     // bootstrap rechecks the server. This local receipt never grants server authority.
     if (this.statusValue?.authority === "pds" && !force) return this.statusValue;
-    const current = await this.gateway.status();
+    return this.acceptStatus(await this.gateway.status());
+  }
+  private async acceptStatus(current: ReadStateStatus): Promise<ReadStateStatus> {
     if (current.storage !== "space") {
       const receipt = (await this.store.read(this.oauth.did)).verifiedAuthority;
       if (receipt?.storage === "space") return this.statusValue = receipt;
@@ -100,26 +107,72 @@ export class PDSReadStateSync {
     return this.statusValue;
   }
   snapshot(): Promise<OutboxState> { return this.outbox.snapshot(); }
-  async bootstrap(): Promise<void> {
+  private reportProgress = (phase: SpaceReadStatePhase) => {
+    this.bootstrapPhase = phase;
+    for (const listener of this.progressListeners) listener(phase);
+  };
+  private verifyBootstrap(status?: ReadStateStatus, supportsSpaces?: boolean): Promise<void> {
     if (!this.bootstrapTask) {
-      const task = this.bootstrapCurrent();
-      this.bootstrapTask = task;
-      try { await task; } finally {
-        if (this.bootstrapTask === task) this.bootstrapTask = undefined;
-        // Post-activation cleanup failures must not stop private outbox retries.
-        if (this.active && this.statusValue?.storage === "space" && !this.timer)
-          this.timer = setInterval(() => { void this.flush().catch(() => {}); }, 1000);
-      }
-    } else await this.bootstrapTask;
+      if (!status) this.reportProgress("checking");
+      this.bootstrapTask = this.bootstrapCurrent(status, supportsSpaces).finally(() => { this.bootstrapTask = undefined; });
+    }
+    return this.bootstrapTask;
+  }
+  /** Verify migration before mounting the workspace. Ordinary queued edits are flushed by the workspace. */
+  async prepareWorkspace(onProgress: (phase: SpaceReadStatePhase) => void, supportsSpaces: boolean): Promise<void> {
+    this.progressListeners.add(onProgress);
+    try {
+      if (this.workspaceTask) onProgress(this.bootstrapPhase);
+      else this.workspaceTask = this.prepareWorkspaceCurrent(supportsSpaces).finally(() => { this.workspaceTask = undefined; });
+      await this.workspaceTask;
+    } finally {
+      this.progressListeners.delete(onProgress);
+    }
+  }
+  private async prepareWorkspaceCurrent(supportsSpaces: boolean): Promise<void> {
+    this.workspacePrepared = false;
+    this.reportProgress("checking");
+    const { verifiedAuthority: receipt, spaceMigration } = await this.store.read(this.oauth.did);
+    const fresh = await this.gateway.status();
+    if (!this.active) throw new ReadStateError("reauthorize");
+    const personalSpace = `at:space/${this.oauth.did}/app.thesocialwire.personal/self`;
+    // Older clients only cleared cleanupPending after verifying the whole journal.
+    const journalVerified = spaceMigration?.journalVerified || spaceMigration?.cleanupPending === false;
+    if (journalVerified && spaceMigration?.spaceUri === personalSpace && receipt?.storage === "space" && receipt.authority === "pds" && receipt.migrationState === "verified"
+      && receipt.spaceUri === personalSpace && fresh.storage === "space" && fresh.authority === "pds"
+      && fresh.migrationState === "verified" && fresh.spaceUri === personalSpace) {
+      // Ordinary projection reconciliation and pending edits belong to mounted
+      // workspace sync. A changed journal digest does not require migrating again.
+      this.statusValue = fresh;
+      return;
+    }
+    const status = await this.acceptStatus(fresh);
+    if (!supportsSpaces && !spaceMigration && status.storage !== "space") {
+      // The server and PDS agree this account has no private migration. The
+      // normal workspace bootstrap owns public manifest checks and repairs.
+      return;
+    }
+    await this.verifyBootstrap(status, supportsSpaces);
+    this.workspacePrepared = true;
+  }
+  async bootstrap(): Promise<void> {
+    if (this.workspaceTask) await this.workspaceTask;
+    try {
+      if (!this.workspacePrepared) await this.verifyBootstrap();
+      this.workspacePrepared = false;
+    } finally {
+      if (this.active && this.statusValue?.storage === "space" && !this.timer)
+        this.timer = setInterval(() => { void this.flush().catch(() => {}); }, 1000);
+    }
     if (!this.active) return;
     if (!this.timer) this.timer = setInterval(() => { void this.flush().catch(() => {}); }, 1000);
     await this.flush();
   }
-  private async bootstrapCurrent(): Promise<void> {
-    const status = await this.status(true);
-    if (hasSpaceReadState(await this.store.read(this.oauth.did)) || status.storage === "space" || await personalSpaceClient(this.oauth).ensure()) {
+  private async bootstrapCurrent(status?: ReadStateStatus, supportsSpaces?: boolean): Promise<void> {
+    status ??= await this.status(true);
+    if (hasSpaceReadState(await this.store.read(this.oauth.did)) || status.storage === "space" || (supportsSpaces ?? await personalSpaceClient(this.oauth).ensure())) {
       invalidateUnreadCountRequests(this.oauth);
-      try { this.statusValue = await this.space.bootstrap(status); }
+      try { this.statusValue = await this.space.bootstrap(status, this.reportProgress); }
       catch (error) {
         const receipt = (await this.store.read(this.oauth.did)).verifiedAuthority;
         if (receipt?.storage === "space") this.statusValue = receipt;
@@ -139,14 +192,16 @@ export class PDSReadStateSync {
     }
   }
   async flush(): Promise<void> {
-    if (this.bootstrapTask) return;
+    if (this.bootstrapTask || this.workspaceTask) return;
     if (!this.active || this.statusValue?.authority !== "pds" || (typeof navigator !== "undefined" && !navigator.onLine)) return;
     if (hasSpaceReadState(await this.store.read(this.oauth.did)) && this.statusValue?.storage !== "space") {
       await this.bootstrap(); return;
     }
     if (this.statusValue?.storage === "space") {
-      invalidateUnreadCountRequests(this.oauth);
-      const confirmed = await this.space.flush().finally(() => { invalidateUnreadCountRequests(this.oauth); });
+      const confirmed = await this.space.flush(() => invalidateUnreadCountRequests(this.oauth)).catch(error => {
+        this.changed("error");
+        throw error;
+      });
       if (confirmed) { this.statusValue = confirmed; this.changed("confirmed"); }
       return;
     }
@@ -160,7 +215,7 @@ export class PDSReadStateSync {
       void this.collectGarbage().catch(async error => {
         await this.store.update(this.oauth.did, state => ({ ...state, garbageCollection: {
           ...(state.garbageCollection ?? { viewerDid: this.oauth.did, candidates: [] }),
-          lastError: error instanceof ReadStateError ? error.code : "unavailable",
+          lastError: readStateFailureCode(error),
         } })).catch(() => {});
         this.changed("error");
       });

@@ -73,6 +73,12 @@ describe("personal Space preferences", () => {
     expect(await client.getDelegationToken()).toBe("delegation-token");
     expect(calls[1]!.url).toContain("com.atproto.space.getDelegationToken?space=");
   });
+  it("coalesces simultaneous delegation requests without retaining the token after completion", async () => {
+    const { client, calls } = harness([policy(), ok({ token: "first" }), ok({ token: "next" })]);
+    expect(await Promise.all([client.getDelegationToken(), client.getDelegationToken()])).toEqual(["first", "first"]);
+    expect(await client.getDelegationToken()).toBe("next");
+    expect(calls).toHaveLength(3);
+  });
   it("lists private records without inventing a public URI", async () => {
     const { client } = harness([policy(), ok({ records: [{ collection, rkey: "self", cid: "bafy-record", value }], cursor: "next" })]);
     expect(await client.listRecords(collection)).toEqual({ records: [record()], cursor: "next" });

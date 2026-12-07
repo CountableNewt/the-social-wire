@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { initialDeviceReceipt, originalIntentHash, packIntent, recordCID, MANIFEST_COLLECTION, ensureV2Generation, publishV2Intents, loadSpaceReadStateJournal, publishSpaceReadStateBaseline, journalRecordUri, ReadStateError, type OutboxState, type OutboxStore, type ReadStateStatus, type RepositoryRecord, type SpaceJournalRecord } from "@thesocialwire/read-state";
+import { initialDeviceReceipt, originalIntentHash, packIntent, recordCID, MANIFEST_COLLECTION, ensureV2Generation, publishV2Intents, loadSpaceReadStateJournal, publishSpaceReadStateBaseline, journalRecordUri, PDSRequestError, ReadStateError, type OutboxState, type OutboxStore, type ReadStateStatus, type RepositoryRecord, type SpaceJournalRecord } from "@samclemente/social-wire-read-state";
 import { Repository, intent, viewer } from "../../../../packages/read-state/tests/fixture";
 import { SpaceReadStateSync, freezePublicReadState } from "@/lib/spaceReadStateSync";
 import { spaceFrozenManifest } from "@/lib/spaceReadStateLegacyArchive";
@@ -91,6 +91,33 @@ test("reconciles uncertain V2 receipts before converting the remaining FIFO", as
   expect(f.snapshot().entries[0].spaceLegacy).toBeUndefined(); expect(f.snapshot().device).toBeUndefined(); await f.sync.flush();
   expect((await loadSpaceReadStateJournal(f.journal)).actions.map(action => action.intent.actionId)).toEqual(["not-published"]);
 });
+test("resumes a published public-source baseline with its legacy device receipts when AppView status has regressed", async () => {
+  const f = fixture(); await emptyPublic(f);
+  const generation = await ensureV2Generation(f.legacy, async () => {});
+  const device = await initialDeviceReceipt(viewer, "00000000-0000-0000-0000-000000000001");
+  const published = intent("published-before-interruption"), pending = intent("pending-after-interruption", "unread");
+  const entries = await Promise.all([published, pending].map(async (value, index) => ({
+    intent: value, deviceCounter: index + 1, intentHash: await originalIntentHash(packIntent(value, 1).flat()), attempts: 1, retryAt: 0,
+  })));
+  await publishV2Intents(f.legacy, generation, [{ ...entries[0], deviceId: device.deviceId }], device);
+  await f.store.update(viewer, state => ({ ...state, entries, device: {
+    deviceId: device.deviceId, nextCounter: 3, acknowledgedCounter: 0, acknowledgedPrefixHash: device.prefixHash,
+  } }));
+  const list = spyOn(f.client, "listRecords").mockImplementation(async collection => {
+    if (f.records.has("app.thesocialwire.readStateJournal/baseline")) throw new TypeError("interrupted after commit");
+    return f.journal.listRecords(collection);
+  });
+  await expect(f.sync.bootstrap(publicStatus)).rejects.toThrow("interrupted after commit");
+  list.mockRestore();
+  f.gateway.status.mockResolvedValue(appviewStatus);
+  const resumed = new SpaceReadStateSync(f.oauth, f.legacy, f.gateway as unknown as PDSReadStateGateway, f.store, () => {});
+  await resumed.bootstrap(appviewStatus);
+  expect(f.snapshot().entries.map(entry => entry.intent.actionId)).toEqual([pending.actionId]);
+  await resumed.flush();
+  expect(f.snapshot().entries).toEqual([]);
+  expect((await loadSpaceReadStateJournal(f.journal)).actions.map(action => action.intent.actionId)).toEqual([pending.actionId]);
+});
+
 test("enqueues offline from durable Space receipt without bootstrap or network", async () => {
   const f = fixture(); await f.store.update(viewer, state => ({ ...state, verifiedAuthority: f.confirmed, journalDevice: { deviceId: "00000000-0000-0000-0000-000000000001", counter: 4, lamport: 12 } }));
   f.client.ensure.mockImplementation(() => { throw new Error("offline"); }); await f.sync.enqueue(intent("offline"));
@@ -103,6 +130,16 @@ test("freezes AppView export revision and packs large migration actions", async 
   await f.sync.bootstrap(appviewStatus); expect(f.gateway.beginSpace).toHaveBeenCalledTimes(1);
   expect((await loadSpaceReadStateJournal(f.journal)).baseline?.operations.flatMap(op => op.subjectUris ?? [])).toHaveLength(600); expect(f.fetchHandler).not.toHaveBeenCalled();
 });
+test("confirms an existing complete Space baseline without reopening the legacy export", async () => {
+  const f = fixture(appviewStatus);
+  await publishSpaceReadStateBaseline(f.journal, { operations: [], lastSequence: 0, sources: [] });
+  f.gateway.beginSpace.mockRejectedValue(new Error("Database unavailable"));
+  expect(await f.sync.bootstrap(appviewStatus)).toEqual(f.confirmed);
+  expect(f.gateway.beginSpace).not.toHaveBeenCalled();
+  expect(f.gateway.exportPage).not.toHaveBeenCalled();
+  expect(f.gateway.confirmSpace).toHaveBeenCalledTimes(1);
+});
+
 test("drops partial export pages and starts at the new revision before writing a Space baseline", async () => {
   const f = fixture(appviewStatus);
   const next = { ...appviewStatus, legacyRevision: 8 };
@@ -154,16 +191,22 @@ test("repeatedly changing revisions stop after one automatic retry without publi
 
 test("cleanup denial retains private authority and retry state", async () => {
   const f = fixture(); await emptyPublic(f); f.client.migrateCollection.mockRejectedValueOnce(new SpaceClient.PersonalSpaceRequestError(403, "AuthRequired"));
-  await expect(f.sync.bootstrap(publicStatus)).rejects.toThrow("Personal Space request failed");
+  expect(await f.sync.bootstrap(publicStatus)).toEqual(f.confirmed);
   expect(f.snapshot().verifiedAuthority?.storage).toBe("space"); expect(f.snapshot().spaceMigration?.cleanupPending).toBe(true);
   await f.sync.enqueue(intent("still-private")); await f.sync.flush(); expect((await loadSpaceReadStateJournal(f.journal)).actions).toHaveLength(1);
   await f.sync.bootstrap(f.confirmed); expect(f.snapshot().spaceMigration?.cleanupPending).toBe(false);
 });
 test("committed action stays queued until confirmation and respects backoff", async () => {
   const f = fixture(); await emptyPublic(f); await f.sync.bootstrap(publicStatus); await f.sync.enqueue(intent("retry"));
-  f.gateway.confirmSpace.mockRejectedValueOnce(new Error("gateway offline")); await expect(f.sync.flush()).rejects.toThrow("gateway offline");
+  const scans = spyOn(f.client, "listRecords");
+  const invalidate = mock(() => {});
+  f.gateway.confirmSpace.mockRejectedValueOnce(new PDSRequestError(503, "120", undefined, "confirmSpaceReadState"));
+  await expect(f.sync.flush(invalidate)).rejects.toMatchObject({ status: 503 });
+  expect(invalidate).toHaveBeenCalledTimes(2);
+  expect(f.snapshot().lastError).toBe("confirmSpaceReadState/503");
+  expect(scans).toHaveBeenCalledTimes(1);
   const pending = f.snapshot().entries[0]; expect(pending.attempts).toBe(1); expect(pending.retryAt).toBeGreaterThan(Date.now());
-  const calls = f.gateway.confirmSpace.mock.calls.length; expect(await f.sync.flush()).toBeUndefined(); expect(f.gateway.confirmSpace).toHaveBeenCalledTimes(calls);
+  const calls = f.gateway.confirmSpace.mock.calls.length; expect(await f.sync.flush(invalidate)).toBeUndefined(); expect(invalidate).toHaveBeenCalledTimes(2); expect(f.gateway.confirmSpace).toHaveBeenCalledTimes(calls);
   await f.store.update(viewer, state => ({ ...state, entries: state.entries.map(entry => ({ ...entry, retryAt: 0 })) })); await f.sync.flush();
   expect(f.snapshot().entries).toHaveLength(0); expect((await loadSpaceReadStateJournal(f.journal)).actions).toHaveLength(1);
 });
@@ -221,4 +264,46 @@ test("a conflicting private manifest destination resolves the exact frozen archi
   const result = await spaceFrozenManifest(f.client as unknown as SpaceClient.PersonalSpaceClient, viewer, f.journal.spaceUri, { uri: source.uri, cid: source.cid });
   expect(result?.cid).toBe(markerCid); expect(result?.uri).toBe(source.uri); expect(result?.value).toEqual(marker);
   expect(f.fetchHandler).not.toHaveBeenCalled();
+});
+
+test("a fresh client resumes an interrupted baseline upload without recreating verified shards", async () => {
+  const f = fixture(appviewStatus);
+  f.gateway.exportPage.mockResolvedValue({
+    legacyRevision: 7,
+    rows: Array.from({ length: 300 }, (_, index) => ({
+      kind: "read" as const, subjectUri: `at://article/${index}`, state: "read" as const, actedAt: "2026-09-08T10:00:00Z",
+    })),
+  });
+  const create = f.client.createRecord.bind(f.client);
+  const uploaded: string[] = [];
+  let interrupt = true;
+  f.client.createRecord = async (collection, key, value) => {
+    if (interrupt && key === "baseline-1") throw new TypeError("Network interrupted");
+    const result = await create(collection, key, value);
+    uploaded.push(key);
+    return result;
+  };
+  await expect(f.sync.bootstrap(appviewStatus)).rejects.toThrow("Network interrupted");
+  expect(uploaded).toEqual(["baseline-0"]);
+  expect(f.gateway.confirmSpace).not.toHaveBeenCalled();
+  expect(f.snapshot().verifiedAuthority).toBeUndefined();
+
+  interrupt = false;
+  // A projection refresh can advance the revision without changing read history.
+  const latest = { ...appviewStatus, legacyRevision: 8 };
+  f.gateway.status.mockResolvedValue(latest);
+  f.gateway.beginSpace.mockResolvedValue(latest);
+  const previousPage = await f.gateway.exportPage();
+  // Divergent data must never overwrite the already-uploaded first shard.
+  f.gateway.exportPage.mockResolvedValue({ ...previousPage, legacyRevision: 8, rows: previousPage.rows.map((row, i) =>
+    i === 0 ? { ...row, subjectUri: "at://article/changed" } : row) });
+  await expect(f.sync.bootstrap(latest)).rejects.toMatchObject({ code: "conflict" });
+  expect(uploaded).toEqual(["baseline-0"]);
+  expect(f.gateway.confirmSpace).not.toHaveBeenCalled();
+  f.gateway.exportPage.mockResolvedValue({ ...previousPage, legacyRevision: 8 });
+  const resumed = new SpaceReadStateSync(f.oauth, f.legacy, f.gateway as unknown as PDSReadStateGateway, f.store, () => {});
+  expect(await resumed.bootstrap(appviewStatus)).toEqual(f.confirmed);
+  expect(uploaded.filter(key => key === "baseline-0")).toHaveLength(1);
+  expect(uploaded.at(-1)).toBe("baseline");
+  expect((await loadSpaceReadStateJournal(f.journal)).baseline?.lastSequence).toBe(300);
 });

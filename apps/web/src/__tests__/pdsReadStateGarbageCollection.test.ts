@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import type {OAuthSession} from "@atproto/oauth-client-browser";
-import {CHUNK_COLLECTION,MANIFEST_COLLECTION,recordCID,type V2Manifest} from "@thesocialwire/read-state";
+import {CHUNK_COLLECTION,MANIFEST_COLLECTION,recordCID,type V2Manifest} from "@samclemente/social-wire-read-state";
 import {OAuthReadStateGarbageCollection,pdsReadStateGarbageCollectionEnabled} from "@/lib/pdsReadStateGarbageCollection";
 import {PDS_READ_STATE_REPO_SCOPES} from "@/lib/atprotoOAuthScopes";
 const did="did:plc:alice",manifest:V2Manifest={$type:MANIFEST_COLLECTION,version:2,generation:"gc",revision:2,lastSequence:0,compactionVersion:1};

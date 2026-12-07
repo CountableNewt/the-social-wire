@@ -21,8 +21,11 @@ info:
     Native L@tr bookmark XRPC proxy routes are documented here. The web app's same-origin Next.js `/api/latr-gateway` proxy is a separate surface.
   version: "1.0.0"
   contact:
-    name: Stygian Tech
-    url: https://github.com/Stygian-Tech
+    name: Sam Clemente
+    url: https://samclemente.me
+  license:
+    name: MIT
+    identifier: MIT
 
 servers:
   - url: https://api.thesocialwire.app
@@ -3721,12 +3724,14 @@ paths:
           description: Incomplete journal, changed legacy revision, failed parity or missing previously accepted commit
         "502":
           description: Personal Space authorization or PDS unavailable
+        "503":
+          description: ReadStateTemporarilyUnavailable. Retry after the database becomes available.
 
   /xrpc/app.thesocialwire.appview.confirmSpaceReadState:
     post:
       operationId: confirmSpaceReadState
       summary: "Confirm Personal Space Read State"
-      description: "Fetch the complete authenticated Space journal from the viewer PDS and verify scoped CIDs, shards, action payloads and deterministic ordering. First activation verifies the frozen legacy baseline; later confirmations must retain every previously accepted commit. Install the rebuildable projection atomically. The delegation credential is request-scoped and is never persisted."
+      description: "Fetch the complete authenticated Space journal from the viewer PDS and verify scoped CIDs, shards, action payloads and deterministic ordering. First activation verifies the baseline against the retained legacy history; later confirmations must retain every previously accepted commit. Install the rebuildable projection atomically. The delegation credential is request-scoped and is never persisted."
       tags: [AppView]
       security: [{ATProtoOAuthDPoP: []}]
       requestBody:
@@ -3755,6 +3760,8 @@ paths:
           description: Incomplete journal, changed legacy revision, failed parity or missing previously accepted commit
         "502":
           description: Personal Space authorization or PDS unavailable
+        "503":
+          description: ReadStateTemporarilyUnavailable. Retry after the database becomes available.
 
 tags:
   - name: Health

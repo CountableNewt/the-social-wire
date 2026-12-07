@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { dehydrate, hydrate, QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import { AppBskyFeedPost, jsonToLex, type AppBskyFeedDefs } from "@atproto/api";
@@ -82,4 +82,28 @@ test("persistence keeps fresh indexed engagement after the edit reaches AppView"
  cache.setQueryData(key, { ...source, pages: [{ feed: [{ post: { ...edited, likeCount: 12 } }], cursor: "next" }] });
  const { restored } = persisted(cache); expect(restored.getQueryData<typeof source>(key)!.pages[0]!.feed[0]!.post.likeCount).toBe(12);
  cache.clear(); restored.clear();
+});
+
+test("loading unrelated queries never rereads the edit overlays for a large feed", () => {
+  const cache = new QueryClient();
+  const snapshot = spyOn(cache, "getQueryData");
+  function Row({ index }: { index: number }) {
+    const result = useManagedSocialPost({ ...post, uri: post.uri + index }, did);
+    return <span>{result?.cid ?? "deleted"}</span>;
+  }
+  const rows = Array.from({ length: 150 }, (_, index) => <Row key={index} index={index} />);
+  const view = render(<QueryClientProvider client={cache}>{rows}</QueryClientProvider>);
+  snapshot.mockClear();
+  act(() => {
+    for (let index = 0; index < 30; index++) cache.setQueryData(["thread", index], { index });
+  });
+  expect(snapshot).not.toHaveBeenCalled();
+  act(() => cache.setQueryData(socialPostManagementKey(did, post.uri + 17), { deleted: true }));
+  expect(screen.getAllByText("deleted")).toHaveLength(1);
+  expect(snapshot.mock.calls.every(([key]) => key.at(-1) === post.uri + 17)).toBe(true);
+  act(() => cache.removeQueries({ queryKey: socialPostManagementKey(did, post.uri + 17), exact: true }));
+  expect(screen.queryByText("deleted")).toBeNull();
+  view.unmount();
+  snapshot.mockRestore();
+  cache.clear();
 });

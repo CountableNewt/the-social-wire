@@ -2,7 +2,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { CHUNK_COLLECTION, MANIFEST_COLLECTION, PDSRequestError, ReadStateError, recordCID,
   type OutboxStore, type ReadStateGarbageCollectionStore, type ReadStateGarbageCollectionState,
   type ReadStateGarbageCollectionTransport, type Reference, type RepositoryRecord,
-  type V2Manifest, type VerifiedReadStateRecord } from "@thesocialwire/read-state";
+  type V2Manifest, type VerifiedReadStateRecord } from "@samclemente/social-wire-read-state";
 import { OAuthReadStateRepository } from "./pdsReadStateRepository";
 
 // Cleanup stays unavailable until repository proof support is reviewed.

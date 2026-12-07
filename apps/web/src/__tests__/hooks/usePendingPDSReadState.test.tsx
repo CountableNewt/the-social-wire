@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { cleanup, renderHook, waitFor, act } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import type { OutboxState } from "@thesocialwire/read-state";
+import type { OutboxState } from "@samclemente/social-wire-read-state";
 import * as Auth from "@/hooks/useAuth";
 import * as Runtime from "@/lib/pdsReadStateRuntime";
 import * as Sync from "@/lib/pdsReadStateSync";

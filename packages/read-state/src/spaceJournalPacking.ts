@@ -1,12 +1,12 @@
-import { MAX_RECORD_BYTES, ReadStateError, type Intent, type Operation, type Reference } from "./types";
-import { jsonBytes } from "./validation";
-import { packIntent, recordCID } from "./repository";
-import { originalIntentHash } from "./v2Foundation";
-import { ReadStateProjection } from "./projection";
+import { MAX_RECORD_BYTES, ReadStateError, type Intent, type Operation, type Reference } from "./types.ts";
+import { jsonBytes } from "./validation.ts";
+import { packIntent, recordCID } from "./repository.ts";
+import { originalIntentHash } from "./v2Foundation.ts";
+import { ReadStateProjection } from "./projection.ts";
 import { SPACE_JOURNAL_COLLECTION, SPACE_JOURNAL_SHARD_COLLECTION, type SpaceJournalAction,
-  type SpaceJournalBaseline, type SpaceJournalCommit, type SpaceJournalScope, type SpaceJournalShard } from "./spaceJournalTypes";
+  type SpaceJournalBaseline, type SpaceJournalCommit, type SpaceJournalScope, type SpaceJournalShard } from "./spaceJournalTypes.ts";
 import { journalRecordUri, strictJournalIntent, strictJournalOperation,
-  validateSpaceJournalCommit, validateSpaceJournalOrder, validateSpaceJournalScope } from "./spaceJournalValidation";
+  validateSpaceJournalCommit, validateSpaceJournalOrder, validateSpaceJournalScope } from "./spaceJournalValidation.ts";
 
 export const SPACE_JOURNAL_MAX_BYTES = 16 * 1024 * 1024;
 export const SPACE_JOURNAL_MAX_RECORDS = 4096;

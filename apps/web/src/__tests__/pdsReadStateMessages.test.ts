@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { ReadStateError } from "@thesocialwire/read-state";
+import { ReadStateError } from "@samclemente/social-wire-read-state";
+import { PersonalSpaceRequestError } from "@/lib/personalSpaceClient";
 import * as Transport from "@/lib/socialWireGatewayClient";
 import { PDSReadStateGateway } from "@/lib/pdsReadStateGateway";
 import { READ_STATE_RESTORING_MESSAGE, READ_STATE_SCOPE_CONFLICT_MESSAGE, readStateErrorMessage, readStateStatusMessage } from "@/lib/pdsReadStateMessages";
@@ -30,6 +31,19 @@ test("projection readiness is distinguished from unrelated 503 and CAS conflicts
   restore?.();
   await expect(gateway(503, { error: "DifferentUnavailable" }).status()).rejects.toMatchObject({ status: 503 });
 });
+test("reports which server step needs a retry after Space record creation", async () => {
+  const failure = { error: "InternalServerError" };
+  const begin = await gateway(500, failure).beginSpace("delegation").catch(error => error);
+  expect(readStateErrorMessage(begin)).toContain("start or resume");
+  expect(readStateErrorMessage(begin)).toContain("HTTP 500");
+  restore?.();
+  const confirm = await gateway(503, failure).confirmSpace("delegation").catch(error => error);
+  expect(readStateErrorMessage(confirm)).toContain("saved in your personal Space");
+  restore?.();
+  const denied = await gateway(403, failure).confirmSpace("delegation").catch(error => error);
+  expect(readStateErrorMessage(denied)).toContain("Sign in again");
+});
+
 test("recognizes current and older AppView export errors without attributing them to another device", async () => {
   for (const [name, reason, code] of [
     ["ReadStateRevisionChanged", "revisionChanged", "stale_migration_export"],
@@ -70,4 +84,13 @@ test("historical failures require queued work or a retained publication checkpoi
  expect(historical.lastError).toBe("unavailable");
  expect(readStateStatusMessage(status, { ...historical, publication: { baseCid: "checkpoint", revision: 2, uploaded: [] } })).toContain("pending changes");
  expect(readStateStatusMessage(status, { ...historical, garbageCollection: { viewerDid: historical.viewerDid, candidates: [], lastError: "reauthorize" } })).toContain("allow cleanup");
+});
+
+test("Space diagnostics identify the operation without displaying upstream payloads", () => {
+  const error = new PersonalSpaceRequestError(429, "private upstream text", undefined, undefined, "com.atproto.space.listRecords");
+  const message = readStateErrorMessage(error);
+  expect(message).toContain("list the records already in your personal Space");
+  expect(message).toContain("HTTP 429");
+  expect(message).not.toContain("private upstream text");
+  expect(readStateErrorMessage("incomplete_generation")).toContain("records needed to verify");
 });

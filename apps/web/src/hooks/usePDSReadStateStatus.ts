@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
-import { readStateErrorMessage, readStateStatusMessage } from "@/lib/pdsReadStateMessages";
+import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
+import { readStateErrorMessage, readStateStatusMessage, readStateRecoveryDelay } from "@/lib/pdsReadStateMessages";
 import { useAuth } from "@/hooks/useAuth";
 import type { PDSReadStateSync } from "@/lib/pdsReadStateSync";
 import { PDS_READ_STATE_SYNC_EVENT, loadPDSReadStateSync, pdsReadStateEnabled } from "@/lib/pdsReadStateRuntime";
@@ -29,7 +29,6 @@ export function usePDSReadStateStatus() {
     let reconnecting: Promise<void> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retryAttempt = 0;
-    const retryDelays = [5000, 15000, 30000, 300000];
     const clearRetry = () => { clearTimeout(retryTimer); retryTimer = undefined; };
     // Retain only after the lazily loaded runtime arrives, and never after cleanup.
     let loaded: Promise<PDSReadStateSync | undefined> | undefined;
@@ -57,7 +56,7 @@ export function usePDSReadStateStatus() {
       catch (error) {
         if (current && request === revision)
           setSnapshot(previous => ({ ...previous, viewer,
-            error: runtime?.localError ?? bootstrapFailure ?? readStateErrorMessage(error) ?? unavailableMessage }));
+            error: runtime?.localError ?? bootstrapFailure ?? readStateErrorMessage(error) ?? "Reopen the reader to retry the read-history check." }));
       }
     };
     const reconnect = (): Promise<void> => {
@@ -84,13 +83,12 @@ export function usePDSReadStateStatus() {
           if (!current)
             return;
           console.warn("Read history bootstrap failed", { category: readStateFailureCategory(error) });
-          bootstrapFailure = readStateErrorMessage(error) ?? unavailableMessage;
+          bootstrapFailure = readStateErrorMessage(error) ?? "Reopen the reader to retry the read-history check.";
           await refresh();
-          if (current && isTransientReadStateFailure(error)
-            && document.visibilityState === "visible") {
-            const delay = retryDelays[retryAttempt];
-            retryAttempt = Math.min(retryAttempt + 1, retryDelays.length - 1);
-            retryTimer = setTimeout(() => { retryTimer = undefined; void reconnect(); }, delay);
+          const recovery = readStateRecoveryDelay(error, retryAttempt);
+          if (current && recovery && document.visibilityState === "visible") {
+            retryAttempt++;
+            retryTimer = setTimeout(() => { retryTimer = undefined; void reconnect(); }, Math.min(recovery.delay, 2_147_483_647));
           }
         }
       })().finally(() => { reconnecting = undefined; });
@@ -145,14 +143,6 @@ export function usePDSReadStateStatus() {
     }
   }, [getOAuthSession, viewer]);
   return { enabled, ...(snapshot.viewer === viewer ? snapshot : {}), migrate };
-}
-const unavailableMessage = "Read history sync is unavailable. Saved pending changes remain on this device and will retry.";
-function isTransientReadStateFailure(error: unknown): boolean {
-  if (error instanceof PDSRequestError)
-    return error.status === 408 || error.status === 429 || error.status >= 500;
-  if (error instanceof ReadStateError)
-    return ["unavailable", "projection_not_ready", "incomplete_generation"].includes(error.code);
-  return error instanceof TypeError || (error instanceof DOMException && ["AbortError", "TimeoutError"].includes(error.name));
 }
 function readStateFailureCategory(error: unknown): string {
   if (error instanceof PDSRequestError)

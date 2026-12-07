@@ -1,5 +1,5 @@
-import type { Operation, Reference } from "./types";
-import type { DeviceReceipt, LegacyActionReceipt } from "./v2Foundation";
+import type { Operation, Reference } from "./types.ts";
+import type { DeviceReceipt, LegacyActionReceipt } from "./v2Foundation.ts";
 
 export type V2Manifest = {
   $type: "app.thesocialwire.readState"; version: 2; generation: string; revision: number;

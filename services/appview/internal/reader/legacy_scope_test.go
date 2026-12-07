@@ -59,7 +59,7 @@ func TestLegacyFloorWithoutSidebarScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Read(ctx, func(tx *sql.Tx) error { return verifyLegacyParity(ctx, tx, testViewer, projection) }); err != nil {
+	if err := db.Read(ctx, func(tx *sql.Tx) error { return verifyLegacyParity(ctx, tx, testViewer, projection, false) }); err != nil {
 		t.Fatal(err)
 	}
 	site := "https://test.example"
@@ -83,7 +83,7 @@ func TestLegacyFloorWithoutSidebarScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.Read(ctx, func(tx *sql.Tx) error { return verifyLegacyParity(ctx, tx, testViewer, &readstate.Projection{}) }); err != nil {
+	if err := db.Read(ctx, func(tx *sql.Tx) error { return verifyLegacyParity(ctx, tx, testViewer, &readstate.Projection{}, false) }); err != nil {
 		t.Fatalf("obsolete floors blocked confirmation: %v", err)
 	}
 	for kind, id := range map[string]string{"subscribed": rss, "following": testAuthor} {

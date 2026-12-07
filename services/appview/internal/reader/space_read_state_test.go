@@ -150,9 +150,6 @@ func TestSpaceReadStateFreezeActivationAndRestart(t *testing.T) {
 	operation := readstate.NewExactOperation("legacy", 1, readstate.StateRead, thinstore.CursorTimestamp(at), []string{ids[2]}, nil)
 	repository.baseline(t, []readstate.Operation{operation}, 1, nil)
 	s := service{db: db, spaceReader: spaceReadStateTestFactory(t, repository)}
-	if err := s.confirmSpaceReadState(httptest.NewRecorder(), spaceReadStateTestRequest()); httpx.StatusOf(err) != http.StatusConflict {
-		t.Fatalf("activation without freeze: %v", err)
-	}
 	response := httptest.NewRecorder()
 	if err := s.beginSpaceReadState(response, spaceReadStateTestRequest()); err != nil {
 		t.Fatal(err)
@@ -358,7 +355,7 @@ func TestSpaceReadStateRestoresCanonicalJournalAfterSQLAuthorityLoss(t *testing.
 	if err := db.Reader().QueryRowContext(ctx, "SELECT SUM(is_read),SUM(NOT is_read) FROM appview_pds_read_state_exact WHERE viewer_did=?", testViewer).Scan(&reads, &unreads); err != nil || reads != 1 || unreads != 1 {
 		t.Fatalf("restored exact state %d %d %v", reads, unreads, err)
 	}
-	// A retained local authority row still needs the migration fence, even when empty.
+	// A retained local authority row must never be treated as a lost projection.
 	other := testReaderDB(t)
 	if _, err := other.Writer().ExecContext(ctx, "INSERT INTO appview_pds_read_state_authority(viewer_did) VALUES(?)", testViewer); err != nil {
 		t.Fatal(err)

@@ -28,9 +28,37 @@ func (s *service) spaceRepository(r *http.Request) (readstate.SpaceJournalReposi
 	}
 	repository, err := s.spaceReader(r.Context(), reqctx.ViewerDID(r.Context()), body.DelegationToken)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+			return nil, spaceSyncError(context.DeadlineExceeded)
+		}
 		return nil, httpx.Errorf(http.StatusBadGateway, "Personal Space authorization failed")
 	}
 	return repository, nil
+}
+
+// Read authority and freeze receipt in one snapshot. Repeated begin requests
+// for a verified or already frozen revision need no writer checkout.
+func spaceMigrationStatus(ctx context.Context, db rowsQueryer, viewer string) (readstate.Status, *int64, error) {
+	status := readstate.Status{Authority: readstate.AuthorityAppView, MigrationState: readstate.MigrationNotStarted}
+	var manifest *string
+	var frozen *int64
+	err := db.QueryRowContext(ctx, `SELECT COALESCE(a.legacy_revision,0),a.manifest,a.manifest_cid,COALESCE(a.projection_ready,1),m.legacy_revision
+		FROM (SELECT ? AS viewer_did) v
+		LEFT JOIN appview_pds_read_state_authority a ON a.viewer_did=v.viewer_did
+		LEFT JOIN appview_space_read_state_migration m ON m.viewer_did=v.viewer_did`, viewer).
+		Scan(&status.LegacyRevision, &manifest, &status.ManifestCID, &status.ProjectionReady, &frozen)
+	if err != nil {
+		return status, nil, err
+	}
+	status, err = decodeStatusManifest(status, manifest, viewer)
+	return status, frozen, err
+}
+
+func spaceSyncError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) || lostStatusSession(err) {
+		return &httpx.Error{Status: http.StatusServiceUnavailable, Name: "ReadStateTemporarilyUnavailable", Message: "Read history synchronization is temporarily unavailable. Please retry.", Err: err}
+	}
+	return err
 }
 
 // Freeze legacy AppView mutations in the same write transaction that records
@@ -41,8 +69,14 @@ func (s *service) beginSpaceReadState(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	viewer, ctx := reqctx.ViewerDID(r.Context()), r.Context()
-	var status readstate.Status
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	status, frozen, err := spaceMigrationStatus(ctx, s.db.Reader(), viewer)
+	if err != nil {
+		return spaceSyncError(err)
+	}
+	if status.Authority == readstate.AuthorityPDS || frozen != nil && *frozen == status.LegacyRevision {
+		return pdsJSON(w, status)
+	}
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		var err error
 		status, err = pdsStatus(ctx, tx, viewer)
 		if err != nil {
@@ -57,7 +91,7 @@ func (s *service) beginSpaceReadState(w http.ResponseWriter, r *http.Request) er
 		return err
 	})
 	if err != nil {
-		return err
+		return spaceSyncError(err)
 	}
 	return pdsJSON(w, status)
 }
@@ -76,7 +110,10 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 	for range 2 {
 		err := s.confirmSpaceJournal(ctx, w, viewer, repository)
 		if !errors.Is(err, errRefreshSpaceJournal) {
-			return err
+			if err != nil && ctx.Err() != nil {
+				return spaceSyncError(ctx.Err())
+			}
+			return spaceSyncError(err)
 		}
 	}
 	return invalidGeneration()
@@ -85,12 +122,15 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 var errRefreshSpaceJournal = errors.New("refresh Space journal snapshot")
 
 func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter, viewer string, repository readstate.SpaceJournalRepository) error {
-	prior, err := pdsStatus(ctx, s.db.Reader(), viewer)
+	prior, err := pdsStatusFromPool(ctx, s.db.Reader(), viewer)
 	if err != nil {
 		return err
 	}
 	scope := readstate.SpaceJournalScope{ViewerDID: viewer, SpaceURI: "at:space/" + viewer + "/app.thesocialwire.personal/self"}
 	journal, err := readstate.LoadSpaceJournal(ctx, scope, repository, readstate.LoadLimits{})
+	if errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	if err != nil || journal.Baseline == nil {
 		return invalidGeneration()
 	}
@@ -119,7 +159,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 		return status.Storage == "space" && status.ProjectionReady && status.ManifestCID != nil && *status.ManifestCID == digest
 	}
 	if isInstalled(prior) {
-		current, err := pdsStatus(ctx, s.db.Reader(), viewer)
+		current, err := pdsStatusFromPool(ctx, s.db.Reader(), viewer)
 		if err != nil {
 			return err
 		}
@@ -130,7 +170,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	location, _ := json.Marshal(map[string]string{"storage": "space", "spaceUri": scope.SpaceURI})
 	var status readstate.Status
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
-		current, err := pdsStatus(ctx, tx, viewer)
+		current, frozen, err := spaceMigrationStatus(ctx, tx, viewer)
 		if err != nil {
 			return err
 		}
@@ -156,18 +196,18 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 			// authority and legacy state are absent. Rebuilds must not require
 			// the public source or a now-lost SQL migration receipt.
 			if !restore {
-				var revision int64
-				if err := tx.QueryRowContext(ctx, "SELECT legacy_revision FROM appview_space_read_state_migration WHERE viewer_did=?", viewer).Scan(&revision); err != nil {
-					return invalidGeneration()
-				}
-				if revision != current.LegacyRevision {
+				// A complete legacy export can also be confirmed directly after a
+				// lost receipt or a sidebar-only revision bump. Compare every row
+				// inside this write transaction before installing the PDS journal.
+				// Public-generation baselines retain their original fence requirement.
+				if len(journal.Baseline.Sources) != 0 && (frozen == nil || *frozen != current.LegacyRevision) {
 					return migrationError("revisionChanged")
 				}
 				baseline, err := readstate.NewProjection(journal.Baseline.Operations, journal.Baseline.LastSequence, readstate.ProjectionSource{ProtocolVersion: 2})
 				if err != nil {
 					return invalidGeneration()
 				}
-				if err := verifyLegacyParity(ctx, tx, viewer, baseline); err != nil {
+				if err := verifyLegacyParity(ctx, tx, viewer, baseline, len(journal.Baseline.Sources) == 0); err != nil {
 					return err
 				}
 			}

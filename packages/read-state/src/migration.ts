@@ -1,7 +1,7 @@
-import type { V2Manifest } from "./v2Types";
-import { loadGeneration, publishMigration, type ReadStateRepository } from "./repository";
-import { ReadStateError, type Boundary, type Intent, type Manifest, type Reference } from "./types";
-import { jsonBytes } from "./validation";
+import type { V2Manifest } from "./v2Types.ts";
+import { loadGeneration, publishMigration, type ReadStateRepository } from "./repository.ts";
+import { ReadStateError, type Boundary, type Intent, type Manifest, type Reference } from "./types.ts";
+import { jsonBytes } from "./validation.ts";
 
 export type ReadStateStatus = { authority: "appview" | "pds"; migrationState: "notStarted" | "verified";
   storage?: "public" | "space"; spaceUri?: string; legacyRevision: number; projectionReady?: boolean; manifest?: Manifest | V2Manifest; manifestCid?: string };

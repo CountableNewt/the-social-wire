@@ -1,6 +1,6 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { IndexedDBReadStateOutbox, V2ReadStateOutbox, recordCID, MANIFEST_COLLECTION, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
+import { IndexedDBReadStateOutbox, V2ReadStateOutbox, recordCID, MANIFEST_COLLECTION, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import { PDSReadStateSync } from "@/lib/pdsReadStateSync";
 import { OAuthReadStateRepository } from "@/lib/pdsReadStateRepository";
 import { SpaceReadStateSync } from "@/lib/spaceReadStateSync";
@@ -62,6 +62,107 @@ test("supported-PDS bootstrap delegates migration without publicly draining pend
   restores.push(() => client.mockRestore(), () => bootstrap.mockRestore(), () => spaceFlush.mockRestore(), () => publicFlush.mockRestore());
   await f.runtime.bootstrap();
   expect(bootstrap).toHaveBeenCalledTimes(1); expect(publicFlush).not.toHaveBeenCalled(); expect((await f.runtime.status()).storage).toBe("space");
+});
+
+test("workspace preparation shares verified migration, reports progress, and leaves queued edits to normal sync", async () => {
+  const f = fixture(false);
+  const client = spyOn(Spaces, "personalSpaceClient").mockReturnValue({ ensure: async () => spaceUri } as unknown as Spaces.PersonalSpaceClient);
+  let resume!: () => void;
+  const paused = new Promise<void>(resolve => { resume = resolve; });
+  const bootstrap = spyOn(SpaceReadStateSync.prototype, "bootstrap").mockImplementation(async (_status, progress) => {
+    progress?.("reading");
+    await paused;
+    progress?.("confirming");
+    return privateStatus;
+  });
+  const flush = spyOn(SpaceReadStateSync.prototype, "flush").mockResolvedValue(undefined);
+  restores.push(() => client.mockRestore(), () => bootstrap.mockRestore(), () => flush.mockRestore());
+  const firstProgress = mock(), secondProgress = mock();
+  const first = f.runtime.prepareWorkspace(firstProgress, true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const second = f.runtime.prepareWorkspace(secondProgress, true);
+  resume();
+  await Promise.all([first, second]);
+  expect(bootstrap).toHaveBeenCalledTimes(1);
+  expect(firstProgress.mock.calls).toEqual([["checking"], ["reading"], ["confirming"]]);
+  expect(secondProgress.mock.calls).toEqual([["reading"], ["confirming"]]);
+  expect(flush).not.toHaveBeenCalled();
+  await f.runtime.bootstrap();
+  expect(bootstrap).toHaveBeenCalledTimes(1);
+  expect(flush).toHaveBeenCalledTimes(1);
+  await f.runtime.bootstrap();
+  expect(bootstrap).toHaveBeenCalledTimes(2);
+});
+
+test("matching fresh and durable Space receipts release the workspace before ordinary reconciliation", async () => {
+  const f = fixture();
+  f.set({ ...f.snapshot(), spaceMigration: { spaceUri, cleanupPending: false } });
+  f.status.mockResolvedValue({ ...privateStatus, manifestCid: "newer-on-another-device" });
+  const verify = spyOn(SpaceReadStateSync.prototype, "bootstrap").mockResolvedValue(privateStatus);
+  const flush = spyOn(SpaceReadStateSync.prototype, "flush").mockResolvedValue(undefined);
+  restores.push(() => verify.mockRestore(), () => flush.mockRestore());
+  await f.runtime.prepareWorkspace(() => {}, true);
+  expect(f.status).toHaveBeenCalledTimes(1);
+  expect(verify).not.toHaveBeenCalled();
+  expect(flush).not.toHaveBeenCalled();
+  await f.runtime.bootstrap();
+  expect(verify).toHaveBeenCalledTimes(1);
+  expect(flush).toHaveBeenCalledTimes(1);
+});
+
+test("status receipts from an interrupted first verification cannot bypass the journal check on retry", async () => {
+  const f = fixture();
+  f.set({ ...f.snapshot(), spaceMigration: { spaceUri, cleanupPending: true } });
+  f.status.mockResolvedValue(privateStatus);
+  const verify = spyOn(SpaceReadStateSync.prototype, "bootstrap").mockRejectedValue(new Error("journal unavailable"));
+  restores.push(() => verify.mockRestore());
+  await expect(f.runtime.prepareWorkspace(() => {}, true)).rejects.toThrow("journal unavailable");
+  await expect(f.runtime.prepareWorkspace(() => {}, true)).rejects.toThrow("journal unavailable");
+  expect(verify).toHaveBeenCalledTimes(2);
+});
+
+test("an old private receipt cannot open the workspace when the fresh server reports AppView authority", async () => {
+  const f = fixture();
+  f.status.mockResolvedValue({ authority: "appview", migrationState: "notStarted", legacyRevision: 5 });
+  const verify = spyOn(SpaceReadStateSync.prototype, "bootstrap").mockRejectedValue(new Error("awaiting recovery"));
+  restores.push(() => verify.mockRestore());
+  await expect(f.runtime.prepareWorkspace(() => {}, true)).rejects.toThrow("awaiting recovery");
+  expect(verify).toHaveBeenCalledTimes(1);
+});
+
+test("failed workspace preparation does not release a subsequent bootstrap from verification", async () => {
+  const f = fixture(false);
+  const client = spyOn(Spaces, "personalSpaceClient").mockReturnValue({ ensure: async () => spaceUri } as unknown as Spaces.PersonalSpaceClient);
+  const verify = spyOn(SpaceReadStateSync.prototype, "bootstrap").mockRejectedValueOnce(new Error("offline")).mockResolvedValue(privateStatus);
+  const flush = spyOn(SpaceReadStateSync.prototype, "flush").mockResolvedValue(undefined);
+  restores.push(() => client.mockRestore(), () => verify.mockRestore(), () => flush.mockRestore());
+  await expect(f.runtime.prepareWorkspace(() => {}, true)).rejects.toThrow("offline");
+  await f.runtime.bootstrap();
+  expect(verify).toHaveBeenCalledTimes(2);
+  expect(flush).toHaveBeenCalledTimes(1);
+});
+
+test("unsupported PDS opens the workspace before public manifest verification", async () => {
+  const f = fixture(false);
+  const client = spyOn(Spaces, "personalSpaceClient").mockImplementation(() => { throw new Error("Unexpected capability check"); });
+  const get = spyOn(OAuthReadStateRepository.prototype, "getRecord").mockRejectedValue(new Error("Public manifest offline"));
+  restores.push(() => client.mockRestore(), () => get.mockRestore());
+  await f.runtime.prepareWorkspace(() => {}, false);
+  expect(f.status).toHaveBeenCalledTimes(1);
+  expect(client).not.toHaveBeenCalled();
+  expect(get).not.toHaveBeenCalled();
+});
+
+test("unsupported capability cannot override server-known Space authority on a new device", async () => {
+  const f = fixture(false);
+  f.status.mockResolvedValue(privateStatus);
+  const verify = spyOn(SpaceReadStateSync.prototype, "bootstrap").mockRejectedValue(new Error("Space unavailable"));
+  const get = spyOn(OAuthReadStateRepository.prototype, "getRecord");
+  restores.push(() => verify.mockRestore(), () => get.mockRestore());
+  await expect(f.runtime.prepareWorkspace(() => {}, false)).rejects.toThrow("Space unavailable");
+  expect(verify).toHaveBeenCalledTimes(1);
+  expect(get).not.toHaveBeenCalled();
+  expect(f.snapshot().verifiedAuthority?.storage).toBe("space");
 });
 
 test("positively unsupported PDS retains the existing public read-state path", async () => {

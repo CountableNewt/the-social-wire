@@ -1,8 +1,8 @@
 import { encode } from "@atproto/lex-cbor";
-import type { LoadedGeneration } from "./repository";
-import { ReadStateProjection } from "./projection";
-import { ReadStateError, type Boundary, type Operation } from "./types";
-import { timestampValue, validateOperation, validateManifest } from "./validation";
+import type { LoadedGeneration } from "./repository.ts";
+import { ReadStateProjection } from "./projection.ts";
+import { ReadStateError, type Boundary, type Operation } from "./types.ts";
+import { timestampValue, validateOperation, validateManifest } from "./validation.ts";
 
 export type LegacyActionReceipt = { actionId: string; originalSequence: number; originalIntentHash: string };
 export type DeviceReceipt = { deviceId: string; committedCounter: number; prefixHash: string };

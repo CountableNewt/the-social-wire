@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { IndexedDBReadStateOutbox, ReadStateProjection, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
+import { IndexedDBReadStateOutbox, ReadStateProjection, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import { pdsReadStateSync } from "@/lib/pdsReadStateSync";
 import { markReadBefore } from "@/lib/feedReadAgeClient";
 import { markAllReadOnGateway } from "@/lib/publicationProjectionClient";

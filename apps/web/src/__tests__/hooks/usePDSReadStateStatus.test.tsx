@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@thesocialwire/read-state";
+import { PDSRequestError, ReadStateError, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import * as Auth from "@/hooks/useAuth";
 import * as Runtime from "@/lib/pdsReadStateRuntime";
 import type { PDSReadStateSync } from "@/lib/pdsReadStateSync";
@@ -51,10 +51,10 @@ test("cached healthy status cannot clear bootstrap failure; authoritative retry 
   const env = fixture();
   env.bootstrap.mockRejectedValueOnce(new PDSRequestError(503));
   const hook = renderHook(usePDSReadStateStatus);
-  await waitFor(() => expect(hook.result.current.error).toContain("unavailable"));
+  await waitFor(() => expect(hook.result.current.error).toContain("HTTP 503"));
   env.changed();
   await waitFor(() => expect(env.snapshot.mock.calls.length).toBeGreaterThan(1));
-  expect(hook.result.current.error).toContain("unavailable");
+  expect(hook.result.current.error).toContain("HTTP 503");
   expect(env.status).not.toHaveBeenCalled();
   expect(env.timers.map(timer => timer.delay)).toEqual([5000]);
   await act(async () => env.timers[0].run());

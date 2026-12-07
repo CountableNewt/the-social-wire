@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Fetch the complete authenticated Space journal from the viewer PDS and verify scoped CIDs, shards, action payloads and deterministic ordering. First activation verifies the frozen legacy baseline; later confirmations must retain every previously accepted commit. Install the rebuildable projection atomically. The delegation credential is request-scoped and is never persisted.",
+      "description": "Fetch the complete authenticated Space journal from the viewer PDS and verify scoped CIDs, shards, action payloads and deterministic ordering. First activation verifies the baseline against the retained legacy history; later confirmations must retain every previously accepted commit. Install the rebuildable projection atomically. The delegation credential is request-scoped and is never persisted.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -94,6 +94,10 @@
         },
         {
           "name": "UpstreamUnavailable"
+        },
+        {
+          "name": "ReadStateTemporarilyUnavailable",
+          "description": "The read-state database is temporarily unavailable. Retry this operation."
         }
       ]
     }

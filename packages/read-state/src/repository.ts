@@ -1,9 +1,9 @@
-import type { V2Chunk, V2Manifest } from "./v2Types";
+import type { V2Chunk, V2Manifest } from "./v2Types.ts";
 import { cidForLex, type LexValue } from "@atproto/lex-cbor";
 import { CHUNK_COLLECTION, MANIFEST_COLLECTION, MAX_RECORD_BYTES, ReadStateError,
-  type Chunk, type Intent, type Manifest, type Operation, type Reference } from "./types";
-import { jsonBytes, validateChunk, validateIntent, validateManifest, validateReference } from "./validation";
-import { ReadStateProjection } from "./projection";
+  type Chunk, type Intent, type Manifest, type Operation, type Reference } from "./types.ts";
+import { jsonBytes, validateChunk, validateIntent, validateManifest, validateReference } from "./validation.ts";
+import { ReadStateProjection } from "./projection.ts";
 
 export type RepositoryRecord = Reference & { value: unknown };
 export interface ReadStateRepository {

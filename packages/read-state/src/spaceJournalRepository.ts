@@ -1,10 +1,10 @@
-import { ReadStateError, type Reference } from "./types";
-import { jsonBytes } from "./validation";
+import { ReadStateError, type Reference } from "./types.ts";
+import { jsonBytes } from "./validation.ts";
 import { SPACE_JOURNAL_MAX_BYTES, SPACE_JOURNAL_MAX_RECORDS, planSpaceJournalAction,
-  planSpaceJournalBaseline, type PlannedSpaceJournalRecord, type SpaceJournalPlan } from "./spaceJournalPacking";
-import { loadSpaceReadStateJournal } from "./spaceJournalLoader";
-import { verifySpaceJournalRecord } from "./spaceJournalValidation";
-import type { SpaceJournalAction, SpaceJournalBaseline, SpaceReadStateRepository } from "./spaceJournalTypes";
+  planSpaceJournalBaseline, type PlannedSpaceJournalRecord, type SpaceJournalPlan } from "./spaceJournalPacking.ts";
+import { loadSpaceReadStateJournal } from "./spaceJournalLoader.ts";
+import { verifySpaceJournalRecord } from "./spaceJournalValidation.ts";
+import type { SpaceJournalAction, SpaceJournalBaseline, SpaceReadStateRepository } from "./spaceJournalTypes.ts";
 
 async function createImmutable(repository: SpaceReadStateRepository, planned: PlannedSpaceJournalRecord): Promise<Reference> {
   const existing = await repository.getRecord(planned.collection, planned.rkey);
@@ -39,10 +39,11 @@ export async function publishSpaceReadStateBaseline(repository: SpaceReadStateRe
   return upload(repository, plan, options.beforeWrite);
 }
 export async function appendSpaceReadStateIntent(repository: SpaceReadStateRepository,
-  action: SpaceJournalAction, options: { beforeWrite?: () => Promise<void> } = {}): Promise<Reference> {
+  action: SpaceJournalAction, options: { beforeWrite?: () => Promise<void>; onVerifiedClock?: (maxLamport: number) => void } = {}): Promise<Reference> {
   const plan = await planSpaceJournalAction(repository, action);
   const loaded = await loadSpaceReadStateJournal(repository);
   if (!loaded.baseline) throw new ReadStateError("incomplete_generation");
+  options.onVerifiedClock?.(loaded.maxLamport);
   const existing = loaded.actions.find(entry => entry.intent.actionId === action.intent.actionId);
   if (existing) return createImmutable(repository, plan.commit);
   if (loaded.baseline.operations.some(operation => operation.actionId === action.intent.actionId)) throw new ReadStateError("conflict");

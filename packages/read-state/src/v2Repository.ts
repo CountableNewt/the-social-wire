@@ -1,10 +1,10 @@
-import { CHUNK_COLLECTION, MANIFEST_COLLECTION, MAX_RECORD_BYTES, ReadStateError, type Intent, type Operation, type Reference } from "./types";
-import { loadGeneration, packIntent, recordCID, type LoadedGeneration, type ReadStateRepository, type RepositoryRecord } from "./repository";
-import { ReadStateProjection } from "./projection";
-import { jsonBytes } from "./validation";
-import { compactReadState, advanceDeviceReceipt, initialDeviceReceipt, originalIntentHash, type DeviceReceipt, type LegacyActionReceipt } from "./v2Foundation";
-import { fragmentOperation, validateV2Chunk, validateV2Manifest, v2Require } from "./v2Validation";
-import type { V2Chunk, V2Fragment, V2Manifest, V2PublicationCheckpoint } from "./v2Types";
+import { CHUNK_COLLECTION, MANIFEST_COLLECTION, MAX_RECORD_BYTES, ReadStateError, type Intent, type Operation, type Reference } from "./types.ts";
+import { loadGeneration, packIntent, recordCID, type LoadedGeneration, type ReadStateRepository, type RepositoryRecord } from "./repository.ts";
+import { ReadStateProjection } from "./projection.ts";
+import { jsonBytes } from "./validation.ts";
+import { compactReadState, advanceDeviceReceipt, initialDeviceReceipt, originalIntentHash, type DeviceReceipt, type LegacyActionReceipt } from "./v2Foundation.ts";
+import { fragmentOperation, validateV2Chunk, validateV2Manifest, v2Require } from "./v2Validation.ts";
+import type { V2Chunk, V2Fragment, V2Manifest, V2PublicationCheckpoint } from "./v2Types.ts";
 
 export type LoadedV2Generation = { record: RepositoryRecord; manifest: V2Manifest; fragments: V2Fragment[];
   devices: DeviceReceipt[]; legacyReceipts: LegacyActionReceipt[]; projection: ReadStateProjection;

@@ -117,13 +117,13 @@ export default function RootLayout({
           } as CSSProperties
         }
       >
+        <EnvironmentBanner appEnv={appEnv} />
         <Providers>
-          <EnvironmentBanner appEnv={appEnv} />
           {children}
+          {process.env.VERCEL === "1" && (
+            <VercelAnalytics speedInsights={appEnv === "prod"} />
+          )}
         </Providers>
-        {process.env.VERCEL === "1" && (
-          <VercelAnalytics speedInsights={appEnv === "prod"} />
-        )}
       </body>
     </html>
   );

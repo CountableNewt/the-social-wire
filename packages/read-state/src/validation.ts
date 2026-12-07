@@ -1,5 +1,5 @@
 import { CHUNK_COLLECTION, MANIFEST_COLLECTION, MAX_RECORD_BYTES, ReadStateError,
-  type Chunk, type Intent, type Manifest, type Operation, type Reference } from "./types";
+  type Chunk, type Intent, type Manifest, type Operation, type Reference } from "./types.ts";
 
 export const jsonBytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 function requireValue(condition: unknown): asserts condition {

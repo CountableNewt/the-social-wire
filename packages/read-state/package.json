@@ -1,12 +1,51 @@
 {
-  "name": "@thesocialwire/read-state",
-  "private": true,
+  "name": "@samclemente/social-wire-read-state",
   "version": "0.1.0",
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
+  "description": "Portable, PDS-backed feed read state for AT Protocol readers: compact v2 manifests and chunks, an offline outbox and private-space journals.",
+  "license": "MIT",
+  "author": {
+    "name": "Sam Clemente",
+    "url": "https://samclemente.me"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://tangled.org/samclemente.me/the-social-wire",
+    "directory": "packages/read-state"
+  },
+  "homepage": "https://tangled.org/samclemente.me/the-social-wire/tree/main/packages/read-state",
+  "bugs": {
+    "url": "https://tangled.org/samclemente.me/the-social-wire/issues"
+  },
+  "keywords": [
+    "atproto",
+    "pds",
+    "read-state",
+    "rss",
+    "social-wire"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "bun run build",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },

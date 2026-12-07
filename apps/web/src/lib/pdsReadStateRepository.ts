@@ -1,7 +1,7 @@
 import { Agent } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { PDSRequestError, ReadStateError, type Chunk, type Manifest, type V2Chunk, type V2Manifest,
-  type ReadStateRepository, type RepositoryRecord } from "@thesocialwire/read-state";
+  type ReadStateRepository, type RepositoryRecord } from "@samclemente/social-wire-read-state";
 
 function repositoryError(error: unknown): never {
   const failure = error as { status?: number; error?: string; headers?: Record<string, string> };

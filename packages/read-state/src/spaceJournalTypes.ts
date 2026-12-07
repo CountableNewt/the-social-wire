@@ -1,5 +1,5 @@
-import type { Intent, Operation, Reference } from "./types";
-import type { RepositoryRecord } from "./repository";
+import type { Intent, Operation, Reference } from "./types.ts";
+import type { RepositoryRecord } from "./repository.ts";
 
 export const SPACE_JOURNAL_COLLECTION = "app.thesocialwire.readStateJournal";
 export const SPACE_JOURNAL_SHARD_COLLECTION = "app.thesocialwire.readStateJournalShard";
