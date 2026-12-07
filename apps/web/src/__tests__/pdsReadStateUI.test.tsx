@@ -1,13 +1,13 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import * as Status from "@/hooks/usePDSReadStateStatus";
+import * as Status from "@/contexts/PDSReadStateStatusContext";
 import { PDSReadStateSettingsSection } from "@/components/Account/PDSReadStateSettingsSection";
 import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNotice";
 let restore: (() => void) | undefined;
 afterEach(() => { cleanup(); restore?.(); });
-function snapshot(value: Partial<ReturnType<typeof Status.usePDSReadStateStatus>>) {
-  const hook = spyOn(Status, "usePDSReadStateStatus").mockReturnValue({ enabled: true, migrate: async () => {}, validate: async () => {}, validation: undefined, ...value });
+function snapshot(value: Partial<ReturnType<typeof Status.useWorkspaceReadStateStatus>>) {
+  const hook = spyOn(Status, "useWorkspaceReadStateStatus").mockReturnValue({ enabled: true, migrate: async () => {}, validate: async () => {}, validation: undefined, ...value });
   restore = () => hook.mockRestore();
 }
 test("read-history migration explains automatic Spaces and unsupported public storage", () => {

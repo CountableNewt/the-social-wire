@@ -132,6 +132,16 @@ describe("Social timeline page", () => {
     expect(posts.mock.calls[0][0].cursor).toBeUndefined();
   });
 
+  it("uses the initial feed request when Home is selected before a cold mount", async () => {
+    const catalog = serveCatalog();
+    const posts = servePage({ feed: [item("cold", "Cold Home post")] });
+    requestSocialHomeRefresh();
+    await show();
+    await screen.findByText("Cold Home post");
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(posts).toHaveBeenCalledTimes(1);
+  });
+
   it("refreshes cached Home when its navigation request preceded timeline mount", async () => {
     serveCatalog();
     const posts = servePage({ feed: [item("cached-home", "Cached Home post")] });

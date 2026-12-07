@@ -38,6 +38,7 @@ import {
 } from "@/lib/thinAppViewClient";
 import { publicationEntryIsCached } from "@/lib/unreadCounts";
 import { PDS_READ_STATE_SYNC_EVENT, loadPDSReadStateSync, pdsReadStateEnabled, usesPDSReadState } from "@/lib/pdsReadStateRuntime";
+import { PDSReadStateStatusProvider } from "@/contexts/PDSReadStateStatusContext";
 import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNotice";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { cancelViewerFeedRefreshes, invalidateReadFeedRefreshes, recordReadEntryMutations } from "@/lib/feedRefreshCoordinator";
@@ -526,18 +527,20 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <ReadStateContext.Provider value={value}>
-      {children}
-      <div className="fixed bottom-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2 [body:has([data-social-compose-trigger])_&]:bottom-auto [body:has([data-social-compose-trigger])_&]:top-[calc(var(--environment-banner-height,0px)+1rem)]">
-        {mutationError && mutationError.viewer === viewerDid ? (
-          <aside role="alert" className="rounded-xl border bg-background p-3 text-sm shadow-md">
-            <p>{mutationError.message}</p>
-            <button type="button" className="mt-1 underline" onClick={() => setMutationError(undefined)}>Dismiss</button>
-          </aside>
-        ) : null}
-        <PDSReadStateSyncNotice />
-      </div>
-    </ReadStateContext.Provider>
+    <PDSReadStateStatusProvider>
+      <ReadStateContext.Provider value={value}>
+        {children}
+        <div className="fixed bottom-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2 [body:has([data-social-compose-trigger])_&]:bottom-auto [body:has([data-social-compose-trigger])_&]:top-[calc(var(--environment-banner-height,0px)+1rem)]">
+          {mutationError && mutationError.viewer === viewerDid ? (
+            <aside role="alert" className="rounded-xl border bg-background p-3 text-sm shadow-md">
+              <p>{mutationError.message}</p>
+              <button type="button" className="mt-1 underline" onClick={() => setMutationError(undefined)}>Dismiss</button>
+            </aside>
+          ) : null}
+          <PDSReadStateSyncNotice />
+        </div>
+      </ReadStateContext.Provider>
+    </PDSReadStateStatusProvider>
   );
 }
 

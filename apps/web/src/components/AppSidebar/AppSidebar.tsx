@@ -22,6 +22,7 @@ import { Avatar } from "@/components/shared/Avatar";
 import { SidebarFoldersSection } from "./SidebarFoldersSection";
 import { SidebarListPublicationsSection } from "./SidebarListPublicationsSection";
 import { SidebarPublicationsSection } from "./SidebarPublicationsSection";
+import { startSocialNavigationTiming } from "@/hooks/useSocialNavigationTiming";
 import { useSocialUnreadCounts } from "@/hooks/useSocialUnreadCounts";
 import { useAuth } from "@/hooks/useAuth";
 import { SocialProfileLink } from "@/components/Social/SocialProfileLink";
@@ -427,8 +428,14 @@ export function AppSidebar({
 
   if (displayPreferences.showSocial) visible.add("social");
 
+  const openSocialHome = () => {
+    if (pathname !== "/social") startSocialNavigationTiming();
+    setOpenMobile(false);
+    router.push("/social");
+  };
+
   const selectTopLevelFeed = (feed: ReaderNavigationFeed) => {
-    if (feed === "social") { setOpenMobile(false); router.push("/social"); return; }
+    if (feed === "social") { openSocialHome(); return; }
     setSelectedFolderUri(null);
     if (feed === "readLater") {
       router.push("/saved");
@@ -634,7 +641,8 @@ export function AppSidebar({
             active={currentFeed === "social"}
             activeSection={pathname.split("/")[2] || "home"}
             onNavigate={href => { setOpenMobile(false); router.push(href); }}
-            onHome={() => { setOpenMobile(false); router.push("/social"); }}
+            onHome={openSocialHome}
+            onHomeIntent={() => { if (pathname !== "/social") router.prefetch("/social"); }}
           /> : null}
           <PublicationTabs
             visibleFeeds={visible}

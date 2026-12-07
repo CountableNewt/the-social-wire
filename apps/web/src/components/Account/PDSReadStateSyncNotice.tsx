@@ -2,10 +2,10 @@
 
 import { readStateStatusMessage } from "@/lib/pdsReadStateMessages";
 import Link from "next/link";
-import { usePDSReadStateStatus } from "@/hooks/usePDSReadStateStatus";
+import { useWorkspaceReadStateStatus } from "@/contexts/PDSReadStateStatusContext";
 
 export function PDSReadStateSyncNotice() {
-  const { enabled, status, outbox, error } = usePDSReadStateStatus();
+  const { enabled, status, outbox, error } = useWorkspaceReadStateStatus();
   const message = error ?? readStateStatusMessage(status, outbox);
   if (!enabled || (!message && !outbox?.entries.length)) return null;
   return <aside role="status" className="rounded-xl border bg-background p-3 text-sm shadow-md">

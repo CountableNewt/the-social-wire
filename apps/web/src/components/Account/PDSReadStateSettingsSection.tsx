@@ -2,11 +2,11 @@
 
 import { READ_STATE_RESTORING_MESSAGE, readStateStatusMessage } from "@/lib/pdsReadStateMessages";
 import { Button } from "@/components/ui/button";
-import { usePDSReadStateStatus } from "@/hooks/usePDSReadStateStatus";
+import { useWorkspaceReadStateStatus } from "@/contexts/PDSReadStateStatusContext";
 import { PDS_READ_HISTORY_NOTICE, PDS_PUBLIC_READ_HISTORY_NOTICE, PDS_SPACE_READ_HISTORY_NOTICE } from "@/lib/pdsReadStateRuntime";
 
 export function PDSReadStateSettingsSection() {
-  const { enabled, status, outbox, error, migrating, migrate, validate, validation } = usePDSReadStateStatus();
+  const { enabled, status, outbox, error, migrating, migrate, validate, validation } = useWorkspaceReadStateStatus();
   if (!enabled) return null;
   const message = error ?? readStateStatusMessage(status, outbox);
   const inSpace = status?.storage === "space";

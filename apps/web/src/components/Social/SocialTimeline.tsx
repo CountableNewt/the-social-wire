@@ -1,6 +1,7 @@
 "use client";
 
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
+import { useSocialNavigationTiming } from "@/hooks/useSocialNavigationTiming";
 import { useFeedFirstContentTiming } from "@/hooks/useFeedFirstContentTiming";
 
 import { RefreshCw } from "lucide-react";
@@ -40,6 +41,7 @@ export function SocialTimeline() {
     return groupSocialFeedItems(flattenSocialPages(pages), moderation)
       .filter(item => !moderateSocialPost(item.post, moderation).ui("contentList").filter);
   }, [pages, moderation]);
+  useSocialNavigationTiming(!!moderation && posts.length > 0);
   useFeedFirstContentTiming(`social:${session?.did}:${feed.kind}:${feed.uri ?? ""}`, !!moderation && posts.length > 0, !timeline.isFetchedAfterMount);
   const backgroundError = moderation && timeline.data ? (catalog.isError ? socialErrorMessage(catalog.error) : timeline.isError && !timeline.isFetchNextPageError ? socialErrorMessage(timeline.error) : undefined) : undefined;
   const error = routeError || (!backgroundError && catalog.isError ? socialErrorMessage(catalog.error) : !backgroundError && timeline.isError && !timeline.isFetchNextPageError ? socialErrorMessage(timeline.error) : undefined);
@@ -59,12 +61,14 @@ export function SocialTimeline() {
     const returnHome = () => {
       if (routeError || feed.kind !== "following" || !consumeSocialHomeRefresh()) return;
       if (scrollContainer.current) scrollContainer.current.scrollTop = 0;
-      void refresh();
+      // The cold query already requests current moderation and the first page.
+      // Home still refreshes cached results and retries a previously failed load.
+      if (pages || catalog.isError || timeline.isError) void refresh();
     };
     window.addEventListener(SOCIAL_HOME_REFRESH_EVENT, returnHome);
     returnHome();
     return () => window.removeEventListener(SOCIAL_HOME_REFRESH_EVENT, returnHome);
-  }, [refresh, routeError, feed.kind, scrollContainer]);
+  }, [refresh, routeError, feed.kind, scrollContainer, pages, catalog.isError, timeline.isError]);
 
   return <div className="relative flex min-h-0 w-full flex-1 flex-col">
     <FeedHeader title={selected.name} subtitle="Social">
