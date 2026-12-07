@@ -109,7 +109,7 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
     verifyContainerBuildOutput(outputDirectory, imported.platformImage);
     assertCurrentBranch(context, readGit);
     verifyDomains(target, context, deployEnvironment, execute, archive);
-    const output = execute('vercel', [...deploymentArguments(context, target), '--env', 'PORT=8081', '--prebuilt',
+    const output = execute('vercel', [...deploymentArguments(context, target), '--env', 'PORT=8081', '--prebuilt', '--archive=tgz',
       '--meta', `integrationsImageSourceCommit=${receipt.commit}`, '--meta', `integrationsAtcrDigest=${receipt.digest}`, '--meta', `integrationsVcrDigest=${receipt.vcrDigest}`], options);
     const url = new URL(output.trim().split(/\s+/).at(-1));
     if (url.protocol !== 'https:' || url.username || url.password || !url.hostname.endsWith('.vercel.app') || url.pathname !== '/' || url.search || url.hash) throw new Error('Vercel returned an invalid staged deployment URL.');
