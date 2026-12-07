@@ -1,9 +1,6 @@
 package reader
 
 import (
-	"context"
-	"database/sql"
-	"encoding/json"
 	"strings"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
@@ -38,32 +35,4 @@ func legacyScopeFromID(id string) (readstate.Scope, bool) {
 		}
 	}
 	return readstate.Scope{}, false
-}
-
-// Include recovered floors in the same overlap check as live sidebar scopes.
-func missingLegacyScopes(ctx context.Context, tx *sql.Tx, viewer string) (string, error) {
-	rows, err := tx.QueryContext(ctx, retainedLegacyFloors+` SELECT f.publication_id FROM retained_floors f
-		WHERE NOT EXISTS (SELECT 1 FROM appview_publication_scopes ps
-			WHERE ps.viewer_did=f.viewer_did AND ps.publication_id=f.publication_id)`, viewer)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	fallbacks := []readstate.Scope{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return "", err
-		}
-		scope, ok := legacyScopeFromID(id)
-		if !ok {
-			return "", migrationError("legacyScopeUnavailable")
-		}
-		fallbacks = append(fallbacks, scope)
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	raw, err := json.Marshal(fallbacks)
-	return string(raw), err
 }

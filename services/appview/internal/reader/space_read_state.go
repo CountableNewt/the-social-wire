@@ -149,9 +149,6 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 					return invalidGeneration()
 				}
 				if err := verifyLegacyParity(ctx, tx, viewer, baseline); err != nil {
-					if errors.Is(err, errLegacyScopeOverlap) {
-						return httpx.Named(http.StatusConflict, "ReadStateMigrationScopeConflict", err.Error())
-					}
 					return err
 				}
 			}

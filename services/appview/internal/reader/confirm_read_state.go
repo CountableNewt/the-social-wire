@@ -38,10 +38,6 @@ func (s *service) confirmReadState(w http.ResponseWriter, r *http.Request) error
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	status, err := s.confirmGeneration(ctx, reqctx.ViewerDID(ctx), body.ManifestCID, body.ExpectedLegacyRevision)
-	if errors.Is(err, errLegacyScopeOverlap) {
-		return feedError(w, r, http.StatusConflict, "ReadStateMigrationScopeConflict",
-			"Overlapping publications have different read boundaries. Your existing read state is preserved; reconcile those boundaries before retrying migration.", true)
-	}
 	if err != nil {
 		return err
 	}
@@ -111,8 +107,6 @@ func (s *service) confirmGeneration(ctx context.Context, viewer, manifestCID str
 func invalidGeneration() error {
 	return httpx.Errorf(http.StatusConflict, "Read-state generation is invalid or incomplete")
 }
-
-var errLegacyScopeOverlap = errors.New("readstate: overlapping legacy scope floors")
 
 func (s *service) activateGeneration(ctx context.Context, viewer, manifestCID string, manifest readstate.Manifest,
 	projection *readstate.Projection, expectedRevision *int64) (readstate.Status, error) {
@@ -185,30 +179,9 @@ func (s *service) activateGeneration(ctx context.Context, viewer, manifestCID st
 }
 
 func verifyLegacyParity(ctx context.Context, tx *sql.Tx, viewer string, projection *readstate.Projection) error {
-	missing, err := missingLegacyScopes(ctx, tx, viewer)
-	if err != nil {
-		return err
-	}
-	var overlaps bool
-	if err := tx.QueryRowContext(ctx, retainedLegacyFloors+`, scopes AS (
-		SELECT viewer_did,publication_id,author_did,scope_keys FROM appview_publication_scopes WHERE viewer_did=?
-		UNION ALL
-		SELECT ?, value->>'$.publicationId', value->>'$.authorDid', value->'$.publicationSiteKeys' FROM json_each(?)
-	) SELECT EXISTS (
-		SELECT 1 FROM scopes a JOIN retained_floors af
-			ON af.viewer_did=a.viewer_did AND af.publication_id=a.publication_id
-		JOIN scopes b ON b.viewer_did=a.viewer_did AND b.author_did=a.author_did AND b.publication_id<>a.publication_id
-		LEFT JOIN retained_floors bf ON bf.viewer_did=b.viewer_did AND bf.publication_id=b.publication_id
-		WHERE a.viewer_did=? AND (
-            NOT (SELECT ready FROM sidebar_ready) OR b.publication_id IN (SELECT publication_id FROM current_publications)
-        ) AND (json_array_length(a.scope_keys)=0 OR json_array_length(b.scope_keys)=0
-			OR EXISTS(SELECT 1 FROM json_each(a.scope_keys) ak JOIN json_each(b.scope_keys) bk ON ak.value=bk.value))
-			AND (af.read_floor_at IS NOT bf.read_floor_at OR af.read_floor_uri IS NOT bf.read_floor_uri))`, viewer, viewer, viewer, missing, viewer).Scan(&overlaps); err != nil {
-		return err
-	}
-	if overlaps {
-		return errLegacyScopeOverlap
-	}
+	// Each legacy floor is a read checkpoint. An article covered by either
+	// checkpoint is read; later exact operations can override that baseline.
+	// Verify the checkpoints individually, including their timestamp tie-breaks.
 	bySequence := make(map[int64][]readstate.Operation, len(projection.Operations))
 	for _, op := range projection.Operations {
 		bySequence[op.Sequence] = append(bySequence[op.Sequence], op)
