@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { SocialNotification } from "@/lib/blueskySocialDiscoveryClient";
+import { notificationPostUri, type SocialNotification } from "@/lib/blueskySocialDiscoveryClient";
 import { groupSocialNotifications } from "@/lib/socialNotificationGrouping";
 
 const subject = "at://did:plc:viewer/app.bsky.feed.post/one";
@@ -76,14 +76,33 @@ describe("social notification grouping", () => {
     expect(groupSocialNotifications([{ ...first, record: {} }, { ...second, record: {} }])).toHaveLength(2);
   });
 
-  it("groups targetless account events by reason and handles empty input", () => {
+  it("groups nearby follows, keeps verification events individual and handles empty input", () => {
     const groups = groupSocialNotifications([
       notification("one", { reason: "follow", reasonSubject: undefined }),
       notification("two", { reason: "follow", reasonSubject: undefined }),
       notification("three", { reason: "verified", reasonSubject: undefined }),
+      notification("four", { reason: "verified", reasonSubject: undefined }),
     ]);
-    expect(groups.map(group => group.key)).toEqual(["follow|follow", "verified|verified"]);
+    expect(groups.map(group => group.key)).toEqual(["follow|follow", "verified:at://did:plc:actor/app.bsky.feed.like/three", "verified:at://did:plc:actor/app.bsky.feed.like/four"]);
     expect(groups[0].notifications).toHaveLength(2);
     expect(groupSocialNotifications([])).toEqual([]);
+  });
+
+  it("starts a new group when matching events are more than 48 hours apart", () => {
+    const recent = notification("one", { reason: "follow", reasonSubject: undefined, indexedAt: "2026-10-11T12:00:00Z" });
+    const sameWindow = notification("two", { reason: "follow", reasonSubject: undefined, indexedAt: "2026-10-10T12:00:00Z" });
+    const older = notification("three", { reason: "follow", reasonSubject: undefined, indexedAt: "2026-10-01T12:00:00Z" });
+    const olderLike = notification("four", { indexedAt: "2026-10-01T12:00:00Z" });
+    const recentLike = notification("five");
+    const groups = groupSocialNotifications([recent, recentLike, sameWindow, older, olderLike]);
+    expect(groups.map(group => group.key)).toEqual(["follow|follow", `like|${subject}`, "follow|follow#1", `like|${subject}#1`]);
+    expect(groups.map(group => group.notifications)).toEqual([[recent, sameWindow], [recentLike], [older], [olderLike]]);
+  });
+
+  it.each(["like-via-repost", "repost-via-repost"])("targets the original post when %s names a repost record", reason => {
+    const via = (id: string) => notification(id, { reason, reasonSubject: `at://did:plc:viewer/app.bsky.feed.repost/${id}`, record: { subject: { uri: subject, cid: "bafyreia" } } });
+    const groups = groupSocialNotifications([via("one"), via("two")]);
+    expect(groups.map(group => group.key)).toEqual([`${reason}|${subject}`]);
+    expect(notificationPostUri(via("one"))).toBe(subject);
   });
 });
