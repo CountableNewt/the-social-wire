@@ -82,6 +82,7 @@ test('stages only a protected verified Development revision and deploys inspecte
   assert.ok(calls.find(call => call[1] === 'pull').includes('--git-branch'));
   const deployed = calls.find(call => call[1] === 'deploy');
   assert.ok(deployed.includes('--prebuilt'));
+  assert.ok(deployed.includes('--archive=tgz'));
   assert.ok(deployed.includes(`integrationsImageSourceCommit=${receipt.commit}`));
   assert.ok(deployed.includes(`integrationsAtcrDigest=${receipt.digest}`));
   assert.ok(deployed.includes(`integrationsVcrDigest=${receipt.vcrDigest}`));
