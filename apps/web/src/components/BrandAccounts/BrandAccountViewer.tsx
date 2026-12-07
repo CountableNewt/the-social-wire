@@ -2,11 +2,13 @@
 
 import { memo, useLayoutEffect, useState, type ReactNode } from "react";
 import { usePageReadDelay } from "@/hooks/usePageReadDelay";
-import { AppBskyFeedDefs, moderateNotification, moderateProfile, type AppBskyFeedDefs as FeedTypes } from "@atproto/api";
+import { AppBskyFeedDefs, moderateProfile, type AppBskyFeedDefs as FeedTypes } from "@atproto/api";
 import { Heart, MessageCircle, Repeat2 } from "lucide-react";
-import { notificationFeedItem, notificationPostUri, notificationReadBoundary } from "@/lib/blueskySocialDiscoveryClient";
+import { notificationIdentity, notificationPostUri, notificationReadBoundary } from "@/lib/blueskySocialDiscoveryClient";
 import { groupSocialNotifications, type SocialNotificationGroup } from "@/lib/socialNotificationGrouping";
-import { isSocialInteractionHidden } from "@/lib/socialInteractionModeration";
+import { moderateSocialNotification } from "@/lib/socialNotificationModeration";
+import { socialModerationScope } from "@/lib/socialQueryScope";
+import { SocialContentWarning } from "@/components/Social/SocialContentWarning";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SocialNotificationGroupHeader } from "@/components/Social/SocialNotificationGroupHeader";
 import { linkBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
@@ -78,22 +80,17 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
     () => mutation.mutate({ kind: "seen", seenAt: readBoundary }));
   const posts = new Map(pages.flatMap(page => page.posts).map(post => [post.uri, post]));
   const unavailablePosts = new Set(pages.flatMap(page => page.unavailablePostUris ?? []));
-  const notifications = moderation ? pages.flatMap(page => page.notifications).filter(notification => {
-    const decision = moderateNotification(notification, moderation).ui("contentList");
-    const post = posts.get(notificationPostUri(notification) ?? "");
-    const item = notificationFeedItem(notification, posts, unavailablePosts);
-    return !(decision.filter || decision.blur || decision.noOverride ||
-      (post && moderateSocialPost(post, moderation).ui("contentList").filter) ||
-      (item && isSocialInteractionHidden(item, moderation)));
-  }) : [];
+  const notifications = moderation ? pages.flatMap(page => page.notifications).filter(notification =>
+    moderateSocialNotification(notification, posts, unavailablePosts, moderation).visible) : [];
   const notificationRows = groupSocialNotifications(notifications).map(group => {
     const uri = notificationPostUri(group.latest);
-    const item = notificationFeedItem(group.latest, posts, unavailablePosts);
+    const { item, warning } = moderateSocialNotification(group.latest, posts, unavailablePosts, moderation!);
+    const body = item ? card(item) : uri ? <Button size="sm" variant="outline" onClick={() => setThreadUri(uri)}>View Post</Button> : null;
     return {
       group,
       content: <>
         <SocialNotificationGroupHeader group={group} moderation={moderation!} />
-        {item ? card(item) : uri ? <Button size="sm" variant="outline" onClick={() => setThreadUri(uri)}>View Post</Button> : null}
+        {body ? <SocialContentWarning key={`${notificationIdentity(group.latest)}:${socialModerationScope(moderation)}`} decision={warning} label="Post">{body}</SocialContentWarning> : null}
       </>,
     };
   });

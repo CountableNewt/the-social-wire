@@ -84,10 +84,15 @@ it("keeps the reply and its actions when the immediate parent is missing", async
   fireEvent.click(screen.getByRole("button", { name: "Like The actual nested reply" }));
   expect(liked).toHaveBeenCalledWith(replyUri);
 });
-it("hides the entire reply notification when its parent is moderated", async () => {
+it("keeps a reply notification behind a warning when its parent is moderated", async () => {
   posts = posts.map(post => post.uri === parentUri ? { ...post, author: { ...post.author, viewer: { blocking: `at://${did}/app.bsky.graph.block/one` } } } : post);
   render(<SocialNotifications />, { wrapper: Wrapper });
-  expect(await screen.findByText("No notifications to show.")).toBeTruthy();
+  expect(await screen.findByText("Post Content Warning")).toBeTruthy();
+  expect(screen.getByText("Replied to Your Post")).toBeTruthy();
+  expect(screen.queryByText("No notifications to show.")).toBeNull();
+  expect(screen.queryByText(replyRecord.text)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show Post" }));
+  expect(screen.getByRole("button", { name: "Open Post" })).toBeTruthy();
   expect(screen.queryByText(replyRecord.text)).toBeNull();
   expect(screen.queryByText("Immediate parent")).toBeNull();
   expect(screen.queryByRole("button", { name: "Like Immediate parent" })).toBeNull();
