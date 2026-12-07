@@ -57,3 +57,10 @@ func TestRestoringAndRefreshingSchedulingSessionChecksStoredScope(t *testing.T) 
 		t.Fatal("previously stored narrow grant appeared ready")
 	}
 }
+
+func TestPreviouslyAuthorizedSchedulerCanPublishExistingPrivateSchedules(t *testing.T) {
+	old := strings.Replace(Scope, "repo:community.lexicon.calendar.event?action=create&action=update", "repo:community.lexicon.calendar.event?action=delete", 1)
+	if !hasStoredScopes(old, actor) || hasScopes(old, actor) {
+		t.Fatal("old consent must remain usable for queued work, and new connections must grant public calendar edits")
+	}
+}

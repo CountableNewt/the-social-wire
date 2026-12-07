@@ -68,18 +68,19 @@ type FolderSection struct {
 }
 
 type Sidebar struct {
-	Storage          string          `json:"storage,omitempty"`
-	ViewerDID        string          `json:"viewerDid"`
-	Folders          []Folder        `json:"folders"`
-	Prefs            []Pref          `json:"publicationPrefs"`
-	FolderSections   []FolderSection `json:"folderSections"`
-	AllRows          []Row           `json:"allPublicationRows"`
-	OwnRows          []Row           `json:"myPublications"`
-	UnfolderedRows   []Row           `json:"subscribedUnfoldered"`
-	FollowingRows    []Row           `json:"followingTabPublications"`
-	EnrollAuthorDIDs []string        `json:"enrollAuthorDids"`
-	RefreshedAt      string          `json:"refreshedAt"`
-	UnreadCounts     map[string]int  `json:"unreadCountsByPublicationId,omitempty"`
+	Storage                     string          `json:"storage,omitempty"`
+	IncludesPublicConfiguration bool            `json:"includesPublicConfiguration,omitempty"`
+	ViewerDID                   string          `json:"viewerDid"`
+	Folders                     []Folder        `json:"folders"`
+	Prefs                       []Pref          `json:"publicationPrefs"`
+	FolderSections              []FolderSection `json:"folderSections"`
+	AllRows                     []Row           `json:"allPublicationRows"`
+	OwnRows                     []Row           `json:"myPublications"`
+	UnfolderedRows              []Row           `json:"subscribedUnfoldered"`
+	FollowingRows               []Row           `json:"followingTabPublications"`
+	EnrollAuthorDIDs            []string        `json:"enrollAuthorDids"`
+	RefreshedAt                 string          `json:"refreshedAt"`
+	UnreadCounts                map[string]int  `json:"unreadCountsByPublicationId,omitempty"`
 }
 
 func newSidebar(viewer string) *Sidebar {
@@ -128,11 +129,14 @@ func (s *Service) Cached(ctx context.Context, viewer string) (*Sidebar, error) {
 	} else if err := json.Unmarshal(data, sidebar); err != nil || sidebar.ViewerDID != viewer || sidebar.RefreshedAt == "" {
 		return nil, nil
 	}
-	if sidebar.Storage == "space" && personalspace.FromContext(ctx, viewer) == nil {
+	// Private-only legacy cache entries also need rebuilding as they omit the
+	// public sidebar. Never expose a mixed projection without a viewer grant.
+	if personalspace.FromContext(ctx, viewer) != nil {
+		if sidebar.Storage != "space" || !sidebar.IncludesPublicConfiguration {
+			return nil, nil
+		}
+	} else if sidebar.Storage == "space" {
 		return nil, errors.New("personal Space configuration authorization required")
-	}
-	if personalspace.FromContext(ctx, viewer) != nil && sidebar.Storage != "space" {
-		return nil, nil
 	}
 	return sidebar, nil
 }
@@ -165,6 +169,7 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 	sidebar := newSidebar(auth.DID)
 	if personalspace.FromContext(ctx, auth.DID) != nil {
 		sidebar.Storage = "space"
+		sidebar.IncludesPublicConfiguration = true
 	}
 	var folders, prefs, subscriptions, rss, follows []atproto.RepoRecord
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -175,7 +180,7 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 	} {
 		group.Go(func() error {
 			var err error
-			*out, err = s.viewerRecords(groupCtx, auth.DID, collection)
+			*out, err = personalspace.ViewerRecords(groupCtx, s.repo, auth.DID, collection)
 			return err
 		})
 	}
@@ -255,57 +260,6 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 	}
 	assembleSidebar(sidebar, rows, subscriptionIDs, folders, prefs)
 	return sidebar, nil
-}
-
-// Personal configuration uses a viewer-bound request credential. Public graph
-// follows remain public; a gateway DPoP proof is never replayed to the PDS.
-func (s *Service) viewerRecords(ctx context.Context, viewer, collection string) ([]atproto.RepoRecord, error) {
-	if reader := personalspace.FromContext(ctx, viewer); reader != nil && (collection == "app.thesocialwire.folder" || collection == "app.thesocialwire.publicationPrefs" || collection == "site.standard.graph.subscription" || collection == "app.skyreader.feed.subscription") {
-		var records []atproto.RepoRecord
-		cursor := ""
-		seen := map[string]bool{}
-		for range 100 {
-			page, err := reader.ListRecords(ctx, collection, cursor)
-			if err != nil {
-				return nil, err
-			}
-			for _, record := range page.Records {
-				var value map[string]any
-				if json.Unmarshal(record.JSON, &value) != nil {
-					return nil, atproto.ErrRepoMalformedResponse
-				}
-				records = append(records, atproto.RepoRecord{URI: record.URI, CID: record.CID, Value: value})
-			}
-			if page.Cursor == "" {
-				return records, nil
-			}
-			if seen[page.Cursor] {
-				return nil, atproto.ErrRepoMalformedResponse
-			}
-			seen[page.Cursor] = true
-			cursor = page.Cursor
-		}
-		return nil, atproto.ErrRepoMalformedResponse
-	}
-	var records []atproto.RepoRecord
-	var cursor string
-	for range 20 {
-		page, next, err := s.repo.ListRecords(ctx, nil, atproto.ListRecordsParams{
-			Repo: viewer, Collection: collection, Cursor: cursor, Limit: 100, RequireResolvedRepository: true,
-		})
-		if err != nil {
-			return nil, err
-		}
-		records = append(records, page...)
-		if next == "" {
-			break
-		}
-		if next == cursor {
-			return nil, atproto.ErrRepoMalformedResponse
-		}
-		cursor = next
-	}
-	return records, nil
 }
 
 func assembleSidebar(sidebar *Sidebar, rows map[string]Row, subscriptions map[string]bool, folders, prefs []atproto.RepoRecord) {

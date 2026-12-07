@@ -32,7 +32,8 @@ type recordRef struct {
 
 type storedRecord struct {
 	recordRef
-	Value scheduling.Record `json:"value"`
+	Value   scheduling.Record `json:"value"`
+	private bool
 }
 
 type publishedPost struct {
@@ -52,10 +53,26 @@ func (p pds) query(ctx context.Context, did, nsid string, query url.Values, resu
 }
 
 func (p pds) get(ctx context.Context, did, collection, rkey string) (*storedRecord, error) {
-	if p.private != nil && (collection == scheduling.ScheduleCollection || collection == scheduling.CalendarCollection) {
+	if p.private != nil && collection == scheduling.ScheduleCollection {
 		return p.private.get(ctx, did, collection, rkey)
 	}
-	return p.getPublic(ctx, did, collection, rkey)
+	record, err := p.getPublic(ctx, did, collection, rkey)
+	if err != nil || record != nil || p.private == nil || collection != scheduling.CalendarCollection {
+		return record, err
+	}
+	// Earlier releases stored some holds privately. Keep those records in
+	// place, including their revision history; new holds use the public repo.
+	if err := p.private.ensure(ctx, did); err != nil {
+		return nil, err
+	}
+	root, err := p.private.read(ctx, did, collection, rkey)
+	if err != nil || root == nil {
+		return nil, err
+	}
+	root.private = true
+	return privateHead(did, collection, rkey, *root, func(key string) (*storedRecord, error) {
+		return p.private.read(ctx, did, scheduleRevision, key)
+	})
 }
 
 func (p pds) getPublic(ctx context.Context, did, collection, rkey string) (*storedRecord, error) {
@@ -137,7 +154,7 @@ func (p pds) publicCollection(ctx context.Context, did, collection string) (map[
 }
 
 func (p pds) write(ctx context.Context, did, collection, rkey string, value scheduling.Record, previous *storedRecord) (recordRef, error) {
-	if p.private != nil && (collection == scheduling.ScheduleCollection || collection == scheduling.CalendarCollection) {
+	if p.private != nil && (collection == scheduling.ScheduleCollection || collection == scheduling.CalendarCollection && previous != nil && previous.private) {
 		return p.private.write(ctx, did, collection, rkey, value, previous)
 	}
 	return p.writePublic(ctx, did, collection, rkey, value, previous)
@@ -299,6 +316,10 @@ func (p pds) writeCalendar(ctx context.Context, did, rkey string, record schedul
 	if err != nil {
 		return err
 	}
+	scheduleURI := atproto.BuildRecordURI(did, scheduling.ScheduleCollection, rkey)
+	if existing != nil && (existing.Value.Text("$type") != scheduling.CalendarCollection || !containsScheduleURI(existing.Value, scheduleURI)) {
+		return scheduleConflict()
+	}
 	date, err := time.Parse(time.RFC3339Nano, record.ScheduledAt())
 	if err != nil {
 		return errors.New("invalid calendar event date")
@@ -316,7 +337,6 @@ func (p pds) writeCalendar(ctx context.Context, did, rkey string, record schedul
 	case existing != nil && existing.Value.Text("startsAt") != record.ScheduledAt():
 		status = "rescheduled"
 	}
-	scheduleURI := atproto.BuildRecordURI(did, scheduling.ScheduleCollection, rkey)
 	event := scheduling.Record{
 		"$type": scheduling.CalendarCollection, "name": title,
 		"uris": []map[string]string{

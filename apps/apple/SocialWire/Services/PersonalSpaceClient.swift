@@ -10,6 +10,9 @@ final class PersonalSpaceClient {
     nonisolated static let schedulingCollections: Set<String> = ["at.skej.schedule", "community.lexicon.calendar.event", "app.thesocialwire.scheduleRevision"]
     nonisolated static let declaredCollections: Set<String> = [
         "app.thesocialwire.preferences",
+        "com.thesocialwire.preferences",
+        "app.thesocialwire.entryReadState",
+        "com.thesocialwire.entryReadState",
         "app.thesocialwire.folder",
         "app.thesocialwire.publicationPrefs",
         "site.standard.graph.subscription",
@@ -30,6 +33,8 @@ final class PersonalSpaceClient {
 
     let did: String
     private let request: Request
+    private(set) var loginMigrationComplete = false
+    private var unsupported = false
     private var ready: String?
     private var opening: Task<String?, Error>?
     private(set) var pendingCleanupCollections = Set<String>()
@@ -45,6 +50,7 @@ final class PersonalSpaceClient {
 
     func ensure() async throws -> String? {
         if let ready { return ready }
+        if unsupported { return nil }
         let task: Task<String?, Error>
         if let opening { task = opening }
         else {
@@ -53,6 +59,7 @@ final class PersonalSpaceClient {
         }
         do {
             ready = try await task.value
+            unsupported = ready == nil
             opening = nil
             return ready
         } catch {
@@ -90,7 +97,7 @@ final class PersonalSpaceClient {
     func getMigratedRecord(collection: String, rkey: String) async throws -> (supported: Bool, record: RepoRecord<JSONValue>?) {
         guard let space = try await ensure() else { return (false, nil) }
         let key = collection + "/" + rkey
-        if cleanedSingletons.contains(key) {
+        if loginMigrationComplete || cleanedSingletons.contains(key) || migratedCollections.contains(collection) {
             return (true, try await read(space: space, collection: collection, rkey: rkey))
         }
         let task: Task<RepoRecord<JSONValue>?, Error>
@@ -120,7 +127,7 @@ final class PersonalSpaceClient {
     /// Copy, verify, and conditionally remove public configuration. Only complete collections cache success.
     func migrateCollection(collection: String) async throws -> Bool {
         guard let space = try await ensure() else { return false }
-        if migratedCollections.contains(collection) { return true }
+        if loginMigrationComplete || migratedCollections.contains(collection) { return true }
         let task: Task<Void, Error>
         if let pending = collectionMigrations[collection] { task = pending }
         else {
@@ -152,14 +159,18 @@ final class PersonalSpaceClient {
                       uri == "at://\(did)/\(collection)/\(rkey)" else {
                     throw SocialWireError.badResponse("Invalid Legacy Configuration Record.")
                 }
-                sourceRecords.append((rkey, legacy))
+                if try Self.includesMigrationRecord(collection: collection, value: legacy["value"]) {
+                    sourceRecords.append((rkey, legacy))
+                }
             }
             cursor = page["cursor"]?.string
             if cursor?.isEmpty == true { cursor = nil }
             if let cursor, !seen.insert(cursor).inserted { throw SocialWireError.badResponse("Legacy Configuration Pagination Did Not Advance.") }
         } while cursor != nil
         for source in sourceRecords {
-            let existing = try await read(space: space, collection: collection, rkey: source.rkey)
+            let target = collection == PDSRecordService.legacyPreferences ? PDSRecordService.preferences : collection
+            let targetKey = collection == PDSRecordService.legacyPreferences ? "self" : source.rkey
+            let existing = try await read(space: space, collection: target, rkey: targetKey)
             _ = try await moveLegacyRecord(space: space, collection: collection, rkey: source.rkey, legacy: source.record, existing: existing)
         }
     }
@@ -171,13 +182,21 @@ final class PersonalSpaceClient {
               let value = legacy["value"], value.object?["$type"]?.string == collection else {
             throw SocialWireError.badResponse("Invalid Legacy Personal Record.")
         }
+        let target = collection == PDSRecordService.legacyPreferences ? PDSRecordService.preferences : collection
+        let targetKey = collection == PDSRecordService.legacyPreferences ? "self" : rkey
+        var targetValue = value
+        if target != collection, var object = value.object {
+            object["$type"] = .string(target)
+            targetValue = .object(object)
+        }
         if existing == nil {
-            let deletionKey = Self.hash("delete\n" + uri)
+            let targetURI = "at://\(did)/\(target)/\(targetKey)"
+            let deletionKey = Self.hash("delete\n" + targetURI)
             if let deletion = try await read(space: space, collection: "app.thesocialwire.migrationRecord", rkey: deletionKey) {
                 guard let marker = deletion.value.object, marker["deleted"] == .bool(true),
-                      marker["source"]?.object?["uri"]?.string == uri,
+                      marker["source"]?.object?["uri"]?.string == targetURI,
                       let deletedCID = marker["source"]?.object?["cid"]?.string, Self.validRecordKey(deletedCID),
-                      marker["value"]?.object?["$type"]?.string == collection else {
+                      marker["value"]?.object?["$type"]?.string == target else {
                     throw SocialWireError.badResponse("Invalid Personal Configuration Deletion Marker.")
                 }
                 // Preserve any legacy edit, but never resurrect configuration explicitly deleted in the Space.
@@ -191,19 +210,19 @@ final class PersonalSpaceClient {
         if destination == nil {
             do {
                 _ = try await call("com.atproto.space.createRecord", body: [
-                    "space": .string(space), "repo": .string(did), "collection": .string(collection),
-                    "rkey": .string(rkey), "record": value,
+                    "space": .string(space), "repo": .string(did), "collection": .string(target),
+                    "rkey": .string(targetKey), "record": targetValue,
                 ])
                 created = true
             } catch let error as PersonalSpaceRequestError where error.code == "RecordAlreadyExists" {
                 // A concurrent private writer wins; preserve the legacy value separately below.
             }
-            destination = try await read(space: space, collection: collection, rkey: rkey)
+            destination = try await read(space: space, collection: target, rkey: targetKey)
         }
-        guard let destination, !created || destination.value == value else {
+        guard let destination, !created || destination.value == targetValue else {
             throw SocialWireError.badResponse("Personal Space Migration Could Not Be Verified.")
         }
-        if destination.value != value {
+        if destination.value != targetValue {
             try await archiveLegacy(space: space, uri: uri, cid: cid, value: value)
         }
         try await cleanupPublicRecord(collection: collection, rkey: rkey, cid: cid)
@@ -283,9 +302,9 @@ final class PersonalSpaceClient {
         return try checkedRecord(response, space: space, collection: collection, rkey: rkey)
     }
 
-    func listRecords(collection: String, cursor: String? = nil) async throws -> (records: [RepoRecord<JSONValue>], cursor: String?) {
+    func listRecords(collection: String, cursor: String? = nil, limit: Int = 100) async throws -> (records: [RepoRecord<JSONValue>], cursor: String?) {
         let space = try await requireSpace()
-        var query = ["space": space, "repo": did, "collection": collection, "limit": "100"]
+        var query = ["space": space, "repo": did, "collection": collection, "limit": String(limit)]
         if let cursor { query["cursor"] = cursor }
         let response: [String: JSONValue]
         do {
@@ -293,7 +312,7 @@ final class PersonalSpaceClient {
         } catch let error as PersonalSpaceRequestError where cursor == nil && error.isMissing(["RepoNotFound"]) {
             return ([], nil)
         }
-        guard let items = response["records"]?.array, items.count <= 100,
+        guard let items = response["records"]?.array, items.count <= limit,
               response["cursor"] == nil || response["cursor"]?.string != nil else {
             throw SocialWireError.badResponse("Invalid Personal Space Page.")
         }
@@ -362,13 +381,22 @@ final class PersonalSpaceClient {
         return RepoRecord(uri: uri, cid: cid, value: value)
     }
 
-    private func call(_ method: String, query: [String: String] = [:], body: [String: JSONValue]? = nil) async throws -> [String: JSONValue] {
+    func acceptLoginMigration() {
+        loginMigrationComplete = true
+    }
+
+    func retryPublicCleanup(collection: String) {
+        migratedCollections.remove(collection)
+    }
+
+    func call(_ method: String, query: [String: String] = [:], body: [String: JSONValue]? = nil) async throws -> [String: JSONValue] {
         let data = try body.map { try JSONEncoder().encode($0) }
         let (responseData, response) = try await request(method, query, data)
         if !(200..<300).contains(response.statusCode) {
             let envelope = try? JSONDecoder().decode([String: JSONValue].self, from: responseData)
-            throw PersonalSpaceRequestError(status: response.statusCode, code: envelope?["error"]?.string ?? "UnknownError")
+            throw PersonalSpaceRequestError(status: response.statusCode, code: envelope?["error"]?.string ?? "UnknownError", message: envelope?["message"]?.string)
         }
+        if responseData.isEmpty, method.hasSuffix(".deleteRecord") { return [:] }
         return try JSONDecoder().decode([String: JSONValue].self, from: responseData)
     }
 }

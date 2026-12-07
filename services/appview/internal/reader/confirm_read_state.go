@@ -169,7 +169,7 @@ func (s *service) activateGeneration(ctx context.Context, viewer, manifestCID st
 				return err
 			}
 		}
-		if err := installProjection(ctx, tx, viewer, string(encodedManifest), manifestCID, projection); err != nil {
+		if err := installProjection(ctx, tx, viewer, string(encodedManifest), manifestCID, projection, nil); err != nil {
 			return err
 		}
 		status, err = pdsStatus(ctx, tx, viewer)
@@ -242,19 +242,30 @@ func matchesLegacyOperation(row readstate.LegacyRow, op readstate.Operation) boo
 		len(op.SubjectURIs) == 1 && op.SubjectURIs[0] == *row.SubjectURI
 }
 
-func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid string, projection *readstate.Projection) error {
+func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid string, projection *readstate.Projection, historical map[string]string) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE appview_pds_projection_write SET active=1 WHERE singleton=1"); err != nil {
 		return err
 	}
 	for _, table := range []string{"appview_pds_read_state_exact", "appview_pds_read_state_boundaries",
 		"read_marks", "appview_unread_overrides", "appview_publication_read_floors"} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE viewer_did=?", viewer); err != nil {
+		filter := " WHERE viewer_did=?"
+		if historical != nil && table == "appview_pds_read_state_exact" {
+			filter += " AND sequence<>0"
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+filter, viewer); err != nil {
 			return err
 		}
 	}
 	exact := projectionBatch{tx: tx, insert: "INSERT INTO appview_pds_read_state_exact", row: "(?,?,?,?,?)", conflict: `
 		ON CONFLICT(viewer_did,subject_uri) DO UPDATE SET sequence=excluded.sequence,is_read=excluded.is_read,acted_at=excluded.acted_at
-		WHERE sequence < excluded.sequence`}
+		WHERE sequence < excluded.sequence OR (sequence=0 AND excluded.sequence=0 AND excluded.acted_at<acted_at)`}
+	// Journal operations start at sequence one, so any later explicit unread
+	// or matching boundary always overrides an imported first-read marker.
+	for subject, stamp := range historical {
+		if err := exact.add(ctx, viewer, subject, 0, true, stamp); err != nil {
+			return err
+		}
+	}
 	boundaries := projectionBatch{tx: tx, insert: `INSERT OR REPLACE INTO appview_pds_read_state_boundaries
 		(viewer_did,sequence,rule_key,is_read,acted_at,author_did,scope_keys,boundary_at,boundary_uri,boundary_at_us)`, row: "(?,?,?,?,?,?,?,?,?,?)"}
 	hasBoundaries := false

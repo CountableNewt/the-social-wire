@@ -72,6 +72,19 @@ func (s service) preferences(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// Older clients wrote com.thesocialwire.preferences under arbitrary keys.
+	// Keep these settings readable on accounts still using the public path.
+	if record.Value == nil {
+		viewer := reqctx.ViewerDID(r.Context())
+		record, err = s.read(r.Context(), viewer, atproto.LegacyCollectionPreferences, atproto.PreferencesRKey)
+		if err == nil && record.Value == nil {
+			// Empty key selects the first row in the legacy collection.
+			record, err = s.read(r.Context(), viewer, atproto.LegacyCollectionPreferences, "")
+		}
+		if err != nil {
+			return err
+		}
+	}
 	if matchETag(w, r, record.CID) {
 		return nil
 	}
@@ -206,34 +219,77 @@ func publicReader(resolver *atproto.Resolver, dns *atproto.DNSAddressValidator) 
 		if err != nil {
 			return snapshot{}, unavailable
 		}
-		query := url.Values{"repo": {did}, "collection": {collection}, "rkey": {rkey}}
-		target := base + "/xrpc/com.atproto.repo.getRecord?" + query.Encode()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-		if err != nil {
-			return snapshot{}, unavailable
-		}
-		req.Header.Set("Accept", "application/json")
-		client := atproto.NewPinnedHTTPClient(address, 5*time.Second, 10*time.Second)
-		defer client.CloseIdleConnections()
-		resp, err := client.Do(req)
-		if err != nil {
-			return snapshot{}, unavailable
-		}
-		defer resp.Body.Close()
-		switch resp.StatusCode {
-		case http.StatusBadRequest, http.StatusNotFound:
-			return snapshot{}, nil
-		case http.StatusOK:
-		default:
-			return snapshot{}, unavailable
-		}
-		const limit = 1024 * 1024
-		body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-		if err != nil || len(body) > limit {
-			return snapshot{}, unavailable
-		}
-		return parseSnapshot(body, time.Time{})
+		return fetchPublicSnapshot(ctx, atproto.NewPinnedHTTPClient(address, 5*time.Second, 10*time.Second), base, did, collection, rkey)
 	}
+}
+
+func fetchPublicSnapshot(ctx context.Context, client *http.Client, base, did, collection, rkey string) (snapshot, error) {
+	defer client.CloseIdleConnections()
+	unavailable := httpx.Errorf(http.StatusBadGateway, "PDS record lookup failed")
+	method := "com.atproto.repo.getRecord"
+	query := url.Values{"repo": {did}, "collection": {collection}}
+	legacyList := rkey == "" && collection == atproto.LegacyCollectionPreferences
+	if legacyList {
+		method = "com.atproto.repo.listRecords"
+		query.Set("limit", "1")
+	} else {
+		query.Set("rkey", rkey)
+	}
+	target := base + "/xrpc/" + method + "?" + query.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return snapshot{}, unavailable
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return snapshot{}, unavailable
+	}
+	defer resp.Body.Close()
+	const limit = 1024 * 1024
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(body) > limit {
+		return snapshot{}, unavailable
+	}
+	if resp.StatusCode != http.StatusOK {
+		var missing struct{ Error string }
+		if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusNotFound) && json.Unmarshal(body, &missing) == nil &&
+			(missing.Error == "RecordNotFound" || missing.Error == "RepoNotFound") {
+			return snapshot{}, nil
+		}
+		return snapshot{}, unavailable
+	}
+	if legacyList {
+		var page struct {
+			Records []json.RawMessage
+			Cursor  string
+		}
+		if json.Unmarshal(body, &page) != nil || page.Records == nil || len(page.Records) > 1 {
+			return snapshot{}, unavailable
+		}
+		if len(page.Records) == 0 {
+			if page.Cursor != "" {
+				return snapshot{}, unavailable
+			}
+			return snapshot{}, nil
+		}
+		body = page.Records[0]
+		var row struct {
+			URI   string
+			CID   string
+			Value struct {
+				Type string `json:"$type"`
+			}
+		}
+		if json.Unmarshal(body, &row) != nil || row.CID == "" || row.Value.Type != collection {
+			return snapshot{}, unavailable
+		}
+		uri, ok := atproto.ParseRecordURI(row.URI)
+		if !ok || uri.Repo != did || uri.Collection != collection {
+			return snapshot{}, unavailable
+		}
+	}
+	return parseSnapshot(body, time.Now().UTC())
 }
 
 func parseSnapshot(body []byte, cachedAt time.Time) (snapshot, error) {

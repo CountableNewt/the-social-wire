@@ -51,7 +51,7 @@ func TestProjectionOrdersScopedAndAuthorRulesAgainstExactMarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.Write(t.Context(), func(tx *sql.Tx) error {
-		return installProjection(t.Context(), tx, testViewer, "{}", "manifest", projection)
+		return installProjection(t.Context(), tx, testViewer, "{}", "manifest", projection, nil)
 	}); err != nil {
 		t.Fatal(err)
 	}

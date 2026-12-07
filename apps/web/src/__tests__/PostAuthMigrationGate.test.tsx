@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import * as Navigation from "next/navigation";
 import { StrictMode, useEffect, useState } from "react";
 import * as Auth from "@/hooks/useAuth";
-import * as Configuration from "@/lib/personalConfigurationRepository";
+import * as Migration from "@/lib/accountSpaceMigration";
 import * as Runtime from "@/lib/pdsReadStateRuntime";
 import type { PDSReadStateSync } from "@/lib/pdsReadStateSync";
 import type { SpaceReadStatePhase } from "@/lib/spaceReadStateSync";
@@ -31,18 +31,17 @@ function fixture() {
   const route = spyOn(Navigation, "usePathname").mockImplementation(() => path);
   const config = deferred<string | undefined>();
   const history = deferred<void>();
-  let configProgress: ((completed: number, total: number) => void) | undefined;
+
   let phase: ((stage: SpaceReadStatePhase) => void) | undefined;
-  const prepare = spyOn(Configuration, "preparePersonalConfiguration").mockImplementation(async (_session, onProgress) => {
-    configProgress = onProgress;
-    return config.promise;
-  });
+  const prepare = spyOn(Migration, "checkAccountSpaceMigration").mockImplementation(async () =>
+    await config.promise ? { state: "pending", publicCollections: [] } : { state: "unsupported" });
+  const migrate = spyOn(Migration, "migrateAccountSpace").mockImplementation(async (_session, _collections, _signal, _report, history) => history());
   const release = mock(() => {});
   const verify = mock(async (onProgress: (stage: SpaceReadStatePhase) => void) => { phase = onProgress; await history.promise; });
   const load = spyOn(Runtime, "loadPDSReadStateSync").mockImplementation(async () => ({
     retain: () => release, prepareWorkspace: verify,
   }) as unknown as PDSReadStateSync);
-  restore.push(() => auth.mockRestore(), () => route.mockRestore(), () => prepare.mockRestore(), () => load.mockRestore());
+  restore.push(() => auth.mockRestore(), () => route.mockRestore(), () => prepare.mockRestore(), () => migrate.mockRestore(), () => load.mockRestore());
   const mounted = mock(() => {});
   function Editor() {
     const [draft, setDraft] = useState("");
@@ -53,7 +52,7 @@ function fixture() {
   const view = render(gate());
   return {
     view, config, history, prepare, verify, load, release, mounted,
-    configProgress: () => configProgress, phase: () => phase,
+    phase: () => phase,
     go: (next: string) => { path = next; view.rerender(gate()); },
     renew: (did = oauth.did) => { oauth = { did } as unknown as OAuthSession; revision++; view.rerender(gate()); },
   };
@@ -64,9 +63,6 @@ test("auth gates workspace work through verified configuration and read history 
   expect(f.prepare).toHaveBeenCalledTimes(1);
   expect(f.load).not.toHaveBeenCalled();
   expect(f.mounted).not.toHaveBeenCalled();
-  act(() => f.configProgress()?.(2, 4));
-  expect(screen.getByRole("progressbar").getAttribute("value")).toBe("2");
-  expect(screen.getByRole("status").textContent).toContain("2 of 4");
   await act(async () => f.config.resolve("delegation"));
   expect(f.verify).toHaveBeenCalledTimes(1);
   act(() => f.phase()?.("confirming"));
@@ -91,19 +87,19 @@ test("failed preparation stays gated until retry succeeds, including a PDS witho
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(f.mounted).not.toHaveBeenCalled();
   expect(f.load).not.toHaveBeenCalled();
-  f.prepare.mockResolvedValue(undefined);
+  f.prepare.mockResolvedValue({ state: "unsupported" });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await act(async () => f.history.resolve());
   expect(screen.getByRole("textbox")).toBeTruthy();
   expect(f.prepare).toHaveBeenCalledTimes(2);
-  expect(f.verify).toHaveBeenCalledTimes(1);
+  expect(f.verify).not.toHaveBeenCalled();
 });
 
 test("a pending viewer's completion cannot open the next account or intercept its OAuth callback", async () => {
   const f = fixture();
   await act(async () => f.config.resolve("ready"));
   const next = deferred<string>();
-  f.prepare.mockImplementationOnce(async () => next.promise);
+  f.prepare.mockImplementationOnce(async () => { await next.promise; return { state: "ready" }; });
   f.renew("did:plc:two");
   await act(async () => f.history.resolve());
   expect(f.mounted).not.toHaveBeenCalled();
@@ -148,7 +144,7 @@ function trackRetryTimer(delay: number) {
   };
 }
 
-test("a rate-limited migration waits through reconnect, then resumes history without repeating configuration", async () => {
+test("a rate-limited migration waits through reconnect, then rechecks the actor before resuming history", async () => {
   const timer = trackRetryTimer(120_000);
   const f = fixture();
   await act(async () => f.config.resolve("ready"));
@@ -162,7 +158,7 @@ test("a rate-limited migration waits through reconnect, then resumes history wit
   await act(async () => timer.advance());
   expect(await screen.findByRole("textbox")).toBeTruthy();
   expect(f.verify).toHaveBeenCalledTimes(2);
-  expect(f.prepare).toHaveBeenCalledTimes(1);
+  expect(f.prepare).toHaveBeenCalledTimes(2);
 });
 
 test("leaving a failed migration cancels pending automatic retry", async () => {

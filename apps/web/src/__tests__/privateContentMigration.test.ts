@@ -30,16 +30,16 @@ test("verifies each linked actor once and isolates a failed migration", async ()
   expect(results.get(delegate.did)?.drafts.verified).toBe(true);
   expect(results.get(delegate.did)?.schedules.verified).toBe(true);
 });
-test("an empty scheduler queue cannot hide a public delegated calendar hold", async () => {
+test("excluded calendar holds do not block migration with an empty scheduler queue", async () => {
   const owner = account("did:plc:owner", url => ({ records: url.searchParams.get("collection") === "community.lexicon.calendar.event"
     ? [{ value: { uris: [{ uri: "at://did:plc:delegate/at.skej.schedule/key" }] } }] : [] }));
   spyOn(articles, "migrateAndVerifyArticleDrafts").mockResolvedValue({ drafts: 0 });
   spyOn(scheduling, "migratePrivateSchedules").mockRejectedValue(new scheduling.SkejSchedulingError("No jobs", "SchedulingNotConnectedNoJobs", 409));
   const results: AccountContentCheck[] = [];
   await verifyPrivateContent(owner, [], signal, () => {}, row => results.push(row));
-  expect(results.at(-1)?.schedules.verified).toBe(false);
+  expect(results.at(-1)?.schedules.verified).toBe(true);
 });
 test("a repeated PDS cursor leaves cleanup unverified", async () => {
   const owner = account("did:plc:owner", () => ({ records: [], cursor: "again" }));
-  await expect(hasScheduleRecords(owner, "public", signal)).rejects.toThrow("incomplete schedule inventory");
+  await expect(hasScheduleRecords(owner, "public", signal)).rejects.toThrow("incomplete migration inventory");
 });

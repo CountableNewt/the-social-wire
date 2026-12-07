@@ -68,7 +68,6 @@ struct NewsShellView: View {
             }
         }
         .task(bootstrap)
-        .task(id: appModel.schedulePrivacyScope) { await appModel.verifySchedulePrivacy() }
         .onChange(of: selectedSlot, selectedSlotChanged)
         .onChange(of: selectedSection, selectedSectionChanged)
         .onChange(of: appModel.viewerDID, viewerDidChange)

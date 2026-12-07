@@ -42,12 +42,14 @@ struct ScheduledContentPrivacyTests {
         #expect(model.results.isEmpty)
     }
 
-    @Test("Unconnected accounts only accept calendar entries with no schedule references")
-    func calendarReferences() {
-        #expect(!ScheduledContentPrivacy.hasScheduleLink(.object([:])))
-        #expect(!ScheduledContentPrivacy.hasScheduleLink(.object(["uris": .array([.object(["uri": .string("https://example.com")])])])))
-        #expect(ScheduledContentPrivacy.hasScheduleLink(.object(["uris": .array([.object(["uri": .string("at://did:plc:owner/at.skej.schedule/item")])])])))
-        #expect(ScheduledContentPrivacy.hasScheduleLink(.object(["uris": .string("unexpected")])))
+    @Test("Calendar holds and their revisions stay outside the migration")
+    func excludesCalendar() throws {
+        let revision = "app.thesocialwire.scheduleRevision"
+        #expect(!PersonalSpaceClient.migrationCollections.contains("community.lexicon.calendar.event"))
+        #expect(try !PersonalSpaceClient.includesMigrationRecord(collection: revision,
+            value: .object(["$type": .string(revision), "collection": .string("community.lexicon.calendar.event")])))
+        #expect(try PersonalSpaceClient.includesMigrationRecord(collection: revision,
+            value: .object(["$type": .string(revision), "collection": .string("at.skej.schedule")])))
     }
 
     @Test("A missing delegate Space grant directs reauthorization to the affected account")

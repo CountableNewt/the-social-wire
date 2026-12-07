@@ -44,7 +44,7 @@ func load(ctx context.Context, did string, store SessionStore) (activeSession, e
 		result.token.Subject != did || !strings.EqualFold(result.token.Type, "dpop") || result.token.AccessToken == "" {
 		return result, ErrNotConfigured
 	}
-	if !hasScopes(result.token.Scope, did) {
+	if !hasStoredScopes(result.token.Scope, did) {
 		return result, ErrInsufficientScope
 	}
 	if _, ok := publicOrigin(result.token.PDSEndpoint); !ok {

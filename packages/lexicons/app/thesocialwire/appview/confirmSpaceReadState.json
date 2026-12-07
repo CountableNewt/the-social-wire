@@ -13,6 +13,10 @@
             "delegationToken"
           ],
           "properties": {
+            "importLegacyEntryMarks": {
+              "type": "boolean",
+              "description": "Import verified historical per-entry read markers from the personal Space after copying them during login migration."
+            },
             "delegationToken": {
               "type": "string",
               "maxLength": 32768,

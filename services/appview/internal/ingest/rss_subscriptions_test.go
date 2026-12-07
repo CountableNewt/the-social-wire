@@ -11,6 +11,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
+
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
@@ -105,12 +106,11 @@ func (f privateSubscriptionRepoFunc) GetRecord(context.Context, string, string) 
 	return nil, errors.New("unexpected get")
 }
 
-func TestRSSPrivateSubscriptionsAreAuthoritativeAndPreparedOnce(t *testing.T) {
+func TestRSSPublicAndHistoricalPrivateSubscriptionsArePreparedOnce(t *testing.T) {
 	auth := &reqctx.Auth{DID: "did:plc:viewer"}
 	calls := 0
 	service := Service{Repo: subscriptionRepoFunc(func(context.Context, *reqctx.Auth, atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error) {
-		t.Fatal("read public subscriptions after private selection")
-		return nil, "", nil
+		return []atproto.RepoRecord{{URI: "at://" + auth.DID + "/" + subscriptionCollection + "/public", Value: map[string]any{"feedUrl": "https://public.example/feed"}}}, "", nil
 	})}
 	private := privateSubscriptionRepoFunc(func(_ context.Context, collection, cursor string) (readstate.SpaceJournalPage, error) {
 		calls++
@@ -126,7 +126,7 @@ func TestRSSPrivateSubscriptionsAreAuthoritativeAndPreparedOnce(t *testing.T) {
 	}
 	for range 8 {
 		feeds, err := service.rssSubscriptions(ctx, auth)
-		if err != nil || !feeds["https://private.example/feed"] || len(feeds) != 1 {
+		if err != nil || !feeds["https://private.example/feed"] || !feeds["https://public.example/feed"] || len(feeds) != 2 {
 			t.Fatalf("feeds=%v err=%v", feeds, err)
 		}
 		delete(feeds, "https://private.example/feed")

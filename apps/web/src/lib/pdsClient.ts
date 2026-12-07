@@ -808,12 +808,16 @@ export class PDSClient {
   // ── Folders ──────────────────────────────────────────────────────────────
 
   async listFolders(): Promise<RepoRecord<FolderRecord>[]> {
-    const response = await this.records.listRecords({
-      repo: this.did,
-      collection: COLLECTION_FOLDER,
-      limit: 100,
-    });
-    return response.data.records as unknown as RepoRecord<FolderRecord>[];
+    const folders: RepoRecord<FolderRecord>[] = [], cursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const response = await this.records.listRecords({ repo: this.did, collection: COLLECTION_FOLDER, limit: 100, cursor });
+      folders.push(...response.data.records as unknown as RepoRecord<FolderRecord>[]);
+      cursor = response.data.cursor;
+      if (cursor && cursors.has(cursor)) throw new Error("Folder pagination repeated.");
+      if (cursor) cursors.add(cursor);
+    } while (cursor);
+    return folders;
   }
 
   async createFolder(
@@ -1163,7 +1167,7 @@ export class PDSClient {
 
   async getPreferences(): Promise<RepoRecord<PreferencesRecord> | null> {
     this.assertStandardReaderViewer();
-    const personal = await personalSpaceClient(this.oauthSession).getMigratedRecord<PreferencesRecord>(COLLECTION_PREFERENCES, PREFERENCES_RKEY);
+    const personal = await personalSpaceClient(this.oauthSession).getRecordIfSupported<PreferencesRecord>(COLLECTION_PREFERENCES, PREFERENCES_RKEY);
     this.assertStandardReaderViewer();
     if (personal !== undefined) return personal;
     try {

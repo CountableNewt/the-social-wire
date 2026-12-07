@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -419,5 +420,71 @@ func TestConcurrentSpaceConfirmationUsesPDSJournal(t *testing.T) {
 				t.Fatalf("performed %d scans, expected %d", scans, want)
 			}
 		})
+	}
+}
+
+func TestHistoricalSpaceMarksSurviveJournalRebuildWithoutOverridingUnread(t *testing.T) {
+	db := testReaderDB(t)
+	repository := newSpaceReadStateTestRepository()
+	repository.baseline(t, nil, 0, nil)
+	service := service{db: db, spaceReader: spaceReadStateTestFactory(t, repository)}
+	confirm := func(importMarks bool) error {
+		request := spaceReadStateTestRequest()
+		if importMarks {
+			request.Body = io.NopCloser(strings.NewReader(`{"delegationToken":"authorized-space-token","importLegacyEntryMarks":true}`))
+		}
+		return service.confirmSpaceReadState(httptest.NewRecorder(), request)
+	}
+	const subject = "at://did:web:author.test/site.standard.document/old"
+	put := func(collection, key, subject, at string) {
+		value := map[string]any{"$type": collection, "subjectUri": subject, "readAt": at}
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repository.records[collection+"/"+key] = readstate.FetchedRecord{URI: repository.scope.SpaceURI + "/" + testViewer + "/" + collection + "/" + key, CID: spaceReadStateTestCID(t, value), JSON: raw}
+	}
+	const current = "app.thesocialwire.entryReadState"
+	const legacy = "com.thesocialwire.entryReadState"
+	put(current, "late", subject, "2024-02-01T10:00:00Z")
+	if err := confirm(false); err != nil {
+		t.Fatal(err)
+	}
+	var readAt string
+	status := func(subject string) bool {
+		t.Helper()
+		var read bool
+		if err := db.Reader().QueryRow("SELECT EXISTS(SELECT 1 FROM read_marks WHERE viewer_did=? AND subject_uri=?)", testViewer, subject).Scan(&read); err != nil {
+			t.Fatal(err)
+		}
+		return read
+	}
+	const second = "at://did:web:author.test/site.standard.document/other"
+	put(legacy, "earlier", subject, "2024-01-01T12:00:00+02:00")
+	put(legacy, "second", second, "2024-02-01T10:00:00Z")
+	if err := confirm(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Reader().QueryRow("SELECT acted_at FROM appview_pds_read_state_exact WHERE viewer_did=? AND subject_uri=? AND sequence=0", testViewer, subject).Scan(&readAt); err != nil || readAt != "2024-01-01T10:00:00.000000000Z" || !status(subject) || !status(second) {
+		t.Fatalf("readAt %s err %v", readAt, err)
+	}
+	repository.unread(t, subject, "2024-03-01T10:00:00Z")
+	if err := confirm(false); err != nil {
+		t.Fatal(err)
+	}
+	if status(subject) || !status(second) {
+		t.Fatal("journal update lost a historical read or overrode the later unread")
+	}
+	if err := confirm(true); err != nil || status(subject) {
+		t.Fatalf("reimport overrode an explicit unread: %v", err)
+	}
+	entry := repository.records[legacy+"/earlier"]
+	entry.CID = "invalid"
+	repository.records[legacy+"/earlier"] = entry
+	if err := confirm(true); httpx.StatusOf(err) != http.StatusConflict || !status(second) {
+		t.Fatalf("corrupt import changed the projection: %v", err)
+	}
+	if err := confirm(false); err != nil {
+		t.Fatalf("normal confirmation scanned historical records again: %v", err)
 	}
 }

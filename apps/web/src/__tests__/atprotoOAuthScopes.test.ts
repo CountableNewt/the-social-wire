@@ -125,13 +125,11 @@ describe("atprotoOAuthScopes", () => {
   it("includes required repo collections", () => {
     expect(AT_PROTO_OAUTH_SCOPES).toContain("atproto");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("app.thesocialwire.folder");
-    expect(AT_PROTO_OAUTH_SCOPES).not.toContain(
-      "app.thesocialwire.entryReadState"
-    );
-    expect(AT_PROTO_OAUTH_SCOPES).not.toContain(
-      "com.thesocialwire.entryReadState"
-    );
-    expect(AT_PROTO_OAUTH_SCOPES).not.toContain("repo:com.thesocialwire.");
+    const requested = AT_PROTO_OAUTH_SCOPES.split(" ");
+    expect(requested).toContain("repo:app.thesocialwire.actor?action=create&action=update");
+    for (const collection of ["app.thesocialwire.entryReadState", "com.thesocialwire.entryReadState", "com.thesocialwire.preferences"]) {
+      expect(requested.filter(scope => scope.startsWith(`repo:${collection}?`))).toEqual([`repo:${collection}?action=delete`]);
+    }
     expect(AT_PROTO_OAUTH_SCOPES).toContain("repo:app.bsky.feed.post?action=create&action=delete");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("app.bsky.feed.like");
     expect(AT_PROTO_OAUTH_SCOPES).toContain("app.bsky.feed.repost");

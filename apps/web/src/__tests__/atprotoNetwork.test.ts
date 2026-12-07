@@ -1,3 +1,4 @@
+import migrationGrant from "../../../../packages/lexicons/app/thesocialwire/authMigrate.json";
 import { compactLoopbackClientId } from "@/lib/atprotoNetwork";
 import { afterEach, describe, expect, it } from "bun:test";
 import { atprotoLoopbackClientMetadata, buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
@@ -43,7 +44,11 @@ describe("local ATProto network", () => {
     expect(scopes).toContain("rpc:app.bsky.feed.getTimeline?aud=did:web:appview.atmosbox.test%23bsky_appview");
     expect(scopes).toContain("rpc:app.bsky.feed.getFeedSkeleton?aud=did:web:appview.atmosbox.test%23bsky_appview");
     expect(scopes).toContain("repo:app.bsky.feed.post?action=create");
-    expect(scopes.split(" ").filter(s => s.startsWith("repo:"))).toEqual(AT_PROTO_OAUTH_SCOPES.split(" ").filter(s => s.startsWith("repo:")));
+    expect(scopes.split(" ")).toContain("include:app.thesocialwire.authMigrate");
+    const expanded = migrationGrant.defs.main.permissions.flatMap(permission =>
+      permission.collection.map(collection => `repo:${collection}?${permission.action.map(action => "action=" + action).join("&")}`));
+    const repos = (input: string) => input.split(" ").filter(s => s.startsWith("repo:"));
+    expect([...repos(scopes), ...expanded].sort()).toEqual(repos(AT_PROTO_OAUTH_SCOPES).sort());
     expect(atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES, resolveAtprotoNetwork("prod"))).toBe(AT_PROTO_OAUTH_SCOPES);
   });
   it("keeps the local loopback client within the URL budget with identical metadata and PAR scopes", () => {

@@ -57,20 +57,3 @@ func (s *Store) CalendarMirrorsForSchedule(ctx context.Context, scheduleURI stri
 	}
 	return result, rows.Err()
 }
-
-func (s *Store) CalendarMirrorsForOperator(ctx context.Context, operator string) ([]CalendarMirror, error) {
-	rows, err := s.db.Reader().QueryContext(ctx, `SELECT operator_did,schedule_uri,next_check_at,event_cid FROM calendar_mirrors WHERE operator_did=? ORDER BY schedule_uri`, operator)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := []CalendarMirror{}
-	for rows.Next() {
-		var value CalendarMirror
-		if err := rows.Scan(&value.OperatorDID, &value.ScheduleURI, &value.NextCheckAt, &value.EventCID); err != nil {
-			return nil, err
-		}
-		result = append(result, value)
-	}
-	return result, rows.Err()
-}

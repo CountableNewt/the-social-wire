@@ -16,6 +16,9 @@ final class SocialWireAppModel {
     let userInputFeedbackService: UserInputFeedbackService
     private let rss = RSSService()
     let gateway: SocialWireGatewayClient
+    let loginMigration = PersonalSpaceLoginMigration()
+    private(set) var migrationSessionID = UUID()
+    @ObservationIgnored private var migrationTask: Task<Void, Never>?
     let scheduledContentPrivacy = ScheduledContentPrivacy()
 #if os(iOS)
     @ObservationIgnored private var linkedActors: DelegatedAccountsModel?
@@ -237,6 +240,11 @@ final class SocialWireAppModel {
         latrGateway = LatrGatewayClient(auth: authService, urlSession: latrURLSession)
         authService.setSessionChangeHandler { [weak self] session in
             if let self, !self.readerSessionIdentity.matches(session: session, loginIdentity: self.authService.loginIdentity) {
+                self.migrationSessionID = self.authService.loginIdentity
+                self.migrationTask?.cancel()
+                self.migrationTask = nil
+                self.loginMigration.reset()
+                self.readStateSync.reset()
                 self.scheduledContentPrivacy.reset()
 #if os(iOS)
                 self.linkedActors = nil
@@ -953,22 +961,49 @@ final class SocialWireAppModel {
         launchStartedAt = Date()
         await authService.restoreSession()
         hasCompletedSessionRestore = true
-        if isSignedIn {
-            await refreshAll()
-        }
+
     }
 
     func signIn(handle: String) async {
         do {
             errorMessage = nil
             try await authService.signIn(handle: handle)
-            Task { [weak self] in
-                await self?.refreshAll()
-            }
+
         } catch {
             errorMessage = ATProtoOAuthService.isUserCancellation(error)
                 ? nil
                 : error.localizedDescription
+        }
+    }
+
+    func prepareSignedInSession() async {
+        guard let viewer = viewerDID, loginMigration.status != .ready else { return }
+        if let migrationTask { await migrationTask.value; return }
+        let identity = authService.loginIdentity
+        let task = Task { await self.prepareSignedInSession(viewer: viewer, identity: identity) }
+        migrationTask = task
+        await task.value
+        if authService.loginIdentity == identity { migrationTask = nil }
+    }
+
+    private func prepareSignedInSession(viewer: String, identity: UUID) async {
+        do {
+            let client = try await xrpc.personalSpaceClient()
+            guard viewerDID == viewer, authService.loginIdentity == identity, client.did == viewer else { return }
+            let drafts = ArticleDraftSpaceMigration(client: client) { method, query, body in
+                try await self.gateway.draftMigrationRequest(method, query: query, body: body, viewer: viewer)
+            }
+            let ready = await loginMigration.run(client: client, prepareDrafts: drafts.hasFrozenDrafts,
+                importDrafts: drafts.importFrozenDrafts, historyIsPrivate: {
+                    try await self.readStateSync.verifiedMigrationStatus(client: client)
+                }, recoverHistory: {
+                    client.retryPublicCleanup(collection: "app.thesocialwire.readStateChunk")
+                    client.retryPublicCleanup(collection: "app.thesocialwire.readState")
+                    try await self.readStateSync.verifySpaceMigration(viewer: viewer)
+                }, migrateSchedules: { try await ScheduledContentPrivacy.check(self.gateway, xrpc: self.xrpc, did: viewer) })
+            if ready, viewerDID == viewer, authService.loginIdentity == identity { await refreshAll() }
+        } catch {
+            if viewerDID == viewer, authService.loginIdentity == identity { loginMigration.fail(error) }
         }
     }
 

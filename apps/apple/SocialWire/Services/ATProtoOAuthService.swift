@@ -23,6 +23,16 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "space:app.thesocialwire.personal?manage=create",
         "space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision",
         "atproto",
+        "repo:app.thesocialwire.actor?action=create&action=update",
+        "repo:app.thesocialwire.articleDraftHead?action=delete",
+        "repo:app.thesocialwire.articleDraftRevision?action=delete",
+        "repo:app.thesocialwire.articleDraftChunk?action=delete",
+        "repo:app.thesocialwire.readStateJournal?action=delete",
+        "repo:app.thesocialwire.readStateJournalShard?action=delete",
+        "repo:app.thesocialwire.entryReadState?action=delete",
+        "repo:com.thesocialwire.entryReadState?action=delete",
+        "repo:com.thesocialwire.preferences?action=delete",
+        "repo:app.thesocialwire.scheduleRevision?action=delete",
         "repo:app.thesocialwire.folder?action=create&action=update&action=delete",
         "repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete",
         "repo:app.thesocialwire.preferences?action=create&action=update&action=delete",
@@ -662,30 +672,51 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
 
     static func personalSpaceAwareScopes(_ scopes: String, supported: Bool) -> String {
         guard !supported else { return scopes }
-        return scopes.split(separator: " ").filter { $0 != PersonalSpaceClient.scope && $0 != PersonalSpaceClient.schedulingScope }.joined(separator: " ")
+        return scopes.split(separator: " ").filter { !$0.hasPrefix("space:") }.joined(separator: " ")
     }
 
-    static func personalSpaceCapability(status: Int, data: Data) throws -> Bool {
+    nonisolated static func isUnsupportedSpacesResponse(status: Int, code: String?, message: String?) -> Bool {
+        if status == 404, code == "InvalidRequest", message == "Unknown handler" { return true }
+        return [400, 404, 501].contains(status) && [
+            "MethodNotImplemented", "MethodNotFound", "UnknownMethod",
+            "NotImplemented", "XRPCNotSupported", "XrpcNotSupported",
+        ].contains(code ?? "")
+    }
+
+    /// An authentication challenge alone may come from the PDS front door for any method.
+    static func personalSpaceCapability(status: Int, data: Data, validatingGetSpace: Bool = false) throws -> Bool? {
         guard data.count <= 64 * 1024,
               let body = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw SocialWireError.badResponse("Could Not Determine Whether This PDS Supports Spaces. Retry Sign-In.")
         }
-        if (200..<300).contains(status), body["spaces"] is [Any] { return true }
         let code = body["error"] as? String
-        if [400, 404, 501].contains(status), code == "MethodNotImplemented" { return false }
-        if [401, 403].contains(status), ["AuthRequired", "AuthenticationRequired", "InsufficientScope"].contains(code ?? "") { return true }
+        let message = body["message"] as? String
+        if isUnsupportedSpacesResponse(status: status, code: code, message: message) { return false }
+        if validatingGetSpace {
+            if status == 400, code == "InvalidRequest", let message,
+               ["Invalid com.atproto.space.getSpace params: Missing required key \"space\"",
+                "Invalid com.atproto.space.getSpace params: Missing required key 'space'"].contains(message) { return true }
+        } else {
+            if (200..<300).contains(status), body["spaces"] is [Any] { return true }
+            if [401, 403].contains(status), ["AuthMissing", "AuthRequired", "AuthenticationRequired", "InsufficientScope"].contains(code ?? "") {
+                return nil
+            }
+        }
         throw SocialWireError.badResponse("Could Not Determine Whether This PDS Supports Spaces. Retry Sign-In.")
     }
 
     private static func pdsSupportsPersonalSpaces(pdsURL: URL) async throws -> Bool {
-        var request = URLRequest(url: pdsURL.appending(path: "xrpc/com.atproto.space.listSpaces"))
-        request.timeoutInterval = 15
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await PDSNoRedirectSession.session.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw SocialWireError.badResponse("Could Not Determine Whether This PDS Supports Spaces.")
+        for method in ["listSpaces", "getSpace"] {
+            var request = URLRequest(url: pdsURL.appending(path: "xrpc/com.atproto.space." + method))
+            request.timeoutInterval = 15
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await PDSNoRedirectSession.session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { break }
+            if let answer = try personalSpaceCapability(status: http.statusCode, data: data, validatingGetSpace: method == "getSpace") {
+                return answer
+            }
         }
-        return try personalSpaceCapability(status: http.statusCode, data: data)
+        throw SocialWireError.badResponse("Could Not Determine Whether This PDS Supports Spaces. Retry Sign-In.")
     }
 
     private static func fetchAuthorizationServerMetadata(pdsURL: URL) async throws -> AuthorizationServerMetadata {

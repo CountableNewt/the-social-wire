@@ -73,3 +73,17 @@ func hasScopes(scope, did string) bool {
 	}
 	return true
 }
+
+// Existing scheduler grants can still publish queued jobs. New public holds
+// require the create/update grant, which is requested on the next connection.
+func hasStoredScopes(scope, did string) bool {
+	if hasScopes(scope, did) {
+		return true
+	}
+	for _, grant := range strings.Fields(scope) {
+		if normalizedScope(grant, did) == "repo?action=delete&collection=community.lexicon.calendar.event" {
+			return hasScopes(scope+" repo:community.lexicon.calendar.event?action=create&action=update", did)
+		}
+	}
+	return false
+}

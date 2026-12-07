@@ -118,7 +118,7 @@ func TestProjectionMicrosecondsPreserveSequenceAndContentTriggers(t *testing.T) 
 		readstate.NewExactOperation("exact", 2, readstate.StateUnread, at, []string{ids[0]}, nil),
 	}}
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		return installProjection(context.Background(), tx, testViewer, "{}", "manifest", projection)
+		return installProjection(context.Background(), tx, testViewer, "{}", "manifest", projection, nil)
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ import (
 )
 
 // Scope is the published scheduling client permission set in metadata order.
-const Scope = "atproto space:app.thesocialwire.personal?manage=create&collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision repo:at.skej.schedule?action=delete repo:community.lexicon.calendar.event?action=delete repo:app.bsky.feed.post?action=create repo:site.standard.document?action=create blob:image/*"
+const Scope = "atproto space:app.thesocialwire.personal?manage=create&collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision repo:at.skej.schedule?action=delete repo:community.lexicon.calendar.event?action=create&action=update repo:app.bsky.feed.post?action=create repo:site.standard.document?action=create blob:image/*"
 
 var (
 	ErrIdentity            = errors.New("could not resolve the scheduling account")

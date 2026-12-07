@@ -18,6 +18,16 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"repo:app.thesocialwire.readStateChunk?action=create&action=update&action=delete " +
 	"space:app.thesocialwire.personal?manage=create space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision " +
 	"atproto " +
+	"repo:app.thesocialwire.actor?action=create&action=update " +
+	"repo:app.thesocialwire.articleDraftHead?action=delete " +
+	"repo:app.thesocialwire.articleDraftRevision?action=delete " +
+	"repo:app.thesocialwire.articleDraftChunk?action=delete " +
+	"repo:app.thesocialwire.readStateJournal?action=delete " +
+	"repo:app.thesocialwire.readStateJournalShard?action=delete " +
+	"repo:app.thesocialwire.entryReadState?action=delete " +
+	"repo:com.thesocialwire.entryReadState?action=delete " +
+	"repo:com.thesocialwire.preferences?action=delete " +
+	"repo:app.thesocialwire.scheduleRevision?action=delete " +
 	"repo:app.thesocialwire.folder?action=create&action=update&action=delete " +
 	"repo:app.thesocialwire.publicationPrefs?action=create&action=update&action=delete " +
 	"repo:app.thesocialwire.preferences?action=create&action=update&action=delete " +

@@ -377,6 +377,15 @@ final class SocialWireGatewayClient {
                                            expectedViewer: expectedViewer)
     }
 
+    func draftMigrationRequest(_ method: String, query: [String: String] = [:], body: Data? = nil, viewer: String) async throws -> Data {
+        let response = try await authorizedRequest(method: body == nil ? "GET" : "POST", path: "/xrpc/\(method)",
+            query: query, body: body, contentType: body == nil ? nil : "application/json", expectedViewer: viewer)
+        guard (200..<300).contains(response.statusCode) else {
+            throw SocialWireError.badResponse("Could Not Read Private Drafts (HTTP \(response.statusCode)). Retry Migration.")
+        }
+        return response.body
+    }
+
     func deleteReadMark(subjectUri: String, expectedViewer: String? = nil) async throws {
         let payload = try JSONEncoder().encode(AppViewReadMarkDeleteBody(subjectUri: subjectUri))
         let result = try await authorizedRequest(

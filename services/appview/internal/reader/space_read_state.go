@@ -16,24 +16,25 @@ import (
 
 type spaceReaderFactory func(context.Context, string, string) (readstate.SpaceJournalRepository, error)
 
-func (s *service) spaceRepository(r *http.Request) (readstate.SpaceJournalRepository, error) {
+func (s *service) spaceRepository(r *http.Request) (readstate.SpaceJournalRepository, bool, error) {
 	var body struct {
-		DelegationToken string `json:"delegationToken"`
+		DelegationToken        string `json:"delegationToken"`
+		ImportLegacyEntryMarks bool   `json:"importLegacyEntryMarks"`
 	}
 	if err := httpx.DecodeJSON(r, &body, 64*1024); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if s.spaceReader == nil || body.DelegationToken == "" || len(body.DelegationToken) > 32768 {
-		return nil, httpx.Status(http.StatusBadRequest)
+		return nil, false, httpx.Status(http.StatusBadRequest)
 	}
 	repository, err := s.spaceReader(r.Context(), reqctx.ViewerDID(r.Context()), body.DelegationToken)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(r.Context().Err(), context.DeadlineExceeded) {
-			return nil, spaceSyncError(context.DeadlineExceeded)
+			return nil, false, spaceSyncError(context.DeadlineExceeded)
 		}
-		return nil, httpx.Errorf(http.StatusBadGateway, "Personal Space authorization failed")
+		return nil, false, httpx.Errorf(http.StatusBadGateway, "Personal Space authorization failed")
 	}
-	return repository, nil
+	return repository, body.ImportLegacyEntryMarks, nil
 }
 
 // Read authority and freeze receipt in one snapshot. Repeated begin requests
@@ -65,7 +66,7 @@ func spaceSyncError(err error) error {
 // the export revision. Sidebar projection changes can advance that revision
 // while marks remain frozen. A new export must use the current revision.
 func (s *service) beginSpaceReadState(w http.ResponseWriter, r *http.Request) error {
-	if _, err := s.spaceRepository(r); err != nil {
+	if _, _, err := s.spaceRepository(r); err != nil {
 		return err
 	}
 	viewer, ctx := reqctx.ViewerDID(r.Context()), r.Context()
@@ -100,7 +101,7 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	r = r.WithContext(ctx)
-	repository, err := s.spaceRepository(r)
+	repository, importMarks, err := s.spaceRepository(r)
 	if err != nil {
 		return err
 	}
@@ -108,7 +109,7 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 	// A concurrent confirmation may install an action after this scan starts.
 	// Retry the authenticated scan before reporting a missing journal record.
 	for range 2 {
-		err := s.confirmSpaceJournal(ctx, w, viewer, repository)
+		err := s.confirmSpaceJournal(ctx, w, viewer, repository, importMarks)
 		if !errors.Is(err, errRefreshSpaceJournal) {
 			if err != nil && ctx.Err() != nil {
 				return spaceSyncError(ctx.Err())
@@ -121,7 +122,7 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 
 var errRefreshSpaceJournal = errors.New("refresh Space journal snapshot")
 
-func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter, viewer string, repository readstate.SpaceJournalRepository) error {
+func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter, viewer string, repository readstate.SpaceJournalRepository, importMarks bool) error {
 	prior, err := pdsStatusFromPool(ctx, s.db.Reader(), viewer)
 	if err != nil {
 		return err
@@ -133,6 +134,16 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	}
 	if err != nil || journal.Baseline == nil {
 		return invalidGeneration()
+	}
+	// The source records are immutable migration history. Normal journal
+	// confirmations reuse the installed sequence-zero entries. On initial
+	// activation, restoration, or explicit import, verify the Space copies.
+	marks := map[string]string{}
+	if importMarks || prior.Storage != "space" || !prior.ProjectionReady {
+		marks, err = historicalEntryMarks(ctx, viewer, repository)
+		if err != nil {
+			return err
+		}
 	}
 	var frozenBaselineErr error
 	if prior.Authority == readstate.AuthorityPDS && prior.Storage != "space" {
@@ -156,7 +167,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	// needs no writes. Re-read after scanning so a concurrent installation
 	// or a newly stale projection is still observed.
 	isInstalled := func(status readstate.Status) bool {
-		return status.Storage == "space" && status.ProjectionReady && status.ManifestCID != nil && *status.ManifestCID == digest
+		return !(importMarks && len(marks) > 0) && status.Storage == "space" && status.ProjectionReady && status.ManifestCID != nil && *status.ManifestCID == digest
 	}
 	if isInstalled(prior) {
 		current, err := pdsStatusFromPool(ctx, s.db.Reader(), viewer)
@@ -242,7 +253,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 				return invalidGeneration()
 			}
 		}
-		if err := installProjection(ctx, tx, viewer, string(location), digest, journal.Projection); err != nil {
+		if err := installProjection(ctx, tx, viewer, string(location), digest, journal.Projection, marks); err != nil {
 			return err
 		}
 		commits := projectionBatch{tx: tx, insert: "INSERT INTO appview_space_journal_commits", row: "(?,?,?)"}
