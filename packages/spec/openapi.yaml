@@ -1733,6 +1733,14 @@ paths:
           description: "Quota"
         "503":
           description: "Unavailable"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, message]
+                properties:
+                  error: {type: string, enum: [Unavailable, AttachmentBytesMissing]}
+                  message: {type: string}
       parameters: [{"in": "query", "name": "assetId", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 256}}]
   /xrpc/app.thesocialwire.socialDraft.getManifest:
     get:

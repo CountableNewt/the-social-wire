@@ -38,10 +38,6 @@ type migrationDestination interface {
 
 type migrationBlobDestination struct{ *vercelBlobStore }
 
-func (d migrationBlobDestination) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	return d.get(ctx, key, true)
-}
-
 func (d migrationBlobDestination) Create(ctx context.Context, key string, body io.ReadSeeker, size int64) error {
 	// Migration never overwrites an existing destination, even when another
 	// process creates it between the existence check and this request.

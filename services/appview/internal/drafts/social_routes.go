@@ -34,8 +34,14 @@ func (s *Service) socialRoute(operation string) httpx.Handler {
 		if !validOwner(owner) {
 			return httpx.JSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized", "message": "Authentication required"})
 		}
+		failAdmission := func(phase string, err error) error {
+			if operation == "getAttachment" {
+				logAttachmentFailure(r.Context(), phase, err)
+			}
+			return socialFailure(w, err)
+		}
 		if s == nil {
-			return socialFailure(w, errUnavailable)
+			return failAdmission("configuration", errUnavailable)
 		}
 		transfer := operation == "uploadAttachment" || operation == "getAttachment" || operation == "completeAttachmentUpload"
 		duration := 60 * time.Second
@@ -50,12 +56,12 @@ func (s *Service) socialRoute(operation string) httpx.Handler {
 		_ = http.NewResponseController(w).SetWriteDeadline(deadline)
 		ctx, release, err := s.acquire(ctx, owner)
 		if err != nil {
-			return socialFailure(w, err)
+			return failAdmission("owner_lease", err)
 		}
 		defer release()
 		if transfer {
 			if err := s.acquireTransfer(ctx, owner); err != nil {
-				return socialFailure(w, err)
+				return failAdmission("transfer_lease", err)
 			}
 		}
 		r = r.WithContext(ctx)
@@ -226,6 +232,8 @@ func socialFailure(w http.ResponseWriter, err error) error {
 		status, code, message = http.StatusNotFound, "NotFound", "Private draft attachment or manifest not found"
 	case errors.Is(err, errConflict):
 		status, code, message = http.StatusConflict, "Conflict", "Private draft revision conflict"
+	case errors.Is(err, errAttachmentBytesMissing):
+		code, message = "AttachmentBytesMissing", "Private storage could not find the file for this saved attachment"
 	case errors.Is(err, errRetired):
 		status, code, message = http.StatusConflict, "AssetRetired", "Private draft attachment identifier retired"
 	case errors.Is(err, errQuota):

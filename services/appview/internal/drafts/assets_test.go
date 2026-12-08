@@ -5,8 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
@@ -90,5 +96,88 @@ func TestPrivateAttachmentLifecycle(t *testing.T) {
 	}
 	if _, err := service.reserve(ctx, owner, attachment); !errors.Is(err, errRetired) {
 		t.Fatalf("retired identifier could be reused: %v", err)
+	}
+}
+
+func TestReadyAttachmentMissingBytesCanRecover(t *testing.T) {
+	service, ctx, owner, attachment, data, objects := chunkFixture(t)
+	if _, err := service.upload(ctx, owner, attachment.ID, bytes.NewReader(data), int64(len(data))); err != nil {
+		t.Fatal(err)
+	}
+
+	var logs bytes.Buffer
+	oldLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(oldLogger) })
+	for _, test := range []struct {
+		status                  int
+		code, phase, diagnostic string
+	}{
+		{http.StatusNotFound, "AttachmentBytesMissing", "object_read", "OBJECT_NOT_FOUND"},
+		{http.StatusForbidden, "Unavailable", "object_read", "403"},
+		{http.StatusServiceUnavailable, "Unavailable", "object_read", "503"},
+		{http.StatusOK, "Unavailable", "decrypt", "UNKNOWN"},
+	} {
+		logs.Reset()
+		service.objects = blobTestStore(t, func(*http.Request) (*http.Response, error) {
+			return blobTestResponse(test.status, ""), nil
+		})
+		_, _, err := service.download(ctx, owner, attachment.ID)
+		if err == nil {
+			t.Fatal("returned missing bytes")
+		}
+		response := httptest.NewRecorder()
+		if err := socialFailure(response, err); err != nil {
+			t.Fatal(err)
+		}
+		var failure struct{ Error string }
+		if json.Unmarshal(response.Body.Bytes(), &failure) != nil || response.Code != http.StatusServiceUnavailable || failure.Error != test.code {
+			t.Fatalf("upstream %d: response %d %s", test.status, response.Code, response.Body)
+		}
+		var record map[string]any
+		if json.Unmarshal(logs.Bytes(), &record) != nil || record["phase"] != test.phase || record["error_code"] != test.diagnostic {
+			t.Fatalf("upstream %d: unexpected diagnostic %s", test.status, logs.String())
+		}
+		for _, sensitive := range []string{owner, attachment.ID, attachment.SHA256, attachment.Name} {
+			if strings.Contains(logs.String(), sensitive) {
+				t.Fatal("logged private attachment metadata")
+			}
+		}
+
+	}
+	service.objects = objects
+	f, value, err := service.download(ctx, owner, attachment.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer discard(f)
+	got, err := io.ReadAll(f)
+	if err != nil || value.State != "ready" || !bytes.Equal(got, data) {
+		t.Fatal("could not resume the original ready attachment", err)
+	}
+}
+
+func TestS3GetClassifiesOnlyMissingKey(t *testing.T) {
+	for _, tc := range []struct {
+		code    string
+		status  int
+		missing bool
+	}{
+		{"NoSuchKey", http.StatusNotFound, true},
+		{"NoSuchBucket", http.StatusNotFound, false},
+		{"AccessDenied", http.StatusForbidden, false},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/xml")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, "<Error><Code>"+tc.code+"</Code></Error>")
+			}))
+			defer server.Close()
+			store := newS3Store(storageConfig{Endpoint: server.URL, Bucket: "bucket", Region: "us-east-1", AccessKeyID: "test", SecretAccessKey: "test"})
+			if _, err := store.Get(t.Context(), "fixture"); err == nil || errors.Is(err, os.ErrNotExist) != tc.missing {
+				t.Fatal("wrong S3 object classification", err)
+			}
+		})
 	}
 }
