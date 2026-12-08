@@ -1,3 +1,4 @@
+import { preserveBrowserDraft, promoteRecoveryDraft } from "./articleDraftRecovery";
 import { OAuthRequestAuthorizationError } from "@/lib/oauthScopeRecovery";
 import { PersonalSpaceRequestError } from "@/lib/personalSpaceClient";
 import { describeDraftAttachment, draftAttachmentSHA256, isRetiredDraftAttachment } from "@/lib/socialDraftAttachmentClient";
@@ -37,7 +38,13 @@ async function adopt(actor: ArticleDraftActor, remote: ArticleDraftDocument): Pr
   let local = await getArticleDraft(actor.viewerDid, remote.draftId), state = await getArticleDraftSyncState(actor.viewerDid, remote.draftId);
   assertArticleDraftActor(actor);
   if ((state?.serverRevision ?? 0) > remote.revision) return local;
+  if (state?.recoveryDraft && !state.deleteRequested) {
+    await promoteRecoveryDraft(actor, state);
+    state = await getArticleDraftSyncState(actor.viewerDid, remote.draftId);
+    assertArticleDraftActor(actor);
+  }
   if (remote.deleted) {
+    if (actor.preserveBrowserConflicts && local && !state?.deleteRequested && (!state?.verifiedSpaceRevision || local.revision !== state.ackedLocalRevision)) await preserveBrowserDraft(actor, local);
     await applyRemoteArticleDraftDeletion(actor.viewerDid, { ...state, ...baseState(remote.draftId), serverRevision: remote.revision, deleted: true, assets: [], pending: undefined });
     assertArticleDraftActor(actor); return undefined;
   }
@@ -68,7 +75,10 @@ async function adopt(actor: ArticleDraftActor, remote: ArticleDraftDocument): Pr
     return reconcile(actor, remote.draftId);
   }
   const dirty = !!local && local.revision !== state?.ackedLocalRevision;
-  const next: ArticleDraftSyncState = { ...state, draftId: remote.draftId, serverRevision: remote.revision, ackedLocalRevision: 0, assets: remote.attachments, pending: undefined, conflict: undefined, recoveryDraft: dirty ? local : state?.recoveryDraft };
+  if (actor.preserveBrowserConflicts && local && !state?.deleteRequested && (dirty || !state?.verifiedSpaceRevision)) {
+    await preserveBrowserDraft(actor, local, remote);
+  }
+  const next: ArticleDraftSyncState = { ...state, draftId: remote.draftId, serverRevision: remote.revision, ackedLocalRevision: 0, assets: remote.attachments, pending: undefined, conflict: undefined, recoveryDraft: dirty && !actor.preserveBrowserConflicts ? local : state?.recoveryDraft };
   const saved = await cacheRemoteArticleDraft(actor.viewerDid, remote.draft!, local?.revision, next, blobs, state?.pending?.request.mutationId);
   assertArticleDraftActor(actor); return saved;
 }
@@ -105,16 +115,33 @@ async function reconcile(actor: ArticleDraftActor, draftId: string): Promise<Art
       state = await getArticleDraftSyncState(actor.viewerDid, draftId) ?? baseState(draftId);
       local = await getArticleDraft(actor.viewerDid, draftId);
       assertArticleDraftActor(actor);
-      if (state.pending || state.deleted || remote && remote.revision < state.serverRevision) continue attempts;
+      if (state.pending || state.deleted) continue attempts;
+      if (remote && remote.revision < state.serverRevision) {
+        if (!actor.preserveBrowserConflicts || state.verifiedSpaceRevision) continue attempts;
+        const oldRevision = state.serverRevision;
+        state = await updateArticleDraftSyncState(actor.viewerDid, draftId, previous =>
+          previous && previous.serverRevision === oldRevision && !previous.pending && !previous.verifiedSpaceRevision
+            ? { ...previous, serverRevision: 0 } : previous ?? state);
+        continue attempts;
+      }
       if (remote) {
-        if (remote.deleted || remote.revision !== state.serverRevision) {
+        const unverifiedReceipt = actor.preserveBrowserConflicts && !state.verifiedSpaceRevision;
+        if (remote.deleted || remote.revision !== state.serverRevision || unverifiedReceipt) {
           if (remoteWins(remote, local) || local?.revision === state.ackedLocalRevision) return adopt(actor, remote);
           state = await updateArticleDraftSyncState(actor.viewerDid, draftId, previous => {
             if (previous?.pending || previous?.deleted) return previous;
             return { ...(previous ?? state), serverRevision: remote.revision, assets: remote.attachments };
           });
         }
-      } else if (state.serverRevision) throw new Error("The Private Article Draft Is Unavailable. Your Local Copy Is Safe.");
+      } else if (state.serverRevision) {
+        if (!actor.preserveBrowserConflicts || state.verifiedSpaceRevision || !local) throw new Error("The Private Article Draft Is Unavailable. Your Local Copy Is Safe.");
+        // Old IndexedDB journals acknowledged SQL revisions before Spaces existed.
+        const previousRevision = state.serverRevision;
+        state = await updateArticleDraftSyncState(actor.viewerDid, draftId, current =>
+          current && !current.pending && !current.deleted && current.serverRevision === previousRevision && !current.verifiedSpaceRevision
+            ? { ...current, serverRevision: 0, ackedLocalRevision: 0 } : current ?? state);
+        continue attempts;
+      }
       local = await getArticleDraft(actor.viewerDid, draftId);
       assertArticleDraftActor(actor);
       if (!local) return undefined;
@@ -188,7 +215,16 @@ async function reconcile(actor: ArticleDraftActor, draftId: string): Promise<Art
       assertArticleDraftActor(actor);
       if (!(error instanceof ArticleDraftRequestError) || error.status !== 409 || error.code && error.code !== "Conflict") throw error;
       const remote = await getCloudArticleDraft(actor, draftId);
-      if (!remote) throw new ArticleDraftConflictError(remote, local);
+      if (!remote) {
+        if (!actor.preserveBrowserConflicts || state.verifiedSpaceRevision || (pending.kind === "put" && !pending.request.expectedRevision))
+          throw new ArticleDraftConflictError(remote, local);
+        await updateArticleDraftSyncState(actor.viewerDid, draftId, previous => {
+          if (!previous || previous.pending?.request.mutationId !== pending.request.mutationId || previous.verifiedSpaceRevision) return previous ?? state;
+          if (pending.kind === "delete") return { ...previous, serverRevision: 0, pending: undefined, deleted: true };
+          return { ...previous, serverRevision: 0, pending: { ...pending, request: { ...pending.request, expectedRevision: 0, mutationId: crypto.randomUUID() } } };
+        });
+        continue attempts;
+      }
       local = await getArticleDraft(actor.viewerDid, draftId);
       if (pending.kind === "delete") {
         if (remote.deleted) return adopt(actor, remote);
@@ -238,6 +274,9 @@ export async function syncArticleDrafts(actor: ArticleDraftActor): Promise<Artic
       }
     });
   }
+  for (const state of await listArticleDraftSyncStates(actor.viewerDid)) {
+    if (state.recoveryDraft) await promoteRecoveryDraft(actor, state);
+  }
   const drafts = await listArticleDrafts(actor.viewerDid);
   for (const draft of drafts) {
     const state = await getArticleDraftSyncState(actor.viewerDid, draft.id);
@@ -250,6 +289,10 @@ export async function syncArticleDrafts(actor: ArticleDraftActor): Promise<Artic
 
 /** Reconcile this device's outstanding edits, then reread every live private draft and all file bytes. */
 export async function migrateAndVerifyArticleDrafts(actor: ArticleDraftActor): Promise<{ drafts: number }> {
+  actor = { ...actor, preserveBrowserConflicts: true };
+  const { browserDraftsToImport } = await import("./articleDraftStorage");
+  const { importBrowserArticleDrafts } = await import("./browserArticleDraftImport");
+  await importBrowserArticleDrafts(actor, await browserDraftsToImport(actor.viewerDid), () => {});
   await syncArticleDrafts(actor);
   const documents = await listCloudArticleDrafts(actor, true);
   const remote = new Map(documents.map(doc => [doc.draftId, doc]));

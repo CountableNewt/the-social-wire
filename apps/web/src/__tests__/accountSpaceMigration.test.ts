@@ -61,8 +61,7 @@ function fixture(completed?: boolean) {
 }
 function verifiedSources() {
   const legacy = spyOn(Legacy, "hasLegacyArticleDrafts").mockResolvedValue(false);
-  spyOn(Storage, "listArticleDrafts").mockResolvedValue([]);
-  spyOn(Storage, "listArticleDraftSyncStates").mockResolvedValue([]);
+  spyOn(Storage, "browserDraftsToImport").mockResolvedValue([]);
   spyOn(PDSReadStateGateway.prototype, "status").mockResolvedValue({ authority: "pds", storage: "space", migrationState: "verified", spaceUri: `at:space/${did}/app.thesocialwire.personal/self` } as Awaited<ReturnType<PDSReadStateGateway["status"]>>);
   return legacy;
 }
@@ -101,6 +100,14 @@ test("unimported AppView drafts and concurrent repo writes prevent inferred comp
   await expect(checkAccountSpaceMigration(f.session, signal)).rejects.toThrow("account record changed");
   expect(f.actor()?.spacesMigrationCompleted).toBe(false);
 });
+test("browser-only drafts prevent inferred completion until this owner's independent private readback", async () => {
+  verifiedSources();
+  spyOn(Storage, "browserDraftsToImport").mockResolvedValue(["local-only"]);
+  const f = fixture(false); f.privateRows.set(pref + "/self", { $type: pref });
+  expect(await checkAccountSpaceMigration(f.session, signal)).toEqual({ state: "pending", publicCollections: [] });
+  expect(f.actor()?.spacesMigrationCompleted).toBe(false);
+});
+
 test("a fresh empty account is initialized once, including private content and read history", async () => {
   const f = fixture();
   expect(await checkAccountSpaceMigration(f.session, signal)).toEqual({ state: "pending", publicCollections: [] });

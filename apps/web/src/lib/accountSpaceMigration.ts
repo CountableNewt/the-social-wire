@@ -19,22 +19,16 @@ async function confirmHistoricalMarks(session: OAuthSession, signal: AbortSignal
 }
 
 async function hasUnmigratedHistoryOrDrafts(session: OAuthSession, signal: AbortSignal): Promise<boolean> {
-  const [{ hasLegacyArticleDrafts }, { listArticleDrafts, listArticleDraftSyncStates }, { PDSReadStateGateway }] = await Promise.all([
+  const [{ hasLegacyArticleDrafts }, { browserDraftsToImport }, { PDSReadStateGateway }] = await Promise.all([
     import("./articles/articleDraftLegacyClient"), import("./articles/articleDraftStorage"), import("./pdsReadStateGateway"),
   ]);
-  const [legacy, drafts, states, history] = await Promise.all([
+  const [legacy, browserDrafts, history] = await Promise.all([
     hasLegacyArticleDrafts({ session, viewerDid: session.did, signal }),
-    listArticleDrafts(session.did),
-    listArticleDraftSyncStates(session.did),
+    browserDraftsToImport(session.did),
     new PDSReadStateGateway(session, () => signal.throwIfAborted()).status(),
   ]);
-  if (legacy || history.storage !== "space" || history.authority !== "pds" || history.migrationState !== "verified" ||
-      history.spaceUri !== await personalSpaceClient(session).ensure() || states.some(state => state.pending)) return true;
-  const synced = new Map(states.map(state => [state.draftId, state]));
-  return drafts.some(draft => {
-    const state = synced.get(draft.id);
-    return !state?.serverRevision || state.ackedLocalRevision !== draft.revision;
-  });
+  return legacy || browserDrafts.length > 0 || history.storage !== "space" || history.authority !== "pds" ||
+    history.migrationState !== "verified" || history.spaceUri !== await personalSpaceClient(session).ensure();
 }
 
 export async function checkAccountSpaceMigration(session: OAuthSession, signal: AbortSignal): Promise<Check> {
