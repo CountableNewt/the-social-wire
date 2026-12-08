@@ -224,6 +224,31 @@ struct PersonalSpaceClientTests {
         #expect(fixture.methods == ["com.atproto.repo.getRecord"])
     }
 
+    @Test("A failed eligibility check offers account retry and a completed actor opens without migration")
+    func retryEligibilityCheck() async {
+        let actor = PersonalSpaceClient.actorCollection, migration = PersonalSpaceLoginMigration()
+        let fixture = Fixture([
+            ("com.atproto.repo.getRecord", 503, ["error": .string("ServiceUnavailable")]),
+            ("com.atproto.repo.getRecord", 200, [
+                "uri": .string("at://\(did)/\(actor)/self"), "cid": .string("complete"),
+                "value": .object(["$type": .string(actor), "spacesMigrationCompleted": .bool(true)])
+            ])
+        ])
+        let personal = PersonalSpaceClient(did: did) { method, query, body in
+            #expect(migration.status == .checking)
+            return try fixture.request(method, query: query, body: body)
+        }
+        func run() async -> Bool {
+            await migration.run(client: personal, prepareDrafts: {
+                Issue.record("Completed accounts should skip the draft inventory"); return false
+            }, importDrafts: {}, historyIsPrivate: { false }, recoverHistory: {}, migrateSchedules: { .incomplete })
+        }
+        #expect(await !run())
+        guard case .unavailable = migration.status else { Issue.record("Expected a workspace error during eligibility check"); return }
+        #expect(await run())
+        #expect(migration.status == .ready)
+    }
+
     @Test("An unsupported PDS creates a pending actor and opens the signed-in app")
     func unsupportedLogin() async {
         let actor = PersonalSpaceClient.actorCollection
@@ -311,6 +336,7 @@ struct PersonalSpaceClientTests {
                 recoverHistory: {}, migrateSchedules: { scheduleChecks += 1; return .verified(posts: 0, articles: 0) })
         }
         #expect(await !run())
+        guard case .migration(.failed) = migration.status else { Issue.record("Expected migration retry after cleanup started"); return }
         #expect(publicValue == value && privateValue == value && actorValue?.object?["spacesMigrationCompleted"] == .bool(false))
         #expect(await run())
         #expect(publicValue == nil && privateCopies == 1 && scheduleChecks == 1)
@@ -337,8 +363,13 @@ struct PersonalSpaceClientTests {
             ("com.atproto.repo.putRecord", 200, ["uri": .string(uri), "cid": .string("new")]),
         ])
         let migration = PersonalSpaceLoginMigration()
-        let ready = await migration.run(client: client(fixture), prepareDrafts: { false },
-            importDrafts: { Issue.record("Unexpected draft import") }, historyIsPrivate: { true },
+        let ready = await migration.run(client: client(fixture), prepareDrafts: {
+            #expect(migration.status == .checking)
+            return false
+        }, importDrafts: { Issue.record("Unexpected draft import") }, historyIsPrivate: {
+            #expect(migration.status == .checking)
+            return true
+        },
             recoverHistory: { Issue.record("Unexpected history migration") },
             migrateSchedules: { Issue.record("Unexpected scheduler request"); return .incomplete })
         #expect(ready)

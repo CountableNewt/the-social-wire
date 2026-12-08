@@ -14,7 +14,7 @@ struct RootView: View {
             } else if isNewsShellUITest {
                 NewsShellUITestHarness()
             } else if !appModel.hasCompletedSessionRestore {
-                sessionRestoreProgress
+                launchProgress
             } else if appModel.isSignedIn {
                 signedInContent
             } else {
@@ -22,7 +22,7 @@ struct RootView: View {
             }
 #else
             if !appModel.hasCompletedSessionRestore {
-                sessionRestoreProgress
+                launchProgress
             } else if appModel.isSignedIn {
                 signedInContent
             } else {
@@ -56,15 +56,32 @@ struct RootView: View {
     }
 
     private var signedInContent: some View {
-        Group {
-            if appModel.loginMigration.status == .ready { NewsShellView() }
-            else { PersonalSpaceMigrationView() }
+        ZStack {
+            switch appModel.loginMigration.status {
+            case .checking:
+                launchProgress
+            case .unavailable(let message):
+                ContentUnavailableView {
+                    Label("Couldn’t Open Your Workspace", systemImage: "exclamationmark.circle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Retry") { Task { await appModel.prepareSignedInSession() } }
+                        .buttonStyle(.borderedProminent)
+                    Button("Sign Out") { appModel.signOut() }
+                }
+            case .migration(let progress):
+                PersonalSpaceMigrationView(progress: progress)
+            case .ready:
+                NewsShellView()
+            }
         }
         .task(id: appModel.migrationSessionID) { await appModel.prepareSignedInSession() }
     }
 
-    private var sessionRestoreProgress: some View {
-        ProgressView("Restoring Session")
+    private var launchProgress: some View {
+        ProgressView()
+            .accessibilityLabel("Loading")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
