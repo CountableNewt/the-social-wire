@@ -5,13 +5,20 @@ import ReadStateCore
 @MainActor @Observable
 final class PersonalSpaceLoginMigration {
     enum Status: Equatable {
-        case checking, migrating(String), failed(String), reconnectScheduling, ready
+        case checking, unavailable(String), migration(Migration), ready
+    }
+    enum Migration: Equatable {
+        case moving(String), failed(String), reconnectScheduling
     }
     private(set) var status: Status = .checking
     private var runID = UUID()
 
     func fail(_ error: Error) {
-        status = .failed(error.localizedDescription)
+        if case .migration = status {
+            status = .migration(.failed(error.localizedDescription))
+        } else {
+            status = .unavailable(error.localizedDescription)
+        }
     }
 
     func reset() {
@@ -41,7 +48,7 @@ final class PersonalSpaceLoginMigration {
                 let historyVerified = !hasPublic && hasPrivate && !hasDrafts ? try await historyIsPrivate() : false
                 try check()
                 if !historyVerified {
-                    status = .migrating("Moving Article Drafts")
+                    status = .migration(.moving("Moving Article Drafts"))
                     // Copy dependency records before their heads or revisions.
                     for name in PersonalSpaceClient.draftCollections {
                         try check()
@@ -50,7 +57,7 @@ final class PersonalSpaceLoginMigration {
                     }
                     if hasDrafts { try await importDrafts() }
                     try check()
-                    status = .migrating("Moving Read State and Preferences")
+                    status = .migration(.moving("Moving Read State and Preferences"))
                     let collections = PersonalSpaceClient.journalCollections + PersonalSpaceClient.historicalMarks
                         + [PDSRecordService.preferences, PDSRecordService.legacyPreferences, "app.thesocialwire.scheduleRevision"]
                     for name in collections {
@@ -60,10 +67,10 @@ final class PersonalSpaceLoginMigration {
                     }
                     try await recoverHistory()
                     try check()
-                    status = .migrating("Moving Scheduled Posts and Articles")
+                    status = .migration(.moving("Moving Scheduled Posts and Articles"))
                     switch try await migrateSchedules() {
                     case .verified: break
-                    case .reconnect: try check(); status = .reconnectScheduling; return false
+                    case .reconnect: try check(); status = .migration(.reconnectScheduling); return false
                     case .signIn: throw PersonalSpaceRequestError(status: 403, code: "InsufficientScope")
                     default: throw SocialWireError.badResponse("Could Not Verify Scheduled Posts and Articles. Retry Migration.")
                     }
@@ -82,7 +89,7 @@ final class PersonalSpaceLoginMigration {
             status = .ready
             return true
         } catch {
-            if attempt == runID { status = .failed(error.localizedDescription) }
+            if attempt == runID { fail(error) }
             return false
         }
     }

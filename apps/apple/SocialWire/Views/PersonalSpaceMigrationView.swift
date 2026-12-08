@@ -3,12 +3,12 @@ import SwiftUI
 struct PersonalSpaceMigrationView: View {
     @Environment(SocialWireAppModel.self) private var appModel
 
+    let progress: PersonalSpaceLoginMigration.Migration
+
     var body: some View {
         VStack(spacing: 16) {
-            switch appModel.loginMigration.status {
-            case .checking, .ready:
-                ProgressView("Checking Your Account")
-            case .migrating(let detail):
+            switch progress {
+            case .moving(let detail):
                 Text("Moving Your Data to Spaces").font(.title2.bold())
                 ProgressView(detail)
             case .failed(let message):

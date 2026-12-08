@@ -979,6 +979,7 @@ final class SocialWireAppModel {
     func prepareSignedInSession() async {
         guard let viewer = viewerDID, loginMigration.status != .ready else { return }
         if let migrationTask { await migrationTask.value; return }
+        loginMigration.reset()
         let identity = authService.loginIdentity
         let task = Task { await self.prepareSignedInSession(viewer: viewer, identity: identity) }
         migrationTask = task
