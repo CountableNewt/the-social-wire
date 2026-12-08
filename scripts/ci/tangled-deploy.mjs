@@ -95,7 +95,8 @@ async function verificationStatus(context, { request = fetch, sleep = delay } = 
   if (!response.ok) throw new Error(`Spindle verification query failed (${response.status}).`);
   const body = await response.text();
   if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('Spindle verification response is too large.');
-  return pipelineVerified(JSON.parse(body), context);
+  const pipeline = JSON.parse(body);
+  return { complete: pipelineVerified(pipeline, context), trigger: pipeline.trigger };
 }
 
 export async function waitForVerification(context, {
@@ -103,7 +104,8 @@ export async function waitForVerification(context, {
 } = {}) {
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > 180 || !Number.isInteger(intervalMS) || intervalMS < 0 || intervalMS > 10_000) throw new Error('Invalid verification wait bounds.');
   for (let attempt = 0; attempt < attempts; attempt++) {
-    if (await verificationStatus(context, { request, sleep })) return;
+    const status = await verificationStatus(context, { request, sleep });
+    if (status.complete) return status;
     if (attempt + 1 < attempts) await sleep(intervalMS);
   }
   throw new Error(attempts === 1 ? 'Selected verification pipeline has not completed all required checks.' : 'Required verification did not finish within the deployment deadline.');
@@ -388,9 +390,19 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   assertCurrentBranch(context, readGit);
   // Authenticate the push and its sibling definitions before using release credentials.
   // Compilation can overlap those checks. The upload below requires their success.
-  if (context.kind === 'push') await inspect(context);
-  else await wait(context, { attempts: 1, intervalMS: 0 });
-  verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }));
+  const evidence = context.kind === 'push' ? await inspect(context) : await wait(context, { attempts: 1, intervalMS: 0 });
+  const parityOptions = {};
+  if (context.branch === 'main') {
+    const trigger = evidence?.trigger;
+    if (trigger?.$type === pushType) {
+      if (typeof trigger.oldSha !== 'string' || !shaPattern.test(trigger.oldSha) || trigger.oldSha.length !== context.sha.length ||
+        /^0+$/.test(trigger.oldSha) || trigger.oldSha === context.sha) throw new Error('Protected main push requires a valid, distinct previous commit.');
+      parityOptions.pushBase = trigger.oldSha;
+    } else if (context.kind === 'manual' && trigger?.$type === manualType) {
+      parityOptions.requireDevelopmentAncestry = true;
+    } else throw new Error('Production release requires verified protected pipeline evidence.');
+  }
+  verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }), parityOptions);
   assertCurrentBranch(context, readGit);
   const artifact = readIntegrationsArtifact(cwd, environment.TANGLED_INPUT_INTEGRATIONS_ARTIFACT);
   let artifactSource;

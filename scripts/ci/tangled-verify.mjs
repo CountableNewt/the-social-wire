@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +37,7 @@ export function verificationCommands(target, cwd) {
     'unformatted="$(gofmt -l cmd internal)"; if [ -n "$unformatted" ]; then printf "gofmt required:\\n%s\\n" "$unformatted"; exit 1; fi; go test -vet=all -count=1 ./...']]];
 }
 
-export function verifyProductionParity(environment, cwd, run, { readGit = args => git(cwd, args) } = {}) {
+export function verifyProductionParity(environment, cwd, run, { readGit = args => git(cwd, args), pushBase, requireDevelopmentAncestry = false } = {}) {
   const targetBranch = environment.TANGLED_PIPELINE_KIND === 'pull_request'
     ? environment.TANGLED_PR_TARGET_BRANCH
     : environment.TANGLED_REF_NAME;
@@ -45,16 +45,22 @@ export function verifyProductionParity(environment, cwd, run, { readGit = args =
   const shallow = readGit(['rev-parse', '--is-shallow-repository']);
   if (shallow === 'true') run('git', ['fetch', '--unshallow', '--no-tags', 'origin']);
   run('git', ['fetch', '--no-tags', 'origin', '+refs/heads/dev:refs/remotes/origin/dev', '+refs/heads/main:refs/remotes/origin/main']);
-  const base = environment.TANGLED_PIPELINE_KIND === 'pull_request'
+  if (requireDevelopmentAncestry) {
+    // A manual verification record has no previous branch revision to compare.
+    try { run('git', ['merge-base', '--is-ancestor', environment.TANGLED_SHA, 'refs/remotes/origin/dev']); }
+    catch { throw new Error('Manual Production verification must prove the exact release commit is in Development.'); }
+    return;
+  }
+  const base = pushBase ?? (environment.TANGLED_PIPELINE_KIND === 'pull_request'
     ? readGit(['merge-base', 'HEAD', 'refs/remotes/origin/main'])
-    : readGit(['rev-parse', 'HEAD^']);
+    : readGit(['rev-parse', 'HEAD^']));
   // The candidate must not be able to weaken its own release guard.
   const trustedGuard = readGit(['show', 'refs/remotes/origin/dev:scripts/ci/development-parity.mjs']);
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-parity-'));
   try {
     const path = join(directory, 'development-parity.mjs');
     writeFileSync(path, trustedGuard, { mode: 0o600 });
-    run(process.execPath, [path, '--base', base, '--head', environment.TANGLED_SHA, '--development', 'refs/remotes/origin/dev']);
+    run(process.execPath, [realpathSync(path), '--base', base, '--head', environment.TANGLED_SHA, '--development', 'refs/remotes/origin/dev']);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
