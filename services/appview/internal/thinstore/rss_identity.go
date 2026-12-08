@@ -69,8 +69,8 @@ func base64URLToUTF8(payload string) (string, bool) {
 	return string(data), true
 }
 
-// decodeRssEntryID returns the feed URL and stable item key packed into an `rssentry:` id.
-func decodeRssEntryID(entryID string) (feedURL, stableItemKey string, ok bool) {
+// DecodeRSSEntryID returns the feed URL and stable item key packed into an `rssentry:` id.
+func DecodeRSSEntryID(entryID string) (feedURL, stableItemKey string, ok bool) {
 	if !strings.HasPrefix(entryID, rssEntryPrefix) {
 		return "", "", false
 	}
@@ -201,7 +201,7 @@ func canonicalLink(entryID string, articleURL *string, summary *string) (string,
 		}
 	}
 	if strings.HasPrefix(entryID, rssEntryPrefix) {
-		if _, key, ok := decodeRssEntryID(entryID); ok {
+		if _, key, ok := DecodeRSSEntryID(entryID); ok {
 			if link, ok := canonicalLinkFromStableItemKey(key); ok {
 				return link, true
 			}
@@ -234,7 +234,7 @@ func dedupeIdentityKeys(entryID string, renderJSON *string, summary *string) map
 		keys["url:"+canonical] = true
 	}
 	if strings.HasPrefix(entryID, rssEntryPrefix) {
-		if _, key, ok := decodeRssEntryID(entryID); ok {
+		if _, key, ok := DecodeRSSEntryID(entryID); ok {
 			if strings.HasPrefix(key, "post:") {
 				keys[key] = true
 			}

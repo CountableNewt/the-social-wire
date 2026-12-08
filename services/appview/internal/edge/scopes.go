@@ -115,6 +115,7 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"repo:network.cosmik.connection?action=create&action=update&action=delete " +
 	"include:site.standard.authSocial " +
 	"repo:app.skyreader.feed.subscription?action=create&action=update&action=delete " +
+	"space:app.skyreader.space.subscriptions?skey=self&collection=app.skyreader.feed.subscription&action=read&action=create&action=update&action=delete&manage=create " +
 	"repo:site.standard.graph.subscription?action=create&action=delete " +
 	"repo:app.standard-reader.listSave?action=create&action=update&action=delete " +
 	"repo:app.standard-reader.list?action=create&action=delete " +

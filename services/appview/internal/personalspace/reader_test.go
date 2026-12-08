@@ -167,3 +167,65 @@ func TestReaderDoesNotExposeUpstreamSecrets(t *testing.T) {
 		t.Fatal("unsafe diagnostics")
 	}
 }
+
+func TestEmptySkyreaderRepositoryIsDistinctFromMissing(t *testing.T) {
+	for _, exists := range []bool{true, false} {
+		reader := setup(t, func(*http.Request) (*http.Response, error) {
+			if exists {
+				return response(200, map[string]any{"records": []any{}}), nil
+			}
+			return response(400, map[string]string{"error": "RepoNotFound"}), nil
+		})
+		page, err := reader.ListRecords(t.Context(), "app.skyreader.feed.subscription", "")
+		if err != nil || len(page.Records) != 0 || reader.ListedRepository() != exists {
+			t.Fatalf("exists=%v page=%v err=%v", exists, page, err)
+		}
+	}
+}
+
+func TestSkyreaderDelegationIsBoundToExternalSpaceAndOwner(t *testing.T) {
+	const viewer = "did:plc:viewer"
+	const base = "https://pds.example"
+	scope := "at:space/" + viewer + "/" + SkyreaderSubscriptions + "/self"
+	for _, wrong := range []bool{false, true} {
+		calls := 0
+		reader, err := newTypedReader(t.Context(), viewer, "skyreader-only", base, SkyreaderSubscriptions, doerFunc(func(req *http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				var body map[string]string
+				if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body["space"] != scope || body["delegationToken"] != "skyreader-only" || req.Header.Get("Authorization") != "" {
+					t.Fatal("incorrect credential exchange", body, err)
+				}
+				bound := scope
+				if wrong {
+					bound = "at:space/" + viewer + "/" + SpaceType + "/self"
+				}
+				return response(200, map[string]string{"credential": token(viewer, bound, body["credentialKey"], time.Now().Unix()+600)}), nil
+			}
+			q := req.URL.Query()
+			if q.Get("space") != scope || q.Get("repo") != viewer || q.Get("collection") != "app.skyreader.feed.subscription" || req.Header.Get("Signature") == "" {
+				t.Fatal("incorrect authorized listing", q)
+			}
+			return response(200, map[string]any{"records": []any{}}), nil
+		}))
+		if wrong {
+			if err == nil || calls != 1 {
+				t.Fatal("credential for unrelated space accepted")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := WithSkyreaderReader(t.Context(), viewer, reader)
+		if FromContext(ctx, viewer) != nil {
+			t.Fatal("external grant authorized Social Wire")
+		}
+		if rows, err := PrivateSubscriptionRecords(ctx, "did:plc:other"); err != nil || len(rows) != 0 || calls != 1 {
+			t.Fatal("foreign viewer used delegation")
+		}
+		if rows, err := PrivateSubscriptionRecords(ctx, viewer); err != nil || len(rows) != 0 || calls != 2 || !SkyreaderExists(ctx, viewer) {
+			t.Fatal("owner listing failed", err)
+		}
+	}
+}

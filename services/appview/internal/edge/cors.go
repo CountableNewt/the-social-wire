@@ -12,7 +12,7 @@ import (
 
 var requestHeaders = strings.Join([]string{
 	"X-Social-Draft-Upload-Id", "X-Social-Draft-Upload-Part", "Accept", "Authorization", "Content-Type", "Origin", "If-None-Match", "DPoP",
-	"X-ATProto-Space-Delegation", "X-Request-ID", "traceparent", "Idempotency-Key", "Last-Event-ID", auth.UpstreamHeader,
+	"X-ATProto-Space-Delegation", "X-ATProto-Skyreader-Space-Delegation", "X-Request-ID", "traceparent", "Idempotency-Key", "Last-Event-ID", auth.UpstreamHeader,
 	auth.SessionProofHeader, "X-Latr-Gateway-DPoP",
 	auth.ReceiptHeader, auth.RequiredHeader, auth.PreparedHeader,
 }, ", ")

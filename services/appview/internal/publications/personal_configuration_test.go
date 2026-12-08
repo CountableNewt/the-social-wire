@@ -115,12 +115,18 @@ func TestPersonalSidebarReadsPublicAndHistoricalPrivateConfiguration(t *testing.
 				t.Fatalf("private records: %+v %v", records, err)
 			}
 			repository.page.Records = append(repository.page.Records, readstate.FetchedRecord{URI: strings.TrimSuffix(uri, "one") + "two", CID: "old", JSON: value})
+			ctx = personalspace.WithReader(context.Background(), viewer, repository)
 			records, err = personalspace.ViewerRecords(ctx, public, viewer, collection)
-			if err != nil || len(records) != 2 || records[0].URI != "at://"+viewer+"/"+collection+"/two" {
+			want := 2
+			if collection == atproto.CollectionSkyreaderSubscription {
+				want = 3
+			}
+			if err != nil || len(records) != want || records[0].URI != "at://"+viewer+"/"+collection+"/two" {
 				t.Fatalf("duplicate private row took precedence: %+v %v", records, err)
 			}
 			failure := errors.New("private PDS unavailable")
 			repository.err = failure
+			ctx = personalspace.WithReader(context.Background(), viewer, repository)
 			if records, err := personalspace.ViewerRecords(ctx, public, viewer, collection); !errors.Is(err, failure) || records != nil {
 				t.Fatalf("private failure fell back: %+v %v", records, err)
 			}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -40,18 +42,22 @@ func validateBulkScope(scope bulkScope) error {
 	return nil
 }
 
-func (s *service) bulkScopes(ctx context.Context, auth *reqctx.Auth, scope bulkScope) ([]thinstore.PublicationScope, error) {
-	sidebar, err := s.publications.Cached(ctx, auth.DID)
+func (s *service) bulkSources(ctx context.Context, auth *reqctx.Auth, scope bulkScope) ([]thinstore.PublicationScope, []privateArticle, error) {
+	sidebar, err := s.publications.Load(ctx, auth, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if sidebar == nil {
-		sidebar, err = s.publications.Load(ctx, auth, false)
-		if err != nil {
-			return nil, err
-		}
+	rows := sidebar.ScopeFor(scope.Kind, scope.PublicationID, scope.FolderRKey)
+	privateRows := slices.DeleteFunc(slices.Clone(rows), func(r publications.Row) bool { return !isSkyreaderPrivate(r) })
+	// Selection responses already limit exact read marks to 100,000 subjects.
+	if len(privateRows) > 500 {
+		return nil, nil, httpx.Errorf(http.StatusRequestEntityTooLarge, "Select a smaller read scope")
 	}
-	return publicationScopes(auth.DID, sidebar.ScopeFor(scope.Kind, scope.PublicationID, scope.FolderRKey)), nil
+	articles, err := s.privateArticles(ctx, privateRows, false, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	return publicationScopes(auth.DID, slices.DeleteFunc(slices.Clone(rows), isSkyreaderPrivate)), articles, nil
 }
 
 func (s *service) readAgeOptions(w http.ResponseWriter, r *http.Request) error {
@@ -69,7 +75,7 @@ func (s *service) readAgeOptions(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	auth := reqctx.AuthFrom(ctx)
-	requested, err := s.bulkScopes(ctx, auth, scope)
+	requested, private, err := s.bulkSources(ctx, auth, scope)
 	if err != nil {
 		return err
 	}
@@ -79,7 +85,9 @@ func (s *service) readAgeOptions(w http.ResponseWriter, r *http.Request) error {
 	emit := func(map[string]any) error { return nil }
 	if stream {
 		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.Header().Set("Cache-Control", "no-cache")
+		if w.Header().Get("Cache-Control") == "" {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		encoder := json.NewEncoder(w)
 		emit = func(event map[string]any) error {
 			if err := encoder.Encode(event); err != nil {
@@ -91,7 +99,21 @@ func (s *service) readAgeOptions(w http.ResponseWriter, r *http.Request) error {
 	var offsets [8]int
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		offsets, err = unreadAgeHistogram(ctx, tx, auth.DID, requested, today)
-		return err
+		if err != nil {
+			return err
+		}
+		if err := privateReadStates(ctx, tx, auth.DID, private); err != nil {
+			return err
+		}
+		return includePrivateUnread(private, func(_ string, published time.Time) error {
+			for days := 7; days >= 1; days-- {
+				if published.Before(today.AddDate(0, 0, -(days - 1))) {
+					offsets[days]++
+					break
+				}
+			}
+			return nil
+		})
 	})
 	if err != nil {
 		if stream {
@@ -147,7 +169,7 @@ func (s *service) markReadBefore(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	auth := reqctx.AuthFrom(ctx)
-	requested, err := s.bulkScopes(ctx, auth, body.Scope)
+	requested, private, err := s.bulkSources(ctx, auth, body.Scope)
 	if err != nil {
 		return err
 	}
@@ -157,12 +179,19 @@ func (s *service) markReadBefore(w http.ResponseWriter, r *http.Request) error {
 		if err := requireLegacyWrite(ctx, tx, auth.DID); err != nil {
 			return err
 		}
-		if err := forEachUnread(ctx, tx, auth.DID, requested, func(uri string, publishedAt time.Time) error {
+		if err := privateReadStates(ctx, tx, auth.DID, private); err != nil {
+			return err
+		}
+		collect := func(uri string, publishedAt time.Time) error {
 			if publishedAt.Before(cutoff) {
 				entryIDs = append(entryIDs, uri)
 			}
 			return nil
-		}); err != nil {
+		}
+		if err := includePrivateUnread(private, collect); err != nil {
+			return err
+		}
+		if err := forEachUnread(ctx, tx, auth.DID, requested, collect); err != nil {
 			return err
 		}
 		if len(entryIDs) == 0 {

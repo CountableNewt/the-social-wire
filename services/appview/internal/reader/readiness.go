@@ -70,6 +70,16 @@ func usesPersonalConfiguration(path string) bool {
 	return publicListMetadata(path)
 }
 
+func usesSkyreaderSubscriptions(path string) bool {
+	switch path {
+	case "/v1/appview/feed", "/xrpc/app.thesocialwire.appview.getFeed",
+		"/v1/appview/entries", "/xrpc/app.thesocialwire.appview.listEntries", "/v1/appview/entry", "/xrpc/app.thesocialwire.appview.getEntry",
+		"/v1/appview/unread-counts", "/xrpc/app.thesocialwire.appview.getUnreadCounts":
+		return true
+	}
+	return usesPersonalConfiguration(path) && !publicListMetadata(path)
+}
+
 // requireReadState runs after authentication and before cached bootstrap/feed
 // responses begin. Status still answers while the projection is not ready.
 func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
@@ -78,7 +88,22 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 		if auth == nil {
 			return next(w, r)
 		}
-		if token := r.Header.Get("X-ATProto-Space-Delegation"); token != "" && usesPersonalConfiguration(r.URL.Path) {
+		if token := r.Header.Get(personalspace.SkyreaderDelegationHeader); token != "" && usesSkyreaderSubscriptions(r.URL.Path) {
+			if len(token) > 32768 || s.publications == nil || s.publications.Repository() == nil {
+				return httpx.Status(http.StatusBadRequest)
+			}
+			reader, err := personalspace.NewSkyreaderReader(r.Context(), s.publications.Repository().Resolver(), auth.DID, token)
+			if err == nil {
+				r = r.WithContext(personalspace.WithSkyreaderReader(r.Context(), auth.DID, reader))
+				w.Header().Set("Cache-Control", "private, no-store")
+			} else {
+				var failure *personalspace.RequestError
+				if !errors.As(err, &failure) || (failure.Code != "SpaceNotFound" && failure.Code != "SpaceDeleted" && failure.Code != "XRPCNotSupported") {
+					return httpx.Errorf(http.StatusBadGateway, "Skyreader subscription authorization failed")
+				}
+			}
+		}
+		if token := r.Header.Get("X-ATProto-Space-Delegation"); token != "" && (usesPersonalConfiguration(r.URL.Path) || usesSkyreaderSubscriptions(r.URL.Path)) {
 			if len(token) > 32768 || s.publications == nil || s.publications.Repository() == nil {
 				return httpx.Status(http.StatusBadRequest)
 			}

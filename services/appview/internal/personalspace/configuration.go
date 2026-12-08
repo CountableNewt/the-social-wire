@@ -22,7 +22,11 @@ func ViewerRecords(ctx context.Context, public publicRecordLister, viewer, colle
 	case atproto.CollectionFolder, atproto.CollectionPublicationPrefs, atproto.CollectionGraphSubscription, atproto.CollectionSkyreaderSubscription:
 		if reader := FromContext(ctx, viewer); reader != nil {
 			var err error
-			historical, err = historicalConfiguration(ctx, reader, collection)
+			if collection == atproto.CollectionSkyreaderSubscription {
+				historical, err = legacySubscriptions(ctx, viewer)
+			} else {
+				historical, err = historicalConfiguration(ctx, reader, collection)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -51,7 +55,7 @@ func ViewerRecords(ctx context.Context, public publicRecordLister, viewer, colle
 				keys[atproto.RKeyFromURI(row.URI)] = true
 			}
 			for _, row := range historical {
-				if !keys[atproto.RKeyFromURI(row.URI)] {
+				if collection == atproto.CollectionSkyreaderSubscription || !keys[atproto.RKeyFromURI(row.URI)] {
 					records = append(records, row)
 				}
 			}

@@ -250,7 +250,7 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	auth := reqctx.AuthFrom(ctx)
-	requested, err := s.bulkScopes(ctx, auth, body.Scope)
+	requested, private, err := s.bulkSources(ctx, auth, body.Scope)
 	if err != nil {
 		return err
 	}
@@ -266,23 +266,30 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 			return httpx.Named(http.StatusServiceUnavailable, "ReadStateNotReady", "Read state is syncing. Please retry shortly.")
 		}
 		result = preparedSelection{ActedAt: actedAt, LegacyRevision: status.LegacyRevision, ManifestCID: status.ManifestCID}
-		if body.Before != nil {
-			cutoff, err := time.Parse(time.RFC3339Nano, *body.Before)
-			if err != nil || cutoff.After(now) {
-				return httpx.Errorf(http.StatusBadRequest, "before must be an ISO 8601 timestamp at or before now")
+		if body.Before != nil || len(private) > 0 {
+			var cutoff time.Time
+			var calendar *readstate.CalendarSelection
+			if body.Before != nil {
+				cutoff, err = time.Parse(time.RFC3339Nano, *body.Before)
+				if err != nil || cutoff.After(now) {
+					return httpx.Errorf(http.StatusBadRequest, "before must be an ISO 8601 timestamp at or before now")
+				}
+				if body.TimeZone == nil || body.ReferenceDate == nil {
+					return httpx.Errorf(http.StatusBadRequest, "Age selection requires timeZone and referenceDate")
+				}
+				calendar = &readstate.CalendarSelection{Cutoff: readAgeTimestamp(cutoff), TimeZone: *body.TimeZone, ReferenceDate: *body.ReferenceDate}
+				if err := readstate.ValidateOperation(readstate.NewExactOperation("calendar-validation", 1, readstate.StateRead,
+					actedAt, []string{"validation"}, calendar)); err != nil {
+					return httpx.Errorf(http.StatusBadRequest, "Invalid read-state calendar selection")
+				}
 			}
-			if body.TimeZone == nil || body.ReferenceDate == nil {
-				return httpx.Errorf(http.StatusBadRequest, "Age selection requires timeZone and referenceDate")
-			}
-			calendar := &readstate.CalendarSelection{Cutoff: readAgeTimestamp(cutoff), TimeZone: *body.TimeZone, ReferenceDate: *body.ReferenceDate}
-			if err := readstate.ValidateOperation(readstate.NewExactOperation("calendar-validation", 1, readstate.StateRead,
-				actedAt, []string{"validation"}, calendar)); err != nil {
-				return httpx.Errorf(http.StatusBadRequest, "Invalid read-state calendar selection")
+			if err := privateReadStates(ctx, tx, auth.DID, private); err != nil {
+				return err
 			}
 			ids, scanned, selectionBytes := []string{}, 0, 0
-			if err := forEachUnread(ctx, tx, auth.DID, requested, func(uri string, publishedAt time.Time) error {
+			collect := func(uri string, publishedAt time.Time) error {
 				scanned++
-				if publishedAt.Before(cutoff) {
+				if cutoff.IsZero() || publishedAt.Before(cutoff) {
 					ids = append(ids, uri)
 					selectionBytes += len(uri) + 4
 				}
@@ -290,7 +297,11 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 					return httpx.Errorf(http.StatusRequestEntityTooLarge, "Select a smaller read scope")
 				}
 				return nil
-			}); err != nil {
+			}
+			if err := includePrivateUnread(private, collect); err != nil {
+				return err
+			}
+			if err := forEachUnread(ctx, tx, auth.DID, requested, collect); err != nil {
 				return err
 			}
 			result.Selection, result.SubjectURIs, result.Calendar = readstate.SelectionExact, &ids, calendar

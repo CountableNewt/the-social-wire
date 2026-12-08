@@ -106,7 +106,7 @@ func (f privateSubscriptionRepoFunc) GetRecord(context.Context, string, string) 
 	return nil, errors.New("unexpected get")
 }
 
-func TestRSSPublicAndHistoricalPrivateSubscriptionsArePreparedOnce(t *testing.T) {
+func TestRSSSharedEnrollmentExcludesHistoricalPrivateSubscriptions(t *testing.T) {
 	auth := &reqctx.Auth{DID: "did:plc:viewer"}
 	calls := 0
 	service := Service{Repo: subscriptionRepoFunc(func(context.Context, *reqctx.Auth, atproto.ListRecordsParams) ([]atproto.RepoRecord, string, error) {
@@ -118,7 +118,7 @@ func TestRSSPublicAndHistoricalPrivateSubscriptionsArePreparedOnce(t *testing.T)
 			t.Fatalf("wrong collection %s", collection)
 		}
 		value, _ := json.Marshal(map[string]any{"$type": subscriptionCollection, "feedUrl": "https://private.example/feed"})
-		return readstate.SpaceJournalPage{Records: []readstate.FetchedRecord{{JSON: value}}}, nil
+		return readstate.SpaceJournalPage{Records: []readstate.FetchedRecord{{URI: "at:space/" + auth.DID + "/app.thesocialwire.personal/self/" + auth.DID + "/" + subscriptionCollection + "/private", JSON: value}}}, nil
 	})
 	ctx, err := service.PrepareRSSRefresh(personalspace.WithReader(t.Context(), auth.DID, private), auth)
 	if err != nil {
@@ -126,7 +126,7 @@ func TestRSSPublicAndHistoricalPrivateSubscriptionsArePreparedOnce(t *testing.T)
 	}
 	for range 8 {
 		feeds, err := service.rssSubscriptions(ctx, auth)
-		if err != nil || !feeds["https://private.example/feed"] || !feeds["https://public.example/feed"] || len(feeds) != 2 {
+		if err != nil || feeds["https://private.example/feed"] || !feeds["https://public.example/feed"] || len(feeds) != 1 {
 			t.Fatalf("feeds=%v err=%v", feeds, err)
 		}
 		delete(feeds, "https://private.example/feed")
