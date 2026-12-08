@@ -13,9 +13,12 @@ get {
 headers {
   Authorization: Bearer {{oauthAccessToken}}
   DPoP: {{dpopProof}}
+  ~X-ATProto-Skyreader-Space-Delegation: {{skyreaderDelegation}}
 }
 
 docs {
   Lists a viewer-scoped aggregate feed. Use `kind=folder&id=<rkey>` or
-  `kind=publication&id=<publicationId>` for scoped feeds.
+  `kind=publication&id=<publicationId>` for scoped feeds. To read the signed-in
+  owner’s Skyreader list or a category, use kind=list and the id returned by
+  the sidebar. Enable the separate Skyreader delegation header for private feeds.
 }

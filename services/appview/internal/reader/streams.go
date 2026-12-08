@@ -14,11 +14,14 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 	"golang.org/x/sync/errgroup"
+	"slices"
 )
 
 func beginStream(w http.ResponseWriter) func(string, any) error {
 	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-cache")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
 	encoder := json.NewEncoder(w)
 	encoder.SetEscapeHTML(false)
 	controller := http.NewResponseController(w)
@@ -65,9 +68,23 @@ func (s *service) bootstrap(w http.ResponseWriter, r *http.Request) error {
 	if err := emit("sidebarPriority", sidebar.Priority()); err != nil {
 		return err
 	}
-	requested := publicationScopes(auth.DID, sidebar.AllRows)
+	// Bootstrap stays bounded: private content is fetched on selection. Exclude
+	// its unknown counts from the exact replacement set until explicitly requested.
+	projectedRows := make([]publications.Row, 0, len(sidebar.AllRows))
+	for _, row := range sidebar.AllRows {
+		if !isSkyreaderPrivate(row) {
+			projectedRows = append(projectedRows, row)
+		}
+	}
+	requested := publicationScopes(auth.DID, projectedRows)
 	for _, warm := range s.bootstrapHooks {
-		warm(requested)
+		publicAuthors := make([]thinstore.PublicationScope, 0, len(requested))
+		for _, scope := range requested {
+			if scope.AuthorDID != atproto.RSSAuthorDID {
+				publicAuthors = append(publicAuthors, scope)
+			}
+		}
+		warm(publicAuthors)
 	}
 	// Finish the shared database snapshot before flushing to the client. A slow
 	// response consumer must not hold a pooled Turso connection between events.
@@ -171,9 +188,20 @@ func (s *service) refreshFeed(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	auth := reqctx.AuthFrom(ctx)
-	requested, err := scopes(ctx, s.db.Reader(), auth.DID, string(kind), selector.ID)
+	var requested []thinstore.PublicationScope
+	rows, handled, err := s.skyreaderRows(ctx, auth.DID, selector)
 	if err != nil {
 		return refreshPreparationError(err)
+	}
+	if handled {
+		// Private publishers are read fresh when the client reopens the feed.
+		// A background refresh must never enroll them in shared ingestion.
+		requested = publicationScopes(auth.DID, slices.DeleteFunc(slices.Clone(rows), isSkyreaderPrivate))
+	} else {
+		requested, err = scopes(ctx, s.db.Reader(), auth.DID, string(kind), selector.ID)
+		if err != nil {
+			return refreshPreparationError(err)
+		}
 	}
 	if s.prepareRefresh != nil {
 		for _, scope := range requested {

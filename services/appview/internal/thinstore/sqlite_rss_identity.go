@@ -17,7 +17,7 @@ func (s SQLiteIngestStore) ExistingRSSIdentities(ctx context.Context, feed strin
 		if err := rows.Scan(&id.URI, &id.CID); err != nil {
 			return nil, err
 		}
-		if priorFeed, stable, ok := decodeRssEntryID(id.URI); ok && priorFeed == feed {
+		if priorFeed, stable, ok := DecodeRSSEntryID(id.URI); ok && priorFeed == feed {
 			if _, exists := result[stable]; !exists {
 				result[stable] = id
 			}

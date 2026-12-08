@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 type EnrollFunc func(context.Context, *reqctx.Auth, thinstore.EnrollRequest) (int, error)
 
 type service struct {
+	readPrivateRSS    func(context.Context, string) ([]thinstore.IndexedContentItem, error)
 	spaceReader       spaceReaderFactory
 	db                *sqlitedb.DB
 	publications      *publications.Service
@@ -149,7 +151,9 @@ func parsePage(query url.Values, aggregate bool) (pageArgs, string) {
 	if query.Has("cursor") {
 		value := query.Get("cursor")
 		if _, _, ok := thinstore.DecodeCursor(value); !ok {
-			return args, "Invalid `cursor`"
+			if _, sky := decodeSkyreaderCursor(value); !sky {
+				return args, "Invalid `cursor`"
+			}
 		}
 		args.cursor = &value
 	}
@@ -180,12 +184,23 @@ func (s *service) feed(w http.ResponseWriter, r *http.Request) error {
 	if kind.RequiresID() && selector.ID == "" {
 		return invalidFeed(w, r, "Query requires `id` for this feed kind")
 	}
-	if kind == thinstore.FeedList && s.lists != nil {
+	if kind == thinstore.FeedList && !strings.HasPrefix(selector.ID, "skyreader:") && s.lists != nil {
 		return s.listFeed(w, r, selector.ID)
 	}
 	args, validation := parsePage(r.URL.Query(), false)
 	if validation != "" {
 		return invalidFeed(w, r, validation)
+	}
+	if rows, handled, err := s.skyreaderRows(r.Context(), reqctx.ViewerDID(r.Context()), selector); handled {
+		if err != nil {
+			return err
+		}
+		page, err := s.skyreaderPage(r.Context(), reqctx.ViewerDID(r.Context()), rows, args)
+		if err != nil {
+			return skyreaderFeedError(w, r, err)
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		return httpx.OK(w, page)
 	}
 	start := time.Now()
 	ctx, cancel := readerQueryContext(r.Context(), s.db.IsRemote())
@@ -271,6 +286,29 @@ func (s *service) entries(w http.ResponseWriter, r *http.Request) error {
 	if args.maxEntries > 0 {
 		limit = args.maxEntries
 	}
+	if personalspace.HasSubscriptionGrant(ctx, viewer) {
+		requested := requestScope(r, viewer)
+		if requested.AuthorDID == thinstore.RssAuthorDID {
+			rows, _, err := s.skyreaderRows(ctx, viewer, thinstore.NewFeedSelector(thinstore.FeedSubscribed, ""))
+			if err != nil {
+				return err
+			}
+			rows = slices.DeleteFunc(rows, func(row publications.Row) bool {
+				if !isSkyreaderPrivate(row) {
+					return true
+				}
+				return !slices.Contains(requested.PublicationSiteURLs, row.Scope.PublicationSiteURLs[0])
+			})
+			if len(rows) > 0 {
+				args.limit = limit
+				page, err := s.skyreaderPage(ctx, viewer, rows, args)
+				if err != nil {
+					return err
+				}
+				return httpx.OK(w, page)
+			}
+		}
+	}
 	var page thinstore.EntryListResponse
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -300,6 +338,9 @@ func (s *service) entry(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Errorf(http.StatusBadRequest, "Query requires `entryId`")
 	}
 	uri := httpx.Query(r, "entryId")
+	if strings.HasPrefix(uri, "rssentry:private:") {
+		return s.skyreaderDetail(w, r, uri)
+	}
 	ctx := r.Context()
 	viewer := reqctx.ViewerDID(ctx)
 	if s.verifyEntry != nil {
@@ -395,8 +436,28 @@ func (s *service) unreadCounts(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	viewer := reqctx.ViewerDID(ctx)
 	ids := httpx.QueryAll(r, "publicationIds", true)
+	var privateRows []publications.Row
+	if personalspace.HasSubscriptionGrant(ctx, viewer) {
+		visible, _, err := s.skyreaderRows(ctx, viewer, thinstore.NewFeedSelector(thinstore.FeedSubscribed, ""))
+		if err != nil {
+			return err
+		}
+		requested := requestScope(r, viewer)
+		for _, row := range visible {
+			if isSkyreaderPrivate(row) && (slices.Contains(ids, row.PublicationID) || (len(ids) == 0 && requested.AuthorDID == thinstore.RssAuthorDID && slices.Contains(requested.PublicationSiteURLs, row.Scope.PublicationSiteURLs[0]))) {
+				privateRows = append(privateRows, row)
+			}
+		}
+	}
+	if len(privateRows) > privateFeedWindow {
+		return httpx.Errorf(http.StatusBadRequest, "Request unread counts for at most eight private RSS publications at a time")
+	}
+	articles, err := s.privateArticles(ctx, privateRows, false, true)
+	if err != nil {
+		return skyreaderFeedError(w, r, err)
+	}
 	result := map[string]int{}
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		var requested []thinstore.PublicationScope
 		if len(ids) == 0 {
 			requested = []thinstore.PublicationScope{requestScope(r, viewer)}
@@ -422,10 +483,21 @@ func (s *service) unreadCounts(w http.ResponseWriter, r *http.Request) error {
 		}
 		var err error
 		result, err = counts(ctx, tx, viewer, requested)
-		return err
+		if err != nil {
+			return err
+		}
+		return privateReadStates(ctx, tx, viewer, articles)
 	})
 	if err != nil {
 		return err
+	}
+	for _, row := range privateRows {
+		result[row.PublicationID] = 0
+	}
+	for _, a := range articles {
+		if !a.item.IsRead {
+			result[*a.item.PublicationID]++
+		}
 	}
 	return httpx.OK(w, map[string]any{"counts": result})
 }
@@ -482,12 +554,12 @@ func (s *service) markAllRead(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	auth := reqctx.AuthFrom(ctx)
-	requested, err := s.bulkScopes(ctx, auth, *body.Scope)
+	requested, private, err := s.bulkSources(ctx, auth, *body.Scope)
 	if err != nil {
 		logMutationFailure(ctx, "markAllRead", "scope-resolution", "not_attempted", err)
 		return err
 	}
-	result, err := markAll(ctx, s.db, auth.DID, requested)
+	result, err := markAll(ctx, s.db, auth.DID, requested, private...)
 	if err != nil {
 		return err
 	}

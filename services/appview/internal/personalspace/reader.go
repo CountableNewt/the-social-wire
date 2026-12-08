@@ -27,6 +27,8 @@ import (
 )
 
 const SpaceType = "app.thesocialwire.personal"
+const SkyreaderSubscriptions = "app.skyreader.space.subscriptions"
+const SkyreaderDelegationHeader = "X-ATProto-Skyreader-Space-Delegation"
 const signatureParams = `("authorization" "atproto-space-audience");tag="atproto-space-credential"`
 
 // Twenty-five maximum-sized 64 KiB records plus envelopes fit below the
@@ -60,12 +62,21 @@ type Reader struct {
 	expires             time.Time
 	doer                atproto.HTTPDoer
 	bytes               int
+	listedRepository    bool
 	records             map[string]readstate.FetchedRecord
 }
 
 // NewReader resolves the viewer's PDS, pins each request to public validated DNS,
 // and exchanges a viewer-granted delegation token for an ephemeral credential.
 func NewReader(ctx context.Context, resolver *atproto.Resolver, viewer, delegationToken string) (*Reader, error) {
+	return readerForType(ctx, resolver, viewer, delegationToken, SpaceType)
+}
+
+func NewSkyreaderReader(ctx context.Context, resolver *atproto.Resolver, viewer, token string) (*Reader, error) {
+	return readerForType(ctx, resolver, viewer, token, SkyreaderSubscriptions)
+}
+
+func readerForType(ctx context.Context, resolver *atproto.Resolver, viewer, delegationToken, spaceType string) (*Reader, error) {
 	if resolver == nil || !validDID.MatchString(viewer) {
 		return nil, errors.New("invalid personal Space viewer")
 	}
@@ -76,7 +87,7 @@ func NewReader(ctx context.Context, resolver *atproto.Resolver, viewer, delegati
 	if base == "" {
 		return nil, errors.New("personal Space PDS unavailable")
 	}
-	return newReader(ctx, viewer, delegationToken, base, pinnedDoer{})
+	return newTypedReader(ctx, viewer, delegationToken, base, spaceType, pinnedDoer{})
 }
 
 type pinnedDoer struct{}
@@ -104,6 +115,10 @@ type closingBody struct {
 func (b *closingBody) Close() error { err := b.ReadCloser.Close(); b.close(); return err }
 
 func newReader(ctx context.Context, viewer, token, base string, doer atproto.HTTPDoer) (*Reader, error) {
+	return newTypedReader(ctx, viewer, token, base, SpaceType, doer)
+}
+
+func newTypedReader(ctx context.Context, viewer, token, base, spaceType string, doer atproto.HTTPDoer) (*Reader, error) {
 	if !validDID.MatchString(viewer) || len(token) == 0 || len(token) > 32768 || strings.ContainsAny(token, " \r\n\t") {
 		return nil, errors.New("invalid Space delegation token")
 	}
@@ -111,7 +126,7 @@ func newReader(ctx context.Context, viewer, token, base string, doer atproto.HTT
 	if err != nil {
 		return nil, err
 	}
-	r := &Reader{viewer: viewer, space: "at:space/" + viewer + "/" + SpaceType + "/self", base: base, key: key, doer: doer, records: make(map[string]readstate.FetchedRecord)}
+	r := &Reader{viewer: viewer, space: "at:space/" + viewer + "/" + spaceType + "/self", base: base, key: key, doer: doer, records: make(map[string]readstate.FetchedRecord)}
 	body, err := json.Marshal(map[string]string{"space": r.space, "credentialKey": didKey(&key.PublicKey), "delegationToken": token})
 	if err != nil {
 		return nil, err
@@ -221,7 +236,7 @@ func (r *Reader) ListRecords(ctx context.Context, collection, cursor string) (re
 	data, err := r.request(ctx, "com.atproto.space.listRecords", query, nil, true)
 	if err != nil {
 		var failure *RequestError
-		if cursor == "" && errors.As(err, &failure) && failure.Code == "RepoNotFound" {
+		if cursor == "" && errors.As(err, &failure) && (failure.Code == "RepoNotFound" || failure.Code == "SpaceNotFound" || failure.Code == "SpaceDeleted") {
 			return readstate.SpaceJournalPage{}, nil
 		}
 		return readstate.SpaceJournalPage{}, err
@@ -238,6 +253,9 @@ func (r *Reader) ListRecords(ctx context.Context, collection, cursor string) (re
 	if json.Unmarshal(data, &body) != nil || body.Records == nil || len(*body.Records) > recordsPerPage || len(body.Cursor) > 4096 {
 		return readstate.SpaceJournalPage{}, errors.New("invalid personal Space records page")
 	}
+	r.mu.Lock()
+	r.listedRepository = true
+	r.mu.Unlock()
 	page := readstate.SpaceJournalPage{Cursor: body.Cursor}
 	for _, item := range *body.Records {
 		if item.Collection != collection || !validKey.MatchString(item.Key) || item.Key == "." || item.Key == ".." || item.CID == "" || len(item.CID) > 256 || len(item.Value) == 0 {
@@ -257,6 +275,10 @@ func (r *Reader) ListRecords(ctx context.Context, collection, cursor string) (re
 	}
 	return page, nil
 }
+
+// ListedRepository distinguishes a real empty repository from the legacy
+// first-page RepoNotFound response that also produces an empty page.
+func (r *Reader) ListedRepository() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.listedRepository }
 
 // GetRecord scans authenticated list pages, because direct getRecord requires
 // KEM MAC verification. It never substitutes an unchecked direct record read.

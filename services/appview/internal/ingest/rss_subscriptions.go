@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"strings"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
@@ -57,6 +58,9 @@ func (s *Service) rssSubscriptions(ctx context.Context, auth *reqctx.Auth) (map[
 	}
 	feeds := make(map[string]bool)
 	for _, row := range records {
+		if strings.HasPrefix(row.URI, "at:space/") {
+			continue
+		}
 		if raw, ok := row.Value["feedUrl"].(string); ok {
 			if feed, ok := thinstore.NormalizeFeedURL(raw); ok {
 				feeds[feed] = true

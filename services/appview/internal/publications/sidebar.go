@@ -37,16 +37,19 @@ type Scope struct {
 }
 
 type Row struct {
-	PublicationID             string `json:"publicationId"`
-	SubscriptionPublicationID string `json:"subscriptionPublicationId,omitempty"`
-	AuthorDID                 string `json:"authorDid"`
-	AuthorHandle              string `json:"authorHandle,omitempty"`
-	Title                     string `json:"title"`
-	IconURL                   string `json:"iconUrl,omitempty"`
-	AvatarURL                 string `json:"avatarUrl,omitempty"`
-	DiscoveredAt              string `json:"discoveredAt"`
-	Scope                     Scope  `json:"appViewScope"`
-	UnreadCount               *int   `json:"unreadCount,omitempty"`
+	PublicationID             string   `json:"publicationId"`
+	SubscriptionCategories    []string `json:"subscriptionCategories,omitempty"`
+	SubscriptionRecordURIs    []string `json:"subscriptionRecordUris,omitempty"`
+	SubscriptionCategory      string   `json:"subscriptionCategory,omitempty"`
+	SubscriptionPublicationID string   `json:"subscriptionPublicationId,omitempty"`
+	AuthorDID                 string   `json:"authorDid"`
+	AuthorHandle              string   `json:"authorHandle,omitempty"`
+	Title                     string   `json:"title"`
+	IconURL                   string   `json:"iconUrl,omitempty"`
+	AvatarURL                 string   `json:"avatarUrl,omitempty"`
+	DiscoveredAt              string   `json:"discoveredAt"`
+	Scope                     Scope    `json:"appViewScope"`
+	UnreadCount               *int     `json:"unreadCount,omitempty"`
 }
 
 type Folder struct {
@@ -68,6 +71,7 @@ type FolderSection struct {
 }
 
 type Sidebar struct {
+	SkyreaderLists              []SkyreaderList `json:"skyreaderLists"`
 	Storage                     string          `json:"storage,omitempty"`
 	IncludesPublicConfiguration bool            `json:"includesPublicConfiguration,omitempty"`
 	ViewerDID                   string          `json:"viewerDid"`
@@ -85,7 +89,7 @@ type Sidebar struct {
 
 func newSidebar(viewer string) *Sidebar {
 	return &Sidebar{
-		ViewerDID: viewer, Folders: []Folder{}, Prefs: []Pref{}, FolderSections: []FolderSection{},
+		SkyreaderLists: []SkyreaderList{}, ViewerDID: viewer, Folders: []Folder{}, Prefs: []Pref{}, FolderSections: []FolderSection{},
 		AllRows: []Row{}, OwnRows: []Row{}, UnfolderedRows: []Row{}, FollowingRows: []Row{},
 		EnrollAuthorDIDs: []string{}, RefreshedAt: time.Now().UTC().Format(time.RFC3339),
 	}
@@ -98,6 +102,9 @@ func (s *Service) Cached(ctx context.Context, viewer string) (*Sidebar, error) {
 		return nil, err
 	}
 	if private && personalspace.FromContext(ctx, viewer) == nil {
+		if personalspace.HasSkyreaderGrant(ctx, viewer) {
+			return nil, nil
+		}
 		return nil, errors.New("personal Space configuration authorization required")
 	}
 	var data []byte
@@ -136,9 +143,19 @@ func (s *Service) Cached(ctx context.Context, viewer string) (*Sidebar, error) {
 			return nil, nil
 		}
 	} else if sidebar.Storage == "space" {
+		if personalspace.HasSkyreaderGrant(ctx, viewer) {
+			return nil, nil
+		}
 		return nil, errors.New("personal Space configuration authorization required")
 	}
-	return sidebar, nil
+	// Older snapshots persisted historical private RSS feeds. Rebuild their
+	// public baseline before serving it to any current reader.
+	for _, row := range sidebar.AllRows {
+		if row.AuthorDID == atproto.RSSAuthorDID && strings.HasPrefix(row.SubscriptionPublicationID, "at:space/") {
+			return nil, nil
+		}
+	}
+	return withSkyreader(ctx, sidebar)
 }
 
 func (s *Service) Load(ctx context.Context, auth *reqctx.Auth, refresh bool) (*Sidebar, error) {
@@ -159,10 +176,12 @@ func (s *Service) Load(ctx context.Context, auth *reqctx.Auth, refresh bool) (*S
 		}
 		return nil, err
 	}
-	if err := s.persist(ctx, live); err != nil {
-		return nil, err
+	if !personalspace.HasSkyreaderGrant(ctx, auth.DID) || personalspace.FromContext(ctx, auth.DID) != nil {
+		if err := s.persist(ctx, live); err != nil {
+			return nil, err
+		}
 	}
-	return live, nil
+	return withSkyreader(ctx, live)
 }
 
 func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, error) {
@@ -191,9 +210,12 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 	subscriptionIDs := map[string]bool{}
 	rows := map[string]Row{}
 	for _, record := range rss {
+		if strings.HasPrefix(record.URI, "at:space/") {
+			continue
+		}
 		row, ok := rssRow(record, sidebar.RefreshedAt)
 		if ok {
-			rows[row.PublicationID] = row
+			rows[row.PublicationID] = mergeRSSRow(rows[row.PublicationID], row)
 			subscriptionIDs[row.PublicationID] = true
 		}
 	}
@@ -259,6 +281,7 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 		}
 	}
 	assembleSidebar(sidebar, rows, subscriptionIDs, folders, prefs)
+	sidebar.buildSkyreaderLists(false)
 	return sidebar, nil
 }
 
@@ -384,7 +407,7 @@ func rssRow(record atproto.RepoRecord, now string) (Row, bool) {
 		icon = (&url.URL{Scheme: page.Scheme, Host: page.Host, Path: "/favicon.ico"}).String()
 	}
 	return Row{
-		PublicationID: atproto.RSSPublicationPrefix + atproto.EncodeBase64URL([]byte(feed)), SubscriptionPublicationID: record.URI,
+		PublicationID: atproto.RSSPublicationPrefix + atproto.EncodeBase64URL([]byte(feed)), SubscriptionPublicationID: record.URI, SubscriptionRecordURIs: []string{record.URI}, SubscriptionCategory: str(record.Value, "category"),
 		AuthorDID: atproto.RSSAuthorDID, AuthorHandle: "RSS", Title: title, IconURL: icon, DiscoveredAt: now,
 		Scope: Scope{atproto.RSSAuthorDID, nil, []string{}, []string{feed}},
 	}, true

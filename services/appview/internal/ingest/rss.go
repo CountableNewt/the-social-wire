@@ -185,7 +185,7 @@ func (s *Service) fetchFeed(ctx context.Context, raw string, headers map[string]
 			return status, response.Header, body, err
 		default:
 			response.Body.Close()
-			return status, nil, nil, fmt.Errorf("RSS provider returned HTTP %d", status)
+			return status, response.Header, nil, fmt.Errorf("RSS provider returned HTTP %d", status)
 		}
 	}
 	return 0, nil, nil, fmt.Errorf("RSS redirect limit exceeded")

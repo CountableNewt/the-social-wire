@@ -228,7 +228,7 @@ type markAllResponse struct {
 // write lock plus a pooled connection, so the expensive scope reads run in a
 // read snapshot first and the write transaction issues a fixed number of
 // set-based statements regardless of how many publications are in scope.
-func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thinstore.PublicationScope) (markAllResponse, error) {
+func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thinstore.PublicationScope, private ...privateArticle) (markAllResponse, error) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	result := markAllResponse{
 		ConfirmedAt: isotime.Time{Time: now}, Boundaries: []thinstore.ReadWatermarkBoundary{},
@@ -245,6 +245,14 @@ func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thins
 		for _, count := range before {
 			result.Marked += count
 		}
+		if err := privateReadStates(ctx, tx, viewer, private); err != nil {
+			return err
+		}
+		for _, a := range private {
+			if !a.item.IsRead {
+				result.Marked++
+			}
+		}
 		snapshotPhase = "newest-floors"
 		floors, err = newestScopeFloors(ctx, tx, scopes, now)
 		if err != nil {
@@ -260,6 +268,19 @@ func markAll(ctx context.Context, db *sqlitedb.DB, viewer string, scopes []thins
 	err = db.Write(ctx, func(tx *sql.Tx) error {
 		if err := requireLegacyWrite(ctx, tx, viewer); err != nil {
 			return err
+		}
+		if len(private) > 0 {
+			ids := make([]string, len(private))
+			for i, a := range private {
+				ids[i] = a.item.EntryID
+			}
+			data, _ := json.Marshal(ids)
+			if _, err := tx.ExecContext(ctx, "DELETE FROM appview_unread_overrides WHERE viewer_did=? AND subject_uri IN (SELECT value FROM json_each(?))", viewer, string(data)); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO read_marks(viewer_did,subject_uri,created_at) SELECT ?,value,? FROM json_each(?)", viewer, thinstore.CursorTimestamp(now), string(data)); err != nil {
+				return err
+			}
 		}
 		boundaries, err := applyReadFloors(ctx, tx, viewer, floors, now, now.UnixMilli())
 		if err != nil {
