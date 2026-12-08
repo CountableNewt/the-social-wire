@@ -150,6 +150,22 @@ test("a full migration canonicalizes legacy preference keys and confirms histori
   expect(f.actor()?.spacesMigrationCompleted).toBe(true);
 });
 
+test("a resumed migration reports historical verification while the gateway is pending and leaves the actor pending on failure", async () => {
+  const f = fixture(false), mark = "app.thesocialwire.entryReadState";
+  f.privateRows.set(mark + "/existing", { $type: mark });
+  const labels: string[] = [];
+  spyOn(PDSReadStateGateway.prototype, "confirmSpace").mockImplementation(async () => {
+    expect(labels.at(-1)).toBe("Verifying historical read marks…");
+    expect(f.actor()?.spacesMigrationCompleted).toBe(false);
+    throw new Error("Gateway timed out");
+  });
+
+  await expect(migrateAccountSpace(f.session, [], signal, label => labels.push(label), async () => {}))
+    .rejects.toThrow("Gateway timed out");
+  expect(f.actor()?.spacesMigrationCompleted).toBe(false);
+  expect(f.privateRows.has(mark + "/existing")).toBe(true);
+});
+
 test("a previously migrated account cannot write preferences back to a PDS without Spaces, even on a fresh OAuth handle", async () => {
   const f = fixture(true); f.unsupported();
   await expect(personalSpaceClient(f.session).putRecord(pref, "self", { $type: pref })).rejects.toThrow("migrated personal Space is unavailable");
