@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		35FAB2A472E1A40066BD3549 /* ComposerLinkPreviewMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9943F3FE67ED9F9ACDC74CBF /* ComposerLinkPreviewMetadata.swift */; };
+		D7DCEBD77D5287307A0323B3 /* ComposerLinkPreviewMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9943F3FE67ED9F9ACDC74CBF /* ComposerLinkPreviewMetadata.swift */; };
+		236688AF22C8711D7ECDF732 /* ComposerCardThumbnailTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AB085892B95303FD489656D /* ComposerCardThumbnailTests.swift */; };
 		0060D7A3219ACD0188E96E73 /* SavedLinksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 505250F2A4975ACD9C2016C4 /* SavedLinksView.swift */; };
 		00692B79A288B99343948B7C /* RescheduleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A48782169D2099B0FFD44D8B /* RescheduleView.swift */; };
 		00B7401BA8BBD98831421653 /* ThreadConnectorShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBD2B239C8A592E9196BE86E /* ThreadConnectorShape.swift */; };
@@ -982,6 +985,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		9943F3FE67ED9F9ACDC74CBF /* ComposerLinkPreviewMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerLinkPreviewMetadata.swift; sourceTree = "<group>"; };
+		8AB085892B95303FD489656D /* ComposerCardThumbnailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerCardThumbnailTests.swift; sourceTree = "<group>"; };
 		00C9FC70D66CB7E0F6EB3A6E /* LivePostModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePostModel.swift; sourceTree = "<group>"; };
 		017483570D3ACF792605B752 /* ArticleReadingWidth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleReadingWidth.swift; sourceTree = "<group>"; };
 		01DD72132EB0639ED521C1AA /* ComposerAccountMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerAccountMenu.swift; sourceTree = "<group>"; };
@@ -1722,6 +1727,7 @@
 				E98D9227F57665A361030C49 /* OPMLParserTests.swift */,
 				C124F8DE5136EBE88B5612AA /* PDSRecordServiceTests.swift */,
 				F958021703FB6B3B7EE2EC11 /* PostManagementTests.swift */,
+				8AB085892B95303FD489656D /* ComposerCardThumbnailTests.swift */,
 				11E1F855F891AC7636EBCA61 /* SocialModerationTests.swift */,
 				2B877100E3BC8B9E03B68024 /* ProfileAndAnalyticsTests.swift */,
 				8180DBBCA0BC0DBE4390B88F /* ProfilePronounsTests.swift */,
@@ -2503,6 +2509,7 @@
 			children = (
 				2EE7F3AE305149362F6A0757 /* SocialEmbedViewerState.swift */,
 				2D010F1EE0667A717C969EE7 /* SocialPostReference.swift */,
+				9943F3FE67ED9F9ACDC74CBF /* ComposerLinkPreviewMetadata.swift */,
 				D37EBA083B5ADF965AD3B521 /* StandardSiteSocialEmbed.swift */,
 			);
 			path = Social;
@@ -2939,6 +2946,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D7DCEBD77D5287307A0323B3 /* ComposerLinkPreviewMetadata.swift in Sources */,
 				7A9F480427462B0575C29341 /* ATProtoBlob.swift in Sources */,
 				13872B9DD6B5FB83C46186AA /* ATProtoOAuthConfig.swift in Sources */,
 				0F8875B3FE36C619B54299CB /* ATProtoOAuthService.swift in Sources */,
@@ -3307,6 +3315,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				35FAB2A472E1A40066BD3549 /* ComposerLinkPreviewMetadata.swift in Sources */,
 				868A6DDC9B182E72B6889BB3 /* ATProtoBlob.swift in Sources */,
 				4CE7098B11918CDACD5AA09C /* ATProtoOAuthConfig.swift in Sources */,
 				68209C85E92EA3DC4791D5C1 /* ATProtoOAuthService.swift in Sources */,
@@ -3842,6 +3851,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				236688AF22C8711D7ECDF732 /* ComposerCardThumbnailTests.swift in Sources */,
 				A96FD7E9DC94ACFB4C9B18D2 /* ATProtoOAuthServiceTests.swift in Sources */,
 				B53246B0BA1039AEE8DDA9DF /* ATProtoSessionDPoPTests.swift in Sources */,
 				648A8D8F2669619A75852A79 /* AppAccentColorTests.swift in Sources */,

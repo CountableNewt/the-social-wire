@@ -618,6 +618,13 @@
     {
       "surface": "openapi",
       "method": "GET",
+      "path": "/xrpc/app.thesocialwire.publication.getLinkPreview",
+      "classification": "xrpc-migration",
+      "xrpcNsid": "app.thesocialwire.publication.getLinkPreview"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
       "path": "/v1/publications/article-embed",
       "classification": "xrpc-migration",
       "xrpcNsid": "app.thesocialwire.publication.getArticleEmbed"

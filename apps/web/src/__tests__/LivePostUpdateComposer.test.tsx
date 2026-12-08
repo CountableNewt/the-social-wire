@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useState } from "react";
 import * as Auth from "@/hooks/useAuth";
 import * as Preview from "@/hooks/useComposeLinkPreview";
+import * as Article from "@/hooks/useStandardSiteEmbed";
 import { LivePostUpdateComposer } from "@/components/LivePosts/LivePostUpdateComposer";
+import type { StandardSiteEmbed } from "@/lib/standardSiteEmbedClient";
 import type { LiveEvent } from "@/lib/livePosts/livePostTypes";
 import type { LiveUpdateAttachmentsDraft } from "@/lib/livePosts/livePostMedia";
 
@@ -11,14 +13,17 @@ const event: LiveEvent = { $type: "app.thesocialwire.liveEvent", uri: "at://did:
 const restores: (() => void)[] = [];
 let onPublish: ReturnType<typeof mock>;
 let link: ReturnType<typeof Preview.useComposeLinkPreview>;
+let article: Partial<ReturnType<typeof Article.useStandardSiteEmbed>>;
 beforeEach(() => {
   onPublish = mock(async () => {});
   link = { removedUrl: undefined, preview: undefined, loading: false, unavailable: false, needsResolution: false, remove: mock(() => {}), reset: mock(() => {}), resolve: mock(async () => undefined) };
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ getOAuthSession: () => null } as ReturnType<typeof Auth.useAuth>);
   const preview = spyOn(Preview, "useComposeLinkPreview").mockImplementation(() => link);
+  article = { data: undefined };
+  const standardSite = spyOn(Article, "useStandardSiteEmbed").mockImplementation(() => article as ReturnType<typeof Article.useStandardSiteEmbed>);
   const create = spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
   const revoke = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-  restores.push(() => auth.mockRestore(), () => preview.mockRestore(), () => create.mockRestore(), () => revoke.mockRestore());
+  restores.push(() => auth.mockRestore(), () => preview.mockRestore(), () => standardSite.mockRestore(), () => create.mockRestore(), () => revoke.mockRestore());
 });
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 function Composer({ initial = {} }: { initial?: LiveUpdateAttachmentsDraft }) {
@@ -70,6 +75,17 @@ test("resolves a link once on publish and preserves text after rejection", async
   await screen.findByRole("button", { name: "Retry Publish" });
   expect((text as HTMLTextAreaElement).value).toBe("https://example.test/article");
   expect(link.resolve).toHaveBeenCalledTimes(1);
+});
+
+test("previews standard.site links with the full article card and a proxied og:image", () => {
+  link.preview = { uri: "https://blog.example.test/post", title: "Post", description: "Summary", image: "https://blog.example.test/og.png" };
+  article = { data: { documentUri: "at://did:plc:bob/site.standard.document/post", publicationUri: "at://did:plc:bob/site.standard.publication/blog", publicationName: "Bob's Blog", publicationUrl: "https://blog.example.test", articleUrl: "https://blog.example.test/post", title: "Post", authorDid: "did:plc:bob" } satisfies StandardSiteEmbed };
+  render(<Composer />);
+  const card = screen.getByRole("region", { name: "Article Preview" });
+  expect(card.textContent).toContain("Bob's Blog");
+  expect(card.querySelector("img")?.getAttribute("src")).toBe(`/api/bluesky-card-thumb?${new URLSearchParams({ url: "https://blog.example.test/og.png", purpose: "original" })}`);
+  fireEvent.click(screen.getByRole("button", { name: "Remove Link Preview" }));
+  expect(link.remove).toHaveBeenCalledTimes(1);
 });
 
 test("cleans up attachment object URLs and counts title and hashtags in post limits", () => {

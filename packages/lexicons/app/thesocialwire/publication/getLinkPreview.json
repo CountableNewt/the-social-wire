@@ -1,0 +1,68 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.publication.getLinkPreview",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Read link-card metadata (Open Graph, Twitter and HTML tags) from a public HTTPS page for the post composer. Verified Standard.site articles take their title and description from the document record.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "The requested page URL without its fragment."
+            },
+            "title": {
+              "type": "string",
+              "maxGraphemes": 1000
+            },
+            "description": {
+              "type": "string",
+              "maxGraphemes": 3000
+            },
+            "image": {
+              "type": "string",
+              "description": "Absolute HTTPS og:image or twitter:image URL."
+            },
+            "siteName": {
+              "type": "string",
+              "maxGraphemes": 300
+            },
+            "documentUri": {
+              "type": "string",
+              "description": "Present when the page is a verified Standard.site article; title and description then come from this record."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "NotFound"
+        },
+        {
+          "name": "UpstreamUnavailable"
+        }
+      ]
+    }
+  }
+}

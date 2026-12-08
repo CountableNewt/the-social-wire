@@ -8,14 +8,17 @@ import { CachedImage } from "@/components/shared/CachedImage";
 import type { StandardSiteEmbed } from "@/lib/standardSiteEmbedClient";
 import { socialHttpsUrl } from "./socialUrls";
 
-export function StandardSiteArticleCard({ metadata, thumb, children, anchorUrl = metadata.articleUrl }: { metadata: StandardSiteEmbed; thumb?: string; children?: ReactNode; anchorUrl?: string }) {
-  const image = socialHttpsUrl(thumb);
+export function StandardSiteArticleCard({ metadata, thumb, imageSrc, children, anchorUrl = metadata.articleUrl }: { metadata: StandardSiteEmbed; thumb?: string; imageSrc?: string; children?: ReactNode; anchorUrl?: string }) {
+  const thumbUrl = socialHttpsUrl(thumb);
+  // Composer previews pass a proxied source for publisher og:images.
+  const image = thumbUrl && (imageSrc ?? thumbUrl);
+  const [failedImage, setFailedImage] = useState<string>();
   const icon = socialHttpsUrl(metadata.publicationIconUrl);
   const [failedIcon, setFailedIcon] = useState<string>();
   const linkStyle = "inline-flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
   return <ArticleModerationGate identity={metadata.articleUrl} contentLabels={metadata.contentLabels}><section aria-label="Article Preview" className="overflow-hidden rounded-xl border bg-muted/30" onClick={event => event.stopPropagation()}>
     <a href={metadata.articleUrl} target="_blank" rel="noopener noreferrer" className="block hover:bg-muted/60">
-      {image ? <div data-social-feed-section={JSON.stringify([anchorUrl, "preview-image"])} className="relative h-48 w-full bg-muted sm:h-60"><img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-contain" /></div> : null}
+      {image && failedImage !== image ? <div data-social-feed-section={JSON.stringify([anchorUrl, "preview-image"])} className="relative h-48 w-full bg-muted sm:h-60"><img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-contain" onError={() => setFailedImage(image)} /></div> : null}
       <div data-social-feed-section={JSON.stringify([anchorUrl, "preview-body"])} className="space-y-2 p-3">
         <p className="text-sm font-semibold">{metadata.title}</p>
         <ArticleContentLabels contentLabels={metadata.contentLabels} />

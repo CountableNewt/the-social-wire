@@ -12,7 +12,13 @@ enum SocialServicesFactory {
     static let appViewService = "did:web:api.bsky.app#bsky_appview"
     static let chatService = "did:web:api.bsky.chat#bsky_chat"
 
-    static func make(xrpc: XRPCClient, viewerDID: String) -> AppServices {
+    /// `linkPreview` reads composer card metadata from the Social Wire AppView
+    /// (`app.thesocialwire.publication.getLinkPreview`), bound to `viewerDID`.
+    static func make(
+        xrpc: XRPCClient,
+        viewerDID: String,
+        linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?
+    ) -> AppServices {
         let did = viewerDID
         let pdsGet: @Sendable (String, [String: String]) async throws -> Data = { method, query in
             try await mapScopeErrors { try await xrpc.socialPDSGetData(method: method, query: query, expectedViewer: did) }
@@ -137,7 +143,8 @@ enum SocialServicesFactory {
                 )
             },
             resolveLinkPreview: { url in
-                guard let preview = await ComposerLinkPreviewResolver.resolve(url) else { return nil }
+                guard let metadata = await linkPreview(url) else { return nil }
+                let preview = await ComposerLinkPreviewResolver.resolve(url, metadata: metadata)
                 async let standardSite = standardSiteCache.metadata(for: url)
                 async let tangledString = tangledStringCache.metadata(for: url)
                 async let atmoRsvp = atmoRsvpCache.metadata(for: url)

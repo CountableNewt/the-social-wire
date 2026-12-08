@@ -118,6 +118,37 @@ struct SocialWireGatewayClientTests {
         }
     }
 
+    @Test("Link preview metadata decodes and builds a card from verified article text")
+    func linkPreviewMetadataBuildsComposerCard() async throws {
+        let data = Data("""
+        {"url":"https://blog.example/post","title":"Real Title","description":"Real summary",
+         "image":"http://blog.example/og.png","siteName":"Blog",
+         "documentUri":"at://did:plc:bob/site.standard.document/post"}
+        """.utf8)
+        let metadata = try JSONDecoder().decode(ComposerLinkPreviewMetadata.self, from: data)
+        #expect(metadata.documentUri == "at://did:plc:bob/site.standard.document/post")
+        #expect(metadata.secureImage == nil)
+        let url = try #require(URL(string: "https://blog.example/post"))
+        let preview = await ComposerLinkPreviewResolver.resolve(url, metadata: metadata)
+        #expect(preview.attachment.title == "Real Title")
+        #expect(preview.attachment.description == "Real summary")
+        #expect(preview.attachment.thumbnailData == nil)
+        #expect(preview.embed.thumbnailURL == nil)
+    }
+
+    @Test("Link preview without a title falls back to the host")
+    func linkPreviewFallsBackToHost() async throws {
+        let metadata = try JSONDecoder().decode(ComposerLinkPreviewMetadata.self, from: Data(#"{"url":"https://blog.example/post","description":"Only text"}"#.utf8))
+        let preview = await ComposerLinkPreviewResolver.resolve(try #require(URL(string: "https://blog.example/post")), metadata: metadata)
+        #expect(preview.attachment.title == "blog.example")
+        #expect(preview.attachment.description == "Only text")
+    }
+
+    @Test("Link preview uses the getLinkPreview XRPC method")
+    func linkPreviewMethodPath() {
+        #expect(SocialWireXRPCMethod.getLinkPreview == "/xrpc/app.thesocialwire.publication.getLinkPreview")
+    }
+
     @Test("AppViewEnrollResponse decodes indexed count")
     func appViewEnrollResponseDecodesIndexedCount() throws {
         let data = Data("""

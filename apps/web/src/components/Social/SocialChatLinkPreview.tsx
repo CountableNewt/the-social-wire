@@ -7,7 +7,7 @@ import { AppBskyRichtextFacet, RichText, type ChatBskyConvoDefs } from "@atproto
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { useCachedImageUrl } from "@/hooks/useCachedImageUrl";
-import { fetchLatrOgPreview } from "@/lib/latrSaveMetadataBackfill";
+import { fetchLinkPreview } from "@/lib/composeLinkPreviewClient";
 import { chatPostReference } from "./SocialChatPostPreview";
 import { socialHttpsUrl } from "./socialUrls";
 
@@ -40,7 +40,7 @@ function ResolvedLinkPreview({ url }: { url: string }) {
     queryFn: async () => {
       const oauth = getOAuthSession();
       if (!oauth || oauth.did !== session?.did) return null;
-      return fetchLatrOgPreview(oauth, url);
+      return fetchLinkPreview(oauth, url);
     },
     staleTime: 10 * 60_000,
     gcTime: 30 * 60_000,
@@ -62,8 +62,8 @@ function ResolvedLinkPreview({ url }: { url: string }) {
     /> : null}
     <div className="flex min-w-0 flex-col gap-1 p-2.5 [overflow-wrap:anywhere]">
       <span className="line-clamp-2 text-sm font-medium">{preview.data.title || host}</span>
-      {preview.data.excerpt ? <span className="line-clamp-2 text-xs text-muted-foreground">{preview.data.excerpt}</span> : null}
-      <span className="truncate text-[10px] text-muted-foreground">{preview.data.site ? `${preview.data.site} · ` : ""}{host}</span>
+      {preview.data.description ? <span className="line-clamp-2 text-xs text-muted-foreground">{preview.data.description}</span> : null}
+      <span className="truncate text-[10px] text-muted-foreground">{preview.data.siteName ? `${preview.data.siteName} · ` : ""}{host}</span>
     </div>
   </a>;
 }

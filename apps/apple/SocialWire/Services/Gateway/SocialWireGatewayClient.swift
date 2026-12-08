@@ -689,6 +689,18 @@ final class SocialWireGatewayClient {
         return metadata
     }
 
+    /// Composer link-card metadata; nil when the page has none or the URL is not public HTTPS.
+    func composerLinkPreview(url: URL, expectedViewer: String) async throws -> ComposerLinkPreviewMetadata? {
+        let response = try await authorizedRequest(method: "GET",
+            path: SocialWireXRPCMethod.getLinkPreview,
+            query: ["url": url.absoluteString], body: nil, contentType: nil, expectedViewer: expectedViewer)
+        if response.statusCode == 404 || response.statusCode == 400 { return nil }
+        guard response.statusCode == 200 else {
+            throw SocialWireError.badResponse("Link preview could not load (\(response.statusCode)).")
+        }
+        return try JSONDecoder().decode(ComposerLinkPreviewMetadata.self, from: response.body)
+    }
+
     private struct ListsErrorEnvelope: Decodable { let message: String? }
 
     func standardReaderListsRequest<Value: Decodable>(method: String = "GET", path: String,
