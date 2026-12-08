@@ -244,9 +244,22 @@ struct PersonalSpaceClientTests {
             }, importDrafts: {}, historyIsPrivate: { false }, recoverHistory: {}, migrateSchedules: { .incomplete })
         }
         #expect(await !run())
-        guard case .unavailable = migration.status else { Issue.record("Expected a workspace error during eligibility check"); return }
+        guard case .unavailable(let message) = migration.status else { Issue.record("Expected a workspace error during eligibility check"); return }
+        #expect(message.contains("ServiceUnavailable") && message.contains("503"))
+        #expect(!message.contains("Spaces"))
         #expect(await run())
         #expect(migration.status == .ready)
+    }
+
+    @Test("Eligibility failures retain authentication and connectivity guidance")
+    func eligibilityDiagnostics() {
+        let migration = PersonalSpaceLoginMigration()
+        migration.fail(PersonalSpaceRequestError(status: 403, code: "InsufficientScope"))
+        guard case .unavailable(let permission) = migration.status else { Issue.record("Expected account access error"); return }
+        #expect(permission.contains("sign in again") && permission.contains("InsufficientScope") && permission.contains("403"))
+        let offline = URLError(.notConnectedToInternet)
+        migration.fail(offline)
+        #expect(migration.status == .unavailable(offline.localizedDescription))
     }
 
     @Test("An unsupported PDS creates a pending actor and opens the signed-in app")

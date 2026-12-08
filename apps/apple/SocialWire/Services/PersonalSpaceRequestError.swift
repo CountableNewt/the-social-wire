@@ -5,8 +5,18 @@ struct PersonalSpaceRequestError: LocalizedError, Sendable {
     let code: String
     var message: String? = nil
 
+    private var signInRequired: Bool {
+        ["AuthRequired", "AuthenticationRequired", "InsufficientScope", "CleanupPermissionRequired"].contains(code)
+    }
+
+    var accountCheckDescription: String {
+        let result = "\(code) (HTTP \(status))"
+        if signInRequired { return "Sign out and sign in again to restore account access. \(result)." }
+        return "Your account service returned \(result). Please try again."
+    }
+
     var errorDescription: String? {
-        if ["AuthRequired", "AuthenticationRequired", "InsufficientScope", "CleanupPermissionRequired"].contains(code) {
+        if signInRequired {
             return "Sign Out And Sign In Again To Enable Personal Spaces."
         }
         return "Personal Space Request Failed. Please Try Again."
