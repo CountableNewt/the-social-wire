@@ -3,6 +3,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { createOAuthAgent } from "@/lib/atprotoClient";
 
 import { compilePostText } from "./composePostText";
+import { prepareCardThumb } from "./prepareCardThumb";
 
 export type ComposeLinkPreview = { uri: string; title: string; description: string; image?: string };
 
@@ -34,8 +35,10 @@ export async function composeExternalEmbed(session: OAuthSession, text: string, 
   if (preview.image && publicLinkUrl(preview.image)?.startsWith("https:")) {
     let blob: Blob | undefined;
     try {
-      const response = await fetch(`/api/bluesky-card-thumb?${new URLSearchParams({ url: preview.image })}`, { signal: AbortSignal.timeout(15_000) });
-      if (response.ok) blob = await response.blob();
+      // Fetch the full-size og:image; oversized or non-uploadable formats are
+      // re-encoded below rather than silently dropped.
+      const response = await fetch(`/api/bluesky-card-thumb?${new URLSearchParams({ url: preview.image, purpose: "original" })}`, { signal: AbortSignal.timeout(15_000) });
+      if (response.ok) blob = await prepareCardThumb(await response.blob());
     } catch { /* A card without a thumbnail remains usable. */ }
     assertCurrentAccount?.();
     if (blob && ["image/jpeg", "image/png", "image/webp"].includes(blob.type) && blob.size > 0 && blob.size <= 1_000_000) {

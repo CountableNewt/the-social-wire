@@ -21,6 +21,7 @@ export const appViewRouteOwnership: { surface: AppViewSurface; prefix?: string; 
   { surface: "publishing", path: "/v1/media/gifs/thumbnail" },
   { surface: "publishing", path: "/v1/publications/article-embed" },
   { surface: "publishing", path: "/xrpc/app.thesocialwire.publication.getArticleEmbed" },
+  { surface: "publishing", path: "/xrpc/app.thesocialwire.publication.getLinkPreview" },
   { surface: "scheduling", prefix: "/oauth/scheduling/" },
   { surface: "scheduling", prefix: "/xrpc/at.skej." },
   { surface: "analytics", prefix: "/v1/analytics/" },

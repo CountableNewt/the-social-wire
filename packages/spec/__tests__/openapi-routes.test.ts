@@ -49,6 +49,25 @@ describe("OpenAPI route drift", () => {
     expect(bruno).toContain("DPoP:");
   });
 
+  it("documents the composer link preview as an uncached authenticated XRPC query aligned with its lexicon", () => {
+    const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
+    const nsid = "app.thesocialwire.publication.getLinkPreview";
+    expect(registeredGoRoutes().has(`GET /xrpc/${nsid}`)).toBe(true);
+    const operation = document.paths[`/xrpc/${nsid}`].get;
+    expect(operation.security).toEqual([{ ATProtoOAuthDPoP: [] }]);
+    const ok = operation.responses["200"];
+    expect(ok.headers["Cache-Control"].schema.const).toBe("private, no-store");
+    const schema = ok.content["application/json"].schema;
+    const lexicon = JSON.parse(readFileSync(join(import.meta.dir, `../../lexicons/app/thesocialwire/publication/getLinkPreview.json`), "utf8"));
+    const output = lexicon.defs.main.output.schema;
+    expect(schema.required).toEqual(output.required);
+    expect(Object.keys(schema.properties).sort()).toEqual(Object.keys(output.properties).sort());
+    for (const code of ["400", "401", "404", "502"]) expect(operation.responses[code]).toBeDefined();
+    const bruno = readFileSync(join(import.meta.dir, `../../../services/appview/bruno/XRPC/${nsid}.bru`), "utf8");
+    expect(bruno).toContain(`{{baseUrl}}/xrpc/${nsid}`);
+    expect(bruno).toContain("DPoP:");
+  });
+
   it("keeps publisher content labels optional and aligned across reader and preview contracts", () => {
     const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
     const labels = document.components.schemas.ArticleContentLabels;

@@ -1476,6 +1476,39 @@ paths:
         '401': {description: Authentication Required}
         '404': {description: Verified Article Not Found}
         '502': {description: Temporary Source Failure}
+  /xrpc/app.thesocialwire.publication.getLinkPreview:
+    get:
+      operationId: publicationGetLinkPreview
+      summary: Read Composer Link Preview
+      description: |
+        Reads Open Graph, Twitter and HTML metadata from a public HTTPS page for the post composer.
+        Verified Standard.site articles take title and description from the document record and include documentUri.
+        Responses are not cached so a newly published page replaces earlier fallback metadata.
+      tags: [Publications]
+      security: [{ATProtoOAuthDPoP: []}]
+      parameters:
+        - {in: query, name: url, required: true, schema: {type: string, format: uri, maxLength: 4096}}
+      responses:
+        '200':
+          description: Link-card metadata for the requested page.
+          headers:
+            Cache-Control: {schema: {type: string, const: 'private, no-store'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: {type: string}
+                  title: {type: string, maxLength: 4000}
+                  description: {type: string, maxLength: 12000}
+                  image: {type: string, format: uri}
+                  siteName: {type: string, maxLength: 1200}
+                  documentUri: {type: string}
+        '400': {description: Invalid HTTPS URL}
+        '401': {description: Authentication Required}
+        '404': {description: No Link Metadata Found}
+        '502': {description: Temporary Source Failure}
   /xrpc/app.thesocialwire.socialDraft.getGifFile:
     get:
       operationId: socialDraftGetGifFile

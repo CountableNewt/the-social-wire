@@ -61,6 +61,7 @@ func Register(group *httpx.Group, repo *atproto.RepoClient) {
 	}
 	group.Get("/v1/publications/article-embed", service.handle)
 	group.Get("/xrpc/app.thesocialwire.publication.getArticleEmbed", service.handle)
+	group.Get("/xrpc/app.thesocialwire.publication.getLinkPreview", service.handlePreview)
 }
 
 func (s *resolver) handle(w http.ResponseWriter, r *http.Request) error {
@@ -108,6 +109,12 @@ func (s *resolver) resolve(ctx context.Context, raw string) (embed, error) {
 	if err != nil {
 		return embed{}, err
 	}
+	return s.verify(ctx, key, body)
+}
+
+// verify resolves and caches the Standard.site article that an already-fetched
+// page declares, requiring its publication URL and path to match key exactly.
+func (s *resolver) verify(ctx context.Context, key string, body []byte) (embed, error) {
 	document, ok := headDocument(body)
 	if !ok {
 		return embed{}, missingArticle

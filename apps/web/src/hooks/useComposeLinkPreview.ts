@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { composeLinkUrl, type ComposeLinkPreview } from "@/lib/blueskyExternalEmbed";
-import { fetchLatrOgPreview } from "@/lib/latrSaveMetadataBackfill";
+import { fetchComposeLinkPreview } from "@/lib/composeLinkPreviewClient";
 
 export function useComposeLinkPreview(text: string, session: OAuthSession | null | undefined, enabled = true, initialRemovedUrl?: string) {
   const url = enabled ? composeLinkUrl(text) : undefined;
@@ -19,8 +19,9 @@ export function useComposeLinkPreview(text: string, session: OAuthSession | null
     queryKey: ["blueskySocial", session?.did, "composeLinkPreview", url],
     enabled: active && url === settledUrl && !!session,
     queryFn: async ({ signal }): Promise<ComposeLinkPreview | null> => {
-      const metadata = await fetchLatrOgPreview(session!, url!, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
-      return metadata ? { uri: url!, title: metadata.title || new URL(url!).hostname, description: metadata.excerpt || "", image: metadata.image } : null;
+      // The AppView prefers verified standard.site record text over scraped
+      // tags, which can come from a soft-404 page served before publication.
+      return await fetchComposeLinkPreview(session!, url!, AbortSignal.any([signal, AbortSignal.timeout(10_000)])).catch(() => null);
     },
     retry: false,
     staleTime: 10 * 60_000,

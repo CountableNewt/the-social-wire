@@ -108,7 +108,7 @@ struct SocialModerationTests {
             .init(status: 200, body: #"{"preferences":[{"$type":"app.bsky.actor.defs#labelersPref","labelers":[{"did":"did:plc:new"}]}]}"#),
         ])
         let xrpc = XRPCClient(auth: auth, resolver: ATProtoResolver(), transport: { try await transport.send($0) })
-        let services = SocialServicesFactory.make(xrpc: xrpc, viewerDID: session.did)
+        let services = SocialServicesFactory.make(xrpc: xrpc, viewerDID: session.did) { _ in nil }
         try await services.updateLabelerConfiguration(false, ["did:plc:new"])
         #expect(try await services.activeLabelerDIDs() == [AppServices.requiredLabelerDID, "did:plc:new"])
         let requests = await transport.recordedRequests()

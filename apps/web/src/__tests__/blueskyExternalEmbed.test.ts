@@ -38,7 +38,7 @@ describe("composer external cards", () => {
     const session = sessionFor(() => { uploads++; return { blob: thumb }; });
     const fetch = fetchImage(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "image/jpeg" } }));
     const embed = await composeExternalEmbed(session, preview.uri, preview);
-    expect(fetch.mock.calls[0][0]).toBe(`/api/bluesky-card-thumb?${new URLSearchParams({ url: preview.image })}`);
+    expect(fetch.mock.calls[0][0]).toBe(`/api/bluesky-card-thumb?${new URLSearchParams({ url: preview.image, purpose: "original" })}`);
     expect(uploads).toBe(1);
     expect(embed!.external.thumb?.toJSON()).toEqual(thumb);
     expect(AppBskyEmbedExternal.validateMain(embed).success).toBe(true);

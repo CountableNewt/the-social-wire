@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as Auth from "@/hooks/useAuth";
-import * as Preview from "@/lib/latrSaveMetadataBackfill";
+import * as Preview from "@/lib/composeLinkPreviewClient";
 import * as Image from "@/hooks/useCachedImageUrl";
 import { chatLinkPreviewUrl, SocialChatLinkPreview } from "@/components/Social/SocialChatLinkPreview";
 
@@ -29,7 +29,7 @@ describe("chat link previews", () => {
   });
 
   it("deduplicates lookups in the viewer cache and renders safe metadata as text", async () => {
-    const fetch = spyOn(Preview, "fetchLatrOgPreview").mockResolvedValue({ title: "<script>no HTML</script>", excerpt: "An article", site: "Example", image: "https://images.example/card.png" });
+    const fetch = spyOn(Preview, "fetchLinkPreview").mockResolvedValue({ title: "<script>no HTML</script>", description: "An article", siteName: "Example", image: "https://images.example/card.png" });
     restores.push(() => fetch.mockRestore());
     show("https://example.com/article");
     show("https://example.com/article");
@@ -48,7 +48,7 @@ describe("chat link previews", () => {
   });
 
   it("omits unsafe images and gracefully omits failed previews", async () => {
-    const fetch = spyOn(Preview, "fetchLatrOgPreview").mockResolvedValue({ title: "Safe title", image: "javascript:alert(1)" });
+    const fetch = spyOn(Preview, "fetchLinkPreview").mockResolvedValue({ title: "Safe title", image: "javascript:alert(1)" });
     restores.push(() => fetch.mockRestore());
     const view = show("https://example.com/a");
     await screen.findByRole("link", { name: "Open Safe title" });
@@ -61,7 +61,7 @@ describe("chat link previews", () => {
   });
 
   it("isolates cached metadata between accounts", async () => {
-    const fetch = spyOn(Preview, "fetchLatrOgPreview").mockResolvedValue({ title: "First account preview" });
+    const fetch = spyOn(Preview, "fetchLinkPreview").mockResolvedValue({ title: "First account preview" });
     restores.push(() => fetch.mockRestore());
     const view = show("https://example.com/article");
     await screen.findByRole("link", { name: "Open First account preview" });
@@ -76,7 +76,7 @@ describe("chat link previews", () => {
   });
 
   it("does not request metadata while signed out or for canonical Bluesky post links", () => {
-    const fetch = spyOn(Preview, "fetchLatrOgPreview").mockResolvedValue(null);
+    const fetch = spyOn(Preview, "fetchLinkPreview").mockResolvedValue(null);
     const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: null, getOAuthSession: () => null, oauthSessionReloadSeq: 0 } as unknown as ReturnType<typeof Auth.useAuth>);
     restores.push(() => fetch.mockRestore(), () => auth.mockRestore());
     show("https://example.com");

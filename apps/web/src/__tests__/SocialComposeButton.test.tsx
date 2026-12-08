@@ -20,7 +20,9 @@ import * as publishing from "@/lib/brandAccounts/brandAccountSocialClient";
 import * as discovery from "@/lib/blueskySocialDiscoveryClient";
 import * as compose from "@/lib/blueskyComposeClient";
 import * as threads from "@/lib/blueskyThreadClient";
-import * as ogPreview from "@/lib/latrSaveMetadataBackfill";
+import * as linkPreviewClient from "@/lib/composeLinkPreviewClient";
+
+const card = (title: string, description = "") => async (_session: unknown, uri: string) => ({ uri, title, description });
 import { SocialComposeButton } from "@/components/Social/SocialComposeButton";
 
 const restores: (() => void)[] = [];
@@ -457,7 +459,7 @@ it("preserves account drafts across switches and drops an unlinked actor without
 });
 
 it("previews pasted links without posting and preserves explicit removal through submission", async () => {
-  const metadata = spyOn(ogPreview, "fetchLatrOgPreview").mockResolvedValue({ title: "Article Title", excerpt: "Article Summary" });
+  const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockImplementation(card("Article Title", "Article Summary"));
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" });
   restores.push(() => metadata.mockRestore(), () => publish.mockRestore());
   const field = await open();
@@ -475,9 +477,9 @@ it("previews pasted links without posting and preserves explicit removal through
 });
 
 it("ignores stale metadata and publishes only the replacement link card", async () => {
-  let finishOld!: (value: { title: string }) => void;
-  const old = new Promise<{ title: string }>(resolve => { finishOld = resolve; });
-  const metadata = spyOn(ogPreview, "fetchLatrOgPreview").mockImplementation(async (_session, url) => url.endsWith("/old") ? old : { title: "Replacement", excerpt: "New Summary" });
+  let finishOld!: (value: { uri: string; title: string; description: string }) => void;
+  const old = new Promise<{ uri: string; title: string; description: string }>(resolve => { finishOld = resolve; });
+  const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockImplementation(async (_session, url) => url.endsWith("/old") ? old : card("Replacement", "New Summary")(_session, url));
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" });
   restores.push(() => metadata.mockRestore(), () => publish.mockRestore());
   const field = await open();
@@ -485,7 +487,7 @@ it("ignores stale metadata and publishes only the replacement link card", async 
   await waitFor(() => expect(metadata).toHaveBeenCalled());
   fireEvent.change(field, { target: { value: "https://example.com/new" } });
   await screen.findByText("Replacement");
-  await act(async () => finishOld({ title: "Stale Article" }));
+  await act(async () => finishOld({ uri: "https://example.com/old", title: "Stale Article", description: "" }));
   expect(screen.queryByText("Stale Article")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
   await screen.findByText("Post Published");
@@ -493,7 +495,7 @@ it("ignores stale metadata and publishes only the replacement link card", async 
 });
 
 it("keeps text-only posting available when metadata fails", async () => {
-  const metadata = spyOn(ogPreview, "fetchLatrOgPreview").mockResolvedValue(null);
+  const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockResolvedValue(null);
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" });
   restores.push(() => metadata.mockRestore(), () => publish.mockRestore());
   const field = await open();
@@ -507,9 +509,9 @@ it("keeps text-only posting available when metadata fails", async () => {
 });
 
 it("waits for the pasted link's metadata when Post is clicked before the preview finishes", async () => {
-  let finish!: (value: { title: string; excerpt: string }) => void;
-  const deferred = new Promise<{ title: string; excerpt: string }>(resolve => { finish = resolve; });
-  const metadata = spyOn(ogPreview, "fetchLatrOgPreview").mockReturnValue(deferred);
+  let finish!: (value: { uri: string; title: string; description: string }) => void;
+  const deferred = new Promise<{ uri: string; title: string; description: string }>(resolve => { finish = resolve; });
+  const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockReturnValue(deferred);
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" });
   restores.push(() => metadata.mockRestore(), () => publish.mockRestore());
   const field = await open();
@@ -518,7 +520,7 @@ it("waits for the pasted link's metadata when Post is clicked before the preview
   await waitFor(() => expect(metadata).toHaveBeenCalledTimes(1));
   expect(publish).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Publishing…" }).hasAttribute("disabled")).toBe(true);
-  await act(async () => finish({ title: "Quick Story", excerpt: "Summary" }));
+  await act(async () => finish({ uri: "https://example.com/quick", title: "Quick Story", description: "Summary" }));
   await screen.findByText("Post Published");
   expect(publish).toHaveBeenCalledTimes(1);
   expect(publish.mock.calls[0][0].linkPreview).toMatchObject({ uri: "https://example.com/quick", title: "Quick Story" });
@@ -573,7 +575,7 @@ it("preserves a thread on dismissal and retries its original publication after p
 
 
 it("preserves removed segment cards across dismissal and unlocks a thread that failed before any write", async () => {
-  const metadata = spyOn(ogPreview, "fetchLatrOgPreview").mockResolvedValue({ title: "Dismissed Card", excerpt: "Summary" });
+  const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockImplementation(card("Dismissed Card", "Summary"));
   const publish = spyOn(threads, "publishBlueskyThread").mockRejectedValue(new Error("Preparation Failed"));
   restores.push(() => metadata.mockRestore(), () => publish.mockRestore());
   fireEvent.change(await open(), { target: { value: "https://example.com/draft" } });
@@ -691,7 +693,7 @@ it("publishes an imported external embed even when its URI is absent from the dr
   const uri = "https://example.com/article";
   const initial = cloudView("imported-external", { posts: [{ text: "Read this", embedExternals: [{ uri }] }] });
   remoteDrafts.set(initial.id, initial);
-  const metadata = spyOn(ogPreview, "fetchLatrOgPreview").mockResolvedValue(null);
+  const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockResolvedValue(null);
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/external", cid: "cid" });
   restores.push(() => metadata.mockRestore(), () => publish.mockRestore());
   render(<QueryClientProvider client={cache}><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
@@ -709,7 +711,7 @@ it("does not restore the imported external fallback after its visible preview is
   const uri = "https://example.com/article";
   const initial = cloudView("removed-imported-external", { posts: [{ text: "Read this", embedExternals: [{ uri }] }] });
   remoteDrafts.set(initial.id, initial);
-  const metadata = spyOn(ogPreview, "fetchLatrOgPreview").mockResolvedValue({ title: "Imported Article", excerpt: "Article summary" });
+  const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockImplementation(card("Imported Article", "Article summary"));
   const publish = spyOn(compose, "createBlueskyPost").mockImplementation(async () => {
     // Publishing checkpoints local intent without requiring a cloud update.
     expect(localDrafts.get(`${oauth.did}:social-draft:${initial.id}`)?.segments[0].removedLinkUrl).toBe(uri);
