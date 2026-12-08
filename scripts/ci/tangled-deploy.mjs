@@ -13,6 +13,7 @@ const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const failureStates = new Set(['failed', 'timeout', 'cancelled', 'blocked']);
 const pushType = 'org.tangled.event.push';
 const manualType = 'org.tangled.ci.trigger.manual';
+const canonicalRepo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
 const developmentAliasBranch = 'chore/remove-editorial-feeds';
 
 function httpsOrigin(raw) {
@@ -21,22 +22,29 @@ function httpsOrigin(raw) {
   return url.origin;
 }
 
-export function deploymentContext(environment) {
+export function deploymentContext(environment, { allowPush = false } = {}) {
   const branch = environment.TANGLED_REF_NAME;
   if (!['main', 'dev'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}`) throw new Error('Deployments require an explicit main or dev branch.');
-  if (environment.TANGLED_PIPELINE_KIND !== 'manual') throw new Error('Only explicit manual runs may deploy.');
+  const kind = environment.TANGLED_PIPELINE_KIND;
+  if (kind !== 'manual' && !(allowPush && kind === 'push')) throw new Error('Unsupported pipeline trigger.');
   if (!shaPattern.test(environment.TANGLED_SHA ?? '')) throw new Error('A full immutable deployment commit is required.');
   if (!/^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/.test(environment.TANGLED_REPO_REPO_DID ?? '')) throw new Error('Repository DID is required.');
   if (!/^[A-Za-z0-9._~-]{1,128}$/.test(environment.TANGLED_PIPELINE_ID ?? '')) throw new Error('Pipeline ID is required.');
-  if (!/^[A-Za-z0-9._~-]{1,128}$/.test(environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID ?? '')) throw new Error('An explicit verification pipeline ID is required.');
+  const spindle = httpsOrigin(environment.TANGLED_SPINDLE_URL);
+  const pipeline = environment.TANGLED_PIPELINE_ID;
+  const selected = environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
+  if (kind === 'push') {
+    if (environment.TANGLED_REPO_REPO_DID !== canonicalRepo || spindle !== 'https://spindle.tangled.network') throw new Error('Push deployments require the canonical repository and spindle.');
+    if (selected !== undefined) throw new Error('Push deployments verify their own pipeline.');
+  } else if (!/^[A-Za-z0-9._~-]{1,128}$/.test(selected ?? '')) {
+    throw new Error('An explicit verification pipeline ID is required.');
+  }
   if (environment.TANGLED_PIPELINE_SOURCE && environment.TANGLED_PIPELINE_SOURCE !== environment.TANGLED_REPO_REPO_DID) throw new Error('Fork source cannot deploy.');
   const topology = environment.TANGLED_VERCEL_TOPOLOGY;
   if (!['split', 'consolidated'].includes(topology)) throw new Error('Explicit split or consolidated deployment topology is required.');
   return {
     branch, sha: environment.TANGLED_SHA, repo: environment.TANGLED_REPO_REPO_DID,
-    pipeline: environment.TANGLED_PIPELINE_ID, kind: environment.TANGLED_PIPELINE_KIND,
-    verificationPipeline: environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID,
-    spindle: httpsOrigin(environment.TANGLED_SPINDLE_URL), topology,
+    pipeline, kind, verificationPipeline: kind === 'push' ? pipeline : selected, spindle, topology,
     appEnv: branch === 'main' ? 'prod' : 'dev', target: branch === 'main' ? 'production' : 'preview',
   };
 }
@@ -47,7 +55,7 @@ export function pipelineVerified(pipeline, context) {
     (pipeline.sourceRepo && pipeline.sourceRepo !== context.repo)) throw new Error('Pipeline identity does not match the deployment.');
   const trigger = pipeline.trigger;
   if (!trigger || trigger.repo !== context.repo || trigger.ref !== `refs/heads/${context.branch}` ||
-    ![pushType, manualType].includes(trigger.$type) ||
+    (trigger.$type !== pushType && !(context.kind === 'manual' && trigger.$type === manualType)) ||
     (trigger.$type === pushType ? trigger.newSha : trigger.commit) !== context.sha) throw new Error('Pipeline trigger does not match the protected branch revision.');
   if (!Array.isArray(pipeline.workflows) || pipeline.workflows.length > 50) throw new Error('Invalid pipeline workflows.');
   let complete = true;
@@ -65,31 +73,37 @@ export function pipelineVerified(pipeline, context) {
   return complete;
 }
 
-export async function waitForVerification(context, {
-  request = fetch, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), attempts = 180, intervalMS = 10_000,
-} = {}) {
-  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 180 || !Number.isInteger(intervalMS) || intervalMS < 0 || intervalMS > 10_000) throw new Error('Invalid verification wait bounds.');
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function verificationStatus(context, { request = fetch, sleep = delay } = {}) {
   const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle);
   url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.verificationPipeline);
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    let response;
-    for (let connectionAttempt = 0; connectionAttempt < 2; connectionAttempt++) {
-      try {
-        // Long synchronous image operations can outlive a pooled connection.
-        response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json', Connection: 'close' } });
-        break;
-      } catch (error) {
-        if (connectionAttempt === 1) {
-          const code = /^[A-Z0-9_]{1,64}$/.test(error.cause?.code ?? '') ? error.cause.code : 'unavailable';
-          throw new Error(`Spindle verification request failed (code ${code}).`);
-        }
-        await sleep(200);
+  let response;
+  for (let connectionAttempt = 0; connectionAttempt < 2; connectionAttempt++) {
+    try {
+      // Long synchronous image operations can outlive a pooled connection.
+      response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json', Connection: 'close' } });
+      break;
+    } catch (error) {
+      if (connectionAttempt === 1) {
+        const code = /^[A-Z0-9_]{1,64}$/.test(error.cause?.code ?? '') ? error.cause.code : 'unavailable';
+        throw new Error(`Spindle verification request failed (code ${code}).`);
       }
+      await sleep(200);
     }
-    if (!response.ok) throw new Error(`Spindle verification query failed (${response.status}).`);
-    const body = await response.text();
-    if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('Spindle verification response is too large.');
-    if (pipelineVerified(JSON.parse(body), context)) return;
+  }
+  if (!response.ok) throw new Error(`Spindle verification query failed (${response.status}).`);
+  const body = await response.text();
+  if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('Spindle verification response is too large.');
+  return pipelineVerified(JSON.parse(body), context);
+}
+
+export async function waitForVerification(context, {
+  request = fetch, sleep = delay, attempts = 180, intervalMS = 10_000,
+} = {}) {
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 180 || !Number.isInteger(intervalMS) || intervalMS < 0 || intervalMS > 10_000) throw new Error('Invalid verification wait bounds.');
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (await verificationStatus(context, { request, sleep })) return;
     if (attempt + 1 < attempts) await sleep(intervalMS);
   }
   throw new Error(attempts === 1 ? 'Selected verification pipeline has not completed all required checks.' : 'Required verification did not finish within the deployment deadline.');
@@ -360,9 +374,9 @@ export async function activateCandidate(candidate, context, execute = command, {
 }
 
 export async function deploy({ cwd = process.cwd(), environment = process.env, execute = command, wait = waitForVerification,
-  verifyImport = verifyPlatformImport,
+  inspect = verificationStatus, verifyImport = verifyPlatformImport,
 } = {}) {
-  const context = deploymentContext(environment);
+  const context = deploymentContext(environment, { allowPush: true });
   verifyCheckout(context.sha, { cwd });
   const targets = deploymentTargets(context, environment, { cwd });
   for (const target of targets) {
@@ -372,7 +386,10 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   const clean = verificationEnvironment(environment);
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   assertCurrentBranch(context, readGit);
-  await wait(context, { attempts: 1, intervalMS: 0 });
+  // Authenticate the push and its sibling definitions before using release credentials.
+  // Compilation can overlap those checks. The upload below requires their success.
+  if (context.kind === 'push') await inspect(context);
+  else await wait(context, { attempts: 1, intervalMS: 0 });
   verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }));
   assertCurrentBranch(context, readGit);
   const artifact = readIntegrationsArtifact(cwd, environment.TANGLED_INPUT_INTEGRATIONS_ARTIFACT);
@@ -442,8 +459,9 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
         platformImport = verifyImport(integrationsArtifactReceipt(artifact), containerOutput.handler, { cwd: archive, environment, releaseSource: artifactSource });
         if (platformImport.platformImportVerified !== true || platformImport.platformImage !== containerOutput.handler) throw new Error('Platform import did not verify the generated container output.');
         verifyContainerBuildOutput(outputDirectory, platformImport.platformImage);
-        assertCurrentBranch(context, readGit);
       }
+      if (context.kind === 'push') await wait(context);
+      assertCurrentBranch(context, readGit);
       const output = execute('vercel', [...deploymentArguments(context, target), ...(artifact ? ['--prebuilt', '--archive=tgz', '--env', 'PORT=8081',
         '--meta', `integrationsImageSourceCommit=${artifact.source.commit}`, '--meta', `integrationsAtcrDigest=${artifact.atcr.digest}`,
         '--meta', `integrationsVcrDigest=${artifact.vcr.digest}`] : [])], options);
