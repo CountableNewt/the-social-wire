@@ -7,6 +7,7 @@
  * - DPoP signing: handled automatically by OAuthSession.fetchHandler
  */
 
+import { SKYREADER_SPACE_SCOPE } from "./skyreaderSubscriptionScope";
 import {
   BrowserOAuthClient,
   isExpectedSessionError,
@@ -444,10 +445,17 @@ export async function signIn(handle: string): Promise<void> {
 
   const client = await getOAuthClient();
   const { scope } = await resolveSignInGrant(client, handle);
-  await client.signInRedirect(handle, {
-    scope,
-  });
-  // Browser is redirected — execution stops here.
+  await redirectWithOptionalSkyreaderScope(client, handle, scope);
+}
+
+/** Older providers can reject an otherwise valid PAR when a foreign Space type is unknown. */
+export async function redirectWithOptionalSkyreaderScope(client: BrowserOAuthClient, identifier: string, scope: string, state?: string) {
+  const options = state ? {state, scope} : {scope};
+  try { await client.signInRedirect(identifier, options); }
+  catch (error) {
+    if (!(error instanceof OAuthResponseError && error.error === "invalid_scope") || !scope.split(" ").includes(SKYREADER_SPACE_SCOPE)) throw error;
+    await client.signInRedirect(identifier, {...options, scope: scope.split(" ").filter(value => value !== SKYREADER_SPACE_SCOPE).join(" ")});
+  }
 }
 
 /** Both personal and linked accounts authorize against the target account's own PDS. */

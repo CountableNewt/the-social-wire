@@ -1,3 +1,4 @@
+import { assertShareableFeedUrl } from "./skyreaderSubscriptionScope";
 import {
   normalizeRssFeedUrlInput,
   validateRssFeedFetchUrl,
@@ -45,6 +46,19 @@ export interface OpmlImportBatchResult {
   failed: OpmlImportFailure[];
 }
 
+/** The Skyreader category field accepts up to 128 UTF-8 bytes. */
+export function opmlSkyreaderCategory(path: readonly string[]): string | undefined {
+  const encoder = new TextEncoder();
+  let category = "";
+  let bytes = 0;
+  for (const character of path.join(" / ")) {
+    bytes += encoder.encode(character).length;
+    if (bytes > MAX_CATEGORY_LABEL_LENGTH) break;
+    category += character;
+  }
+  return category.trimEnd() || undefined;
+}
+
 function attributeValue(element: Element, name: string): string {
   const match = [...element.attributes].find(
     (attribute) => attribute.name.toLowerCase() === name.toLowerCase()
@@ -74,6 +88,7 @@ export function normalizeOpmlFeedUrl(raw: string): string | null {
   if (!validation.ok) return null;
 
   const url = new URL(validation.url.href);
+  try { assertShareableFeedUrl(url.href); } catch { return null; }
   url.hash = "";
   const canonical = normalizeRssFeedUrlInput(url.href);
   return canonical.length <= MAX_FEED_URL_LENGTH ? canonical : null;
@@ -256,6 +271,12 @@ export async function importOpmlFeedBatch(args: {
         status: "imported",
       });
     } catch (error) {
+      if (error && typeof error === "object" && "status" in error && error.status === 429) {
+        const message = "Your PDS rate-limited this import. Wait before retrying the remaining feeds.";
+        result.failed.push(...selected.slice(index).map(remaining => ({feed: remaining, message})));
+        args.onProgress?.({completed: index + 1, total: selected.length, feed, status: "failed"});
+        break;
+      }
       result.failed.push({
         feed,
         message: error instanceof Error ? error.message : "Could not import this feed.",

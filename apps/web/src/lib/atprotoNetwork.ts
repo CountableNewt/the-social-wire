@@ -1,4 +1,5 @@
-import { MIGRATION_SPACE_SCOPE, SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
+import personalSpaceSchema from "../../../../packages/lexicons/app/thesocialwire/personal.json";
+import { SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
 
 export type AtprotoNetwork = {
@@ -88,7 +89,14 @@ export function atprotoScopesForNetwork(scopes: string, network = getAtprotoNetw
     const migration = new Set<string>(SPACES_MIGRATION_REPO_SCOPES);
     // This sandbox seeds the current personal Space schema, so its default grant
     // already covers these collections. Public PDSes require the explicit selector.
-    if (grants.includes("space:app.thesocialwire.personal?manage=create")) migration.add(MIGRATION_SPACE_SCOPE);
+    if (grants.includes("space:app.thesocialwire.personal?manage=create")) {
+      const schemaCollections = new Set(personalSpaceSchema.defs.main.collections);
+      for (const grant of grants) {
+        if (!grant.startsWith("space:app.thesocialwire.personal?collection=")) continue;
+        const selectors = new URLSearchParams(grant.split("?")[1]);
+        if ([...selectors].every(([key, value]) => key === "collection" && schemaCollections.has(value))) migration.add(grant);
+      }
+    }
     const bundled = grants.filter(scope => !migration.has(scope));
     bundled.push("include:app.thesocialwire.authMigrate");
     return bundled.join(" ").replaceAll(`${APPVIEW_DID}%23bsky_appview`, `${network.appViewDid}%23bsky_appview`);

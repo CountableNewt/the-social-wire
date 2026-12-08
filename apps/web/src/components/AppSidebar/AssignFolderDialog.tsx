@@ -40,6 +40,8 @@ export function AssignFolderDialog({
     await setFolder.mutateAsync({
       publicationId: publication.publicationId,
       folderId: selected,
+      subscriptionUri: publication.subscriptionPublicationId,
+      folderName: folders.find(folder => rkeyFromURI(folder.uri) === selected)?.value.name,
       existingRkey: currentPrefs ? rkeyFromURI(currentPrefs.uri) : undefined,
     });
     onClose();

@@ -13,7 +13,7 @@ export function hasDelegatedSpaceGrant(scope: string, did: string): boolean {
   const grants = scope.split(/\s+/).map(token => SpacePermission.fromString(token))
     .flatMap(grant => grant?.spaceType === PERSONAL_SPACE_TYPE ? [grant.withResolvedAuthority(did)] : [])
     .filter(grant => grant.authority === did);
-  const explicitCollections = new Set([...SCHEDULE_SPACE_COLLECTIONS, ...(isIsolatedAtprotoNetwork() ? [] : MIGRATION_SPACE_COLLECTIONS)]);
+  const explicitCollections = new Set(isIsolatedAtprotoNetwork() ? [] : [...SCHEDULE_SPACE_COLLECTIONS, ...MIGRATION_SPACE_COLLECTIONS]);
   const target = { authority: did, skey: "self", spaceType: PERSONAL_SPACE_TYPE } as const;
   const permits = (op: Parameters<SpacePermission["matches"]>[0]) => grants.some(grant => grant.matches(op));
   if (!permits({ ...target, manage: "create" }) || !permits({ ...target, action: "read" })) return false;

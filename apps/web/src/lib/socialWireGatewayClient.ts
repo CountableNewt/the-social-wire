@@ -1,3 +1,4 @@
+import { permitsSubscriptionSpace, skyreaderSubscriptionDelegation } from "./skyreaderSubscriptionSpace";
 import { preparePersonalConfiguration } from "@/lib/personalConfigurationRepository";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { LATR_UPSTREAM_DPOP_HEADER } from "latr-packages/gateway-client";
@@ -151,6 +152,14 @@ const personalConfigurationRoutes = new Set([
   "/xrpc/app.thesocialwire.appview.markAllRead",
 ]);
 
+const membershipReadRoutes = new Set([
+  "/xrpc/app.thesocialwire.appview.getFeed",
+  "/xrpc/app.thesocialwire.appview.listEntries",
+  "/xrpc/app.thesocialwire.appview.getEntry",
+  "/xrpc/app.thesocialwire.appview.getUnreadCounts",
+]);
+const skyreaderConfigurationRoutes = new Set([...membershipReadRoutes, ...[...personalConfigurationRoutes].filter(path => !path.startsWith("/v1/lists"))]);
+
 export async function gatewayFetch(
   oauthSession: OAuthSession,
   path: string,
@@ -159,14 +168,21 @@ export async function gatewayFetch(
   options: { projectionPreflight?: boolean } = {}
 ): Promise<Response> {
   const gatewayPath = path.startsWith("/") ? path : `/${path}`;
+  const route = gatewayPath.split("?")[0];
+  const usesPersonal = personalConfigurationRoutes.has(route);
+  const usesSkyreader = skyreaderConfigurationRoutes.has(route);
   const prepareConfiguration = async () => {
-    if (!personalConfigurationRoutes.has(gatewayPath.split("?")[0])) return;
-    const token = await preparePersonalConfiguration(oauthSession);
-    if (token) {
-      const headers = new Headers(init?.headers);
-      headers.set("X-ATProto-Space-Delegation", token);
-      init = { ...init, headers };
+    if (!usesPersonal && !usesSkyreader) return;
+    const headers = new Headers(init?.headers);
+    if (usesPersonal || (membershipReadRoutes.has(route) && await permitsSubscriptionSpace(oauthSession, "app.thesocialwire.personal", "read"))) {
+      const token = await preparePersonalConfiguration(oauthSession);
+      if (token) headers.set("X-ATProto-Space-Delegation", token);
     }
+    if (usesSkyreader) {
+      const token = await skyreaderSubscriptionDelegation(oauthSession);
+      if (token) headers.set("X-ATProto-Skyreader-Space-Delegation", token);
+    }
+    init = { ...init, headers };
   };
   const run = async () => {
     await prepareConfiguration();
@@ -235,7 +251,7 @@ export async function gatewayFetch(
       if (options.projectionPreflight !== false && !prepareProofPool && !pdsXrpcMethodForSocialWireGatewayRequest(init?.method ?? "GET", gatewayPath) && isProjectionRead(gatewayPath, init)) {
         // PDS configuration operations retain nonce serialization; projection
         // reads remain concurrent once their configuration is prepared.
-        if (personalConfigurationRoutes.has(gatewayPath.split("?")[0])) {
+        if (usesPersonal || usesSkyreader) {
           await waitForAbort(enqueueForGatewayOrigin(gatewayBaseUrl(), prepareConfiguration, { signal: init?.signal }), init?.signal);
         }
         return await projectionRead(oauthSession, gatewayPath, init);

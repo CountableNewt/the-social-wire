@@ -1,5 +1,8 @@
 "use client";
 
+import { SkyreaderSubscriptionDestination } from "@/components/SkyreaderSubscriptionDestination";
+import type { SkyreaderDestination } from "@/lib/skyreaderSubscriptionScope";
+
 import Link from "next/link";
 import { useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -38,6 +41,7 @@ export function AddPublicationInner({ onCloseRequest }: AddPublicationInnerProps
   const { session, isLoading: authLoading, reconcileOAuthSession } = useAuth();
   const client = usePDSClient();
 
+  const [destination, setDestination] = useState<SkyreaderDestination>("private");
   const [link, setLink] = useState("");
   const [title, setTitle] = useState("");
   const [resolved, setResolved] = useState<ResolvedPublicationSearch | null>(null);
@@ -76,6 +80,7 @@ export function AddPublicationInner({ onCloseRequest }: AddPublicationInnerProps
         link: action.input,
         title: title.trim() || undefined,
         resolved: action.publication,
+        ...(action.publication?.kind === "rss" && {destination}),
       });
       onCloseRequest();
       router.push(`/read/${encodeURIComponent(result.navigatePubId)}`);
@@ -100,7 +105,10 @@ export function AddPublicationInner({ onCloseRequest }: AddPublicationInnerProps
         );
         return;
       }
-      if (looksLikeOAuthScopeOrSessionError(err)) {
+      if (err instanceof Error && err.message.startsWith("Reconnect your account")) {
+        setShowScopeReconnect(true);
+        setSubmitError(err.message);
+      } else if (looksLikeOAuthScopeOrSessionError(err)) {
         setShowScopeReconnect(true);
         setSubmitError(
           "Authorization issue — sign in again so we can save publication or RSS subscriptions on your PDS."
@@ -236,6 +244,7 @@ export function AddPublicationInner({ onCloseRequest }: AddPublicationInnerProps
                 onChange={(e) => setTitle(e.target.value)}
               />
             </div>
+            {resolvedPublication?.kind === "rss" && <SkyreaderSubscriptionDestination value={destination} onChange={setDestination} />}
             {submitError ? (
               <p className="text-sm text-destructive" role="alert">
                 {submitError}

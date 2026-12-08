@@ -1,5 +1,6 @@
 "use client";
 
+import { assertShareableFeedUrl, skyreaderRecordSource, subscriptionRecordOptions, type SkyreaderDestination } from "@/lib/skyreaderSubscriptionScope";
 import { useMemo } from "react";
 import {
   useMutation,
@@ -21,7 +22,6 @@ import {
   type DiscoveredPublication,
 } from "@/lib/atprotoClient";
 import {
-  COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
   COLLECTION_STANDARD_SITE_SUBSCRIPTION,
   type PDSClient,
   type RepoRecord,
@@ -64,6 +64,7 @@ import {
 } from "@/lib/publicationUnsubscribeCache";
 import {
   importOpmlFeedBatch,
+  opmlSkyreaderCategory,
   type OpmlImportBatchResult,
   type OpmlImportProgress,
   type ParsedOpmlFeed,
@@ -159,11 +160,12 @@ export function usePublicationSubscriptions() {
   });
 }
 
-export function useSkyreaderFeedSubscriptions() {
+export function useSkyreaderFeedSubscriptions(publicOnly = false) {
+  const {session} = useAuth();
   const client = usePDSClient();
   return useQuery({
-    queryKey: SKYREADER_FEED_SUBSCRIPTIONS_QUERY_KEY,
-    queryFn: () => client!.listSkyreaderFeedSubscriptions(),
+    queryKey: [...SKYREADER_FEED_SUBSCRIPTIONS_QUERY_KEY, session?.did, publicOnly],
+    queryFn: () => client!.listSkyreaderFeedSubscriptions(publicOnly),
     enabled: !!client,
     staleTime: 30_000,
   });
@@ -294,20 +296,30 @@ export function useGraphSubscriptionPublications(
 
 export function useSetPublicationFolder() {
   const client = usePDSClient();
-  const { session } = useAuth();
+  const { session, getOAuthSession } = useAuth();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({
       publicationId,
       folderId,
       existingRkey,
+      subscriptionUri,
+      folderName,
     }: {
       publicationId: string;
       folderId: string | null;
       existingRkey?: string;
+      subscriptionUri?: string;
+      folderName?: string;
     }) => {
       if (!client) {
         throw new Error("Sign in to move publications between folders on your PDS.");
+      }
+      if (subscriptionUri?.startsWith("at:space/") && isRssPublicationId(publicationId)) {
+        const category = folderId ? folderName || (await client.listFolders()).find(folder => rkeyFromURI(folder.uri) === folderId)?.value.name : null;
+        if (folderId && !category) throw new Error("This folder is no longer available.");
+        const result = await client.updateSkyreaderFeedSubscription({uri: subscriptionUri, category});
+        return {uri: result.uri, rkey: rkeyFromURI(result.uri), publicationId, privateCategory: true};
       }
       const result = await client.upsertPublicationPrefs(
         publicationId,
@@ -353,6 +365,12 @@ export function useSetPublicationFolder() {
       const did = session?.did;
       if (!did) return;
 
+      if (written.privateCategory) {
+        void qc.invalidateQueries({queryKey: SKYREADER_FEED_SUBSCRIPTIONS_QUERY_KEY});
+        const oauthSession = getOAuthSession();
+        if (oauthSession) void refreshSidebarAfterAddingPublication({oauthSession, viewerDid: did, queryClient: qc}).catch(() => qc.invalidateQueries({queryKey: PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(did)}));
+        return;
+      }
       const queryKey = PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(did);
       qc.setQueryData<PublicationSidebarProjection>(queryKey, (current) => {
         if (!current) return current;
@@ -421,9 +439,9 @@ export function useUnsubscribePublication() {
       let subscriptionRkey: string | null = null;
       if (subUri) {
         const parsed = parseAtUri(normalizeAtRepoParam(subUri));
-        if (parsed?.collection === COLLECTION_SKYREADER_FEED_SUBSCRIPTION) {
+        if (did && skyreaderRecordSource(subUri, did)) {
           subscriptionKind = "rss";
-          subscriptionRkey = parsed.rkey;
+          subscriptionRkey = subUri;
         }
         if (parsed?.collection === COLLECTION_STANDARD_SITE_SUBSCRIPTION) {
           subscriptionKind = "standard";
@@ -431,6 +449,7 @@ export function useUnsubscribePublication() {
         }
       }
 
+      if (!subscriptionKind && isRssPublicationId(publication.publicationId)) throw new Error("No matching RSS subscription record belongs to this account.");
       if (!subscriptionKind) {
         const subs = await qc.fetchQuery({
           queryKey: PUBLICATION_SUBSCRIPTIONS_QUERY_KEY,
@@ -480,7 +499,8 @@ export function useUnsubscribePublication() {
       }
     },
     onSuccess: (_result, { publication }) => {
-      if (did) {
+      const lastRecord = subscriptionRecordOptions(publication).length <= 1;
+      if (did && lastRecord) {
         const sidebarQueryKey = PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(did);
         qc.setQueryData<PublicationSidebarProjection>(
           sidebarQueryKey,
@@ -507,7 +527,7 @@ export function useUnsubscribePublication() {
             PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(did),
             (current) => applySidebarPriorityEvent(current, projection)
           );
-          removePublicationFromEntryCaches(qc, did, publication);
+          if (lastRecord) removePublicationFromEntryCaches(qc, did, publication);
           return qc.invalidateQueries({
             predicate: ({ queryKey }) =>
               queryKey[0] === "aggregateEntries" && queryKey[1] === did,
@@ -524,7 +544,7 @@ export function useCreateSkyreaderFeedSubscription() {
   const client = usePDSClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { feedUrl: string; title?: string }) => {
+    mutationFn: async (input: { feedUrl: string; title?: string; destination?: SkyreaderDestination }) => {
       if (!client) throw new Error("No PDS client — not signed in");
       const normalized = normalizeRssFeedUrlInput(input.feedUrl);
       if (!normalized) {
@@ -542,6 +562,7 @@ export function useCreateSkyreaderFeedSubscription() {
         feedUrl: normalized,
         title: input.title?.trim() || undefined,
         siteUrl: siteHost,
+        destination: input.destination,
       });
     },
     onSuccess: () =>
@@ -560,6 +581,7 @@ export function useImportOpmlFeedSubscriptions() {
   return useMutation({
     mutationFn: async (input: {
       feeds: readonly ParsedOpmlFeed[];
+      destination?: SkyreaderDestination;
       onProgress?: (progress: OpmlImportProgress) => void;
     }): Promise<OpmlImportBatchResult> => {
       if (!client) throw new Error("OAuth session required");
@@ -568,7 +590,7 @@ export function useImportOpmlFeedSubscriptions() {
 
       // Re-read immediately before writes: the review query may be stale or another tab may
       // have added a feed while the importer was open.
-      const currentSubscriptions = await client.listSkyreaderFeedSubscriptions();
+      const currentSubscriptions = await client.listSkyreaderFeedSubscriptions(input.destination === "public");
       const existingFeedUrls = currentSubscriptions.flatMap((row) => {
         const sourceType = row.value.sourceType?.trim().toLowerCase();
         const feedUrl = row.value.feedUrl?.trim();
@@ -593,12 +615,14 @@ export function useImportOpmlFeedSubscriptions() {
             title: feed.title,
             siteUrl,
             source: "opml",
+            category: opmlSkyreaderCategory(feed.categoryPath),
+            destination: input.destination,
           });
         },
       });
 
       if (result.imported.length > 0) {
-        const importedUrls = result.imported.map((feed) => feed.feedUrl);
+        const importedUrls = input.destination === "public" ? result.imported.map((feed) => feed.feedUrl) : [];
         try {
           for (let index = 0; index < importedUrls.length; index += 1_000) {
             await enrollAuthorsInAppView(
@@ -633,6 +657,7 @@ export function useImportOpmlFeedSubscriptions() {
 }
 
 export function useRefreshSkyreaderSubscriptionIcon() {
+  const {session} = useAuth();
   const client = usePDSClient();
   const qc = useQueryClient();
 
@@ -653,14 +678,11 @@ export function useRefreshSkyreaderSubscriptionIcon() {
       const subUri = publication.subscriptionPublicationId?.trim();
       if (!subUri) throw new Error("Missing Skyreader subscription record.");
 
-      const parsed = parseAtUri(normalizeAtRepoParam(subUri));
-      if (
-        !parsed ||
-        parsed.collection !== COLLECTION_SKYREADER_FEED_SUBSCRIPTION
-      ) {
+      if (!session || !skyreaderRecordSource(subUri, session.did)) {
         throw new Error("Publication is not backed by a Skyreader subscription.");
       }
 
+      assertShareableFeedUrl(feedUrl);
       const qs = new URLSearchParams({
         url: feedUrl.trim(),
         brandingOnly: "1",
@@ -692,7 +714,7 @@ export function useRefreshSkyreaderSubscriptionIcon() {
           : undefined;
 
       await client.updateSkyreaderFeedSubscription({
-        rkey: parsed.rkey,
+        uri: subUri,
         customIconUrl: icon,
         ...(sitePatch !== undefined ? { siteUrl: sitePatch } : {}),
       });
@@ -719,6 +741,7 @@ export function useAddPublicationFromAnyLink() {
       link: string;
       title?: string;
       resolved?: ResolveAddPublicationPayload;
+      destination?: SkyreaderDestination;
     }) => {
       if (!client) throw new Error("OAuth session required");
       const oauth = getOAuthSession();
@@ -726,6 +749,7 @@ export function useAddPublicationFromAnyLink() {
       const { resolveAddPublicationOnGateway } = await import(
         "@/lib/publicationProjectionClient"
       );
+      if (/^https?:/i.test(input.link)) assertShareableFeedUrl(input.link);
       const resolved = input.resolved;
       const gatewayResult = resolved
         ? resolved
@@ -770,14 +794,20 @@ export function useAddPublicationFromAnyLink() {
       if (gatewayResult.kind === "rss") {
         const normalized = normalizeRssFeedUrlInput(gatewayResult.feedUrl);
         if (!normalized) throw new Error("Invalid feed URL from resolver");
-        await client.createSkyreaderFeedSubscription({
-          feedUrl: normalized,
-          title: input.title?.trim() || gatewayResult.title,
-          siteUrl: gatewayResult.siteUrl,
-        });
+        const subscriptions = await client.listSkyreaderFeedSubscriptions(input.destination === "public");
+        const exists = subscriptions.some(({value}) => (!value.sourceType || value.sourceType === "rss") &&
+          value.feedUrl && normalizeRssFeedUrlInput(value.feedUrl) === normalized);
+        if (!exists) {
+          await client.createSkyreaderFeedSubscription({
+            feedUrl: normalized,
+            title: input.title?.trim() || gatewayResult.title,
+            siteUrl: gatewayResult.siteUrl,
+            destination: input.destination,
+          });
+        }
         const navigatePubId = rssPublicationIdFromNormalizedFeedUrl(normalized);
         void (async () => {
-          await enrollAuthorsInAppView(oauth, [], [normalized]);
+          if (input.destination === "public") await enrollAuthorsInAppView(oauth, [], [normalized]);
           await refreshSidebarAfterAddingPublication({
             oauthSession: oauth,
             viewerDid: did,
@@ -838,6 +868,7 @@ export function useResolvePublicationForAdd() {
       const { resolveAddPublicationOnGateway } = await import(
         "@/lib/publicationProjectionClient"
       );
+      if (/^https?:/i.test(input)) assertShareableFeedUrl(input);
       const response = await resolveAddPublicationOnGateway(oauth, input);
       if (response.error) throw new Error(response.error);
       if (!response.result) throw new Error("Could not resolve publication");

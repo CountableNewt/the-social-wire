@@ -3,6 +3,7 @@ import { describe, expect, it, mock } from "bun:test";
 import {
   buildOpmlImportReview,
   importOpmlFeedBatch,
+  opmlSkyreaderCategory,
   MAX_OPML_OUTLINES,
   parseOpmlFeeds,
 } from "@/lib/opmlImport";
@@ -151,4 +152,26 @@ describe("OPML import", () => {
     ]);
     expect(progress).toEqual(["already-subscribed", "imported", "failed"]);
   });
+});
+
+it("halts the batch at a PDS rate limit and retains every unfinished feed for retry", async () => {
+  const feeds = ["one", "two", "three"].map((name, sourceIndex) => ({feedUrl: `https://example.org/${name}`, title: name, sourceIndex, categoryPath: []}));
+  const writes: string[] = [];
+  const result = await importOpmlFeedBatch({
+    feeds, existingFeedUrls: [],
+    createSubscription: async feed => {
+      writes.push(feed.title);
+      if (feed.title === "two") throw Object.assign(new Error("RateLimited"), {status: 429});
+    },
+  });
+  expect(writes).toEqual(["one", "two"]);
+  expect(result.imported.map(feed => feed.title)).toEqual(["one"]);
+  expect(result.failed.map(({feed}) => feed.title)).toEqual(["two", "three"]);
+  expect(result.failed[0].message).toContain("Wait before retrying");
+});
+
+
+it("fits category paths into the published byte limit without splitting a character", () => {
+  expect(opmlSkyreaderCategory(["News", "Local"])).toBe("News / Local");
+  expect(opmlSkyreaderCategory(["😀".repeat(33)])).toBe("😀".repeat(32));
 });

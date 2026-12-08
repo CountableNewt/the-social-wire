@@ -29,16 +29,16 @@ async function upload(queries: ReturnType<typeof within>) {
   await queries.findByLabelText(/Example Blog/);
 }
 
-it("imports OPML feeds as publications without a destination picker", async () => {
+it.each(["private", "public"] as const)("imports OPML feeds into the selected %s subscriptions", async destination => {
   const fixture = setup();
   const view = render(<OpmlImportSection />);
   const queries = within(view.container);
-  expect(queries.queryByRole("combobox", { name: "Import To" })).toBeNull();
-  expect(queries.queryByLabelText("Private Feeds")).toBeNull();
+  expect((queries.getByRole("radio", {name: "Private"}) as HTMLInputElement).checked).toBe(true);
+  if (destination === "public") fireEvent.click(queries.getByRole("radio", {name: "Public"}));
   await upload(queries);
   fireEvent.click(queries.getByRole("button", { name: "Import 1 Feed" }));
   await waitFor(() => expect(fixture.publicationImport).toHaveBeenCalledTimes(1));
-  expect(fixture.publicationImport.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ feeds: expect.arrayContaining([expect.objectContaining({ feedUrl: "https://example.org/feed.xml" })]) }));
+  expect(fixture.publicationImport.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ destination, feeds: expect.arrayContaining([expect.objectContaining({ feedUrl: "https://example.org/feed.xml" })]) }));
 });
 
 it("resets the reviewed file on account change", async () => {
