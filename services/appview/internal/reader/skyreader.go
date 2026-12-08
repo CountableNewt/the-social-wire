@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/ingest"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/isotime"
@@ -37,7 +38,24 @@ func (s *service) skyreaderRows(ctx context.Context, viewer string, selector thi
 	if selector.Kind == thinstore.FeedFollowing || (selector.Kind == thinstore.FeedList && !list) {
 		return nil, false, nil
 	}
+	if selector.Kind == thinstore.FeedKindPublication && !strings.HasPrefix(selector.ID, atproto.RSSPublicationPrefix) {
+		// Private RSS rows cannot match this ID. Keep discovery on a cold or
+		// stale projection, where loading the sidebar can restore membership.
+		setFeedPhase(ctx, "projection_lookup")
+		var fresh bool
+		err := s.db.Reader().QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM appview_viewer_feeds
+			WHERE viewer_did=? AND feed_kind='publication' AND feed_id=? AND updated_at>?
+		)`, viewer, selector.ID, thinstore.CursorTimestamp(time.Now().Add(-publications.ProjectionMaxAge))).Scan(&fresh)
+		if err != nil {
+			return nil, true, err
+		}
+		if fresh {
+			return nil, false, nil
+		}
+	}
 	if !list {
+		setFeedPhase(ctx, "space_records")
 		records, err := personalspace.PrivateSubscriptionRecords(ctx, viewer)
 		if err != nil {
 			return nil, true, err
@@ -49,6 +67,7 @@ func (s *service) skyreaderRows(ctx context.Context, viewer string, selector thi
 	if list && selector.ID != "skyreader:"+viewer && !strings.HasPrefix(selector.ID, "skyreader:"+viewer+"/category/") {
 		return nil, true, httpx.ErrNotFound
 	}
+	setFeedPhase(ctx, "sidebar")
 	sidebar, err := s.publications.Load(ctx, &reqctx.Auth{DID: viewer}, false)
 	if err != nil {
 		return nil, true, err
@@ -295,11 +314,13 @@ func (s *service) skyreaderPage(ctx context.Context, viewer string, rows []publi
 	if position.Offset > 0 {
 		public = nil
 	}
+	setFeedPhase(ctx, "private_rss")
 	articles, err := s.privateArticles(ctx, slices.Concat(public, window), false, false)
 	if err != nil {
 		return thinstore.EntryListResponse{}, err
 	}
 	var page thinstore.EntryListResponse
+	setFeedPhase(ctx, "db")
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		page, err = listEntries(ctx, tx, viewer, publicationScopes(viewer, public), args.filter, args.cursor, args.limit, true)
@@ -311,6 +332,7 @@ func (s *service) skyreaderPage(ctx context.Context, viewer string, rows []publi
 	if err != nil {
 		return page, err
 	}
+	setFeedPhase(ctx, "merge_page")
 	var lastTime time.Time
 	var lastID string
 	if args.cursor != nil {

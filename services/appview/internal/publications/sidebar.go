@@ -19,6 +19,9 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// ProjectionMaxAge is the age at which a read can refresh sidebar discovery.
+const ProjectionMaxAge = 5 * time.Minute
+
 // Service loads and persists the viewer's publication projection.
 type Service struct {
 	db   *sqlitedb.DB
@@ -165,7 +168,7 @@ func (s *Service) Load(ctx context.Context, auth *reqctx.Auth, refresh bool) (*S
 	}
 	if cached != nil && !refresh {
 		refreshedAt, _ := time.Parse(time.RFC3339Nano, cached.RefreshedAt)
-		if time.Since(refreshedAt) < 5*time.Minute {
+		if time.Since(refreshedAt) < ProjectionMaxAge {
 			return cached, nil
 		}
 	}
