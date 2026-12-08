@@ -59,6 +59,36 @@ it("loads local recovery immediately and asks the private service to migrate/rec
   await act(async () => { gate.resolve(await Storage.listArticleDrafts(did)); });
   await waitFor(() => expect(view.result.current.status).toBe("Synced Privately"));
 });
+it("shows the first independently reconciled cold Space draft while the rest of the library is stalled", async () => {
+  await Storage.deleteArticleDraft(did, id);
+  realSync();
+  const first = cloudReply({ ...draft(), title: "First private draft" });
+  const second = cloudReply({ ...draft(), id: crypto.randomUUID(), title: "Slow private draft" });
+  const rest = deferred<void>();
+  const listing = spyOn(Cloud, "listCloudArticleDrafts").mockImplementation(async (context, _verify, onDocument) => {
+    await onDocument!(first);
+    await abortable(context, rest.promise);
+    await onDocument!(second);
+    return [first, second];
+  });
+  restores.push(() => listing.mockRestore());
+  const { result } = renderHook(() => useArticleDrafts(did, actor));
+  await waitFor(() => expect(result.current.drafts.map(row => row.title)).toEqual(["First private draft"]));
+  expect(result.current.syncing).toBe(true);
+  expect((await Storage.getArticleDraft(did, id))?.title).toBe("First private draft");
+  expect(await Storage.listArticleDrafts("did:plc:bob")).toEqual([]);
+  const get = spyOn(Cloud, "getCloudArticleDraft").mockResolvedValue(first); restores.push(() => get.mockRestore());
+  await act(async () => { await result.current.select(id); });
+  expect(result.current.draft?.title).toBe("First private draft");
+  await act(async () => rest.resolve());
+  await waitFor(() => expect(result.current.syncing).toBe(false));
+  expect(result.current.drafts.map(row => row.id).sort()).toEqual([id, second.draftId].sort());
+  expect(await Storage.browserDraftsToImport(did)).toEqual([]);
+  const current = await Storage.getArticleDraft(did, id);
+  await Storage.saveArticleDraft(did, { ...current!, markdown: "Unsent edit" });
+  expect(await Storage.browserDraftsToImport(did)).toEqual([id]);
+});
+
 it("does not queue durable local typing behind a slow remote save or replace it with its older response", async () => {
   const { result } = await show();
   const gate = deferred<ArticleDraft | undefined>();

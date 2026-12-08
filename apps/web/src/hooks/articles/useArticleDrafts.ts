@@ -240,7 +240,17 @@ export function useArticleDrafts(did: string, getSyncActor?: () => ArticleDraftA
       await persist({ localOnly: true });
       context = actor(); if (!context) return;
       networkCount.current++; started = true; setSyncing(true);
-      await syncArticleDrafts(context);
+      const activeActor = context;
+      await syncArticleDrafts(activeActor, async (id, saved) => {
+        activeActor.assertCurrentActor?.();
+        if (!available()) return;
+        if (saved && (saved.revision ?? 0) < (versions.current.get(id) ?? 0)) return;
+        setDrafts(rows => {
+          const others = rows.filter(row => row.id !== id);
+          return saved ? [...others, saved].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : others;
+        });
+        if (selectedId === id) await install(saved, id, version, activeActor.assertCurrentActor);
+      });
       context.assertCurrentActor?.();
       // A local write can finish after the cloud operation takes its list
       // snapshot. Paint the current journal and never rewind its CAS revision.
@@ -264,10 +274,13 @@ export function useArticleDrafts(did: string, getSyncActor?: () => ArticleDraftA
     let cancelled = false;
     const loadIntent = intent.current;
     void listArticleDrafts(did).then(rows => {
-      if (cancelled || loadIntent !== intent.current) return;
-      setDrafts(rows);
-      if (rows[0]) { current.current = rows[0]; versions.current.set(rows[0].id, rows[0].revision ?? 0); setDraft(rows[0]); }
-      setStatus("Saved in This Browser"); initialized.current = true;
+      if (cancelled) return;
+      if (loadIntent === intent.current) {
+        setDrafts(rows);
+        if (rows[0]) { current.current = rows[0]; versions.current.set(rows[0].id, rows[0].revision ?? 0); setDraft(rows[0]); }
+        setStatus("Saved in This Browser");
+      }
+      initialized.current = true;
       void refresh();
     }).catch(failure => { if (!cancelled && loadIntent === intent.current) reportFailure(failure); }).finally(() => { if (!cancelled) setLoading(false); });
     const onVisibility = () => { if (document.visibilityState === "hidden") void persist({ localOnly: true }).catch(() => {}); else void refresh(); };

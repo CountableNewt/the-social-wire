@@ -81,7 +81,6 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
   const [requestedDraftFailure, setRequestedDraftFailure] = useState<string>();
   const openedDraftRequest = useRef<string | undefined>(undefined);
   const selectRequestedDraft = local.select;
-  const draftsLoading = local.loading;
   const openRequestedDraft = useCallback(async (id: string) => {
     const context = draftActor();
     await selectRequestedDraft(id);
@@ -90,13 +89,13 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
     setPublishedUrl(undefined); setPublishedArticle(undefined); setMetadataVisible(true); setEditorOpen(true); setTab("drafts"); setRequestedDraftFailure(undefined);
   }, [selectRequestedDraft, draftActor]);
   useEffect(() => {
-    if (!initialDraftId || draftsLoading || openedDraftRequest.current === initialDraftId) return;
+    if (!initialDraftId || openedDraftRequest.current === initialDraftId) return;
     openedDraftRequest.current = initialDraftId;
     void perform(async () => {
       try { await openRequestedDraft(initialDraftId); }
       catch (failure) { if (mounted.current) setRequestedDraftFailure(initialDraftId); throw failure; }
     });
-  }, [initialDraftId, draftsLoading, openRequestedDraft]);
+  }, [initialDraftId, openRequestedDraft]);
   const session = () => { const value = getOAuthSession(); if (!value || value.did !== did) throw new Error("Log In Again to Continue."); return value; };
   const publications = useQuery({ queryKey: ["articles", did, "publications", oauthSessionReloadSeq], queryFn: ({ signal }) => listArticlePublications(session(), signal), retry: false });
   const history = useQuery({ queryKey: ["articles", did, "published", oauthSessionReloadSeq], queryFn: ({ signal }) => listPublishedArticles(session(), signal), enabled: tab === "published" || (editorOpen && !!draft?.publishingRecordKey) || (tab === "drafts" && local.drafts.some(item => !!item.publishingRecordKey && !item.publishedUri)), retry: false });
@@ -325,7 +324,7 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
     </FeedHeader>
     {(editorOpen && publication && publicationDisabledReason) || (publishedArticle && publishedPublication && articlePublicationDisabledReason(publishedPublication)) ? <p className="border-b px-4 py-3 text-sm text-muted-foreground">{PCKT_EXTERNAL_EDITORS_MESSAGE} Its Blogs Are Disabled.</p> : null}
     {error ? <div role="alert" className="border-b p-3 text-sm text-destructive">{error}<Button variant="outline" size="sm" className="ml-2" onClick={() => { void perform(async () => { if (requestedDraftFailure) await openRequestedDraft(requestedDraftFailure); else { await local.persist(); await publications.refetch(); } }); }}>Retry</Button></div> : null}
-    {!editorOpen && !publishedArticle ? <ArticleLibrary did={did} publications={publications.data ?? []} publicationsReady={!publications.isPending && !publications.error} tab={tab} onTabChange={setTab} drafts={local.drafts} loading={local.loading} busy={busy}
+    {!editorOpen && !publishedArticle ? <ArticleLibrary did={did} publications={publications.data ?? []} publicationsReady={!publications.isPending && !publications.error} tab={tab} onTabChange={setTab} drafts={local.drafts} loading={local.loading || (local.syncing && !local.drafts.length)} busy={busy}
       onDeleteDraft={target => { setFailure(undefined); setDraftDeletion(target); }}
       onOpenDraft={id => { void perform(async () => { await local.select(id); setPublishedUrl(undefined); setPublishedArticle(undefined); setMetadataVisible(true); setEditorOpen(true); }); }}
       published={history.data ?? []} publishedPending={history.isPending} publishedFetching={history.isFetching} publishedError={history.error} onRetryPublished={() => { void history.refetch(); }} onOpenPublished={article => { setPublishedArticle(article); setEditingPublished(false); setMetadataVisible(true); }}

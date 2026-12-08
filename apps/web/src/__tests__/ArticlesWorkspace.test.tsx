@@ -27,6 +27,7 @@ let client: QueryClient;
 let scheduleRows: unknown[];
 let publishedRows: PublishedArticle[];
 let extraDrafts: ArticleDraft[];
+let loadingDraftInventory = false;
 const scheduleArticle = mock(async (_input: unknown, _time: string): Promise<unknown> => { void _input; void _time; return {}; });
 const persist = mock(async () => {});
 const createDraft = mock(async (_publicationUri?: string) => { void _publicationUri; return storedDraft; });
@@ -50,6 +51,7 @@ beforeEach(() => {
   scheduleRows = [];
   publishedRows = [];
   extraDrafts = [];
+  loadingDraftInventory = false;
   scheduleArticle.mockReset(); scheduleArticle.mockResolvedValue({ scheduleUri: `at://${did}/at.skej.schedule/current` });
   const schedules = spyOn(Scheduling, "useSkejScheduling").mockReturnValue({ readiness: { data: { connected: true }, refetch: async () => {} }, schedules: { data: scheduleRows, refetch: async () => ({ data: scheduleRows }) }, scheduleArticle, cancel: async () => {}, reschedule: async () => {}, connectUrl: "https://skej.test", pending: false } as unknown as ReturnType<typeof Scheduling.useSkejScheduling>); restores.push(() => schedules.mockRestore());
   storedDraft = seed;
@@ -62,7 +64,7 @@ beforeEach(() => {
   const local = spyOn(Drafts, "useArticleDrafts").mockImplementation(() => {
     const [draft, setDraft] = useState(() => { storedDraft = seed; return seed; });
     const [syncing, setSyncing] = useState(false);
-    return { draft, drafts: [draft, ...extraDrafts], loading: false, status: storageError ? "Not Saved" : "Saved in This Browser", error: storageError, update: patch => { storedDraft = { ...storedDraft, ...patch }; setDraft(storedDraft); }, persist, syncing, refresh: async () => { setSyncing(true); await new Promise(resolve => setTimeout(resolve, 0)); setSyncing(false); }, select: selectDraft, create: createDraft, remove: async () => {} };
+    return { draft, drafts: [draft, ...extraDrafts], loading: loadingDraftInventory, status: storageError ? "Not Saved" : "Saved in This Browser", error: storageError, update: patch => { storedDraft = { ...storedDraft, ...patch }; setDraft(storedDraft); }, persist, syncing, refresh: async () => { setSyncing(true); await new Promise(resolve => setTimeout(resolve, 0)); setSyncing(false); }, select: selectDraft, create: createDraft, remove: async () => {} };
   }); restores.push(() => local.mockRestore());
   const pubs = spyOn(Publishing, "listArticlePublications").mockResolvedValue(publications); restores.push(() => pubs.mockRestore());
   const stored = spyOn(Storage, "getArticleDraft").mockImplementation(async () => storedDraft); restores.push(() => stored.mockRestore());
@@ -83,7 +85,8 @@ function publishingSpy() {
   return publish;
 }
 describe("article publishing workspace", () => {
-  it("opens a requested private draft directly without creating or publishing another article", async () => {
+  it("opens a requested private draft directly while the library inventory is still loading", async () => {
+    loadingDraftInventory = true;
     const publish = publishingSpy();
     await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><ArticlesWorkspace initialDraftId={seed.id} /></SidebarProvider></QueryClientProvider>); });
     expect(await screen.findByLabelText("Article Title")).toBeTruthy();
