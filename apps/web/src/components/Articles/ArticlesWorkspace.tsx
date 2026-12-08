@@ -70,7 +70,7 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
   const [publishedDeletion, setPublishedDeletion] = useState<PublishedArticle>();
   const [metadataVisible, setMetadataVisible] = useState(true);
   const [metadataWidth, setMetadataWidth] = useState(320);
-  const [tab, setTab] = useState<ArticleLibraryTab>("research");
+  const [tab, setTab] = useState<ArticleLibraryTab>("drafts");
   const [mode, setMode] = useState<ArticleBodyMode>("editor");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();

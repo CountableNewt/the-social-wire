@@ -85,9 +85,8 @@ it("keeps a newly entered title through immediate mode changes, body edits, Save
   expect(await screen.findByRole("button", { name: /^Retained New Article Title/ })).toBeTruthy();
   cleanup(); client.clear();
   await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><ArticlesWorkspace /></SidebarProvider></QueryClientProvider>); });
-  expect(screen.getByRole("button", { name: "Research" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Drafts" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.queryByLabelText("Article Title")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
   fireEvent.click(await screen.findByRole("button", { name: /^Retained New Article Title/ }));
   const restored = await screen.findByLabelText("Article Title");
   expect((restored as HTMLInputElement).value).toBe("Retained New Article Title");
