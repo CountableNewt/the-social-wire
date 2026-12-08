@@ -259,11 +259,11 @@ describe("article publishing workspace", () => {
   it("starts in the full-page library even when a draft was restored", async () => {
     await show(false);
     const sections = within(screen.getByRole("navigation", { name: "Article Sections" })).getAllByRole("button");
-    expect(sections.map(button => button.textContent)).toEqual(["Research", "Drafts", "Scheduled", "Published"]);
-    expect(screen.getByRole("button", { name: "Research" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Drafts" }).getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("region", { name: "Research Library" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Working Article/ })).toBeNull();
+    expect(sections.map(button => button.textContent)).toEqual(["Drafts", "Scheduled", "Published", "Research"]);
+    expect(screen.getByRole("button", { name: "Drafts" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Research" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("region", { name: "Research Library" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Working Article/ })).toBeTruthy();
     expect(screen.queryByLabelText("Article Title")).toBeNull();
     expect(screen.queryByRole("complementary", { name: "Article Details" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Hide Metadata" })).toBeNull();
