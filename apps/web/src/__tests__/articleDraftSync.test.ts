@@ -123,6 +123,21 @@ it("hydrates verified private image bytes on a fresh device without a PDS upload
   expect(result?.coverAssetId).toBe(assetId);
   expect(download).toHaveBeenCalledWith(actor, asset, id);
   expect(await (await Storage.getArticleDraftAsset(did, id, assetId))?.text()).toBe("private image");
+  expect(await Storage.browserDraftsToImport(did)).toEqual([]);
+});
+it("keeps a locally matched attachment eligible for verification until its private bytes are read", async () => {
+  const blob = new Blob(["cached cover"], { type: "image/png" });
+  const value = { ...draft(), coverAssetId: assetId, assets: [{ id: assetId, alt: "", name: "cover.png", mimeType: blob.type, width: 10, height: 10 }] };
+  const saved = await Storage.saveArticleDraft(did, value);
+  await Storage.saveArticleDraftAsset(did, id, assetId, blob);
+  await Storage.updateArticleDraftSyncState(did, id, () => ({ draftId: id, serverRevision: 1, ackedLocalRevision: saved.revision! }));
+  remote = document(value, 2);
+  remote.attachments = [{ localAssetId: assetId, asset: { assetId, name: "cover.png", contentType: blob.type, byteLength: blob.size, sha256: await Files.draftAttachmentSHA256(blob), kind: "photo", state: "ready" } }];
+  const download = spyOn(SpaceFiles, "downloadArticleSpaceAttachment").mockRejectedValue(new Error("Unavailable"));
+  restores.push(() => download.mockRestore());
+  expect((await syncArticleDraft(actor, id))?.coverAssetId).toBe(assetId);
+  expect(download).not.toHaveBeenCalled();
+  expect(await Storage.browserDraftsToImport(did)).toEqual([id]);
 });
 it("rechecks newer local edits after a list refresh waits for private image hydration", async () => {
   const saved = await Storage.saveArticleDraft(did, draft("Original Local", "2026-11-02T00:00:00Z"));
