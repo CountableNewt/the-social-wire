@@ -1,6 +1,6 @@
 import { draftAttachmentSHA256 } from "../socialDraftAttachmentClient";
 import type { ArticleDraftActor, ArticleDraftDocument, ArticleDraftSyncState } from "./articleDraftCloudTypes";
-import { sameArticleDraftContent } from "./articleDraftPublicationGuard";
+import { articleDraftContent, sameArticleDraftContent } from "./articleDraftPublicationGuard";
 import { clearMatchingArticleDraftRecovery, getArticleDraft, getArticleDraftAsset, saveRecoveredArticleDraft } from "./articleDraftStorage";
 import type { ArticleDraft } from "./articleDraftTypes";
 import { assertArticleDraftActor } from "./articleDraftValidation";
@@ -27,7 +27,7 @@ export async function preserveBrowserDraft(actor: ArticleDraftActor, draft: Arti
   if (remote?.draft && sameArticleDraftContent(remote.draft, draft) && files.every(file =>
     remote.attachments.some(binding => binding.localAssetId === file.assetId && binding.asset.sha256 === file.sha256))) return;
 
-  const snapshot = JSON.stringify([actor.viewerDid, draft, files.map(file => file.sha256)]);
+  const snapshot = JSON.stringify([actor.viewerDid, articleDraftContent(draft), files.map(file => file.sha256)]);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot))).slice(0, 16);
   digest[6] = (digest[6] & 15) | 0x80;
   digest[8] = (digest[8] & 63) | 0x80;

@@ -115,6 +115,23 @@ it("imports a conflicting browser body and cover as a second private draft witho
   expect(gateway).not.toHaveBeenCalled();
 });
 
+it("moves a v1 draft colliding with a remote tombstone exactly once and leaves the original deleted", async () => {
+  await seedBrowserV1(new Blob(["Surviving cover"], { type: cover.mimeType }));
+  const { actor, client } = fixture();
+  client.accountMigrationComplete = true;
+  await putCloudArticleDraft(actor, input);
+  await deleteCloudArticleDraft(actor, { draftId: id, expectedRevision: 1, mutationId: crypto.randomUUID() });
+  await importBrowserArticleDrafts(actor, [id], () => {});
+  const drafts = await Browser.listArticleDrafts(did);
+  expect(drafts).toHaveLength(1);
+  expect(drafts[0].id).not.toBe(id);
+  const recovered = await getCloudArticleDraft(actor, drafts[0].id);
+  expect(recovered?.draft?.markdown).toBe(withCover.markdown);
+  expect((await getCloudArticleDraft(actor, id))?.deleted).toBe(true);
+  expect(await (await downloadArticleSpaceAttachment(actor, recovered!.attachments[0].asset, drafts[0].id)).text()).toBe("Surviving cover");
+  expect(await Browser.browserDraftsToImport(did)).toEqual([]);
+});
+
 it("retains a missing attachment and an old AppView receipt for retry without claiming a successful import", async () => {
   await seedBrowserV1();
   const { actor, client, gateway } = fixture();
