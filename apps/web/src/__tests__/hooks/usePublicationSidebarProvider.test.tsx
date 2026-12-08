@@ -38,7 +38,12 @@ function deferred() {
 
 const actualRefreshReaderFeeds = readerFeeds.refreshReaderFeeds;
 let viewerSequence = 0;
-function mountProvider(options: { initialError?: boolean; initialGate?: ReturnType<typeof deferred>; streamedEntries?: boolean } = {}) {
+function mountProvider(options: {
+  initialError?: boolean;
+  initialGate?: ReturnType<typeof deferred>;
+  streamedEntries?: boolean;
+  streamedUnread?: { counts: Record<string, number>; replacePublicationIds: string[] };
+} = {}) {
   const did = `did:plc:sidebar-test-${++viewerSequence}`;
   const oauthSession = { did } as OAuthSession;
   let currentOAuth = oauthSession;
@@ -63,6 +68,7 @@ function mountProvider(options: { initialError?: boolean; initialGate?: ReturnTy
         entries: [{ entryId: "old", title: "Stale", publishedAt: "2026-10-20", isRead: true }, { entryId: "stale-new", title: "New", publishedAt: "2026-10-20" }],
       } });
     }
+    if (options.streamedUnread) handlers.onEvent({ kind: "unreadCounts", payload: { ...options.streamedUnread, accuracy: "exact" } });
     if (options.initialError) handlers.onError?.(new Error("Initial bootstrap failed"));
     else handlers.onEvent({ kind: "done", payload: { refreshedAt: projection.refreshedAt } });
   });
@@ -835,6 +841,26 @@ describe("PublicationSidebarProvider", () => {
     });
   }
 });
+
+for (const includePublic of [false, true]) {
+  it(`recovers private RSS totals after a complete ${includePublic ? "mixed" : "private-only"} bootstrap`, async () => {
+    const privateFeed = sourceRow("rss:private");
+    const publicFeed = sourceRow("did:plc:public");
+    const counts: Record<string, number> = includePublic ? { [publicFeed.publicationId]: 5 } : {};
+    const gate = deferred();
+    const mounted = mountProvider({ initialGate: gate, streamedUnread: { counts, replacePublicationIds: Object.keys(counts) } });
+    await waitFor(() => expect(mounted.stream).toHaveBeenCalledTimes(1));
+    const publications = includePublic ? [privateFeed, publicFeed] : [privateFeed];
+    mounted.projection.allPublicationRows = mounted.projection.subscribedUnfoldered = publications;
+    mounted.projection.skyreaderLists = [{ id: "skyreader:test", title: "Skyreader", publicationIds: [privateFeed.publicationId] }];
+    const recover = spyOn(appview, "fetchAppViewUnreadCounts").mockResolvedValue({ counts: { [privateFeed.publicationId]: 7 }, accuracy: "exact" });
+    await act(async () => { gate.resolve(); });
+    await waitFor(() => expect(mounted.result.current.sidebarProjection.unreadCountsByPublicationId.get(privateFeed.publicationId)).toBe(7));
+    expect(mounted.result.current.bootstrapStreamComplete).toBe(true);
+    expect(recover.mock.calls.map(call => call[1])).toEqual([[privateFeed.publicationId]]);
+    if (includePublic) expect(mounted.result.current.sidebarProjection.unreadCountsByPublicationId.get(publicFeed.publicationId)).toBe(5);
+  });
+}
 
 it("shows recovered full unread totals after a partial bootstrap fails", async () => {
   const gate = deferred();

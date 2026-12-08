@@ -315,14 +315,6 @@ final class SocialWireGatewayClient {
             repeatedQuery: ["publicationIds": publicationIds],
             ifNoneMatch: nil
         )
-        if result.statusCode == 404 {
-            return AppViewUnreadCountsResponse(
-                counts: [:],
-                generation: nil,
-                accuracy: nil,
-                countedAt: nil
-            )
-        }
         guard (200 ..< 300).contains(result.statusCode) else {
             throw SocialWireError.badResponse("AppView unread counts failed (\(result.statusCode)).")
         }

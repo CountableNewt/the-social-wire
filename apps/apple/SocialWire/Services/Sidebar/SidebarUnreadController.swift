@@ -17,6 +17,32 @@ final class SidebarUnreadController {
     private var lastMemoReadRevision = -1
     private var lastMemoCacheRevision = -1
 
+    /// Keep public counts independent of publisher failures. The AppView accepts at most
+    /// eight private RSS publications per request; public and private RSS share the same ID format.
+    static func requestBatches(for publicationIDs: [String]) -> [[String]] {
+        var seen = Set<String>()
+        let ids = publicationIDs.filter { seen.insert($0).inserted }
+        var batches: [[String]] = []
+        for group in [ids.filter { !$0.hasPrefix("rss:") }, ids.filter { $0.hasPrefix("rss:") }] {
+            var batch: [String] = []
+            var length = 0
+            for id in group {
+                var query = URLComponents()
+                query.queryItems = [URLQueryItem(name: "publicationIds", value: id)]
+                let size = (query.percentEncodedQuery?.utf8.count ?? 0) + 1
+                if !batch.isEmpty && (length + size > 6_000 || (id.hasPrefix("rss:") && batch.count == 8)) {
+                    batches.append(batch)
+                    batch = []
+                    length = 0
+                }
+                batch.append(id)
+                length += size
+            }
+            if !batch.isEmpty { batches.append(batch) }
+        }
+        return batches
+    }
+
     func reset() {
         unreadCountsByPublicationId = [:]
         cachedPriorityProjection = nil

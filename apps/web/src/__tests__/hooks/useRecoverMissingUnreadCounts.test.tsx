@@ -103,6 +103,24 @@ it("keeps existing totals after failure and does not poll on unrelated rerenders
   expect(env.client.getQueryData<PublicationSidebarProjection>(env.key)?.unreadCountsByPublicationId).toEqual({ own: 90 });
 });
 
+it("recovers a transient gateway failure during the same visit", async () => {
+  const env = fixture();
+  env.fetch.mockRejectedValueOnce(new AppView.AppViewRequestError({ status: 502, message: "Gateway unavailable" }))
+    .mockResolvedValue({ counts: { subscribed: 210 } });
+  env.mount();
+  await waitFor(() => expect(env.client.getQueryData<PublicationSidebarProjection>(env.key)?.unreadCountsByPublicationId?.subscribed).toBe(210));
+  expect(env.fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([[401, 1], [400, 1], [429, 1], [503, 2]])("bounds automatic retries for HTTP %i", async (status, attempts) => {
+  const env = fixture();
+  env.fetch.mockRejectedValue(new AppView.AppViewRequestError({ status, message: "Count request failed" }));
+  env.mount();
+  await waitFor(() => expect(env.client.getQueryCache().find({ queryKey: ["recoverMissingUnreadCounts"], exact: false })?.state.status).toBe("error"));
+  expect(env.fetch).toHaveBeenCalledTimes(attempts);
+  expect(env.client.getQueryData<PublicationSidebarProjection>(env.key)?.unreadCountsByPublicationId).toBeUndefined();
+});
+
 it("retries a superseded snapshot using the current read revision and still-missing scopes", async () => {
   const env = fixture();
   let resolve!: (value: AppView.AppViewUnreadCountsResponse) => void;

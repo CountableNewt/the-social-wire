@@ -9,7 +9,7 @@ import { applyUnreadCountsEvent } from "@/lib/bootstrapStreamState";
 import { readFeedRefreshRevision } from "@/lib/feedRefreshCoordinator";
 import { sidebarPublicationRows, type PublicationSidebarProjection } from "@/lib/publicationProjectionClient";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
-import { fetchAppViewUnreadCounts, type AppViewUnreadCountsResponse } from "@/lib/thinAppViewClient";
+import { AppViewRequestError, fetchAppViewUnreadCounts, type AppViewUnreadCountsResponse } from "@/lib/thinAppViewClient";
 
 class SupersededUnreadRecovery extends Error {}
 
@@ -46,7 +46,9 @@ export function useRecoverMissingUnreadCounts(projection: PublicationSidebarProj
     queryKey: ["recoverMissingUnreadCounts", viewer, oauthSessionReloadSeq, sourceKey],
     enabled: enabled && Boolean(viewer) && missing.length > 0,
     staleTime: Infinity,
-    retry: (attempt, error) => error instanceof SupersededUnreadRecovery && attempt < 2,
+    retry: (attempt, error) => error instanceof SupersededUnreadRecovery
+      ? attempt < 2
+      : attempt < 1 && error instanceof AppViewRequestError && [502, 503, 504].includes(error.status),
     retryDelay: 500,
     retryOnMount: false,
     refetchOnMount: false,

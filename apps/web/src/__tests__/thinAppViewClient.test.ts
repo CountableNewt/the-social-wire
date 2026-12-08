@@ -242,10 +242,30 @@ describe("thinAppViewClient", () => {
     }
   });
 
+  it("recovers totals for nine private RSS publications alongside public publications", async () => {
+    const publicIds = Array.from({ length: 20 }, (_, index) => `did:plc:publisher${index}`);
+    const rssIds = Array.from({ length: 9 }, (_, index) => `rss:feed${index}`);
+    const requested: string[][] = [];
+    const session = gatewayOAuthSession(mock(async (url: string) => {
+      const ids = new URL(url).searchParams.getAll("publicationIds");
+      requested.push(ids);
+      if (ids.filter(id => id.startsWith("rss:")).length > 8) {
+        return Response.json({ error: "InvalidRequest" }, { status: 400 });
+      }
+      return Response.json({ counts: Object.fromEntries(ids.map(id => [id, 2])), accuracy: "exact" });
+    }));
+    const { fetchAppViewUnreadCounts } = await import("@/lib/thinAppViewClient");
+    const ids = [...rssIds.slice(0, 8), ...publicIds, rssIds[8]];
+    const snapshot = await fetchAppViewUnreadCounts(session, [...ids, rssIds[0]]);
+    expect(requested.map(batch => batch.length).sort((a, b) => a - b)).toEqual([1, 28]);
+    expect(requested.flat().sort()).toEqual([...ids].sort());
+    expect(snapshot.counts).toEqual(Object.fromEntries(ids.map(id => [id, 2])));
+  });
+
   it("fetchAppViewUnreadCounts splits long ID lists into URL-safe requests and merges them", async () => {
     const publicationIds = Array.from(
       { length: 120 },
-      (_, index) => `rss:${"https://publisher.example/feeds/".repeat(3)}${index}.xml`
+      (_, index) => `at://did:plc:publisher/site.standard.publication/${"long-publication-key-".repeat(5)}${index}`
     );
     const requested: string[][] = [];
     const fetchHandler = mock(async (url: string) => {
