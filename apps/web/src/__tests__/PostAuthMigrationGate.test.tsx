@@ -20,13 +20,13 @@ function deferred<T>() {
   const promise = new Promise<T>((accept, fail) => { resolve = accept; reject = fail; });
   return { promise, resolve, reject };
 }
-function fixture(ready = false) {
+function fixture(ready = false, restoring = false) {
   let path = "/social";
   let oauth = { did: "did:plc:one" } as unknown as OAuthSession;
   let revision = 1;
   const getOAuthSession = () => oauth;
   const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({
-    session: { did: oauth.did }, getOAuthSession, oauthSessionReloadSeq: revision,
+    session: { did: oauth.did }, isLoading: restoring, getOAuthSession, oauthSessionReloadSeq: revision,
   }) as unknown as ReturnType<typeof Auth.useAuth>);
   const route = spyOn(Navigation, "usePathname").mockImplementation(() => path);
   const config = deferred<string | undefined>();
@@ -53,6 +53,7 @@ function fixture(ready = false) {
   return {
     view, config, history, prepare, verify, load, release, mounted,
     phase: () => phase,
+    finishRestore: () => { restoring = false; view.rerender(gate()); },
     go: (next: string) => { path = next; view.rerender(gate()); },
     renew: (did = oauth.did) => { oauth = { did } as unknown as OAuthSession; revision++; view.rerender(gate()); },
   };
@@ -65,6 +66,7 @@ test("auth gates workspace work through verified configuration and read history 
   expect(f.mounted).not.toHaveBeenCalled();
   await act(async () => f.config.resolve("delegation"));
   expect(f.verify).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("heading", { name: "Moving Data to Your Personal Space" })).toBeTruthy();
   act(() => f.phase()?.("confirming"));
   expect(screen.getByRole("progressbar").hasAttribute("value")).toBe(false);
   expect(screen.getByRole("status").textContent).toContain("Verifying");
@@ -80,11 +82,37 @@ test("auth gates workspace work through verified configuration and read history 
   expect(f.release).toHaveBeenCalledTimes(1);
 });
 
+test("restoration and slow eligibility checks keep the neutral loader until a migrated workspace can open", async () => {
+  const storage = await import("@/lib/articles/articleDraftStorage");
+  const localDrafts = deferred<string[]>();
+  const inventory = spyOn(storage, "browserDraftsToImport").mockReturnValue(localDrafts.promise);
+  restore.push(() => inventory.mockRestore());
+  const f = fixture(true, true);
+  function expectLoading() {
+    expect(screen.getByRole("main", { name: "Loading workspace" })).toBeTruthy();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(f.mounted).not.toHaveBeenCalled();
+  }
+  expectLoading();
+  expect(f.prepare).not.toHaveBeenCalled();
+  await act(async () => f.finishRestore());
+  expectLoading();
+  expect(f.prepare).toHaveBeenCalledTimes(1);
+  await act(async () => f.config.resolve("ready"));
+  expectLoading();
+  expect(inventory).toHaveBeenCalledTimes(1);
+  await act(async () => localDrafts.resolve([]));
+  expect(screen.getByRole("textbox")).toBeTruthy();
+  expect(f.load).not.toHaveBeenCalled();
+});
+
 test("failed preparation stays gated until retry succeeds, including a PDS without Spaces", async () => {
   const f = fixture();
   await act(async () => {});
   await act(async () => f.config.reject(new Error("network unavailable")));
   expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Couldn’t Open Your Workspace" })).toBeTruthy();
   expect(f.mounted).not.toHaveBeenCalled();
   expect(f.load).not.toHaveBeenCalled();
   f.prepare.mockResolvedValue({ state: "unsupported" });
@@ -103,7 +131,8 @@ test("a pending viewer's completion cannot open the next account or intercept it
   f.renew("did:plc:two");
   await act(async () => f.history.resolve());
   expect(f.mounted).not.toHaveBeenCalled();
-  expect(screen.getByRole("progressbar")).toBeTruthy();
+  expect(screen.getByRole("main", { name: "Loading workspace" })).toBeTruthy();
+  expect(screen.queryByRole("progressbar")).toBeNull();
   f.go("/callback");
   expect(screen.getByText("Public route")).toBeTruthy();
   await act(async () => next.resolve("ok"));
