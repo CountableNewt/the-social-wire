@@ -1466,6 +1466,7 @@ paths:
                   publicationUri: {type: string}
                   publicationName: {type: string}
                   publicationUrl: {type: string}
+                  publicationIconUrl: {type: string}
                   articleUrl: {type: string}
                   title: {type: string}
                   description: {type: string}

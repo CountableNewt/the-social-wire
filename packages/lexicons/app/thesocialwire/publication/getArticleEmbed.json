@@ -43,6 +43,10 @@
             "publicationUrl": {
               "type": "string"
             },
+            "publicationIconUrl": {
+              "type": "string",
+              "description": "HTTPS URL for the publication icon, when the publication declares one."
+            },
             "articleUrl": {
               "type": "string"
             },

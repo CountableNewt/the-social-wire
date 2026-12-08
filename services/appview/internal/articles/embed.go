@@ -29,6 +29,7 @@ type embed struct {
 	PublicationURI  string   `json:"publicationUri"`
 	PublicationName string   `json:"publicationName"`
 	PublicationURL  string   `json:"publicationUrl"`
+	PublicationIcon string   `json:"publicationIconUrl,omitempty"`
 	ArticleURL      string   `json:"articleUrl"`
 	Title           string   `json:"title"`
 	Description     string   `json:"description,omitempty"`
@@ -44,6 +45,7 @@ type cachedEmbed struct {
 type resolver struct {
 	page    func(context.Context, string) ([]byte, error)
 	record  func(context.Context, atproto.ATURI) (*atproto.RepoRecord, error)
+	pds     func(context.Context, string) (string, error)
 	permits chan struct{}
 	mu      sync.Mutex
 	cache   map[string]cachedEmbed
@@ -55,6 +57,7 @@ func Register(group *httpx.Group, repo *atproto.RepoClient) {
 		record: func(ctx context.Context, uri atproto.ATURI) (*atproto.RepoRecord, error) {
 			return repo.GetRecordWithMetadata(ctx, nil, uri.Repo, uri.Collection, uri.RKey, "")
 		},
+		pds: repo.Resolver().ResolvePDSBase,
 	}
 	group.Get("/v1/publications/article-embed", service.handle)
 	group.Get("/xrpc/app.thesocialwire.publication.getArticleEmbed", service.handle)
@@ -150,6 +153,7 @@ func (s *resolver) resolve(ctx context.Context, raw string) (embed, error) {
 		DocumentURI: document.String(), PublicationURI: publicationURI, PublicationName: name,
 		PublicationURL: base, ArticleURL: key, Title: title, Description: description,
 		AuthorDID: document.Repo, ContentLabels: thinstore.ContentLabelsFromRecord(record.Value),
+		PublicationIcon: s.publicationIcon(ctx, publication.Repo, pub.Value["icon"]),
 	}
 	if err := ctx.Err(); err != nil {
 		return embed{}, err
@@ -161,6 +165,34 @@ func (s *resolver) resolve(ctx context.Context, raw string) (embed, error) {
 	s.cache[key] = cachedEmbed{value, time.Now().Add(5 * time.Minute)}
 	s.mu.Unlock()
 	return value, nil
+}
+
+// publicationIcon returns an HTTPS image URL for a site.standard.publication
+// icon, which is a blob ref (or a legacy HTTPS string). Bridgy relay blobs are
+// omitted because they do not serve hot-linked images reliably.
+func (s *resolver) publicationIcon(ctx context.Context, repoDID string, icon any) string {
+	if raw, ok := icon.(string); ok {
+		if parsed, err := url.Parse(raw); err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil {
+			return parsed.String()
+		}
+		return ""
+	}
+	blob, _ := icon.(map[string]any)
+	ref, _ := blob["ref"].(map[string]any)
+	cid, _ := ref["$link"].(string)
+	if cid == "" || s.pds == nil {
+		return ""
+	}
+	base, err := s.pds(ctx, repoDID)
+	if err != nil || base == "" || atproto.RelayHostOmitsListRecordsReverse(base) {
+		return ""
+	}
+	target, err := url.Parse(strings.TrimRight(base, "/") + "/xrpc/com.atproto.sync.getBlob")
+	if err != nil || target.Scheme != "https" {
+		return ""
+	}
+	target.RawQuery = url.Values{"did": {repoDID}, "cid": {cid}}.Encode()
+	return target.String()
 }
 
 func validRecord(record *atproto.RepoRecord, uri atproto.ATURI) bool {
