@@ -27,6 +27,7 @@ func NewPinnedHTTPClient(address string, connectTimeout, headerTimeout time.Dura
 		ResponseHeaderTimeout: headerTimeout,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          1,
+		IdleConnTimeout:       20 * time.Second,
 	}
 	return &http.Client{
 		Transport: transport,

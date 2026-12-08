@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base32"
@@ -8,9 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -396,6 +399,9 @@ func TestConcurrentSpaceConfirmationUsesPDSJournal(t *testing.T) {
 			confirm(&other)
 			scans := 0
 			reader := interleavedSpaceRepository{repo, func(ctx context.Context, collection, cursor string) (readstate.SpaceJournalPage, error) {
+				if collection != readstate.SpaceJournalCollection {
+					return repo.ListRecords(ctx, collection, cursor)
+				}
 				scans++
 				if scans == 1 {
 					old, err := repo.ListRecords(ctx, collection, cursor)
@@ -486,5 +492,103 @@ func TestHistoricalSpaceMarksSurviveJournalRebuildWithoutOverridingUnread(t *tes
 	}
 	if err := confirm(false); err != nil {
 		t.Fatalf("normal confirmation scanned historical records again: %v", err)
+	}
+}
+
+func TestLargeHistoricalSpaceImportVerifiesEveryPageBeforeInstallation(t *testing.T) {
+	db := testReaderDB(t)
+	repo := newSpaceReadStateTestRepository()
+	repo.baseline(t, nil, 0, nil)
+	const total = 3201
+	const legacy = "com.thesocialwire.entryReadState"
+	const current = "app.thesocialwire.entryReadState"
+	subject := func(i int) string { return "at://did:web:author.test/site.standard.document/" + strconv.Itoa(i) }
+	repo.unread(t, subject(2997), "2025-01-01T00:00:00Z")
+	historical := map[string][]readstate.FetchedRecord{}
+	for i := 0; i < total; i++ {
+		collection := current
+		if i%2 == 0 {
+			collection = legacy
+		}
+		value := map[string]any{"$type": collection, "subjectUri": subject(i), "readAt": "2024-01-01T00:00:00Z"}
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uri := repo.scope.SpaceURI + "/" + testViewer + "/" + collection + "/" + strconv.Itoa(i)
+		historical[collection] = append(historical[collection], readstate.FetchedRecord{URI: uri, CID: spaceReadStateTestCID(t, value), JSON: raw})
+	}
+	pages := map[string]int{}
+	interrupted := true
+	reader := interleavedSpaceRepository{repo, func(ctx context.Context, collection, cursor string) (readstate.SpaceJournalPage, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) < 3*time.Minute || time.Until(deadline) > 4*time.Minute {
+			t.Fatal("journal or historical reader received the wrong confirmation deadline")
+		}
+		rows := historical[collection]
+		if rows == nil {
+			return repo.ListRecords(ctx, collection, cursor)
+		}
+		start := 0
+		if cursor != "" {
+			var err error
+			start, err = strconv.Atoi(cursor)
+			if err != nil {
+				return readstate.SpaceJournalPage{}, err
+			}
+		}
+		end := min(start+100, len(rows))
+		pages[collection]++
+		if interrupted && collection == legacy && end == len(rows) {
+			return readstate.SpaceJournalPage{}, context.DeadlineExceeded
+		}
+		page := readstate.SpaceJournalPage{Records: rows[start:end]}
+		if end < len(rows) {
+			page.Cursor = strconv.Itoa(end)
+		}
+		return page, nil
+	}}
+	s := service{db: db, spaceReader: func(context.Context, string, string) (readstate.SpaceJournalRepository, error) { return reader, nil }}
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	confirm := func() error { return s.confirmSpaceReadState(httptest.NewRecorder(), spaceReadStateTestRequest()) }
+	if err := confirm(); httpx.StatusOf(err) != http.StatusServiceUnavailable || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("timeout: %v", err)
+	}
+	if !strings.Contains(log.String(), `"phase":"verify-historical-marks"`) || strings.Contains(log.String(), testViewer) || strings.Contains(log.String(), "authorized-space-token") {
+		t.Fatalf("timeout diagnostic %q", log.String())
+	}
+	count := func(query string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := db.Reader().QueryRowContext(t.Context(), query, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if installed := count("SELECT count(*) FROM appview_pds_read_state_authority WHERE viewer_did=?", testViewer); installed != 0 {
+		t.Fatal("partial import installed authority")
+	}
+	if marks := count("SELECT count(*) FROM read_marks WHERE viewer_did=?", testViewer); marks != 0 {
+		t.Fatal("partial import materialized read history")
+	}
+	interrupted = false
+	clear(pages)
+	if err := confirm(); err != nil {
+		t.Fatal(err)
+	}
+	if pages[current] != 16 || pages[legacy] != 17 {
+		t.Fatalf("unexpected historical pages %v", pages)
+	}
+	if n := count("SELECT count(*) FROM appview_pds_read_state_exact WHERE viewer_did=?", testViewer); n != total {
+		t.Fatalf("installed %d exact states", n)
+	}
+	if n := count("SELECT count(*) FROM read_marks WHERE viewer_did=?", testViewer); n != total-1 {
+		t.Fatalf("materialized %d reads", n)
+	}
+	if n := count("SELECT is_read FROM appview_pds_read_state_exact WHERE viewer_did=? AND subject_uri=?", testViewer, subject(2997)); n != 0 {
+		t.Fatal("historical marker overrode the newer explicit unread")
 	}
 }

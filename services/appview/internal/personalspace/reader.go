@@ -17,7 +17,9 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +38,8 @@ const signatureParams = `("authorization" "atproto-space-audience");tag="atproto
 const recordsPerPage = 25
 const maximumPageBytes = 2 * 1024 * 1024
 const maximumReadBytes = 32 * 1024 * 1024
+
+var errPageTooLarge = errors.New("personal Space response too large")
 
 var validKey = regexp.MustCompile(`^[A-Za-z0-9._~:-]{1,512}$`)
 var validDID = regexp.MustCompile(`^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$`)
@@ -63,10 +67,11 @@ type Reader struct {
 	doer                atproto.HTTPDoer
 	bytes               int
 	listedRepository    bool
+	smallPages          map[string]bool
 	records             map[string]readstate.FetchedRecord
 }
 
-// NewReader resolves the viewer's PDS, pins each request to public validated DNS,
+// NewReader resolves the viewer's PDS, pins a reusable connection to a validated public address,
 // and exchanges a viewer-granted delegation token for an ephemeral credential.
 func NewReader(ctx context.Context, resolver *atproto.Resolver, viewer, delegationToken string) (*Reader, error) {
 	return readerForType(ctx, resolver, viewer, delegationToken, SpaceType)
@@ -87,32 +92,22 @@ func readerForType(ctx context.Context, resolver *atproto.Resolver, viewer, dele
 	if base == "" {
 		return nil, errors.New("personal Space PDS unavailable")
 	}
-	return newTypedReader(ctx, viewer, delegationToken, base, spaceType, pinnedDoer{})
-}
-
-type pinnedDoer struct{}
-
-func (pinnedDoer) Do(req *http.Request) (*http.Response, error) {
-	address, err := atproto.RepositoryDNS.ValidatedAddress(req.Context(), req.URL.Scheme+"://"+req.URL.Host, time.Now().Add(15*time.Second))
+	// The destination and dial address stay fixed for this reader. Reuse its TLS
+	// connection across pages, and release it when this request ends. The HTTP
+	// client never follows redirects and verifies TLS against the original host.
+	address, err := atproto.RepositoryDNS.ValidatedAddress(ctx, base, time.Now().Add(15*time.Second))
 	if err != nil {
 		return nil, err
 	}
 	client := atproto.NewPinnedHTTPClient(address, 5*time.Second, 15*time.Second)
-	response, err := client.Do(req)
+	stop := context.AfterFunc(ctx, client.CloseIdleConnections)
+	reader, err := newTypedReader(ctx, viewer, delegationToken, base, spaceType, client)
 	if err != nil {
+		stop()
 		client.CloseIdleConnections()
-		return nil, err
 	}
-	response.Body = &closingBody{ReadCloser: response.Body, close: client.CloseIdleConnections}
-	return response, nil
+	return reader, err
 }
-
-type closingBody struct {
-	io.ReadCloser
-	close func()
-}
-
-func (b *closingBody) Close() error { err := b.ReadCloser.Close(); b.close(); return err }
 
 func newReader(ctx context.Context, viewer, token, base string, doer atproto.HTTPDoer) (*Reader, error) {
 	return newTypedReader(ctx, viewer, token, base, SpaceType, doer)
@@ -126,7 +121,7 @@ func newTypedReader(ctx context.Context, viewer, token, base, spaceType string, 
 	if err != nil {
 		return nil, err
 	}
-	r := &Reader{viewer: viewer, space: "at:space/" + viewer + "/" + spaceType + "/self", base: base, key: key, doer: doer, records: make(map[string]readstate.FetchedRecord)}
+	r := &Reader{viewer: viewer, space: "at:space/" + viewer + "/" + spaceType + "/self", base: base, key: key, doer: doer, smallPages: make(map[string]bool), records: make(map[string]readstate.FetchedRecord)}
 	body, err := json.Marshal(map[string]string{"space": r.space, "credentialKey": didKey(&key.PublicKey), "delegationToken": token})
 	if err != nil {
 		return nil, err
@@ -184,6 +179,12 @@ func (r *Reader) request(ctx context.Context, method string, query url.Values, b
 	}
 	res, err := r.doer.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if os.IsTimeout(err) {
+			return nil, context.DeadlineExceeded
+		}
 		return nil, errors.New("personal Space transport unavailable")
 	}
 	defer res.Body.Close()
@@ -196,10 +197,10 @@ func (r *Reader) request(ctx context.Context, method string, query url.Values, b
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("personal Space response unavailable")
-	}
-	if int64(len(data)) > limit {
-		return nil, errors.New("personal Space response too large")
 	}
 	r.mu.Lock()
 	r.bytes += len(data)
@@ -207,6 +208,12 @@ func (r *Reader) request(ctx context.Context, method string, query url.Values, b
 	r.mu.Unlock()
 	if overBudget {
 		return nil, errors.New("personal Space read limit exceeded")
+	}
+	if int64(len(data)) > limit {
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
+			return nil, errors.New("personal Space error response too large")
+		}
+		return nil, errPageTooLarge
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		var failure struct {
@@ -229,11 +236,30 @@ func (r *Reader) ListRecords(ctx context.Context, collection, cursor string) (re
 	if _, ok := atproto.ParseNSID(collection); !ok || len(cursor) > 4096 {
 		return readstate.SpaceJournalPage{}, errors.New("invalid personal Space collection or cursor")
 	}
-	query := url.Values{"space": {r.space}, "repo": {r.viewer}, "collection": {collection}, "limit": {"25"}}
+	limit := recordsPerPage
+	// The two legacy collections contain compact read markers. Keep dense
+	// journal pages small and retain the same byte cap for every collection.
+	if collection == "app.thesocialwire.entryReadState" || collection == "com.thesocialwire.entryReadState" {
+		r.mu.Lock()
+		small := r.smallPages[collection]
+		r.mu.Unlock()
+		if !small {
+			limit = 100
+		}
+	}
+	query := url.Values{"space": {r.space}, "repo": {r.viewer}, "collection": {collection}, "limit": {strconv.Itoa(limit)}}
 	if cursor != "" {
 		query.Set("cursor", cursor)
 	}
 	data, err := r.request(ctx, "com.atproto.space.listRecords", query, nil, true)
+	if limit > recordsPerPage && errors.Is(err, errPageTooLarge) {
+		r.mu.Lock()
+		r.smallPages[collection] = true
+		r.mu.Unlock()
+		limit = recordsPerPage
+		query.Set("limit", strconv.Itoa(limit))
+		data, err = r.request(ctx, "com.atproto.space.listRecords", query, nil, true)
+	}
 	if err != nil {
 		var failure *RequestError
 		if cursor == "" && errors.As(err, &failure) && (failure.Code == "RepoNotFound" || failure.Code == "SpaceNotFound" || failure.Code == "SpaceDeleted") {
@@ -250,7 +276,7 @@ func (r *Reader) ListRecords(ctx context.Context, collection, cursor string) (re
 		} `json:"records"`
 		Cursor string `json:"cursor"`
 	}
-	if json.Unmarshal(data, &body) != nil || body.Records == nil || len(*body.Records) > recordsPerPage || len(body.Cursor) > 4096 {
+	if json.Unmarshal(data, &body) != nil || body.Records == nil || len(*body.Records) > limit || len(body.Cursor) > 4096 {
 		return readstate.SpaceJournalPage{}, errors.New("invalid personal Space records page")
 	}
 	r.mu.Lock()

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -97,9 +98,16 @@ func (s *service) beginSpaceReadState(w http.ResponseWriter, r *http.Request) er
 	return pdsJSON(w, status)
 }
 
-func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) error {
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) (retErr error) {
+	// Leave headroom before the 300s hosting and HTTP write limits.
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
 	defer cancel()
+	phase := "authorize-space"
+	defer func() {
+		if retErr != nil && (errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(retErr, context.DeadlineExceeded)) {
+			slog.WarnContext(ctx, "Space read history confirmation timed out", "phase", phase)
+		}
+	}()
 	r = r.WithContext(ctx)
 	repository, importMarks, err := s.spaceRepository(r)
 	if err != nil {
@@ -109,7 +117,7 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 	// A concurrent confirmation may install an action after this scan starts.
 	// Retry the authenticated scan before reporting a missing journal record.
 	for range 2 {
-		err := s.confirmSpaceJournal(ctx, w, viewer, repository, importMarks)
+		err := s.confirmSpaceJournal(ctx, w, viewer, repository, importMarks, &phase)
 		if !errors.Is(err, errRefreshSpaceJournal) {
 			if err != nil && ctx.Err() != nil {
 				return spaceSyncError(ctx.Err())
@@ -122,12 +130,14 @@ func (s *service) confirmSpaceReadState(w http.ResponseWriter, r *http.Request) 
 
 var errRefreshSpaceJournal = errors.New("refresh Space journal snapshot")
 
-func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter, viewer string, repository readstate.SpaceJournalRepository, importMarks bool) error {
+func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter, viewer string, repository readstate.SpaceJournalRepository, importMarks bool, phase *string) error {
+	*phase = "read-authority"
 	prior, err := pdsStatusFromPool(ctx, s.db.Reader(), viewer)
 	if err != nil {
 		return err
 	}
 	scope := readstate.SpaceJournalScope{ViewerDID: viewer, SpaceURI: "at:space/" + viewer + "/app.thesocialwire.personal/self"}
+	*phase = "verify-journal"
 	journal, err := readstate.LoadSpaceJournal(ctx, scope, repository, readstate.LoadLimits{})
 	if errors.Is(err, context.DeadlineExceeded) {
 		return err
@@ -140,6 +150,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	// activation, restoration, or explicit import, verify the Space copies.
 	marks := map[string]string{}
 	if importMarks || prior.Storage != "space" || !prior.ProjectionReady {
+		*phase = "verify-historical-marks"
 		marks, err = historicalEntryMarks(ctx, viewer, repository)
 		if err != nil {
 			return err
@@ -147,8 +158,13 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	}
 	var frozenBaselineErr error
 	if prior.Authority == readstate.AuthorityPDS && prior.Storage != "space" {
+		*phase = "verify-frozen-baseline"
 		frozenBaselineErr = s.verifyFrozenSpaceBaseline(ctx, viewer, scope.SpaceURI, journal.Baseline)
+		if errors.Is(frozenBaselineErr, context.DeadlineExceeded) {
+			return frozenBaselineErr
+		}
 	}
+	*phase = "verify-journal"
 	references := slices.Clone(journal.CommitReferences)
 	slices.SortFunc(references, func(a, b readstate.Reference) int {
 		if a.URI < b.URI {
@@ -169,6 +185,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	isInstalled := func(status readstate.Status) bool {
 		return !(importMarks && len(marks) > 0) && status.Storage == "space" && status.ProjectionReady && status.ManifestCID != nil && *status.ManifestCID == digest
 	}
+	*phase = "install-projection"
 	if isInstalled(prior) {
 		current, err := pdsStatusFromPool(ctx, s.db.Reader(), viewer)
 		if err != nil {
@@ -256,7 +273,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 		if err := installProjection(ctx, tx, viewer, string(location), digest, journal.Projection, marks); err != nil {
 			return err
 		}
-		commits := projectionBatch{tx: tx, insert: "INSERT INTO appview_space_journal_commits", row: "(?,?,?)"}
+		commits := projectionBatch{tx: tx, insert: "INSERT INTO appview_space_journal_commits"}
 		for _, ref := range references {
 			if _, exists := known[ref.URI]; !exists {
 				if err := commits.add(ctx, viewer, ref.URI, ref.CID); err != nil {
@@ -285,6 +302,9 @@ func (s *service) verifyFrozenSpaceBaseline(ctx context.Context, viewer, space s
 	}
 	frozen, err := s.generationFetcher.Fetch(ctx, viewer, readstate.ManifestCollection, "self", nil)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
 		return invalidGeneration()
 	}
 	if readstate.VerifyRecordCID(frozen.JSON, frozen.CID) != nil {
@@ -318,6 +338,9 @@ func (s *service) verifyFrozenSpaceBaseline(ctx context.Context, viewer, space s
 		}
 		return record.Verified(viewer, readstate.ChunkCollection, key)
 	})
+	if errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	if err != nil {
 		return invalidGeneration()
 	}

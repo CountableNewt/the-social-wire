@@ -45,9 +45,16 @@ type journalTestRepository struct {
 	pageSize       int
 	reverse        bool
 	repeatedCursor bool
+	shardCursors   map[string]bool
 }
 
 func (r *journalTestRepository) ListRecords(_ context.Context, collection, cursor string) (SpaceJournalPage, error) {
+	if r.shardCursors != nil && collection == SpaceJournalShardCollection {
+		if r.shardCursors[cursor] {
+			return SpaceJournalPage{}, errors.New("already fetched shard page")
+		}
+		r.shardCursors[cursor] = true
+	}
 	if r.repeatedCursor {
 		return SpaceJournalPage{Cursor: "again"}, nil
 	}
@@ -78,15 +85,6 @@ func (r *journalTestRepository) ListRecords(_ context.Context, collection, curso
 		page.Cursor = records[end-1].URI
 	}
 	return page, nil
-}
-func (r *journalTestRepository) GetRecord(_ context.Context, collection, rkey string) (*FetchedRecord, error) {
-	for _, record := range r.records {
-		if strings.HasSuffix(record.URI, "/"+collection+"/"+rkey) {
-			copy := record
-			return &copy, nil
-		}
-	}
-	return nil, nil
 }
 func fixtureJournal(t *testing.T) (journalFixture, *journalTestRepository) {
 	t.Helper()
@@ -139,6 +137,19 @@ func TestSpaceJournalPairedTSFixture(t *testing.T) {
 				t.Fatalf("resolution mismatch for %s: %+v", test.Subject.URI, got)
 			}
 		}
+	}
+}
+func TestSpaceJournalReadsEachReferencedShardPageOnce(t *testing.T) {
+	fixture, repo := fixtureJournal(t)
+	repo.pageSize = 1
+	repo.reverse = true
+	repo.shardCursors = map[string]bool{}
+	loaded, err := LoadSpaceJournal(t.Context(), fixture.Scope, repo, LoadLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.shardCursors) < 2 || loaded.Projection.LastSequence != fixture.Expected.LastSequence {
+		t.Fatal("did not verify a multi-page journal")
 	}
 }
 func TestSpaceJournalRejectsMissingOrTamperedRecords(t *testing.T) {
