@@ -5,6 +5,12 @@ export async function privateDraftRequestFailure(response: Response, operation: 
   const detail = (value: unknown) => typeof value === "string" && value.trim() ? value.trim().replace(/\s+/g, " ").slice(0, 500) : undefined;
   const code = detail(fields?.error);
   const reason = detail(fields?.message) ?? detail(fields?.reason) ?? code ?? (response.statusText || "Request failed");
+  if (response.status === 503 && code === "AttachmentBytesMissing") {
+    return {
+      code,
+      message: `${operation} failed: ${reason} (HTTP 503 · ${code}). Try the browser profile where you edited this draft. If the original file is unavailable there, the stored attachment needs to be restored from backup.`,
+    };
+  }
   const recovery = response.status === 401 || response.status === 403
     ? "Sign in again to restore draft access."
     : response.status === 413

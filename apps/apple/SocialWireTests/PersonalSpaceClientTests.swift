@@ -402,7 +402,7 @@ struct PersonalSpaceClientTests {
         let document: JSONValue = .object(["draft": draft, "revision": .number(1), "deleted": .bool(false),
             "updatedAt": .string(date), "draftId": .string(id), "mutationId": .string(mutation),
             "attachments": .array([.object(["localAssetId": .string(assetID), "asset": asset])])])
-        var stored: [String: JSONValue] = [:], downloads = 0
+        var stored: [String: JSONValue] = [:], downloads = 0, sourceAvailable = true
         let client = PersonalSpaceClient(did: did) { method, query, body in
             var status = 200, result: [String: JSONValue] = [:]
             if method == "com.atproto.space.getSpace" { result = opened }
@@ -426,6 +426,7 @@ struct PersonalSpaceClientTests {
             if method.hasSuffix(".list") { return try JSONEncoder().encode(["drafts": JSONValue.array([document])]) }
             #expect(method.hasSuffix(".getAttachment") && query["assetId"] == assetID)
             downloads += 1
+            guard sourceAvailable else { throw URLError(.resourceUnavailable) }
             return bytes
         }
         #expect(try await importer.hasFrozenDrafts())
@@ -440,12 +441,33 @@ struct PersonalSpaceClientTests {
         let content = try #require(Data(base64Encoded: encodedDocument))
         #expect(try JSONDecoder().decode(JSONValue.self, from: content) == document)
         #expect(SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined() == sha)
+        // Interrupt the copy after the attachment chunks, before the document and head were published.
+        let headKey = "\(space)/\(did)/app.thesocialwire.articleDraftHead/\(id)"
+        let attachmentLastKey = "\(space)/\(did)/app.thesocialwire.articleDraftChunk/\(id):\(hash):1"
+        let goodLastChunk = try #require(stored[attachmentLastKey]?.object)
+        stored.removeValue(forKey: headKey)
+        stored.removeValue(forKey: "\(space)/\(did)/app.thesocialwire.articleDraftChunk/\(id):\(sha):0")
+        sourceAvailable = false
+        var corrupt = goodLastChunk
+        corrupt["data"] = .string(Data([0]).base64EncodedString())
+        stored[attachmentLastKey] = .object(corrupt)
+        await #expect(throws: SocialWireError.self) { try await importer.importFrozenDrafts() }
+        #expect(stored[headKey] == nil && downloads == 1)
+
+        stored.removeValue(forKey: attachmentLastKey)
+        await #expect(throws: URLError.self) { try await importer.importFrozenDrafts() }
+        #expect(stored[headKey] == nil && downloads == 2)
+
+        stored[attachmentLastKey] = .object(goodLastChunk)
+        try await importer.importFrozenDrafts()
+        #expect(stored[headKey] == .object(head) && downloads == 2)
+
         stored = stored.filter { !$0.key.contains("/app.thesocialwire.articleDraftChunk/") }
         let revisions = "app.thesocialwire.articleDraftRevision"
         stored["\(space)/\(did)/\(revisions)/\(id):2"] = .object(["$type": .string(revisions), "version": .number(1),
             "draftId": .string(id), "revision": .number(2), "deleted": .bool(true), "mutationId": .string(mutation)])
         try await importer.importFrozenDrafts()
-        #expect(stored.count == 2 && downloads == 1)
+        #expect(stored.count == 2 && downloads == 2)
 
     }
 
