@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { appViewSurfaces, appViewSurfaceForPath, socialWireVercelConfig, type AppViewSurface } from "../../../scripts/vercel-config";
+import webConfig from "../../../apps/web/next.config";
 import { registeredGoRoutes } from "./helpers/goRoutes";
 
 const root = join(import.meta.dir, "../../..");
@@ -147,22 +148,28 @@ describe("standalone Vercel AppView contract", () => {
     expect(existsSync(join(root, "services/appview/vercel.ts"))).toBe(false);
   });
 
-  it("serves each native client identity from a static Web file on its exact API host", () => {
+  it("resolves native client identities inside Web before the filesystem lookup", async () => {
     const directory = mkdtempSync(join(tmpdir(), "native-oauth-metadata-"));
     try {
       const generation = spawnSync(process.execPath, [join(root, "scripts/generate-native-oauth-metadata.ts"), directory], { encoding: "utf8" });
       expect(generation.status, generation.stderr).toBe(0);
       const template = JSON.parse(readFileSync(join(root, "apps/web/public/ios-client-metadata.json"), "utf8"));
+      expect(backend.rewrites.find(rule => rule.source === "/ios-client-metadata.json")?.destination).toEqual({ service: "web" });
+      const rewrites = await webConfig.rewrites!();
+      if (Array.isArray(rewrites) || !rewrites.beforeFiles) throw new Error("Web must resolve native metadata before static files");
+      const routes = rewrites.beforeFiles.filter(rule => rule.source === "/ios-client-metadata.json");
+      const nativeFile = (host: string) => routes.find(rule => !rule.has ||
+        rule.has.every(condition => condition.type === "host" && new RegExp(`^(?:${condition.value})$`).test(host)))?.destination ?? "/ios-client-metadata.json";
+      expect(nativeFile("thesocialwire.app")).toBe("/ios-client-metadata.json");
+      expect(nativeFile("preview.vercel.app")).toBe("/ios-client-metadata.json");
+      expect(nativeFile("apiXtestingXthesocialwireXapp")).toBe("/ios-client-metadata.json");
       for (const [host, callback] of [
         ["api.testing.thesocialwire.app", "app.thesocialwire.testing.api:/oauth/callback"],
         ["api.thesocialwire.app", "app.thesocialwire.api:/oauth/callback"],
       ]) {
-        const rule = backend.rewrites.find(rule => rule.source === "/ios-client-metadata.json" &&
-          "has" in rule && rule.has?.some(condition => condition.value.eq === host));
-        expect(rule?.destination.service).toBe("web");
-        const destination = rule?.destination;
-        if (!destination || !("path" in destination)) throw new Error("Missing static Web file");
-        expect(JSON.parse(readFileSync(join(directory, destination.path), "utf8"))).toEqual({
+        const file = nativeFile(host);
+        if (!file) throw new Error("Missing host-specific static Web file");
+        expect(JSON.parse(readFileSync(join(directory, file), "utf8"))).toEqual({
           ...template,
           client_id: `https://${host}/ios-client-metadata.json`,
           client_uri: `https://${host}`,

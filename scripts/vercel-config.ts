@@ -80,10 +80,9 @@ export function socialWireVercelConfig(appEnv?: string, vercelEnv?: string, gitB
       headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
     }],
     rewrites: [
-      ...nativeOAuthMetadata.map(({ host, path }) => ({
-        source: "/ios-client-metadata.json", has: [{ type: "host", value: { eq: host } }],
-        destination: { service: "web", path },
-      })),
+      // Select the Web service. Its beforeFiles rewrites resolve the host-specific
+      // asset using the original HTTP path and host.
+      { source: "/ios-client-metadata.json", destination: { service: "web" } },
       ...appViewRouteOwnership.map(rule => ({
         source: rule.path ?? `${rule.prefix}(.*)`,
         destination: { service: rule.surface },
