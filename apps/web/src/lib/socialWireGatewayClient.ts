@@ -1,4 +1,4 @@
-import { permitsSubscriptionSpace, skyreaderSubscriptionDelegation } from "./skyreaderSubscriptionSpace";
+import { HISTORICAL_SUBSCRIPTION_SPACE, skyreaderSubscriptionDelegation } from "./skyreaderSubscriptionSpace";
 import { preparePersonalConfiguration } from "@/lib/personalConfigurationRepository";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { LATR_UPSTREAM_DPOP_HEADER } from "latr-packages/gateway-client";
@@ -143,7 +143,6 @@ const personalConfigurationRoutes = new Set([
   "/v1/lists/refresh",
   "/v1/appview/bootstrap-stream",
   "/xrpc/app.thesocialwire.appview.enrollSources",
-  "/xrpc/app.thesocialwire.appview.refreshFeed",
   "/xrpc/app.thesocialwire.publication.getSidebar",
   "/xrpc/app.thesocialwire.publication.refreshSidebar",
   "/xrpc/app.thesocialwire.appview.getReadAgeOptions",
@@ -153,6 +152,7 @@ const personalConfigurationRoutes = new Set([
 ]);
 
 const membershipReadRoutes = new Set([
+  "/xrpc/app.thesocialwire.appview.refreshFeed",
   "/xrpc/app.thesocialwire.appview.getFeed",
   "/xrpc/app.thesocialwire.appview.listEntries",
   "/xrpc/app.thesocialwire.appview.getEntry",
@@ -174,8 +174,9 @@ export async function gatewayFetch(
   const prepareConfiguration = async () => {
     if (!usesPersonal && !usesSkyreader) return;
     const headers = new Headers(init?.headers);
-    if (usesPersonal || (membershipReadRoutes.has(route) && await permitsSubscriptionSpace(oauthSession, "app.thesocialwire.personal", "read"))) {
-      const token = await preparePersonalConfiguration(oauthSession);
+    if (usesPersonal || membershipReadRoutes.has(route)) {
+      const token = usesPersonal ? await preparePersonalConfiguration(oauthSession)
+        : await skyreaderSubscriptionDelegation(oauthSession, HISTORICAL_SUBSCRIPTION_SPACE);
       if (token) headers.set("X-ATProto-Space-Delegation", token);
     }
     if (usesSkyreader) {

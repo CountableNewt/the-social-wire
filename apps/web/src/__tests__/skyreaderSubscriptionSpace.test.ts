@@ -1,14 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { TID } from "@atproto/common-web";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { SkyreaderSubscriptionSpace } from "@/lib/skyreaderSubscriptionSpace";
+import { HISTORICAL_SUBSCRIPTION_SPACE, SkyreaderSubscriptionSpace, skyreaderSubscriptionDelegation } from "@/lib/skyreaderSubscriptionSpace";
 import { SKYREADER_SPACE_SCOPE, SKYREADER_SPACE_TYPE, SKYREADER_SUBSCRIPTION, assertShareableFeedUrl, skyreaderRecordSource } from "@/lib/skyreaderSubscriptionScope";
 import { PDSClient } from "@/lib/pdsClient";
 
 const did = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
 const ref = `at:space/${did}/${SKYREADER_SPACE_TYPE}/self`;
 const policy = {$type: "com.atproto.personalspace.policy"};
-const feed = {$type: SKYREADER_SUBSCRIPTION, feedUrl: "https://example.org/rss", category: "World", extra: "retain"};
+const feed = {$type: SKYREADER_SUBSCRIPTION, createdAt: "2026-12-07T00:00:00.000Z", feedUrl: "https://example.org/rss", category: "World", extra: "retain"} as const;
 const uri = (key: string) => `${ref}/${did}/${SKYREADER_SUBSCRIPTION}/${key}`;
 function setup(handle: (method: string, params: Record<string, string>) => Response, scope = SKYREADER_SPACE_SCOPE) {
   const calls: string[] = [];
@@ -138,4 +138,61 @@ it("retries an older provider's invalid_scope PAR once while retaining every oth
   const base = "atproto space:app.thesocialwire.personal?manage=create";
   await redirectWithOptionalSkyreaderScope(client as never, "reader.example", base + " " + SKYREADER_SPACE_SCOPE, "linked");
   expect(attempts).toEqual([{scope: base + " " + SKYREADER_SPACE_SCOPE, state: "linked"}, {scope: base, state: "linked"}]);
+});
+
+function subscriptionClient(session: OAuthSession) {
+  const repo = {listRecords: async () => ({data: {records: []}})};
+  return Object.assign(Object.create(PDSClient.prototype), {did, oauthSession: session, agent: {api: {com: {atproto: {repo}}}}}) as PDSClient;
+}
+const historicalRef = `at:space/${did}/${HISTORICAL_SUBSCRIPTION_SPACE}/self`;
+const bothGrants = SKYREADER_SPACE_SCOPE + ` space:${HISTORICAL_SUBSCRIPTION_SPACE}?manage=create`;
+
+it("reads current Skyreader memberships without provisioning or requiring historical Social Wire access", async () => {
+  for (const historicalStatus of ["no-grant", "SpaceNotFound", "InsufficientScope", "RepoNotFound"]) {
+    const historicalMethods: string[] = [];
+    const {session} = setup((method, params) => {
+      if (params.space === historicalRef) {
+        historicalMethods.push(method);
+        return fail(historicalStatus, historicalStatus === "InsufficientScope" ? 403 : 400);
+      }
+      expect(params.space).toBe(ref);
+      if (method === "getSpace") return Response.json({space: ref, policy});
+      expect(method).toBe("listRecords");
+      return Response.json({records: [{collection: SKYREADER_SUBSCRIPTION, rkey: "current", cid: "current", value: feed}]});
+    }, historicalStatus === "no-grant" ? SKYREADER_SPACE_SCOPE : bothGrants);
+    expect((await subscriptionClient(session).listSkyreaderFeedSubscriptions()).map(row => row.uri)).toEqual([uri("current")]);
+    expect(historicalMethods).toEqual(historicalStatus === "no-grant" ? [] : ["getSpace"]);
+    expect(await skyreaderSubscriptionDelegation(session, HISTORICAL_SUBSCRIPTION_SPACE)).toBeUndefined();
+    expect(historicalMethods.every(method => method === "getSpace")).toBe(true);
+  }
+});
+
+it("hydrates paginated historical rows strictly in their original Space and skips a missing current Space", async () => {
+  const historicalUri = `${historicalRef}/${did}/${SKYREADER_SUBSCRIPTION}/old`;
+  const {session, calls} = setup((method, params) => {
+    if (params.space === ref) return fail("SpaceNotFound");
+    expect(params.space).toBe(historicalRef);
+    if (method === "getSpace") return Response.json({space: historicalRef, policy});
+    if (method === "getDelegationToken") return Response.json({token: "historical-only"});
+    if (method === "getRecord") {
+      expect(params.rkey).toBe("old");
+      return Response.json({uri: historicalUri, cid: "old", value: feed});
+    }
+    expect(method).toBe("listRecords");
+    return Response.json(params.cursor ? {records: []} : {records: [{collection: SKYREADER_SUBSCRIPTION, rkey: "old", cid: "old"}], cursor: "two"});
+  }, bothGrants);
+  const rows = await subscriptionClient(session).listSkyreaderFeedSubscriptions();
+  expect(rows).toEqual([{uri: historicalUri, cid: "old", value: feed}]);
+  expect(await skyreaderSubscriptionDelegation(session, HISTORICAL_SUBSCRIPTION_SPACE)).toBe("historical-only");
+  expect(calls.filter(method => method === "listRecords")).toHaveLength(2);
+  expect(calls.includes("createSpace")).toBe(false);
+});
+
+it("blocks invalid historical policies and outages without creating a Space or credential", async () => {
+  for (const response of [() => Response.json({space: ref, policy}), () => fail("NotAuthorized", 503)]) {
+    const {session, calls} = setup(() => response(), `space:${HISTORICAL_SUBSCRIPTION_SPACE}?manage=create`);
+    await expect(subscriptionClient(session).listSkyreaderFeedSubscriptions()).rejects.toThrow();
+    await expect(skyreaderSubscriptionDelegation(session, HISTORICAL_SUBSCRIPTION_SPACE)).rejects.toThrow();
+    expect(calls).toEqual(["getSpace", "getSpace"]);
+  }
 });
