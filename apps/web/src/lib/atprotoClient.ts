@@ -57,6 +57,8 @@ export interface DiscoveredPublication {
    */
   publicationId: string;
   subscriptionPublicationId?: string;
+  subscriptionRecordUris?: string[];
+  subscriptionCategory?: string;
   authorDid: string;
   authorHandle: string;
   title: string;

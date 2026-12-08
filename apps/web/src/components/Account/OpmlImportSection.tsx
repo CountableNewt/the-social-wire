@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { SkyreaderSubscriptionDestination } from "@/components/SkyreaderSubscriptionDestination";
+import type { SkyreaderDestination } from "@/lib/skyreaderSubscriptionScope";
+
+import { useMemo, useState } from "react";
 
 import {
   useImportOpmlFeedSubscriptions,
@@ -14,9 +17,10 @@ export function OpmlImportSection() {
   return <OpmlViewerImportSection key={session?.did ?? "signed-out"} />;
 }
 function OpmlViewerImportSection() {
+  const [destination, setDestination] = useState<SkyreaderDestination>("private");
   const { session } = useAuth();
   const importOpmlFeeds = useImportOpmlFeedSubscriptions();
-  const skyreaderSubscriptions = useSkyreaderFeedSubscriptions();
+  const skyreaderSubscriptions = useSkyreaderFeedSubscriptions(destination === "public");
   const existingFeedUrls = useMemo(
     () =>
       (skyreaderSubscriptions.data ?? []).flatMap((row) => {
@@ -47,16 +51,17 @@ function OpmlViewerImportSection() {
           </p>
         </header>
         <div className="rounded-2xl border bg-card p-4 shadow-[var(--soft-elevation)] sm:p-5">
+          <SkyreaderSubscriptionDestination value={destination} onChange={setDestination} />
           <OpmlImportPanel
             key={session?.did ?? "signed-out"}
             existingFeedUrls={existingFeedUrls}
             existingSubscriptionsLoading={skyreaderSubscriptions.isLoading}
             existingSubscriptionsError={
               skyreaderSubscriptions.error
-                ? "Could not load your existing subscriptions. Refresh the account page to try again."
+                ? skyreaderSubscriptions.error.message || "Could not load your existing subscriptions. Refresh the account page to try again."
                 : null
             }
-            onImport={(feeds, onProgress) => importOpmlFeeds.mutateAsync({ feeds, onProgress })}
+            onImport={(feeds, onProgress) => importOpmlFeeds.mutateAsync({ feeds, onProgress, destination })}
           />
         </div>
       </div>

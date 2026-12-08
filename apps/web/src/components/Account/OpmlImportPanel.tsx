@@ -314,6 +314,7 @@ export function OpmlImportPanel({
           <p className="text-destructive">
             {result.failed.length} {result.failed.length === 1 ? "feed" : "feeds"} could not be imported. They remain selected so you can retry.
           </p>
+          {[...new Set(result.failed.map(item => item.message))].map(message => <p key={message} className="text-xs">{message}</p>)}
         </div>
       ) : null}
       {importError ? <p className="text-sm text-destructive" role="alert">{importError}</p> : null}

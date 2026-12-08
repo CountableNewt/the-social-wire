@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { DiscoveredPublication } from "@/lib/atprotoClient";
 import type { PublicationSourceRefreshError } from "@/lib/publicationSourceRefreshError";
+import { subscriptionRecordOptions } from "@/lib/skyreaderSubscriptionScope";
 import { isRssPublicationId, normalizedFeedUrlFromRssPublicationId } from "@/lib/rssFeedCore";
 
 export function UnavailableFeedsDialog({ warning, publications, onUnsubscribe }: {
@@ -24,7 +25,7 @@ export function UnavailableFeedsDialog({ warning, publications, onUnsubscribe }:
   async function confirm() {
     if (!selected || confirming.current) return;
     const current = rowsById.get(selected.publicationId);
-    if (!current || current.subscriptionPublicationId !== selected.subscriptionPublicationId || !ids.includes(selected.publicationId)) {
+    if (!current || !subscriptionRecordOptions(current).some(option => option.uri === selected.subscriptionPublicationId) || !ids.includes(selected.publicationId)) {
       setError("This subscription has changed. Close this dialog and refresh before trying again.");
       return;
     }
@@ -32,8 +33,8 @@ export function UnavailableFeedsDialog({ warning, publications, onUnsubscribe }:
     setPending(true);
     setError(null);
     try {
-      await onUnsubscribe(current);
-      setRemoved(current => new Set([...current, selected.publicationId]));
+      await onUnsubscribe({...current, subscriptionPublicationId: selected.subscriptionPublicationId});
+      if (subscriptionRecordOptions(current).length <= 1) setRemoved(current => new Set([...current, selected.publicationId]));
       setSelected(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could Not Unsubscribe. Please Retry.");
@@ -57,6 +58,16 @@ export function UnavailableFeedsDialog({ warning, publications, onUnsubscribe }:
             ? `Stop receiving articles from “${selected.title}” in Subscribed? You can add this feed again later from Add Publication.`
             : "Your articles were updated, but these feeds could not be refreshed. They may be temporarily unavailable or have moved. You can keep them and try again later, or unsubscribe."}</DialogDescription>
         </DialogHeader>
+        {selected && subscriptionRecordOptions(selected).length > 1 && (
+          <fieldset className="space-y-1 text-sm" disabled={pending}>
+            <legend className="font-medium">Subscription to Remove</legend>
+            {subscriptionRecordOptions(selected).map(option => <label key={option.uri} className="flex items-center gap-2">
+              <input type="radio" name="unavailable-subscription" checked={selected.subscriptionPublicationId === option.uri}
+                onChange={() => setSelected({...selected, subscriptionPublicationId: option.uri})} />
+              {option.label}
+            </label>)}
+          </fieldset>
+        )}
         {selected ? <p className="break-all text-sm text-muted-foreground">{normalizedFeedUrlFromRssPublicationId(selected.publicationId)}</p> :
           <ul className="flex max-h-80 flex-col gap-3 overflow-y-auto">
             {ids.map(id => {

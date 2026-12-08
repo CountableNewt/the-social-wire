@@ -7,6 +7,9 @@
  * The agent handles DPoP signing and transparent token refresh.
  */
 
+import { TID } from "@atproto/common-web";
+import { SkyreaderSubscriptionSpace } from "./skyreaderSubscriptionSpace";
+import { assertShareableFeedUrl, skyreaderRecordSource, type SkyreaderDestination } from "./skyreaderSubscriptionScope";
 import { Agent } from "@atproto/api";
 import { personalConfigurationRepository } from "@/lib/personalConfigurationRepository";
 import { personalSpaceClient } from "@/lib/personalSpaceClient";
@@ -130,6 +133,8 @@ export interface CreateSkyreaderFeedSubscriptionInput {
   siteUrl?: string;
   customIconUrl?: string;
   source?: "opml" | "the-social-wire";
+  destination?: SkyreaderDestination;
+  category?: string;
 }
 
 export function skyreaderFeedSubscriptionRecord(
@@ -142,6 +147,7 @@ export function skyreaderFeedSubscriptionRecord(
     updatedAt: now,
     feedUrl: input.feedUrl,
     source: input.source ?? "the-social-wire",
+    ...(input.category && { category: input.category }),
     sourceType: "rss",
     ...(input.title?.trim() ? { title: input.title.trim() } : {}),
     ...(input.siteUrl?.trim() ? { siteUrl: input.siteUrl.trim() } : {}),
@@ -1010,65 +1016,85 @@ export class PDSClient {
     });
   }
 
-  async listSkyreaderFeedSubscriptions(): Promise<
-    RepoRecord<SkyreaderFeedSubscriptionRecord>[]
-  > {
-    const all: RepoRecord<SkyreaderFeedSubscriptionRecord>[] = [];
-    let cursor: string | undefined;
-    do {
-      const response = await this.records.listRecords({
-        repo: this.did,
-        collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
-        limit: 100,
-        cursor,
-      });
-      all.push(
-        ...(response.data.records as unknown as RepoRecord<SkyreaderFeedSubscriptionRecord>[])
-      );
-      cursor = response.data.cursor ?? undefined;
-    } while (cursor);
-    return all;
+  private skyreaderSource(uri: string) {
+    const source = skyreaderRecordSource(uri, this.did);
+    if (!source || this.oauthSession.did !== this.did) throw new Error("The subscription does not belong to this account.");
+    return source;
   }
 
-  /**
-   * Creates a TID-keyed Skyreader feed subscription (`app.skyreader.feed.subscription`).
-   */
-  async createSkyreaderFeedSubscription(
-    input: CreateSkyreaderFeedSubscriptionInput
-  ): Promise<{ uri: string; cid: string }> {
+  async listSkyreaderFeedSubscriptions(publicOnly = false): Promise<RepoRecord<SkyreaderFeedSubscriptionRecord>[]> {
+    if (this.oauthSession.did !== this.did) throw new Error("The subscription does not belong to this account.");
+    const collection = COLLECTION_SKYREADER_FEED_SUBSCRIPTION;
+    const collect = async (page: (cursor?: string) => Promise<{ records: RepoRecord<SkyreaderFeedSubscriptionRecord>[]; cursor?: string }>) => {
+      const records: RepoRecord<SkyreaderFeedSubscriptionRecord>[] = [];
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      do {
+        const result = await page(cursor);
+        records.push(...result.records);
+        cursor = result.cursor;
+        if (cursor && seen.has(cursor)) throw new Error("Repeated subscription list cursor.");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+      return records;
+    };
+    const publicPage = async (cursor?: string) => {
+      const {data} = await this.agent.api.com.atproto.repo.listRecords({ repo: this.did, collection, limit: 100, cursor });
+      return {records: data.records as unknown as RepoRecord<SkyreaderFeedSubscriptionRecord>[], cursor: data.cursor};
+    };
+    if (publicOnly) return collect(publicPage);
+
+    const historical = personalSpaceClient(this.oauthSession);
+    const historicalPage = async (cursor?: string) => {
+      const {records, cursor: next} = await historical.listRecords(collection, cursor);
+      return {records: records as unknown as RepoRecord<SkyreaderFeedSubscriptionRecord>[], cursor: next};
+    };
+    const [publicRecords, privateRecords, historicalRecords] = await Promise.all([
+      collect(publicPage),
+      new SkyreaderSubscriptionSpace(this.oauthSession).list(),
+      historical.ensure().then(space => space ? collect(historicalPage) : []),
+    ]);
+    return [...publicRecords, ...privateRecords, ...historicalRecords];
+  }
+
+  async createSkyreaderFeedSubscription(input: CreateSkyreaderFeedSubscriptionInput): Promise<{ uri: string; cid: string }> {
+    if (this.oauthSession.did !== this.did) throw new Error("The subscription does not belong to this account.");
+    assertShareableFeedUrl(input.feedUrl);
+    if (input.siteUrl) assertShareableFeedUrl(input.siteUrl);
+    if (input.customIconUrl) assertShareableFeedUrl(input.customIconUrl);
     const record = skyreaderFeedSubscriptionRecord(input);
-    const response = await this.records.createRecord({
-      repo: this.did,
-      collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
-      record: record as unknown as Record<string, unknown>,
+    const rkey = TID.nextStr();
+    if (input.destination !== "public") return new SkyreaderSubscriptionSpace(this.oauthSession).write("create", rkey, record);
+    const response = await this.agent.api.com.atproto.repo.createRecord({
+      repo: this.did, collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION, rkey, record: record as unknown as Record<string, unknown>,
     });
     return { uri: response.data.uri, cid: response.data.cid };
   }
 
-  async deleteSkyreaderFeedSubscription(rkey: string): Promise<void> {
-    await this.records.deleteRecord({
-      repo: this.did,
-      collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
-      rkey,
-    });
+  async deleteSkyreaderFeedSubscription(uri: string): Promise<void> {
+    const {source, rkey} = this.skyreaderSource(uri);
+    const collection = COLLECTION_SKYREADER_FEED_SUBSCRIPTION;
+    if (source === "private") return new SkyreaderSubscriptionSpace(this.oauthSession).delete(rkey);
+    if (source === "historical") return personalSpaceClient(this.oauthSession).deleteRecord(collection, rkey);
+    await this.agent.api.com.atproto.repo.deleteRecord({repo: this.did, collection, rkey});
   }
 
-  /**
-   * Updates branding fields on an existing Skyreader subscription (`putRecord`).
-   */
   async updateSkyreaderFeedSubscription(params: {
-    rkey: string;
-    /** Pass `null` or empty string to clear `customIconUrl` on the record. Omit to leave unchanged. */
+    uri: string;
+    category?: string | null;
     customIconUrl?: string | null;
-    /** Pass `null` or empty string to clear `siteUrl`. Omit to leave unchanged. */
     siteUrl?: string | null;
   }): Promise<{ uri: string; cid: string }> {
-    const current = await this.records.getRecord({
-      repo: this.did,
-      collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
-      rkey: params.rkey,
-    });
-    const prev = current.data.value as unknown as SkyreaderFeedSubscriptionRecord;
+    const {source, rkey} = this.skyreaderSource(params.uri);
+    const collection = COLLECTION_SKYREADER_FEED_SUBSCRIPTION;
+    const skyreader = new SkyreaderSubscriptionSpace(this.oauthSession);
+    const historical = personalSpaceClient(this.oauthSession);
+    const current = source === "private" ? await skyreader.get(rkey)
+      : source === "historical" ? await historical.getRecord<SkyreaderFeedSubscriptionRecord>(collection, rkey)
+      : (await this.agent.api.com.atproto.repo.getRecord({repo: this.did, collection, rkey})).data;
+    if (!current || current.uri !== params.uri) throw new Error("Could not find this subscription.");
+    const prev = current.value as unknown as SkyreaderFeedSubscriptionRecord;
+    if (prev.feedUrl) assertShareableFeedUrl(prev.feedUrl);
     const now = new Date().toISOString();
 
     const record: Record<string, unknown> = {
@@ -1076,6 +1102,12 @@ export class PDSClient {
       $type: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
       updatedAt: now,
     };
+
+    if (params.category !== undefined) {
+      const category = params.category?.trim();
+      if (category) record.category = category;
+      else delete record.category;
+    }
 
     if (params.customIconUrl !== undefined) {
       const t = params.customIconUrl?.trim();
@@ -1089,11 +1121,17 @@ export class PDSClient {
       else record.siteUrl = t;
     }
 
-    const updated = await this.records.putRecord({
-      repo: this.did,
-      collection: COLLECTION_SKYREADER_FEED_SUBSCRIPTION,
-      rkey: params.rkey,
-      record,
+    for (const url of [record.siteUrl, record.customIconUrl]) {
+      if (typeof url === "string" && url) assertShareableFeedUrl(url);
+    }
+    if (source === "private") return skyreader.write("update", rkey, record);
+    if (source === "historical") {
+      const result = await historical.putRecord(collection, rkey, record);
+      if (!result) throw new Error("The original subscription Space is unavailable.");
+      return result;
+    }
+    const updated = await this.agent.api.com.atproto.repo.putRecord({
+      repo: this.did, collection, rkey, record, swapRecord: current.cid,
     });
     return { uri: updated.data.uri, cid: updated.data.cid };
   }

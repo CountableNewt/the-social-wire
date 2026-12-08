@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import {
   ContextMenuContent,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuSub,
@@ -36,6 +38,7 @@ import {
 import { useCachedBulkReadActions } from "@/hooks/useCachedBulkReadActions";
 import { rkeyFromURI } from "@/lib/pdsClient";
 import { standardSiteSubscriptionTargetFromDiscovery } from "@/lib/publicationSubscriptionMatch";
+import { subscriptionRecordOptions } from "@/lib/skyreaderSubscriptionScope";
 import { isRssPublicationId } from "@/lib/rssFeedCore";
 import { ControlledCreateFolderDialog } from "./NewFolderDialog";
 import { FolderIconGlyph } from "./FolderIcon";
@@ -66,6 +69,10 @@ export function PublicationSubItemActions({
   onHapticSuccess: () => void;
 }) {
   const router = useRouter();
+  const [chosenUri, setChosenUri] = useState("");
+  const recordOptions = subscriptionRecordOptions(publication);
+  const targetUri = recordOptions.find(option => option.uri === chosenUri)?.uri ?? publication.subscriptionPublicationId;
+  const target = useMemo(() => ({...publication, subscriptionPublicationId: targetUri}), [publication, targetUri]);
   const setFolder = useSetPublicationFolder();
   const subscribe = useSubscribeToPublication();
   const unsubscribe = useUnsubscribePublication();
@@ -105,6 +112,8 @@ export function PublicationSubItemActions({
       try {
         await setFolder.mutateAsync({
           publicationId: publication.publicationId,
+          subscriptionUri: targetUri,
+          folderName: folders.find(folder => rkeyFromURI(folder.uri) === folderId)?.value.name,
           folderId,
           existingRkey: prefs ? rkeyFromURI(prefs.uri) : undefined,
         });
@@ -113,7 +122,7 @@ export function PublicationSubItemActions({
         notifyMutationFailure("Could not move publication", e);
       }
     },
-    [setFolder, publication.publicationId, prefs, onHapticSuccess],
+    [setFolder, publication.publicationId, targetUri, folders, prefs, onHapticSuccess],
   );
 
   const handleSubscribe = useCallback(async () => {
@@ -127,23 +136,23 @@ export function PublicationSubItemActions({
 
   const confirmUnsubscribe = useCallback(async () => {
     try {
-      await unsubscribe.mutateAsync({ publication });
+      await unsubscribe.mutateAsync({ publication: target });
       setUnsubscribeDialogOpen(false);
-      if (isSelected) router.replace("/read?feed=subscribed");
+      if (isSelected && recordOptions.length <= 1) router.replace("/read?feed=subscribed");
       onHapticSuccess();
     } catch (e) {
       notifyMutationFailure("Could not unsubscribe", e);
     }
-  }, [isSelected, onHapticSuccess, publication, router, unsubscribe]);
+  }, [isSelected, onHapticSuccess, target, recordOptions.length, router, unsubscribe]);
 
   const handleRefreshSkyreaderFavicon = useCallback(async () => {
     try {
-      await refreshSkyreaderIcon.mutateAsync({ publication });
+      await refreshSkyreaderIcon.mutateAsync({ publication: target });
       onHapticSuccess();
     } catch (e) {
       notifyMutationFailure("Could not refresh favicon", e);
     }
-  }, [refreshSkyreaderIcon, publication, onHapticSuccess]);
+  }, [refreshSkyreaderIcon, target, onHapticSuccess]);
 
   const folderSubmenuLabel = useMemo(() => {
     if (!currentFolderId) return "Move To Folder";
@@ -154,6 +163,16 @@ export function PublicationSubItemActions({
   return (
     <>
       <ContextMenuContent className="min-w-[11rem]">
+        {recordOptions.length > 1 && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>Subscription to Edit</ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <ContextMenuRadioGroup value={targetUri} onValueChange={setChosenUri}>
+                {recordOptions.map(option => <ContextMenuRadioItem key={option.uri} value={option.uri} closeOnClick={false}>{option.label}</ContextMenuRadioItem>)}
+              </ContextMenuRadioGroup>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        )}
         <ContextMenuItem
           disabled={busy}
           className="gap-2"
@@ -296,8 +315,9 @@ export function PublicationSubItemActions({
           <DialogHeader>
             <DialogTitle>Unsubscribe?</DialogTitle>
             <DialogDescription>
-              Stop receiving entries from “{publication.title}” in Subscribed.
-              You can add this source again later from Add Publication.
+              {recordOptions.length > 1
+                ? `Remove “${publication.title}” from ${recordOptions.find(option => option.uri === targetUri)?.label}?`
+                : `Stop receiving entries from “${publication.title}” in Subscribed. You can add this source again later from Add Publication.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

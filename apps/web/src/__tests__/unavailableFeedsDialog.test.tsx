@@ -113,3 +113,16 @@ for (const change of ["removed", "replaced"] as const) {
     expect(remove).not.toHaveBeenCalled();
   });
 }
+
+it("removes only the selected copy when the same feed belongs to both subscription stores", async () => {
+  const privateUri = "at:space/did:plc:viewer/app.skyreader.space.subscriptions/self/did:plc:viewer/app.skyreader.feed.subscription/world";
+  const both = {...broken, subscriptionRecordUris: [broken.subscriptionPublicationId!, privateUri]};
+  const remove = mock(async () => {});
+  render(<UnavailableFeedsDialog warning={warning} publications={[both]} onUnsubscribe={remove} />);
+  await openConfirmation();
+  fireEvent.click(screen.getByRole("radio", {name: "Private Skyreader"}));
+  fireEvent.click(screen.getByRole("button", {name: "Unsubscribe"}));
+  await screen.findByRole("dialog", {name: "Unavailable Feeds"});
+  expect(remove).toHaveBeenCalledWith({...both, subscriptionPublicationId: privateUri});
+  expect(screen.getByText("World News")).toBeTruthy();
+});

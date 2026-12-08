@@ -198,6 +198,8 @@ export function sidebarRowToDiscoveredPublication(
   return {
     publicationId: row.publicationId,
     subscriptionPublicationId: row.subscriptionPublicationId,
+    subscriptionRecordUris: row.subscriptionRecordUris,
+    subscriptionCategory: row.subscriptionCategory,
     authorDid: row.authorDid,
     authorHandle: row.authorHandle ?? row.authorDid,
     title: row.title,
