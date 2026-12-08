@@ -156,6 +156,25 @@ test('platform import permits Production only with the separately proven unchang
   assert.throws(() => verifyPlatformImport(mirrored, platformImage.replace('/integrations@', '/reader@'), { environment, execute: () => assert.fail('no registry request') }), /artifact references/);
 });
 
+test('canonical protected pushes verify the platform import against the exact release source', () => {
+  for (const branch of ['dev', 'main']) {
+    const push = { ...environment, TANGLED_PIPELINE_KIND: 'push', TANGLED_REF_NAME: branch, TANGLED_REF: `refs/heads/${branch}`,
+      TANGLED_REPO_REPO_DID: receipt.repository };
+    const releaseSource = { sourceCommit: commit, sourceTree: mirrored.tree, releaseCommit: push.TANGLED_SHA };
+    const verify = (env, source) => verifyPlatformImport(mirrored, platformImage, { environment: env, releaseSource: source,
+      execute: importFixture().execute });
+    assert.equal(verify(push, releaseSource).platformImportVerified, true);
+    for (const source of [undefined, { ...releaseSource, releaseCommit: 'f'.repeat(40) }, { ...releaseSource, sourceTree: 'f'.repeat(40) }]) {
+      assert.throws(() => verify(push, source), /protected release source/);
+    }
+    for (const override of [{ TANGLED_PIPELINE_KIND: 'pull_request' }, { TANGLED_REF: 'refs/tags/main' },
+      { TANGLED_PIPELINE_SOURCE: 'did:plc:other' }, { TANGLED_REPO_REPO_DID: 'did:plc:other' }]) {
+      assert.throws(() => verify({ ...push, ...override }, releaseSource), /protected release source/);
+    }
+    assert.throws(() => stageRegistry(receipt, { environment: push, execute: () => assert.fail('no registry write') }), /manual Development/);
+  }
+});
+
 function indexFixture({ entries, childRaw = platformManifest } = {}) {
   const runtime = { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: platformDigest, platform: { os: 'linux', architecture: 'amd64' } };
   const index = JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.index.v1+json', manifests: entries ?? [runtime,

@@ -138,8 +138,12 @@ export function verifyPlatformImport(receipt, platformImage, { cwd = process.cwd
   const branch = environment.TANGLED_REF_NAME;
   const matchesRelease = releaseSource && releaseSource.sourceCommit === receipt.commit && releaseSource.sourceTree === receipt.tree &&
     releaseSource.releaseCommit === environment.TANGLED_SHA && /^[a-f0-9]{40}$/.test(releaseSource.releaseCommit);
-  if (environment.TANGLED_PIPELINE_KIND !== 'manual' || !['dev', 'main'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}` ||
-    (!matchesRelease && (branch !== 'dev' || receipt.commit !== environment.TANGLED_SHA)) || environment.VERCEL_ORG_ID !== team ||
+  const manual = environment.TANGLED_PIPELINE_KIND === 'manual';
+  const protectedPush = environment.TANGLED_PIPELINE_KIND === 'push' && environment.TANGLED_REPO_REPO_DID === receipt.repository &&
+    (!environment.TANGLED_PIPELINE_SOURCE || environment.TANGLED_PIPELINE_SOURCE === receipt.repository);
+  const manualPilot = manual && branch === 'dev' && receipt.commit === environment.TANGLED_SHA;
+  if ((!manual && !protectedPush) || !['dev', 'main'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}` ||
+    (!matchesRelease && !manualPilot) || environment.VERCEL_ORG_ID !== team ||
     environment.VERCEL_WEB_PROJECT_ID !== project || !environment.VERCEL_WEB_TOKEN) throw new Error('Platform import requires the verified protected release source and existing project credentials.');
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-platform-import-'));
   const { run, authenticate } = registrySession(cwd, environment, directory, execute);
