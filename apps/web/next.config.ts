@@ -1,6 +1,7 @@
 import path from "path";
 
 import type { NextConfig } from "next";
+import { nativeOAuthMetadata } from "../../scripts/vercel-config";
 
 const nextConfig: NextConfig = {
   output: process.env.NEXT_STANDALONE === "true" ? "standalone" : undefined,
@@ -14,6 +15,11 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
+        ...nativeOAuthMetadata.map(({ host, path }) => ({
+          source: "/ios-client-metadata.json",
+          has: [{ type: "host" as const, value: host.replaceAll(".", "\\.") }],
+          destination: path,
+        })),
         {
           source: "/oauth-client-metadata.json",
           destination: "/api/oauth/web-client-metadata",
