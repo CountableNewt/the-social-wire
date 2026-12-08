@@ -20,6 +20,7 @@ const maxFileBytes = 100 << 20
 
 var assetDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var errRetired = errors.New("draft identifier retired")
+var errAttachmentBytesMissing = errors.New("draft attachment bytes missing")
 
 func (a asset) validReservation() bool {
 	if !uuid.MatchString(a.ID) || a.Name == "" || len(a.Name) > 1024 || strings.ContainsRune(a.Name, 0) ||
@@ -234,26 +235,36 @@ func validateUploadContent(file *os.File, media string) error {
 func (s *Service) download(ctx context.Context, owner, id string) (*os.File, asset, error) {
 	ctx, release, err := s.ensureTransfer(ctx, owner)
 	if err != nil {
+		logAttachmentFailure(ctx, "check_lease", err)
 		return nil, asset{}, err
 	}
 	defer release()
 	value, key, err := s.readAsset(ctx, s.db.Reader(), owner, id)
 	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			logAttachmentFailure(ctx, "asset_metadata", err)
+		}
 		return nil, asset{}, err
 	}
 	if value.State != "ready" {
 		return nil, asset{}, errPending
 	}
 	if s.objects == nil {
+		logAttachmentFailure(ctx, "configuration", errUnavailable)
 		return nil, asset{}, errUnavailable
 	}
 	response, err := s.objects.Get(ctx, key)
 	if err != nil {
+		logAttachmentFailure(ctx, "object_read", err)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, asset{}, errAttachmentBytesMissing
+		}
 		return nil, asset{}, errUnavailable
 	}
 	defer response.Close()
 	file, err := tempFile()
 	if err != nil {
+		logAttachmentFailure(ctx, "temporary_file", err)
 		return nil, asset{}, err
 	}
 	success := false
@@ -265,11 +276,21 @@ func (s *Service) download(ctx context.Context, owner, id string) (*os.File, ass
 	digest := sha256.New()
 	frames := (value.ByteLength+65535)/65536 + 1
 	maxCiphertext := value.ByteLength + 6 + frames*32
-	if err := s.decrypt(io.MultiWriter(file, digest), io.LimitReader(response, maxCiphertext+1), owner, id, value.ByteLength); err != nil ||
-		hex.EncodeToString(digest.Sum(nil)) != value.SHA256 {
+	if err := s.decrypt(io.MultiWriter(file, digest), io.LimitReader(response, maxCiphertext+1), owner, id, value.ByteLength); err != nil {
+		phase := "decrypt"
+		var fileErr *os.PathError
+		if errors.As(err, &fileErr) {
+			phase = "temporary_file"
+		}
+		logAttachmentFailure(ctx, phase, err)
+		return nil, asset{}, errUnavailable
+	}
+	if hex.EncodeToString(digest.Sum(nil)) != value.SHA256 {
+		logAttachmentFailure(ctx, "digest", errInvalid)
 		return nil, asset{}, errUnavailable
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		logAttachmentFailure(ctx, "temporary_file", err)
 		return nil, asset{}, err
 	}
 	success = true

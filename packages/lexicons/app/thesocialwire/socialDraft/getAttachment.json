@@ -42,6 +42,10 @@
           "name": "Unavailable"
         },
         {
+          "name": "AttachmentBytesMissing",
+          "description": "The attachment record exists, but its stored file could not be found."
+        },
+        {
           "name": "Unauthorized"
         }
       ]

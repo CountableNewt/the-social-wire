@@ -117,10 +117,6 @@ func (s *vercelBlobStore) put(ctx context.Context, key string, body io.ReadSeeke
 }
 
 func (s *vercelBlobStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	return s.get(ctx, key, false)
-}
-
-func (s *vercelBlobStore) get(ctx context.Context, key string, allowMissing bool) (io.ReadCloser, error) {
 	endpoint, err := s.objectURL(key)
 	if err != nil {
 		return nil, err
@@ -134,11 +130,15 @@ func (s *vercelBlobStore) get(ctx context.Context, key string, allowMissing bool
 	if err != nil {
 		return nil, errUnavailable
 	}
-	if allowMissing && response.StatusCode == http.StatusNotFound {
+	if response.StatusCode == http.StatusNotFound {
 		response.Body.Close()
 		return nil, os.ErrNotExist
 	}
-	if response.StatusCode != http.StatusOK || response.ContentLength > maxStoredObjectBytes || (response.Header.Get("Content-Encoding") != "" && response.Header.Get("Content-Encoding") != "identity") {
+	if response.StatusCode != http.StatusOK {
+		response.Body.Close()
+		return nil, blobReadStatus(response.StatusCode)
+	}
+	if response.ContentLength > maxStoredObjectBytes || (response.Header.Get("Content-Encoding") != "" && response.Header.Get("Content-Encoding") != "identity") {
 		response.Body.Close()
 		return nil, errUnavailable
 	}

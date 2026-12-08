@@ -2,10 +2,14 @@ package drafts
 
 import (
 	"context"
+	"errors"
+	"io"
+	"os"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"io"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 // objectStore intentionally never handles plaintext or user-provided object keys.
@@ -29,6 +33,10 @@ func (s *s3Store) Put(ctx context.Context, key string, r io.ReadSeeker, n int64)
 }
 func (s *s3Store) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	o, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	var missing *types.NoSuchKey
+	if errors.As(err, &missing) {
+		return nil, os.ErrNotExist
+	}
 	if err != nil {
 		return nil, err
 	}

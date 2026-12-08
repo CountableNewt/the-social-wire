@@ -27,6 +27,7 @@ test("private attachment HTTP routes retain binary headers and authenticated own
   expect(length.required).toBe(true);
   expect(length.schema).toEqual({ type: "integer", minimum: 1, maximum: 104857600 });
   expect(upload.responses["411"]).toBeDefined();
+  expect(spec.paths[prefix + "getAttachment"].get.responses["503"].content["application/json"].schema.properties.error.enum).toEqual(["Unavailable", "AttachmentBytesMissing"]);
   expect(Object.keys(spec.paths[prefix + "getAttachment"].get.responses["200"].content)).toEqual(["*/*"]);
   for (const service of ["appview"]) {
     const bruno = readFileSync(join(root, `services/${service}/bruno/XRPC/app.thesocialwire.socialDraft.uploadAttachment.bru`), "utf8");
