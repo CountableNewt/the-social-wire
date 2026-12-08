@@ -83,7 +83,8 @@ test("failed configuration preparation blocks manual config reads before gateway
 });
 
 test("passes owner-scoped Skyreader credentials on reader requests and keeps them off public list search", async () => {
-  const skyreader = spyOn(Skyreader, "skyreaderSubscriptionDelegation").mockResolvedValue("skyreader-delegation");
+  const skyreader = spyOn(Skyreader, "skyreaderSubscriptionDelegation").mockImplementation(async (_session, type) =>
+    type === Skyreader.HISTORICAL_SUBSCRIPTION_SPACE ? "historical-delegation" : "skyreader-delegation");
   const historical = spyOn(Configuration, "preparePersonalConfiguration").mockResolvedValue("historical-delegation");
   const proof = spyOn(Attestation, "createPdsSessionAttestationProof").mockResolvedValue("session-proof");
   const upstream = spyOn(Upstream, "createUpstreamDpopProof").mockResolvedValue("route-proof");
@@ -94,11 +95,13 @@ test("passes owner-scoped Skyreader credentials on reader requests and keeps the
     getTokenInfo: async () => ({scope: "space:app.thesocialwire.personal?manage=create"}),
     fetchHandler: async (_path: unknown, init?: RequestInit) => { headers = new Headers(init?.headers); return Response.json({}); },
   } as unknown as OAuthSession;
-  for (const path of ["/v1/appview/bootstrap-stream", "/xrpc/app.thesocialwire.appview.getFeed", "/xrpc/app.thesocialwire.appview.getEntry", "/xrpc/app.thesocialwire.appview.getUnreadCounts"]) {
+  for (const path of ["/v1/appview/bootstrap-stream", "/xrpc/app.thesocialwire.appview.getFeed", "/xrpc/app.thesocialwire.appview.getEntry", "/xrpc/app.thesocialwire.appview.getUnreadCounts", "/xrpc/app.thesocialwire.appview.refreshFeed"]) {
     await gatewayFetch(oauth, path);
     expect(headers.get("X-ATProto-Skyreader-Space-Delegation")).toBe("skyreader-delegation");
     expect(headers.get("X-ATProto-Space-Delegation")).toBe("historical-delegation");
   }
+  // Only bootstrap uses the provisioning-capable configuration preparation.
+  expect(historical).toHaveBeenCalledTimes(1);
   await gatewayFetch(oauth, "/v1/lists/search");
   expect(headers.has("X-ATProto-Skyreader-Space-Delegation")).toBe(false);
 });

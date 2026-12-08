@@ -7,6 +7,8 @@ import { OAuthRequestAuthorizationError } from "./oauthScopeRecovery";
 import { SKYREADER_SPACE_TYPE, SKYREADER_SUBSCRIPTION } from "./skyreaderSubscriptionScope";
 
 type Session = Pick<OAuthSession, "did" | "fetchHandler" | "getTokenInfo">;
+export const HISTORICAL_SUBSCRIPTION_SPACE = "app.thesocialwire.personal";
+type SubscriptionSpaceType = typeof HISTORICAL_SUBSCRIPTION_SPACE | typeof SKYREADER_SPACE_TYPE;
 type Operation = "read" | "create" | "update" | "delete" | "manage";
 type FeedRecord = RepoRecord<SkyreaderFeedSubscriptionRecord>;
 const policyType = "com.atproto.personalspace.policy";
@@ -19,9 +21,20 @@ class SpaceError extends Error {
   }
 }
 
-const missingUntil = new WeakMap<Session, number>();
+const missingUntil = {
+  [SKYREADER_SPACE_TYPE]: new WeakMap<Session, number>(),
+  [HISTORICAL_SUBSCRIPTION_SPACE]: new WeakMap<Session, number>(),
+};
 
-export async function permitsSubscriptionSpace(session: Session, spaceType: "app.skyreader.space.subscriptions" | "app.thesocialwire.personal", operation: Operation) {
+function unavailableHistoricalAccess(error: unknown) {
+  if (error instanceof Error && error.cause instanceof OAuthRequestAuthorizationError) return true;
+  return error instanceof SpaceError && error.status >= 400 && error.status < 500 && (
+    [401, 403].includes(error.status) ||
+    ["RepoNotFound", "NotAuthorized", "InsufficientScope", "SpaceNotFound", "SpaceDeleted"].includes(error.code)
+  );
+}
+
+async function permitsSubscriptionSpace(session: Session, spaceType: SubscriptionSpaceType, operation: Operation) {
   if (typeof session.getTokenInfo !== "function" || !isValidDid(session.did)) return false;
   const { scope } = await session.getTokenInfo(false);
   const target = {authority: session.did, skey: "self", spaceType} as const;
@@ -36,12 +49,12 @@ export async function permitsSubscriptionSpace(session: Session, spaceType: "app
 
 export class SkyreaderSubscriptionSpace {
   readonly ref: string;
-  constructor(private readonly session: Session) {
-    this.ref = `at:space/${session.did}/${SKYREADER_SPACE_TYPE}/self`;
+  constructor(private readonly session: Session, private readonly spaceType: SubscriptionSpaceType = SKYREADER_SPACE_TYPE) {
+    this.ref = `at:space/${session.did}/${spaceType}/self`;
   }
 
   private permits(operation: Operation) {
-    return permitsSubscriptionSpace(this.session, SKYREADER_SPACE_TYPE, operation);
+    return permitsSubscriptionSpace(this.session, this.spaceType, operation);
   }
 
   private async request(method: string, params: Record<string, unknown>, write = false) {
@@ -65,7 +78,7 @@ export class SkyreaderSubscriptionSpace {
   }
 
   private async open(forCreate: boolean): Promise<boolean> {
-    if (!forCreate && (missingUntil.get(this.session) ?? 0) > Date.now()) return false;
+    if (!forCreate && (missingUntil[this.spaceType].get(this.session) ?? 0) > Date.now()) return false;
     let result: Record<string, unknown>;
     try { result = await this.request("getSpace", { space: this.ref }); }
     catch (error) {
@@ -76,7 +89,7 @@ export class SkyreaderSubscriptionSpace {
       }
       if (!["SpaceNotFound", "SpaceDeleted"].includes(error.code)) throw error;
       if (!forCreate) {
-        missingUntil.set(this.session, Date.now() + 30_000);
+        missingUntil[this.spaceType].set(this.session, Date.now() + 30_000);
         return false;
       }
       if (!await this.permits("manage")) throw new Error(scopeMessage);
@@ -91,7 +104,7 @@ export class SkyreaderSubscriptionSpace {
     if (result.space !== this.ref || !policy || typeof policy !== "object" || !("$type" in policy) || policy.$type !== policyType) {
       throw new Error("This Skyreader Space does not have the required account-only policy.");
     }
-    missingUntil.delete(this.session);
+    missingUntil[this.spaceType].delete(this.session);
     return true;
   }
 
@@ -107,7 +120,16 @@ export class SkyreaderSubscriptionSpace {
   }
 
   async list(): Promise<FeedRecord[]> {
-    if (!await this.permits("read") || !await this.open(false)) return [];
+    if (!await this.permits("read")) return [];
+    try { return await this.listExisting(); }
+    catch (error) {
+      if (this.spaceType === HISTORICAL_SUBSCRIPTION_SPACE && unavailableHistoricalAccess(error)) return [];
+      throw error;
+    }
+  }
+
+  private async listExisting(): Promise<FeedRecord[]> {
+    if (!await this.open(false)) return [];
     const records: FeedRecord[] = [];
     const cursors = new Set<string>();
     let cursor: unknown;
@@ -136,6 +158,7 @@ export class SkyreaderSubscriptionSpace {
   }
 
   async write(action: "create" | "update", rkey: string, record: object) {
+    if (action === "create" && this.spaceType !== SKYREADER_SPACE_TYPE) throw new Error("New subscriptions require a Skyreader feed list.");
     if (action === "create" && !/^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/.test(rkey)) throw new Error("New Skyreader subscriptions require a TID.");
     if (!await this.permits(action)) throw new Error(scopeMessage);
     if (!await this.open(action === "create")) throw new Error("The private Skyreader feed list is unavailable.");
@@ -158,11 +181,18 @@ export class SkyreaderSubscriptionSpace {
   }
 }
 
-const pendingDelegations = new WeakMap<Session, Promise<string | undefined>>();
-export function skyreaderSubscriptionDelegation(session: Session) {
-  const pending = pendingDelegations.get(session);
+const pendingDelegations = {
+  [SKYREADER_SPACE_TYPE]: new WeakMap<Session, Promise<string | undefined>>(),
+  [HISTORICAL_SUBSCRIPTION_SPACE]: new WeakMap<Session, Promise<string | undefined>>(),
+};
+export function skyreaderSubscriptionDelegation(session: Session, spaceType: SubscriptionSpaceType = SKYREADER_SPACE_TYPE) {
+  const cache = pendingDelegations[spaceType];
+  const pending = cache.get(session);
   if (pending) return pending;
-  const request = new SkyreaderSubscriptionSpace(session).delegation().finally(() => pendingDelegations.delete(session));
-  pendingDelegations.set(session, request);
+  const request = new SkyreaderSubscriptionSpace(session, spaceType).delegation().catch((error: unknown) => {
+    if (spaceType === HISTORICAL_SUBSCRIPTION_SPACE && unavailableHistoricalAccess(error)) return undefined;
+    throw error;
+  }).finally(() => cache.delete(session));
+  cache.set(session, request);
   return request;
 }
