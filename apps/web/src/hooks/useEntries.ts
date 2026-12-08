@@ -545,7 +545,7 @@ export function useAggregateFeedEntries(
       const page = await (pageParam ? fetchPage() : coalesceFeedFirstPage(queryClient, oauth, aggregateQueryKey, fetchPage, signal));
       assertCurrent();
       // A successful first page means the server has prepared list publication metadata.
-      if (feed.kind === "list" && !pageParam && !signal.aborted && getOAuthSession() === oauth) {
+      if (feed.kind === "list" && !feedId.startsWith("skyreader:") && !pageParam && !signal.aborted && getOAuthSession() === oauth) {
         const resolvedListQuery = {
           queryKey: ["standardReaderList", viewerDid, oauthSessionReloadSeq, feedId],
           exact: true,

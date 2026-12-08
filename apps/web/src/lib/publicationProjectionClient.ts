@@ -30,7 +30,11 @@ export type PublicationFolderSection = {
 
 export type UnreadCountsAccuracy = "estimated" | "exact" | (string & {});
 
+export type SkyreaderListGroup = { id: string; title: string; publicationIds: string[] };
+export type SkyreaderList = SkyreaderListGroup & { categories?: SkyreaderListGroup[] };
+
 export type PublicationSidebarProjection = {
+  skyreaderLists?: SkyreaderList[];
   viewerDid: string;
   folders: Array<{ uri: string; rkey: string; value: Record<string, unknown> }>;
   publicationPrefs: Array<{

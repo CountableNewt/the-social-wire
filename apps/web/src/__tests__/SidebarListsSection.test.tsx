@@ -122,6 +122,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); client.clear(); suggestions.mockRestore(); });
 
 describe("Standard Reader Lists Sidebar", () => {
+  it("opens Skyreader alongside standard lists without offering public list actions", () => {
+    const onSelect = mock(() => {});
+    const skyreaderList = { id: "skyreader:did:plc:viewer", title: "Skyreader" };
+    mount({ onSelect, skyreaderList });
+    expect(screen.getByRole("button", { name: "Technology" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Skyreader" }));
+    expect(onSelect).toHaveBeenCalledWith(skyreaderList.id);
+    expect(screen.queryByRole("button", { name: "More Actions For Skyreader" })).toBeNull();
+  });
   it("selects a creator suggestion before explicitly searching for lists", async () => {
     suggestions.mockReturnValue({ data: [{ did: "did:plc:creator", handle: "creator.test" }], isFetching: false });
     const onSearchCreator = mock(async () => []);

@@ -601,6 +601,12 @@ components:
         subscriptionPublicationId:
           type: string
           nullable: true
+        subscriptionRecordUris:
+          type: array
+          description: Exact public or Space record URIs for this viewer's RSS subscription.
+          items: { type: string }
+        subscriptionCategory:
+          type: string
         authorDid:
           type: string
         authorHandle:
@@ -640,6 +646,25 @@ components:
         unreadCount:
           type: integer
 
+    SkyreaderGroup:
+      type: object
+      required: [id, title, publicationIds]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        publicationIds:
+          type: array
+          items: { type: string }
+
+    SkyreaderList:
+      allOf:
+        - $ref: "#/components/schemas/SkyreaderGroup"
+        - type: object
+          properties:
+            categories:
+              type: array
+              items: { $ref: "#/components/schemas/SkyreaderGroup" }
+
     PublicationSidebarResponse:
       type: object
       required:
@@ -669,6 +694,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PublicationFolderSection"
+        skyreaderLists:
+          type: array
+          maxItems: 1
+          items: { $ref: "#/components/schemas/SkyreaderList" }
         allPublicationRows:
           type: array
           items:
@@ -842,6 +871,13 @@ components:
           description: False when public PDS enrichment was incomplete; clients should expose retry.
 
   parameters:
+    SkyreaderSpaceDelegation:
+      name: X-ATProto-Skyreader-Space-Delegation
+      in: header
+      required: false
+      description: Viewer-issued read delegation for app.skyreader.space.subscriptions/self on this request.
+      schema:
+        type: string
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -2199,6 +2235,7 @@ paths:
         and fetch unread badges separately via `/v1/appview/unread-counts`.
       tags: [Publications]
       parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
         - name: phase
           in: query
           required: false
@@ -2221,6 +2258,8 @@ paths:
 
   /v1/publications/refresh:
     post:
+      parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
       operationId: refreshPublicationSidebar
       summary: Drop cached sidebar projection and rebuild the priority tier
       description: >-
@@ -2300,6 +2339,7 @@ paths:
         unavailable entries page cannot be reported as a wholly live bootstrap.
       tags: [AppView]
       parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
         - in: query
           name: includeLists
           schema: { type: boolean, default: false }
@@ -2324,6 +2364,8 @@ paths:
 
   /xrpc/app.thesocialwire.appview.refreshFeed:
     post:
+      parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
       operationId: refreshAppViewFeed
       summary: Stream an explicit refresh of one viewer feed
       description: |
@@ -2380,11 +2422,13 @@ paths:
       operationId: listAggregateAppViewFeed
       summary: Paginated viewer-scoped aggregate feed
       description: |
-        Validates publication membership against the authenticated viewer's materialized
-        feed projection and executes one globally ordered indexed content query. It never
-        performs PDS discovery, publication resolution, RSS fetch, or enrollment.
+        Indexed feeds use the viewer's materialized projection. The Skyreader list and its
+        categories use the viewer's authorized subscription records. Private RSS items are
+        read from their publishers for the authenticated request. Continue with the returned
+        cursor to load further items and sources.
       tags: [AppView]
       parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
         - name: kind
           in: query
           required: true
@@ -2395,7 +2439,7 @@ paths:
           in: query
           schema:
             type: string
-          description: Required folder rkey/URI or publication ID for matching feed kinds.
+          description: Folder, publication, Standard Reader List, or viewer-scoped Skyreader list/category ID for the selected kind.
         - name: filter
           in: query
           schema:
@@ -2414,7 +2458,7 @@ paths:
             maximum: 100
       responses:
         "200":
-          description: Globally ordered aggregate entry page.
+          description: Paginated aggregate entry results.
           headers:
             X-AppView-Feed-Source:
               schema: { type: string, enum: [materialized_projection] }
@@ -2610,6 +2654,7 @@ paths:
         Unread filtering joins the viewer's mirrored `read_marks` replica.
       tags: [AppView]
       parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
         - name: authorDid
           in: query
           required: true
@@ -2742,6 +2787,8 @@ paths:
 
   /v1/appview/enroll:
     post:
+      parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
       operationId: enrollAppViewAuthors
       summary: Backfill recent author records and ingest RSS feeds
       tags: [AppView]
@@ -2790,6 +2837,7 @@ paths:
       summary: Entry detail from the AppView index
       tags: [AppView]
       parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
         - name: entryId
           in: query
           required: true
@@ -2813,6 +2861,7 @@ paths:
       summary: Unread counts by publication or scope
       tags: [AppView]
       parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
         - name: publicationIds
           in: query
           schema:
@@ -2853,6 +2902,8 @@ paths:
 
   /v1/appview/mark-all-read:
     post:
+      parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
       operationId: markAllReadScoped
       summary: Mark all unread entries read for a sidebar scope
       tags: [AppView]
@@ -2922,6 +2973,7 @@ paths:
         An error event terminates an incomplete stream and must not be treated as done.
       tags: [AppView]
       parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
         - name: kind
           in: query
           required: true
@@ -2993,6 +3045,8 @@ paths:
 
   /xrpc/app.thesocialwire.appview.markReadBefore:
     post:
+      parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
       operationId: markAppViewReadBefore
       summary: Mark unread stories before a calendar-day cutoff read
       description: |
@@ -3536,6 +3590,8 @@ paths:
                   maximum: 500
   /xrpc/app.thesocialwire.appview.prepareReadState:
     post:
+      parameters:
+        - $ref: "#/components/parameters/SkyreaderSpaceDelegation"
       operationId: "prepareReadState"
       summary: "Freeze a bulk-read selection without changing state"
       description: "Freeze a bulk-read selection without changing state. No cutoff returns publication boundaries; an age cutoff returns exact existing unread subject IDs plus calendar metadata. Clients split the selection into immutable PDS chunks. An excessive selection fails, never truncates."

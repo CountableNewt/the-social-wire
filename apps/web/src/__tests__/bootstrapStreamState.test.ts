@@ -67,6 +67,16 @@ function row(
   };
 }
 
+it("replaces Skyreader memberships when the owner removes a feed or the read grant is lost", () => {
+  const row = minimalProjection().subscribedUnfoldered[0]!;
+  const list = { id: "skyreader:did:plc:viewer", title: "Skyreader", publicationIds: [row.publicationId] };
+  const before = minimalProjection({ allPublicationRows: [row], skyreaderLists: [list] });
+  const after = applySidebarPriorityEvent(before, minimalProjection({ subscribedUnfoldered: [], skyreaderLists: [] }));
+  expect(after.skyreaderLists).toEqual([]);
+  expect(after.allPublicationRows).toEqual([]);
+  expect(after.subscribedUnfoldered).toEqual([]);
+});
+
 describe("writeStreamedEntriesPage", () => {
   for (const filter of ["all", "unread"] as const) {
     for (const source of ["live_projection", "projection_cache"] as const) {

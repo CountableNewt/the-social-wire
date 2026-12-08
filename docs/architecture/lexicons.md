@@ -9,7 +9,8 @@ The Social Wire keeps portable, user-authored state on the viewer's ATProto PDS.
 | `app.thesocialwire.folder` | Named publication folder with order and optional icon fields |
 | `app.thesocialwire.publicationPrefs` | Per-publication folder assignment and ordering |
 | `app.thesocialwire.preferences` | Account-level, non-secret Social Wire preferences |
-| `app.skyreader.feed.subscription` | Skyreader-compatible RSS/Atom subscription |
+| `app.skyreader.space.subscriptions` | Reader-owned private Skyreader feed list, with space key `self` |
+| `app.skyreader.feed.subscription` | TID-keyed feed in the private Skyreader space or an explicitly public feed list |
 | `community.lexicon.bookmarks.bookmark` | Authoritative generic bookmark subject, timestamp, and tags |
 | `link.latr.bookmarks.metadata` | L@tr archive state, note, and last-opened metadata |
 

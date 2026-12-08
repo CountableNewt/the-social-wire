@@ -20,6 +20,7 @@ import { FloatingChromeSurface } from "@/components/shared/FloatingChromeSurface
 import { floatingSidebarLayoutClassName } from "@/components/shared/floatingSidebarStyles";
 import { Avatar } from "@/components/shared/Avatar";
 import { SidebarFoldersSection } from "./SidebarFoldersSection";
+import { SkyreaderListContents } from "./SkyreaderListContents";
 import { SidebarListPublicationsSection } from "./SidebarListPublicationsSection";
 import { SidebarPublicationsSection } from "./SidebarPublicationsSection";
 import { startSocialNavigationTiming } from "@/hooks/useSocialNavigationTiming";
@@ -110,8 +111,10 @@ export function AppSidebar({
   useEffect(() => { viewerDidRef.current = session?.did; creatorSearchEpoch.current += 1; }, [session?.did]);
   const [listsSearching, setListsSearching] = useState(false);
   const [creatorResults, setCreatorResults] = useState<StandardReaderList[]>([]);
-  const selectedListUri = pathname === "/read" ? searchParams.get("list") : null;
-  const selectedList = useStandardReaderList(selectedListUri);
+  const listParam = searchParams.get("list");
+  const isSkyreader = !!listParam?.startsWith("skyreader:") && (pathname === "/read" || pathname.startsWith("/read/"));
+  const selectedListUri = pathname === "/read" || isSkyreader ? listParam : null;
+  const selectedList = useStandardReaderList(isSkyreader ? null : selectedListUri);
   const selectedListUriRef = useRef(selectedListUri);
   useEffect(() => {
     selectedListUriRef.current = selectedListUri;
@@ -153,6 +156,11 @@ export function AppSidebar({
     unreadCountsByPublicationId,
     publicationSidebarProjection,
   } = useSidebarProjection();
+  const skyreaderList = publicationSidebarProjection?.skyreaderLists?.find(list => list.id === `skyreader:${session?.did}`);
+  const selectedSkyreaderGroup = skyreaderList?.id === selectedListUri
+    ? skyreaderList
+    : skyreaderList?.categories?.find(category => category.id === selectedListUri);
+  const selectedSkyreaderTitle = selectedSkyreaderGroup?.title;
   const {
     folderPublicationsLoading: folderPublicationsListLoading,
     foldersListLoading,
@@ -308,7 +316,7 @@ export function AppSidebar({
   useEffect(() => {
     if (!setActiveReadFeedScope) return;
     if (selectedListUri) {
-      const displayName = readerLists.lists.find(list => list.uri === selectedListUri)?.name || "List";
+      const displayName = selectedSkyreaderTitle || readerLists.lists.find(list => list.uri === selectedListUri)?.name || "List";
       setActiveReadFeedScope(previous => previous.gatewayScope === null && previous.displayName === displayName && previous.publications.length === 0 ? previous : { publications: [], gatewayScope: null, displayName });
       return;
     }
@@ -365,6 +373,7 @@ export function AppSidebar({
     currentFeed,
     selectedListUri,
     readerLists.lists,
+    selectedSkyreaderTitle,
     setActiveReadFeedScope,
     subscribedPublications,
   ]);
@@ -484,7 +493,12 @@ export function AppSidebar({
               />
             ) : null}
             <SidebarMenu className="gap-1">
-              {selectedListUri ? (
+              {isSkyreader && selectedListUri ? (
+                <SkyreaderListContents list={selectedSkyreaderGroup ? skyreaderList : undefined} rows={allPublicationRows}
+                  selectedId={selectedListUri} selectedPublication={selectedPubId} loading={!hasSidebarSnapshot}
+                  onSelectGroup={id => { setOpenMobile(false); router.push(`/read?list=${encodeURIComponent(id)}`); }}
+                  onSelectFeed={id => { setOpenMobile(false); router.push(`/read/${encodeURIComponent(id)}?list=${encodeURIComponent(selectedListUri)}`); }} />
+              ) : selectedListUri ? (
                 <SidebarListPublicationsSection
                   list={selectedList.data}
                   loading={selectedList.isPending}
@@ -663,6 +677,7 @@ export function AppSidebar({
           <SidebarListsSection
             key={session?.did || "signed-out"}
             lists={readerLists.lists}
+            skyreaderList={skyreaderList}
             creatorResults={creatorResults}
             selectedUri={selectedListUri}
             loading={readerLists.signedIn && readerLists.query.isPending}
