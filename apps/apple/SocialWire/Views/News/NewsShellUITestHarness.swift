@@ -101,7 +101,7 @@ struct NewsShellUITestHarness: View {
                             visibleFeeds: [.readLater, .archive, .subscribed, .following],
                             feedsWithUnreadCounts: [])
 
-                        if ProcessInfo.processInfo.arguments.contains("--ui-testing-sidebar-publications") {
+                        if ProcessInfo.processInfo.arguments.contains("--ui-testing-sidebar-publications") || ProcessInfo.processInfo.arguments.contains("--ui-testing-skyreader-lists") {
                             configureSidebarPublications()
                         }
                         if ProcessInfo.processInfo.arguments.contains("--ui-testing-topics-lists") {
@@ -116,7 +116,12 @@ struct NewsShellUITestHarness: View {
                                             name: "Second List", description: nil, creatorDid: "did:plc:fixture",
                                             publications: [], publicationDetails: nil, users: [], owned: true, saved: true)
                                     ] : []),
-                                entries: [Self.entry(index: 1)])
+                                entries: [Self.entry(index: 1)],
+                                skyreader: ProcessInfo.processInfo.arguments.contains("--ui-testing-skyreader-lists")
+                                    ? SkyreaderListProjection(id: "skyreader:did:plc:fixture", title: "Skyreader",
+                                        publicationIds: [Self.skyreaderFeedID],
+                                        categories: [.init(id: "skyreader:did:plc:fixture/category/RXZlbnRz", title: "Events",
+                                                           publicationIds: [Self.skyreaderFeedID])]) : nil)
                             if ProcessInfo.processInfo.arguments.contains("--ui-testing-empty-lists") {
                                 fixtureModel.standardReaderLists.configureFixture(lists: [], entries: [])
                             }
@@ -140,12 +145,15 @@ struct NewsShellUITestHarness: View {
         }
     }
 
+    private static let skyreaderFeedID = "rss:https://fixture.example/feed.xml"
+
     private func configureSidebarPublications() {
         let rows = ["Subscribed Publication", "Following Publication"].enumerated().map { index, title in
-            SidebarPublicationRowDTO(
-                publicationId: "at://did:plc:fixture/site.standard.publication/\(index)",
+            let skyreader = index == 0 && ProcessInfo.processInfo.arguments.contains("--ui-testing-skyreader-lists")
+            return SidebarPublicationRowDTO(
+                publicationId: skyreader ? Self.skyreaderFeedID : "at://did:plc:fixture/site.standard.publication/\(index)",
                 subscriptionPublicationId: nil, authorDid: "did:plc:fixture", authorHandle: "fixture.example",
-                title: title, iconUrl: nil, avatarUrl: nil, discoveredAt: "2026-10-26T00:00:00Z",
+                title: skyreader ? "Skyreader Fixture Feed" : title, iconUrl: nil, avatarUrl: nil, discoveredAt: "2026-10-26T00:00:00Z",
                 appViewScope: PublicationAppViewScopeDTO(
                     authorDid: "did:plc:fixture", publicationAtUri: nil,
                     publicationScopeAtUris: [], publicationSiteUrls: []), unreadCount: 0)

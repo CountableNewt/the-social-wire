@@ -17,7 +17,45 @@ final class StandardReaderListsModel {
     private(set) var entryError: String?
     private var deleted = Set<String>()
     private(set) var lists: [StandardReaderList] = []
+    private(set) var skyreaderList: SkyreaderListProjection?
+    private(set) var skyreaderSelection: String?
+    private(set) var skyreaderPublicationID: String?
     private(set) var selectedList: StandardReaderList?
+    var activeID: String? { skyreaderSelection ?? selectedList?.uri }
+    var selectedCategory: SkyreaderListProjection.Category? { skyreaderList?.categories.first { $0.id == skyreaderSelection } }
+    var activeTitle: String? { skyreaderSelection == nil ? selectedList?.name : selectedCategory?.title ?? skyreaderList?.title }
+
+    func applySkyreader(_ rows: [SkyreaderListProjection], viewer: String) {
+        guard self.viewer == viewer else { return }
+        skyreaderList = rows.first { $0.id == "skyreader:" + viewer }
+        if let id = skyreaderSelection, id != skyreaderList?.id && selectedCategory == nil { clearSelection() }
+        if let id = skyreaderPublicationID, !skyreaderPublicationIDs.contains(id) {
+            skyreaderPublicationID = nil
+            entries = []
+            cursor = nil
+            Task { await loadFeed() }
+        }
+    }
+
+    var skyreaderPublicationIDs: [String] { selectedCategory?.publicationIds ?? skyreaderList?.publicationIds ?? [] }
+
+    func selectSkyreaderPublication(_ id: String?) async {
+        guard skyreaderSelection != nil, id.map(skyreaderPublicationIDs.contains) != false else { return }
+        skyreaderPublicationID = id
+        await loadFeed()
+    }
+
+    func selectSkyreader(_ id: String) async {
+        guard let list = skyreaderList, id == list.id || list.categories.contains(where: { $0.id == id }) else { return }
+        selectedList = nil
+        selectedEntry = nil
+        entryError = nil
+        isLoadingEntry = false
+        detailEpoch += 1
+        skyreaderPublicationID = nil
+        skyreaderSelection = id
+        await loadFeed()
+    }
     private(set) var entries: [EntryListItem] = []
     private(set) var cursor: String?
     private(set) var error: String?
@@ -44,6 +82,9 @@ final class StandardReaderListsModel {
         isLoadingEntry = false
         entryError = nil
         lists = []
+        skyreaderList = nil
+        skyreaderPublicationID = nil
+        skyreaderSelection = nil
         selectedList = nil
         entries = []
         cursor = nil
@@ -96,13 +137,13 @@ final class StandardReaderListsModel {
 
     func openEntry(_ item: EntryListItem) async {
 #if DEBUG
-        if fixtureFeed, selectedList != nil, entries.contains(where: { $0.entryId == item.entryId }) {
+        if fixtureFeed, activeID != nil, entries.contains(where: { $0.entryId == item.entryId }) {
             selectedEntry = EntryDetail(entryId: item.entryId, title: item.title, publishedAt: item.publishedAt,
                 contentHtml: "<p>Fixture list article.</p>", originalUrl: item.originalUrl, embedUrl: nil, bskyPostUri: nil, bskyPostCid: nil)
             return
         }
 #endif
-        guard let viewer, let listURI = selectedList?.uri, entries.contains(where: { $0.entryId == item.entryId }) else { return }
+        guard let viewer, let listURI = activeID, entries.contains(where: { $0.entryId == item.entryId }) else { return }
         detailEpoch += 1
         let revision = detailEpoch
         isLoadingEntry = true
@@ -111,7 +152,7 @@ final class StandardReaderListsModel {
         defer { if revision == detailEpoch { isLoadingEntry = false } }
         do {
             let detail = try await gateway.fetchAppViewEntryDetail(entryId: item.entryId)
-            guard self.viewer == viewer, selectedList?.uri == listURI,
+            guard self.viewer == viewer, activeID == listURI,
                   revision == detailEpoch else { return }
             guard let detail else { throw SocialWireError.badResponse("This article is unavailable.") }
             selectedEntry = detail
@@ -122,7 +163,8 @@ final class StandardReaderListsModel {
     }
 
 #if DEBUG
-    func configureFixture(lists: [StandardReaderList], entries: [EntryListItem]) {
+    func configureFixture(lists: [StandardReaderList], entries: [EntryListItem], skyreader: SkyreaderListProjection? = nil) {
+        skyreaderList = skyreader
         self.lists = lists
         self.entries = entries
         selectedList = nil
@@ -153,13 +195,15 @@ final class StandardReaderListsModel {
         selectedEntry = nil
         isLoadingEntry = false
         entryError = nil
+        skyreaderPublicationID = nil
+        skyreaderSelection = nil
         selectedList = list
         if fixtureFeed { return }
         await loadFeed()
     }
 
     func loadFeed(nextPage: Bool = false) async {
-        guard !fixtureFeed, let viewer, let selectedList else { return }
+        guard !fixtureFeed, let viewer, let listID = activeID else { return }
         if nextPage && (cursor == nil || isLoadingFeed) { return }
         feedEpoch += 1
         let revision = feedEpoch
@@ -170,9 +214,10 @@ final class StandardReaderListsModel {
         feedError = nil
         defer { if revision == feedEpoch { isLoadingFeed = false } }
         do {
-            let page = try await gateway.fetchAggregateAppViewFeed(kind: "list", id: selectedList.uri,
+            let page = try await gateway.fetchAggregateAppViewFeed(kind: skyreaderPublicationID == nil ? "list" : "publication",
+                id: skyreaderPublicationID ?? listID,
                 filter: requestedFilter, cursor: requestedCursor)
-            guard self.viewer == viewer, revision == feedEpoch, self.selectedList?.uri == selectedList.uri else { return }
+            guard self.viewer == viewer, revision == feedEpoch, activeID == listID else { return }
             let existing = Set(entries.map(\.entryId))
             entries += page.entries.filter { !existing.contains($0.entryId) }
             cursor = page.cursor == requestedCursor ? nil : page.cursor
@@ -222,6 +267,8 @@ final class StandardReaderListsModel {
     }
 
     private func clearSelection() {
+        skyreaderPublicationID = nil
+        skyreaderSelection = nil
         selectedList = nil
         entries = []
         cursor = nil

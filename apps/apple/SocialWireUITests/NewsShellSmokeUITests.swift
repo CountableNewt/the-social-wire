@@ -55,6 +55,39 @@ final class NewsShellSmokeUITests: XCTestCase {
         confirmation.buttons["Cancel"].tap()
     }
 
+    func testSkyreaderListOpensAlongsideStandardListsAndContainsCategories() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing-news-shell", "--ui-testing-reset-tabs", "--ui-testing-topics-lists", "--ui-testing-skyreader-lists"]
+        app.launch()
+        XCTAssertTrue(content(for: "library", in: app).waitForExistence(timeout: 5))
+        selectDestination("Lists", in: app)
+        let skyreader = app.buttons["lists.row.skyreader"]
+        app.revealSplitViewSidebar(until: skyreader)
+        XCTAssertTrue(skyreader.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["lists.row.at://did:plc:fixture/app.standard-reader.list/main"].exists)
+        XCTAssertFalse(app.buttons["Events"].exists)
+        skyreader.tap()
+        let category = app.buttons["lists.skyreader.category"]
+        XCTAssertTrue(category.waitForExistence(timeout: 5))
+        chooseSkyreaderOption("Events", in: category, app: app)
+        let publication = app.buttons["lists.skyreader.publication"]
+        XCTAssertTrue(publication.waitForExistence(timeout: 5))
+        chooseSkyreaderOption("Skyreader Fixture Feed", in: publication, app: app)
+        let article = app.buttons["lists.entry.ui-story-1"]
+        XCTAssertTrue(article.waitForExistence(timeout: 5))
+        article.tap()
+        XCTAssertTrue(app.staticTexts["A Short Headline"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func chooseSkyreaderOption(_ title: String, in picker: XCUIElement, app: XCUIApplication) {
+        let option = app.buttons[title].firstMatch
+        let value = picker.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        value.tap()
+        if !option.waitForExistence(timeout: 2) { value.tap() }
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+    }
+
     func testListsSelectionAndManagementRemainReachable() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-news-shell", "--ui-testing-reset-tabs", "--ui-testing-topics-lists"]

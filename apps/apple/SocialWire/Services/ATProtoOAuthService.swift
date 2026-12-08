@@ -121,6 +121,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "repo:network.cosmik.connection?action=create&action=update&action=delete",
         "include:site.standard.authSocial",
         "repo:app.skyreader.feed.subscription?action=create&action=update&action=delete",
+        "space:app.skyreader.space.subscriptions?skey=self&collection=app.skyreader.feed.subscription&action=read&action=create&action=update&action=delete&manage=create",
         "repo:site.standard.graph.subscription?action=create&action=delete",
         "repo:app.standard-reader.listSave?action=create&action=update&action=delete",
         "repo:app.standard-reader.list?action=create&action=delete",
@@ -315,7 +316,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         Self.logger.debug("OAuth identity resolved; PDS origin is \(pdsURL.scheme ?? "unknown", privacy: .public)://\(pdsURL.host ?? "unknown", privacy: .public)")
         let asMetadata = try await Self.fetchAuthorizationServerMetadata(pdsURL: pdsURL)
         let supportsSpaces = try await Self.pdsSupportsPersonalSpaces(pdsURL: pdsURL)
-        let requestedScopes = Self.personalSpaceAwareScopes(Self.scopes, supported: supportsSpaces)
+        var requestedScopes = Self.personalSpaceAwareScopes(Self.scopes, supported: supportsSpaces)
         Self.logger.debug("OAuth authorization metadata loaded from issuer \(asMetadata.issuer, privacy: .public)")
 
         guard sessionRevision == revision else { throw CancellationError() }
@@ -332,12 +333,15 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         pendingRequestedScopes = requestedScopes
         pendingSessionRevision = revision
 
-        let requestURI = try await pushedAuthorizationRequest(
-            metadata: asMetadata,
-            codeChallenge: challenge,
-            state: state,
-            loginHint: did, requestedScopes: requestedScopes
-        )
+        let requestURI: String
+        do {
+            requestURI = try await pushedAuthorizationRequest(metadata: asMetadata, codeChallenge: challenge, state: state, loginHint: did, requestedScopes: requestedScopes)
+        } catch OptionalSkyreaderScopeError.invalidScope {
+            guard sessionRevision == revision else { throw CancellationError() }
+            requestedScopes = requestedScopes.split(separator: " ").filter { $0 != Substring(SkyreaderSubscriptions.scope) }.joined(separator: " ")
+            pendingRequestedScopes = requestedScopes
+            requestURI = try await pushedAuthorizationRequest(metadata: asMetadata, codeChallenge: challenge, state: state, loginHint: did, requestedScopes: requestedScopes)
+        }
         guard sessionRevision == revision else { throw CancellationError() }
         let authURL = try Self.authorizationRedirectURL(
             authorizationEndpoint: asMetadata.authorizationEndpoint,
@@ -601,6 +605,8 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         ]
     }
 
+    private enum OptionalSkyreaderScopeError: Error { case invalidScope }
+
     private func pushedAuthorizationRequest(
         metadata: AuthorizationServerMetadata,
         codeChallenge: String,
@@ -632,6 +638,10 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
             }
             if Self.shouldRetryDPoPAfterNonceChallenge(http), attempt < 3 {
                 continue
+            }
+            if http.statusCode == 400, requestedScopes.split(separator: " ").contains(Substring(SkyreaderSubscriptions.scope)),
+               (try? JSONDecoder().decode(OAuthErrorJSON.self, from: data))?.error == "invalid_scope" {
+                throw OptionalSkyreaderScopeError.invalidScope
             }
             throw SocialWireError.badResponse(Self.describeOAuthFailure(label: "PAR", url: parURL, status: http.statusCode, data: data))
         }

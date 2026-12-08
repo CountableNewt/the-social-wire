@@ -4,17 +4,22 @@ import UniformTypeIdentifiers
 struct OPMLImportView: View {
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
+    @State private var feedDestination = SkyreaderFeedDestination.privateSpace
     @State private var model = OPMLImportModel()
     @State private var showingImporter = false
     @State private var refreshingExisting = false
 
     private var selectionIdentity: String {
-        appModel.viewerDID ?? ""
+        (appModel.viewerDID ?? "") + "/" + feedDestination.rawValue
     }
 
     var body: some View {
         NavigationStack {
             List {
+                Picker("RSS Feed List", selection: $feedDestination) {
+                    ForEach(SkyreaderFeedDestination.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .disabled(model.isImporting)
                 if refreshingExisting { ProgressView("Checking Existing Subscriptions") }
                 if model.feeds.isEmpty {
                     ContentUnavailableView(
@@ -147,7 +152,7 @@ struct OPMLImportView: View {
         model.beginImport(total: feeds.count)
         Task {
             guard appModel.viewerDID == viewer else { return }
-            let failures = await appModel.importOPMLFeeds(feeds) { completed, _ in
+            let failures = await appModel.importOPMLFeeds(feeds, destination: feedDestination) { completed, _ in
                 if appModel.viewerDID == viewer { model.noteProgress(completed) }
             }
             guard appModel.viewerDID == viewer else { return }
@@ -158,7 +163,7 @@ struct OPMLImportView: View {
     }
 
     private func existingURLs() async throws -> Set<String> {
-        await appModel.existingSkyreaderFeedURLs()
+        try await appModel.existingSkyreaderFeedURLs(destination: feedDestination)
     }
 
     private func refreshExisting() async {

@@ -50,13 +50,40 @@ final class XRPCClient {
         return client
     }
 
+    func skyreaderSubscriptions() async throws -> SkyreaderSubscriptions {
+        let personal = try await personalSpaceClient()
+        return SkyreaderSubscriptions(client: personal) { [weak self] action in
+            guard let self, let session = self.auth.session, session.did == personal.did else { return false }
+            return SkyreaderSubscriptions.grants(session.scope, action: action, did: personal.did)
+        }
+    }
+
     private func personalSpaceRequest(method: String, query: [String: String], body: Data?, expectedViewer: String) async throws -> (Data, HTTPURLResponse) {
         try requireSocialViewer(expectedViewer)
         // getSpace must reach old PDSes to distinguish unsupported methods from missing consent.
-        if method.hasPrefix("com.atproto.space."), method != "com.atproto.space.getSpace" {
+        let fields = try body.map { try JSONDecoder().decode([String: JSONValue].self, from: $0) }
+        let skyreader = "at:space/\(expectedViewer)/\(SkyreaderSubscriptions.type)/self"
+        if method.hasPrefix("com.atproto.space."), query["space"] == skyreader || fields?["space"]?.string == skyreader || fields?["spaceType"]?.string == SkyreaderSubscriptions.type {
+            let action: String = switch method {
+            case "com.atproto.space.createSpace": "manage"
+            case "com.atproto.space.createRecord": "create"
+            case "com.atproto.space.putRecord": "update"
+            case "com.atproto.space.deleteRecord": "delete"
+            default: "read"
+            }
+            guard SkyreaderSubscriptions.grants(auth.session?.scope, action: action, did: expectedViewer) else { throw SkyreaderSubscriptions.permissionError }
+        } else if method == "com.atproto.space.getDelegationToken", query["space"] == "at:space/\(expectedViewer)/\(PersonalSpaceClient.spaceType)/self" {
+            guard SkyreaderSubscriptions.grants(auth.session?.scope, action: "read", did: expectedViewer, spaceType: PersonalSpaceClient.spaceType) else {
+                throw PersonalSpaceRequestError(status: 403, code: "InsufficientScope")
+            }
+        } else if method.hasPrefix("com.atproto.space."), method != "com.atproto.space.getSpace" {
             guard let session = auth.session,
                   OAuthScopePermissions.grants(session.scope, contain: [PersonalSpaceClient.scope], actorDID: session.did)
             else { throw PersonalSpaceRequestError(status: 403, code: "InsufficientScope") }
+        }
+        if fields?["collection"]?.string == SkyreaderSubscriptions.collection,
+           let action = ["com.atproto.repo.createRecord": "create", "com.atproto.repo.putRecord": "update"][method] {
+            try auth.requireScopes(["repo:\(SkyreaderSubscriptions.collection)?action=\(action)"])
         }
         if method == "com.atproto.repo.deleteRecord", let body,
            let envelope = try JSONDecoder().decode(JSONValue.self, from: body).object {

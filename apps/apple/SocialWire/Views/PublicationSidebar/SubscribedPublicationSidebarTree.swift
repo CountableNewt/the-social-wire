@@ -7,6 +7,9 @@ struct SubscribedPublicationSidebarTree: View {
     @Binding var showingAddPublication: Bool
     var onFolderTap: (() -> Void)? = nil
     var onPublicationTap: ((DiscoveredPublication) -> Void)? = nil
+    @State private var editingFeed: DiscoveredPublication?
+    @State private var editingSource = ""
+    @State private var feedTitle = ""
     @State private var folderPendingDelete: RepoRecord<FolderRecord>?
     @State private var folderPendingEdit: RepoRecord<FolderRecord>?
     @State private var folderDeleteFeedback = 0
@@ -78,6 +81,15 @@ struct SubscribedPublicationSidebarTree: View {
         } message: { folder in
             Text("This deletes \"\(folder.value.name)\" and does not unsubscribe from its publications.")
         }
+        .alert("Edit Feed Title", isPresented: Binding(get: { editingFeed != nil }, set: { if !$0 { editingFeed = nil } }),
+               presenting: editingFeed) { publication in
+            TextField("Feed Title", text: $feedTitle)
+            Button("Save") {
+                let source = editingSource, title = feedTitle
+                Task { await appModel.renameSkyreaderSubscription(publication, source: source, title: title) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .sensoryFeedback(.success, trigger: folderDeleteFeedback)
         .sheet(item: $folderPendingEdit) { folder in
             EditFolderView(folder: folder)
@@ -91,9 +103,17 @@ struct SubscribedPublicationSidebarTree: View {
             titleVisibility: .visible,
             presenting: publicationPendingUnsubscribe
         ) { publication in
-            Button("Unsubscribe", role: .destructive) {
-                Task { await appModel.unsubscribe(from: publication) }
-                publicationPendingUnsubscribe = nil
+            if publication.rssSubscriptionSources.count > 1 {
+                ForEach(publication.rssSubscriptionSources, id: \.self) { source in
+                    Button("Remove from " + DiscoveredPublication.rssSourceLabel(source), role: .destructive) {
+                        Task { await appModel.unsubscribe(from: publication, source: source) }
+                    }
+                }
+            } else {
+                Button("Unsubscribe", role: .destructive) {
+                    Task { await appModel.unsubscribe(from: publication) }
+                    publicationPendingUnsubscribe = nil
+                }
             }
             Button("Cancel", role: .cancel) {
                 publicationPendingUnsubscribe = nil
@@ -101,6 +121,12 @@ struct SubscribedPublicationSidebarTree: View {
         } message: { publication in
             Text("Remove \"\(publication.title)\" from your subscriptions?")
         }
+    }
+
+    private func editTitle(_ publication: DiscoveredPublication, source: String) {
+        feedTitle = publication.title
+        editingSource = source
+        editingFeed = publication
     }
 
     private func folderDisclosure(
@@ -194,6 +220,18 @@ struct SubscribedPublicationSidebarTree: View {
                 Task { await appModel.refreshPublication(publication) }
             } label: {
                 Label("Refresh Publication", systemImage: "arrow.clockwise")
+            }
+            if !publication.rssSubscriptionSources.isEmpty {
+                if publication.rssSubscriptionSources.count > 1 {
+                    Menu("Edit Feed Title") {
+                        ForEach(publication.rssSubscriptionSources, id: \.self) { source in
+                            Button(DiscoveredPublication.rssSourceLabel(source)) { editTitle(publication, source: source) }
+                        }
+                    }
+                } else if let source = publication.rssSubscriptionSources.first {
+                    Button("Edit Feed Title") { editTitle(publication, source: source) }
+                }
+                FolderAssignmentMenu(publication: publication)
             }
             Button(role: .destructive) {
                 publicationPendingUnsubscribe = publication

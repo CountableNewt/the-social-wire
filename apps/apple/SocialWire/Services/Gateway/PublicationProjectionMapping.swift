@@ -169,6 +169,7 @@ enum PublicationProjectionMapping {
 
         return PublicationSidebarResponseDTO(
             viewerDid: projection.viewerDid,
+            skyreaderLists: projection.skyreaderLists,
             folders: projection.folders,
             publicationPrefs: projection.publicationPrefs,
             folderSections: projection.folderSections?.map { section in
@@ -194,6 +195,7 @@ extension SidebarPublicationRowDTO {
         SidebarPublicationRowDTO(
             publicationId: publicationId,
             subscriptionPublicationId: subscriptionPublicationId,
+            subscriptionRecordUris: subscriptionRecordUris,
             authorDid: authorDid,
             authorHandle: authorHandle,
             title: title,
@@ -209,6 +211,7 @@ extension SidebarPublicationRowDTO {
         DiscoveredPublication(
             publicationId: publicationId,
             subscriptionPublicationId: subscriptionPublicationId,
+            subscriptionRecordUris: subscriptionRecordUris,
             authorDid: authorDid,
             authorHandle: authorHandle ?? authorDid,
             title: title,

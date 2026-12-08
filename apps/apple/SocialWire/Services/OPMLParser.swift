@@ -40,9 +40,9 @@ enum OPMLParser {
 
     static func normalizeFeedURL(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+        guard SkyreaderSubscriptions.safeURL(trimmed) else { return nil }
         let candidate = PublicURLNormalizer.normalizeHttpURLToHTTPS(trimmed)
-        guard var components = URLComponents(string: candidate),
+        guard SkyreaderSubscriptions.safeURL(candidate), var components = URLComponents(string: candidate),
               let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               components.host != nil
@@ -55,6 +55,11 @@ enum OPMLParser {
 
     private final class OutlineDelegate: NSObject, XMLParserDelegate {
         var feeds: [OPMLFeed] = []
+        private var groups: [String?] = []
+
+        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+            if elementName.caseInsensitiveCompare("outline") == .orderedSame { _ = groups.popLast() }
+        }
 
         func parser(
             _ parser: XMLParser,
@@ -63,20 +68,23 @@ enum OPMLParser {
             qualifiedName qName: String?,
             attributes attributeDict: [String: String] = [:]
         ) {
-            guard elementName.caseInsensitiveCompare("outline") == .orderedSame,
-                  let rawFeedURL = attributeDict["xmlUrl"] ?? attributeDict["xmlurl"],
-                  let feedURL = OPMLParser.normalizeFeedURL(rawFeedURL)
-            else { return }
-
-            let rawTitle = attributeDict["title"] ?? attributeDict["text"]
-            let title = rawTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard elementName.caseInsensitiveCompare("outline") == .orderedSame else { return }
+            let title = (attributeDict["title"] ?? attributeDict["text"])?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawURL = attributeDict["xmlUrl"] ?? attributeDict["xmlurl"]
+            groups.append(rawURL == nil && title?.isEmpty == false ? title : nil)
+            guard let rawURL, let feedURL = OPMLParser.normalizeFeedURL(rawURL) else { return }
+            var category = ""
+            for scalar in groups.compactMap({ $0 }).joined(separator: " / ").unicodeScalars {
+                guard category.utf8.count + scalar.utf8.count <= 128 else { break }
+                category.unicodeScalars.append(scalar)
+            }
             let siteURL = (attributeDict["htmlUrl"] ?? attributeDict["htmlurl"])
                 .flatMap(OPMLParser.normalizeFeedURL)
             feeds.append(
                 OPMLFeed(
                     title: title?.isEmpty == false ? title! : URL(string: feedURL)?.host ?? "RSS Feed",
                     feedURL: feedURL,
-                    siteURL: siteURL
+                    siteURL: siteURL, category: category.isEmpty ? nil : category
                 )
             )
         }

@@ -52,7 +52,7 @@ struct StandardReaderListsWorkspace: View {
             openedEntryID = nil
             Task { await model.loadFeed() }
         }
-        .onChange(of: model.selectedList?.uri) { _, uri in
+        .onChange(of: model.activeID) { _, uri in
             listPage = uri ?? ""
             settleDeferredRead()
             entryOpenRevision += 1
@@ -87,7 +87,7 @@ struct StandardReaderListsWorkspace: View {
                 .toolbar { managementButton }
         } content: {
             pagedArticles
-            .navigationTitle(model.selectedList?.name ?? "Articles")
+            .navigationTitle(model.activeTitle ?? "Articles")
             .navigationSplitViewColumnWidth(min: 260, ideal: 380, max: 520)
         } detail: {
             readerColumn
@@ -176,9 +176,20 @@ struct StandardReaderListsWorkspace: View {
                     Text(error).font(.callout).foregroundStyle(.secondary)
                     Button("Retry") { Task { await model.load(refresh: true) } }
                 }
+                if let list = model.skyreaderList {
+                    Button {
+                        openedEntryID = nil
+                        compactColumn = .content
+                        Task { await model.selectSkyreader(list.id) }
+                    } label: {
+                        Label(list.title, systemImage: "dot.radiowaves.left.and.right").readerFullWidthTapLabel()
+                    }
+                    .accessibilityIdentifier("lists.row.skyreader")
+                    .accessibilityAddTraits(model.skyreaderSelection != nil ? .isSelected : [])
+                }
                 listSection("Your Lists", lists: model.lists.filter(\.owned))
                 listSection("Saved Lists", lists: model.lists.filter { $0.saved && !$0.owned })
-                if !model.isLoading, model.lists.isEmpty, model.error == nil {
+                if !model.isLoading, model.lists.isEmpty, model.skyreaderList == nil, model.error == nil {
                     ContentUnavailableView {
                         Label("No Lists Yet", systemImage: "list.bullet.rectangle")
                     } description: {
@@ -222,14 +233,36 @@ struct StandardReaderListsWorkspace: View {
 
     @ViewBuilder
     private var articlesColumn: some View {
-        if let selected = model.selectedList {
+        if model.activeID != nil {
             @Bindable var listModel = model
             VStack(spacing: 0) {
                 List {
-                    if let description = selected.description, !description.isEmpty {
+                    if let list = model.skyreaderList, let selection = model.skyreaderSelection {
+                        if !list.categories.isEmpty {
+                            Picker("Category", selection: Binding(get: { selection }, set: { id in Task { await model.selectSkyreader(id) } })) {
+                                Text("All Feeds").tag(list.id)
+                                ForEach(list.categories) { Text($0.title).tag($0.id) }
+                            }
+                            .pickerStyle(.menu)
+                            .accessibilityIdentifier("lists.skyreader.category")
+                        }
+                        if !model.skyreaderPublicationIDs.isEmpty {
+                            Picker("Publication", selection: Binding(get: { model.skyreaderPublicationID }, set: { id in
+                                Task { await model.selectSkyreaderPublication(id) }
+                            })) {
+                                Text("All Publications").tag(Optional<String>.none)
+                                ForEach(model.skyreaderPublicationIDs, id: \.self) { id in
+                                    Text(appModel.publication(forId: id)?.title ?? id).tag(Optional(id))
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .accessibilityIdentifier("lists.skyreader.publication")
+                        }
+                    }
+                    if let description = model.selectedList?.description, !description.isEmpty {
                         Text(description).font(.callout).foregroundStyle(.secondary)
                     }
-                    if !(selected.publicationDetails ?? []).isEmpty || !selected.users.isEmpty {
+                    if let selected = model.selectedList, !(selected.publicationDetails ?? []).isEmpty || !selected.users.isEmpty {
                         DisclosureGroup("Sources") {
                             ForEach(selected.publicationDetails ?? [], id: \.publicationId) { source in
                                 Text(source.title)
@@ -331,7 +364,7 @@ struct StandardReaderListsWorkspace: View {
 
     private func open(_ item: EntryListItem) {
         let viewer = appModel.viewerDID
-        let listURI = model.selectedList?.uri
+        let listURI = model.activeID
         entryOpenRevision += 1
         let revision = entryOpenRevision
         let previous = deferredReadViewerDID == viewer ? deferredReadEntryID : nil
@@ -344,7 +377,7 @@ struct StandardReaderListsWorkspace: View {
             if let previous, previous != item.entryId {
                 await appModel.markRead(for: .entry(entryId: previous))
             }
-            guard appModel.viewerDID == viewer, model.selectedList?.uri == listURI,
+            guard appModel.viewerDID == viewer, model.activeID == listURI,
                   entryOpenRevision == revision else { return }
             await model.openEntry(item)
             guard appModel.viewerDID == viewer, model.selectedEntry?.entryId == item.entryId,

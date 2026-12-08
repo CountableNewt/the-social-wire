@@ -28,7 +28,7 @@ final class RSSService {
             authorHandle: "RSS",
             title: title,
             iconUrl: icon,
-            discoveredAt: record.value.updatedAt ?? record.value.createdAt
+            discoveredAt: record.value.updatedAt ?? record.value.createdAt ?? ""
         )
     }
 

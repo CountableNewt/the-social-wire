@@ -21,9 +21,23 @@ struct PublicationAppViewScopeDTO: Codable, Equatable, Sendable {
     let publicationSiteUrls: [String]
 }
 
+struct SkyreaderListProjection: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let publicationIds: [String]
+    let categories: [Category]
+
+    struct Category: Codable, Identifiable, Equatable, Sendable {
+        let id: String
+        let title: String
+        let publicationIds: [String]
+    }
+}
+
 struct SidebarPublicationRowDTO: Codable, Equatable, Sendable {
     let publicationId: String
     let subscriptionPublicationId: String?
+    var subscriptionRecordUris: [String]? = nil
     let authorDid: String
     let authorHandle: String?
     let title: String
@@ -42,6 +56,7 @@ struct PublicationFolderSectionDTO: Codable, Equatable, Sendable {
 
 struct PublicationSidebarResponseDTO: Codable, Sendable {
     let viewerDid: String
+    var skyreaderLists: [SkyreaderListProjection]? = nil
     let folders: [PublicationFolderDTO]?
     let publicationPrefs: [PublicationPrefsDTO]?
     let folderSections: [PublicationFolderSectionDTO]?
