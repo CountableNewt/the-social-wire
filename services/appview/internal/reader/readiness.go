@@ -92,6 +92,7 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 			if len(token) > 32768 || s.publications == nil || s.publications.Repository() == nil {
 				return httpx.Status(http.StatusBadRequest)
 			}
+			setFeedPhase(r.Context(), "skyreader_auth")
 			reader, err := personalspace.NewSkyreaderReader(r.Context(), s.publications.Repository().Resolver(), auth.DID, token)
 			if err == nil {
 				r = r.WithContext(personalspace.WithSkyreaderReader(r.Context(), auth.DID, reader))
@@ -107,6 +108,7 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 			if len(token) > 32768 || s.publications == nil || s.publications.Repository() == nil {
 				return httpx.Status(http.StatusBadRequest)
 			}
+			setFeedPhase(r.Context(), "personal_auth")
 			reader, err := personalspace.NewReader(r.Context(), s.publications.Repository().Resolver(), auth.DID, token)
 			if err != nil {
 				return httpx.Errorf(http.StatusBadGateway, "Personal configuration authorization failed")
@@ -117,6 +119,7 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 			if publicListMetadata(r.URL.Path) {
 				return next(w, r)
 			}
+			setFeedPhase(r.Context(), "configuration")
 			if err := s.rememberPersonalConfiguration(r.Context(), auth.DID); err != nil {
 				if r.URL.Path == "/xrpc/app.thesocialwire.appview.refreshFeed" {
 					return refreshPreparationError(err)
@@ -127,6 +130,7 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 		if !readsProjection(r.URL.Path) {
 			return next(w, r)
 		}
+		setFeedPhase(r.Context(), "read_state")
 		status, err := pdsStatusFromPool(r.Context(), s.db.Reader(), auth.DID)
 		if err == nil {
 			s.reconcileForRequest(r.Context(), auth.DID, status)

@@ -160,6 +160,37 @@ const membershipReadRoutes = new Set([
 ]);
 const skyreaderConfigurationRoutes = new Set([...membershipReadRoutes, ...[...personalConfigurationRoutes].filter(path => !path.startsWith("/v1/lists"))]);
 
+async function configurationHeaders(session: OAuthSession, route: string): Promise<Headers> {
+  const headers = new Headers();
+  const personal = personalConfigurationRoutes.has(route)
+    ? await preparePersonalConfiguration(session)
+    : await skyreaderSubscriptionDelegation(session, HISTORICAL_SUBSCRIPTION_SPACE);
+  if (personal) headers.set("X-ATProto-Space-Delegation", personal);
+  if (skyreaderConfigurationRoutes.has(route)) {
+    const skyreader = await skyreaderSubscriptionDelegation(session);
+    if (skyreader) headers.set("X-ATProto-Skyreader-Space-Delegation", skyreader);
+  }
+  return headers;
+}
+
+// Concurrent membership reads use the same two owner-scoped grants. Share the queued
+// PDS work only while pending, and continue signing each Gateway request individually.
+const pendingMembershipHeaders = new WeakMap<OAuthSession, { headers?: Promise<Headers> }>();
+function queuedConfigurationHeaders(session: OAuthSession, route: string, signal?: AbortSignal | null) {
+  signal?.throwIfAborted();
+  const prepare = () => configurationHeaders(session, route);
+  if (!membershipReadRoutes.has(route)) {
+    return waitForAbort(enqueueForGatewayOrigin(gatewayBaseUrl(), prepare, { signal }), signal);
+  }
+  const group = pendingMembershipHeaders.get(session) ?? {};
+  pendingMembershipHeaders.set(session, group);
+  const readOnce = () => {
+    group.headers ??= prepare().finally(() => pendingMembershipHeaders.delete(session));
+    return group.headers;
+  };
+  return waitForAbort(group.headers ?? enqueueForGatewayOrigin(gatewayBaseUrl(), readOnce, { signal }), signal);
+}
+
 export async function gatewayFetch(
   oauthSession: OAuthSession,
   path: string,
@@ -171,18 +202,13 @@ export async function gatewayFetch(
   const route = gatewayPath.split("?")[0];
   const usesPersonal = personalConfigurationRoutes.has(route);
   const usesSkyreader = skyreaderConfigurationRoutes.has(route);
-  const prepareConfiguration = async () => {
+  const prepareConfiguration = async (queued = false) => {
     if (!usesPersonal && !usesSkyreader) return;
+    const credentials = queued
+      ? await queuedConfigurationHeaders(oauthSession, route, init?.signal)
+      : await configurationHeaders(oauthSession, route);
     const headers = new Headers(init?.headers);
-    if (usesPersonal || membershipReadRoutes.has(route)) {
-      const token = usesPersonal ? await preparePersonalConfiguration(oauthSession)
-        : await skyreaderSubscriptionDelegation(oauthSession, HISTORICAL_SUBSCRIPTION_SPACE);
-      if (token) headers.set("X-ATProto-Space-Delegation", token);
-    }
-    if (usesSkyreader) {
-      const token = await skyreaderSubscriptionDelegation(oauthSession);
-      if (token) headers.set("X-ATProto-Skyreader-Space-Delegation", token);
-    }
+    credentials.forEach((value, name) => headers.set(name, value));
     init = { ...init, headers };
   };
   const run = async () => {
@@ -252,9 +278,7 @@ export async function gatewayFetch(
       if (options.projectionPreflight !== false && !prepareProofPool && !pdsXrpcMethodForSocialWireGatewayRequest(init?.method ?? "GET", gatewayPath) && isProjectionRead(gatewayPath, init)) {
         // PDS configuration operations retain nonce serialization; projection
         // reads remain concurrent once their configuration is prepared.
-        if (usesPersonal || usesSkyreader) {
-          await waitForAbort(enqueueForGatewayOrigin(gatewayBaseUrl(), prepareConfiguration, { signal: init?.signal }), init?.signal);
-        }
+        await prepareConfiguration(true);
         return await projectionRead(oauthSession, gatewayPath, init);
       }
       return await waitForAbort(enqueueForGatewayOrigin(gatewayBaseUrl(), run, { signal: init?.signal }), init?.signal);

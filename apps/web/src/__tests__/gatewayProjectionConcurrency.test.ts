@@ -1,3 +1,5 @@
+import { SKYREADER_SPACE_SCOPE, SKYREADER_SPACE_TYPE } from "@/lib/skyreaderSubscriptionScope";
+import * as SubscriptionSpace from "@/lib/skyreaderSubscriptionSpace";
 import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
 import { beforeEach, afterEach, expect, it, mock, spyOn } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -160,3 +162,93 @@ it("rechecks no-receipt capability after a bounded interval and normalizes relat
   } finally { clock.mockRestore(); }
 });
 
+
+it("shares only in-flight Space lookups across publication reads and preserves each request's headers", async () => {
+  const { oauth } = session();
+  const did = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
+  const lookups: string[] = [];
+  const gate = deferred<void>();
+  Object.assign(oauth, {
+    did,
+    getTokenInfo: async () => ({ aud: "https://pds.example", scope: SKYREADER_SPACE_SCOPE + ` space:${SubscriptionSpace.HISTORICAL_SUBSCRIPTION_SPACE}?manage=create` }),
+    fetchHandler: async (path: string) => {
+      const url = new URL(path, "https://pds.example");
+      const space = url.searchParams.get("space");
+      if (!space) return ok();
+      lookups.push(url.pathname);
+      await gate.promise;
+      if (url.pathname.endsWith(".getSpace")) return Response.json({ space, policy: { $type: "com.atproto.personalspace.policy" } });
+      expect(url.pathname).toBe("/xrpc/com.atproto.space.getDelegationToken");
+      return Response.json({ token: space });
+    },
+  });
+  const dispatched: string[] = [];
+  globalThis.fetch = mock(async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/v1/auth/session") return ok("receipt");
+    const publication = url.searchParams.get("id")!;
+    const headers = new Headers(init?.headers);
+    expect(headers.get("X-Request-Id")).toBe(publication);
+    expect(headers.get("X-ATProto-Space-Delegation")).toBe(`at:space/${did}/${SubscriptionSpace.HISTORICAL_SUBSCRIPTION_SPACE}/self`);
+    expect(headers.get("X-ATProto-Skyreader-Space-Delegation")).toBe(`at:space/${did}/${SKYREADER_SPACE_TYPE}/self`);
+    dispatched.push(publication);
+    return ok();
+  }) as unknown as typeof fetch;
+  const read = (id: string, signal?: AbortSignal) => gatewayFetch(oauth, `${feed}?kind=publication&id=${id}`, { headers: { "X-Request-Id": id }, signal });
+  const pair = Promise.all([read("one"), read("two")]);
+  await until(() => lookups.length === 1);
+  gate.resolve();
+  await pair;
+  expect(lookups).toHaveLength(4);
+  expect(dispatched.sort()).toEqual(["one", "two"]);
+
+  const controller = new AbortController();
+  const canceled = read("canceled", controller.signal).catch(error => error);
+  const later = read("later");
+  controller.abort();
+  expect((await canceled).name).toBe("AbortError");
+  await later;
+  expect(lookups).toHaveLength(8);
+  expect(dispatched).toEqual(["one", "two", "later"]);
+});
+
+it("isolates overlapping credential lookups by OAuth session and retries after a shared failure", async () => {
+  const first = session().oauth;
+  const second = session().oauth;
+  const started = deferred<void>();
+  const release = deferred<void>();
+  const failure = new Error("private Space unavailable");
+  let failing = true;
+  const lookup = spyOn(SubscriptionSpace, "skyreaderSubscriptionDelegation").mockImplementation(async (oauth, type) => {
+    if (oauth === first && failing) {
+      started.resolve();
+      await release.promise;
+      throw failure;
+    }
+    return `${oauth === first ? "first" : "second"}-${type ?? SKYREADER_SPACE_TYPE}`;
+  });
+  const completed: string[] = [];
+  globalThis.fetch = mock(async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/v1/auth/session") return ok("receipt");
+    const owner = url.searchParams.get("id")!;
+    const headers = new Headers(init?.headers);
+    expect(headers.get("X-ATProto-Space-Delegation")).toBe(`${owner}-${SubscriptionSpace.HISTORICAL_SUBSCRIPTION_SPACE}`);
+    expect(headers.get("X-ATProto-Skyreader-Space-Delegation")).toBe(`${owner}-${SKYREADER_SPACE_TYPE}`);
+    completed.push(owner);
+    return ok();
+  }) as unknown as typeof fetch;
+  const firstPath = feed + "?kind=publication&id=first";
+  const left = gatewayFetch(first, firstPath).catch(error => error);
+  await started.promise;
+  const joined = gatewayFetch(first, firstPath).catch(error => error);
+  const separate = gatewayFetch(second, feed + "?kind=publication&id=second");
+  release.resolve();
+  expect(await left).toBe(failure);
+  expect(await joined).toBe(failure);
+  expect((await separate).ok).toBe(true);
+  expect(lookup).toHaveBeenCalledTimes(3);
+  failing = false;
+  expect((await gatewayFetch(first, firstPath)).ok).toBe(true);
+  expect(completed).toEqual(["second", "first"]);
+});

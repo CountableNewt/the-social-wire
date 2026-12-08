@@ -10,11 +10,14 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
@@ -113,6 +116,12 @@ func TestGetFeedSnapshotHTTPPaginationAndUnavailableStates(t *testing.T) {
 	}
 	path := "/xrpc/app.thesocialwire.appview.getFeed?kind=subscribed&limit=1"
 	w := get(path, http.StatusOK)
+	timing := w.Result().Header.Get("Server-Timing")
+	for _, phase := range []string{"read_state", "db", "appview_feed"} {
+		if !strings.Contains(timing, phase+";dur=") {
+			t.Fatalf("missing %s timing in %q", phase, timing)
+		}
+	}
 	var page thinstore.EntryListResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
@@ -288,6 +297,34 @@ func TestFeedSnapshotDeduplicatesSharedAuthorsWithoutLosingPublicationAliases(t 
 			if err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+}
+
+func TestGetFeedSubscriptionLookupDeadlineIsRetryable(t *testing.T) {
+	db := testReaderDB(t)
+	router := httpx.NewRouter()
+	Register(router.Group(), db, publications.New(db, nil), nil, Options{})
+	repo := interleavedSpaceRepository{spaceReadStateTestRepository: newSpaceReadStateTestRepository(), list: func(context.Context, string, string) (readstate.SpaceJournalPage, error) {
+		return readstate.SpaceJournalPage{}, fmt.Errorf("reading subscriptions: %w", context.DeadlineExceeded)
+	}}
+	for _, path := range []string{"/v1/appview/feed", "/xrpc/app.thesocialwire.appview.getFeed"} {
+		ctx := reqctx.WithAuth(t.Context(), &reqctx.Auth{DID: testViewer})
+		ctx = reqctx.WithRequestID(ctx, "feed-test")
+		ctx = personalspace.WithSkyreaderReader(ctx, testViewer, repo)
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path+"?kind=subscribed", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		timing := w.Result().Header.Get("Server-Timing")
+		if !strings.Contains(timing, "space_records;dur=") || !strings.Contains(timing, "appview_feed;dur=") || strings.Contains(timing, "db;dur=") {
+			t.Fatalf("%s: unexpected phases for subscription deadline: %s", path, timing)
+		}
+		var body struct {
+			Error, RequestID string
+			Retryable        bool
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusGatewayTimeout || body.Error != "feed_deadline_exceeded" || !body.Retryable || body.RequestID != "feed-test" {
+			t.Fatalf("%s: got %d %s", path, w.Code, w.Body.String())
 		}
 	}
 }

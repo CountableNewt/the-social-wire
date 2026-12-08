@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,9 +16,53 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/ingest"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/readstate"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
+
+func TestGetFeedSkipsPrivateSubscriptionsForFreshNonRSSPublications(t *testing.T) {
+	db := testReaderDB(t)
+	seedFeedSnapshot(t, db)
+	router := httpx.NewRouter()
+	Register(router.Group(), db, publications.New(db, nil), nil, Options{})
+	for _, tc := range []struct {
+		id           string
+		age          time.Duration
+		wantListings int
+		wantStatus   int
+		owner        string
+	}{
+		{testPub, 0, 0, http.StatusOK, testViewer},
+		{testAuthor, 0, 0, http.StatusOK, testViewer},
+		{"at://did:plc:author/site.standard.publication/stale", 6 * time.Minute, 2, http.StatusOK, testViewer},
+		{"rss:aHR0cHM6Ly9leGFtcGxlLmNvbS9mZWVk", 0, 2, http.StatusOK, testViewer},
+		{"at://did:plc:other/site.standard.publication/cold", 0, 2, http.StatusNotFound, "did:plc:other"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			if _, err := db.Writer().Exec("INSERT INTO appview_viewer_feeds VALUES(?, 'publication', ?, ?)", tc.owner, tc.id, thinstore.CursorTimestamp(time.Now().Add(-tc.age))); err != nil {
+				t.Fatal(err)
+			}
+			var listings int
+			repo := interleavedSpaceRepository{newSpaceReadStateTestRepository(), func(context.Context, string, string) (readstate.SpaceJournalPage, error) {
+				listings++
+				return readstate.SpaceJournalPage{}, nil
+			}}
+			ctx := reqctx.WithAuth(t.Context(), &reqctx.Auth{DID: testViewer})
+			ctx = personalspace.WithReader(ctx, testViewer, repo)
+			ctx = personalspace.WithSkyreaderReader(ctx, testViewer, repo)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/xrpc/app.thesocialwire.appview.getFeed?kind=publication&id="+url.QueryEscape(tc.id), nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			if w.Code != tc.wantStatus || listings != tc.wantListings {
+				t.Fatalf("status=%d, private subscription listings=%d (want %d), body=%s", w.Code, listings, tc.wantListings, w.Body.String())
+			}
+			if tc.wantStatus == http.StatusOK && w.Header().Get("X-AppView-Feed-Source") != "materialized_projection" {
+				t.Fatal("expected materialized feed")
+			}
+		})
+	}
+}
 
 func TestPrivateSkyreaderWindowsReadEverySourceWithoutSharedIngestion(t *testing.T) {
 	db := testReaderDB(t)

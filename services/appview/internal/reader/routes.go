@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -59,6 +58,11 @@ func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Se
 	s := &service{db: db, publications: publications, enroll: enroll, verifyEntry: options.VerifyEntry, refreshScope: options.RefreshScope, prepareRefresh: options.PrepareRefresh,
 		durableRecovery: options.DurableRecovery, confirmationSlots: make(chan struct{}, 4), recoverySlots: make(chan struct{}, 2), verifiedChunks: readstate.NewDefaultVerifiedRecordCache()}
 	group.Get("/v1/auth/session", authenticated(authenticatedSession))
+	// Feed timeouts can also occur during configuration and subscription lookup,
+	// before the materialized feed query starts.
+	feed := traceFeed(s.requireReadState(authenticated(s.feed)))
+	group.Get("/v1/appview/feed", feed)
+	group.Get("/xrpc/app.thesocialwire.appview.getFeed", feed)
 	group = group.Use(s.requireReadState)
 	if options.Bootstrap != nil {
 		s.bootstrapHooks = []func([]thinstore.PublicationScope){options.Bootstrap}
@@ -76,7 +80,6 @@ func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Se
 		method, path, xrpc string
 		handler            httpx.Handler
 	}{
-		{"GET", "/v1/appview/feed", "getFeed", s.feed},
 		{"GET", "/v1/appview/entries", "listEntries", s.entries},
 		{"GET", "/v1/appview/entry", "getEntry", s.entry},
 		{"GET", "/v1/appview/unread-counts", "getUnreadCounts", s.unreadCounts},
@@ -185,16 +188,19 @@ func (s *service) feed(w http.ResponseWriter, r *http.Request) error {
 		return invalidFeed(w, r, "Query requires `id` for this feed kind")
 	}
 	if kind == thinstore.FeedList && !strings.HasPrefix(selector.ID, "skyreader:") && s.lists != nil {
+		setFeedPhase(r.Context(), "standard_list")
 		return s.listFeed(w, r, selector.ID)
 	}
 	args, validation := parsePage(r.URL.Query(), false)
 	if validation != "" {
 		return invalidFeed(w, r, validation)
 	}
+	setFeedPhase(r.Context(), "subscriptions")
 	if rows, handled, err := s.skyreaderRows(r.Context(), reqctx.ViewerDID(r.Context()), selector); handled {
 		if err != nil {
 			return err
 		}
+		setFeedPhase(r.Context(), "private_page")
 		page, err := s.skyreaderPage(r.Context(), reqctx.ViewerDID(r.Context()), rows, args)
 		if err != nil {
 			return skyreaderFeedError(w, r, err)
@@ -202,7 +208,7 @@ func (s *service) feed(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Cache-Control", "private, no-store")
 		return httpx.OK(w, page)
 	}
-	start := time.Now()
+	setFeedPhase(r.Context(), "db")
 	ctx, cancel := readerQueryContext(r.Context(), s.db.IsRemote())
 	defer cancel()
 	viewer := reqctx.ViewerDID(ctx)
@@ -226,6 +232,7 @@ func (s *service) feed(w http.ResponseWriter, r *http.Request) error {
 		page, err = listMatchedEntries(ctx, tx, viewer, matched, args.filter, args.cursor, args.limit, true, migrated)
 		return err
 	})
+	setFeedPhase(r.Context(), "response")
 	if errors.Is(err, sql.ErrNoRows) {
 		if projections && kind != thinstore.FeedList {
 			return feedError(w, r, http.StatusNotFound, "feed_unavailable", "Feed is not available to this viewer.", false)
@@ -240,15 +247,17 @@ func (s *service) feed(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("X-AppView-Feed-Source", "materialized_projection")
 	w.Header().Set("X-AppView-Membership-Updated-At", updated)
-	ms := float64(time.Since(start)) / float64(time.Millisecond)
-	w.Header().Set("Server-Timing", fmt.Sprintf("db;dur=%.1f, appview_feed;dur=%.1f", ms, ms))
 	return httpx.OK(w, page)
+}
+
+func feedDeadlineResponse(w http.ResponseWriter, r *http.Request) error {
+	return feedError(w, r, http.StatusGatewayTimeout, "feed_deadline_exceeded", "The feed request exceeded its deadline.", true)
 }
 
 func feedFailure(w http.ResponseWriter, r *http.Request, err error) error {
 	logDatabaseFailure(r.Context(), "feed", err)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return feedError(w, r, http.StatusGatewayTimeout, "feed_deadline_exceeded", "The feed request exceeded its deadline.", true)
+		return feedDeadlineResponse(w, r)
 	}
 	var typed *httpx.Error
 	if errors.As(err, &typed) {
