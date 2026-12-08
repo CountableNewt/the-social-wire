@@ -10,7 +10,7 @@ type DraftRow = { viewerDid: string; draftId: string; draft: ArticleDraft };
 type AssetRow = { viewerDid: string; draftId: string; assetId: string; blob: Blob };
 
 function normalizeDraft(draft: ArticleDraft): ArticleDraft {
-  return { ...draft, assets: draft.assets ?? [] };
+  return { ...draft, revision: draft.revision ?? 0, assets: draft.assets ?? [] };
 }
 
 function requireKey(viewerDid: string, ...ids: string[]) {
@@ -100,7 +100,7 @@ export async function saveArticleDraft(viewerDid: string, draft: ArticleDraft): 
             if (!sync.result.state.deleteRequested) tx.objectStore(SYNC).put({ ...sync.result, state: { ...sync.result.state, recoveryDraft: snapshot } });
             result(snapshot); return;
           }
-          if (snapshot.revision !== previous?.revision && !(snapshot.revision === 0 && !previous)) { fail(new Error("This draft changed in another tab. Reload it before saving to preserve both edits.")); return; }
+          if (snapshot.revision !== (previous?.revision ?? 0)) { fail(new Error("This draft changed in another tab. Reload it before saving to preserve both edits.")); return; }
           const saved = { ...snapshot, createdAt: previous?.createdAt ?? snapshot.createdAt, revision: (previous?.revision ?? 0) + 1 };
           store.put({ viewerDid, draftId: saved.id, draft: saved } satisfies DraftRow); result(saved);
         } catch (error) { fail(error instanceof Error ? error : new Error(String(error))); }
@@ -185,16 +185,36 @@ export async function cacheRemoteArticleDraft(viewerDid: string, draft: ArticleD
     const store = tx.objectStore(DRAFTS), request = store.get([viewerDid, draft.id]);
     request.onsuccess = () => {
       const previous = (request.result as DraftRow | undefined)?.draft;
-      if (previous?.revision !== expectedLocalRevision) { fail(new Error("This draft changed in another tab. Your local edits are preserved.")); return; }
+      if ((previous ? previous.revision ?? 0 : undefined) !== expectedLocalRevision) { fail(new Error("This draft changed in another tab. Your local edits are preserved.")); return; }
       const syncRequest = tx.objectStore(SYNC).get([viewerDid, draft.id]);
       syncRequest.onsuccess = () => {
         const latest = syncRequest.result?.state as ArticleDraftSyncState | undefined;
         if (latest?.pending && latest.pending.request.mutationId !== replacePendingMutationId || latest?.deleted || (latest?.serverRevision ?? 0) > state.serverRevision) { fail(new Error("This draft changed while syncing. Your local copy is safe.")); return; }
         const saved = normalizeDraft({ ...draft, revision: (previous?.revision ?? 0) + 1 });
-        store.put({ viewerDid, draftId: draft.id, draft: saved } satisfies DraftRow);
-        for (const value of blobs) tx.objectStore(ASSETS).put({ viewerDid, draftId: draft.id, assetId: value.assetId, blob: value.blob } satisfies AssetRow);
-        tx.objectStore(SYNC).put({ viewerDid, draftId: draft.id, state: { ...state, ackedLocalRevision: saved.revision } });
-        result(saved);
+        const recoveryDraft = previous && state.recoveryDraft?.revision === previous.revision
+          && previous.revision !== latest?.ackedLocalRevision ? state.recoveryDraft : latest?.recoveryDraft;
+        const recoveryFiles = [...(latest?.recoveryFiles ?? [])];
+        // Save any colliding local bytes before putting a verified remote image under the same asset ID.
+        const assets = tx.objectStore(ASSETS);
+        for (const file of blobs) {
+          const needsBackup = recoveryDraft?.assets?.some(asset => asset.id === file.assetId)
+            && !recoveryFiles.some(backup => backup.assetId === file.assetId);
+          if (needsBackup) {
+            const original = assets.get([viewerDid, draft.id, file.assetId]);
+            original.onsuccess = () => {
+              if (!original.result?.blob) { fail(new Error("The original browser image is missing. Restore it before syncing this draft.")); return; }
+              recoveryFiles.push({ assetId: file.assetId, blob: original.result.blob });
+            };
+          }
+          assets.put({ viewerDid, draftId: draft.id, assetId: file.assetId, blob: file.blob } satisfies AssetRow);
+        }
+        // Queue this read behind the backup reads so every Blob is available when IndexedDB clones the sync row.
+        const write = store.put({ viewerDid, draftId: draft.id, draft: saved } satisfies DraftRow);
+        write.onsuccess = () => {
+          const synced = { ...state, ackedLocalRevision: saved.revision, recoveryDraft, recoveryFiles: recoveryDraft ? recoveryFiles : undefined };
+          tx.objectStore(SYNC).put({ viewerDid, draftId: draft.id, state: synced });
+          result(saved);
+        };
       };
     };
   });
@@ -207,7 +227,7 @@ export async function tombstoneArticleDraft(viewerDid: string, draftId: string, 
     const store = tx.objectStore(SYNC), request = store.get([viewerDid, draftId]);
     request.onsuccess = () => {
       const previous = request.result?.state as ArticleDraftSyncState | undefined;
-      const state: ArticleDraftSyncState = { ...previous, draftId, serverRevision: previous?.serverRevision ?? 0, ackedLocalRevision: previous?.ackedLocalRevision ?? 0, deleted: true, deleteRequested: true, recoveryDraft: undefined, pending: previous?.pending ?? { kind: "delete", request: { draftId, expectedRevision: previous?.serverRevision ?? 0, mutationId } } };
+      const state: ArticleDraftSyncState = { ...previous, draftId, serverRevision: previous?.serverRevision ?? 0, ackedLocalRevision: previous?.ackedLocalRevision ?? 0, deleted: true, deleteRequested: true, recoveryDraft: undefined, recoveryFiles: undefined, pending: previous?.pending ?? { kind: "delete", request: { draftId, expectedRevision: previous?.serverRevision ?? 0, mutationId } } };
       tx.objectStore(DRAFTS).delete([viewerDid, draftId]);
       store.put({ viewerDid, draftId, state }); result(state);
     };
@@ -227,11 +247,66 @@ export async function applyRemoteArticleDraftDeletion(viewerDid: string, state: 
         const recoveryDraft = previous?.deleteRequested ? undefined : draft && (previous?.pending?.kind === "put" || draft.revision !== previous?.ackedLocalRevision) ? draft : previous?.recoveryDraft;
         if ((previous?.serverRevision ?? 0) > state.serverRevision) { fail(new Error("A newer draft deletion is already cached.")); return; }
         tx.objectStore(DRAFTS).delete([viewerDid, state.draftId]);
-        tx.objectStore(SYNC).put({ viewerDid, draftId: state.draftId, state: { ...state, deleteRequested: previous?.deleteRequested, recoveryDraft } });
+        tx.objectStore(SYNC).put({ viewerDid, draftId: state.draftId, state: { ...state, deleteRequested: previous?.deleteRequested, recoveryDraft, recoveryFiles: recoveryDraft ? previous?.recoveryFiles : undefined } });
         if (recoveryDraft) return;
         const assets = tx.objectStore(ASSETS).index("draft").openCursor([viewerDid, state.draftId]);
         assets.onsuccess = () => { const cursor = assets.result; if (cursor) { cursor.delete(); cursor.continue(); } };
       };
     };
   });
+}
+
+/** A previously journaled snapshot can match the live draft once another browser finishes syncing. */
+export async function clearMatchingArticleDraftRecovery(viewerDid: string, snapshot: ArticleDraft, liveRevision: number, serverRevision: number): Promise<void> {
+  requireKey(viewerDid, snapshot.id);
+  await transaction<void>(await openDatabase(), [DRAFTS, SYNC], "readwrite", tx => {
+    const key = [viewerDid, snapshot.id], sync = tx.objectStore(SYNC);
+    const live = tx.objectStore(DRAFTS).get(key), journal = sync.get(key);
+    journal.onsuccess = () => {
+      const state = journal.result?.state as ArticleDraftSyncState | undefined;
+      if (state?.serverRevision === serverRevision && live.result?.draft.revision === liveRevision
+        && state.ackedLocalRevision === liveRevision && JSON.stringify(state.recoveryDraft) === JSON.stringify(snapshot)) {
+        sync.put({ viewerDid, draftId: snapshot.id, state: { ...state, recoveryDraft: undefined, recoveryFiles: undefined } });
+      }
+    };
+  });
+}
+
+/** Install the copy and consume the exact source journal entry in one transaction across tabs. */
+export async function saveRecoveredArticleDraft(viewerDid: string, draft: ArticleDraft, files: { assetId: string; blob: Blob }[], source: ArticleDraft, fromJournal: boolean): Promise<void> {
+  requireKey(viewerDid, draft.id, source.id);
+  await transaction<void>(await openDatabase(), [DRAFTS, ASSETS, SYNC], "readwrite", (tx, _result, fail) => {
+    const drafts = tx.objectStore(DRAFTS), sync = tx.objectStore(SYNC);
+    const sourceKey = [viewerDid, source.id], copyKey = [viewerDid, draft.id];
+    const sourceState = sync.get(sourceKey), sourceDraft = drafts.get(sourceKey);
+    const copyState = sync.get(copyKey), existingCopy = drafts.getKey(copyKey);
+    existingCopy.onsuccess = () => {
+      const state: ArticleDraftSyncState | undefined = sourceState.result?.state;
+      if (state?.deleteRequested) return;
+      if (fromJournal) {
+        if (!state?.recoveryDraft || JSON.stringify(state.recoveryDraft) !== JSON.stringify(source)) return;
+        sync.put({ viewerDid, draftId: source.id, state: { ...state, recoveryDraft: undefined, recoveryFiles: undefined } });
+      } else if (!sourceDraft.result || (sourceDraft.result.draft.revision ?? 0) !== (source.revision ?? 0)) {
+        fail(new Error("The browser draft changed during recovery. Retry to recover the latest edit."));
+        return;
+      }
+      if (existingCopy.result || copyState.result?.state?.deleted) return;
+      drafts.add({ viewerDid, draftId: draft.id, draft } satisfies DraftRow);
+      for (const file of files) tx.objectStore(ASSETS).add({ viewerDid, draftId: draft.id, assetId: file.assetId, blob: file.blob } satisfies AssetRow);
+    };
+  });
+}
+
+/** A legacy AppView acknowledgement does not prove that this browser's bytes reached the private Space. */
+export async function browserDraftsToImport(viewerDid: string): Promise<string[]> {
+  const [drafts, states] = await Promise.all([listArticleDrafts(viewerDid), listArticleDraftSyncStates(viewerDid)]);
+  const receipts = new Map(states.map(state => [state.draftId, state]));
+  const candidates = new Set(states.filter(state => state.pending || (state.recoveryDraft && !state.deleteRequested)).map(state => state.draftId));
+  for (const draft of drafts) {
+    const state = receipts.get(draft.id);
+    if (!state?.deleted && (!state?.verifiedSpaceRevision || state.verifiedSpaceRevision !== state.serverRevision || draft.revision !== state.ackedLocalRevision)) {
+      candidates.add(draft.id);
+    }
+  }
+  return [...candidates];
 }

@@ -1,4 +1,8 @@
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
+import * as Browser from "@/lib/articles/articleDraftStorage";
+import { importBrowserArticleDrafts } from "@/lib/articles/browserArticleDraftImport";
+import { downloadArticleSpaceAttachment } from "@/lib/articles/articleDraftSpaceBytes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Gateway from "@/lib/socialWireGatewayClient";
 import * as Legacy from "@/lib/articles/articleDraftLegacyClient";
@@ -42,7 +46,93 @@ function fixture(legacy: ArticleDraftDocument[] = []) {
   });
   return { rows, actor, client, gateway };
 }
-afterEach(() => { mock.restore(); });
+const originalDatabase = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+afterEach(() => {
+  mock.restore();
+  if (originalDatabase) Object.defineProperty(globalThis, "indexedDB", originalDatabase);
+  else Reflect.deleteProperty(globalThis, "indexedDB");
+});
+
+const cover = { id: mutationId, name: "cover.png", mimeType: "image/png", width: 240, height: 180, alt: "An unpublished cover" };
+const withCover = { ...draft, markdown: "Local first draft", coverAssetId: cover.id, assets: [cover] };
+async function seedBrowserV1(blob?: Blob) {
+  const db = new IDBFactory();
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: db });
+  await new Promise<void>((resolve, reject) => {
+    const open = db.open("the-social-wire.article-drafts.v1", 1);
+    open.onupgradeneeded = () => {
+      const drafts = open.result.createObjectStore("drafts", { keyPath: ["viewerDid", "draftId"] });
+      drafts.createIndex("viewer", "viewerDid");
+      for (const owner of [did, "did:plc:bob"]) drafts.put({ viewerDid: owner, draftId: id, draft: { ...withCover, markdown: owner === did ? withCover.markdown : "Bob's private article" } });
+      const assets = open.result.createObjectStore("assets", { keyPath: ["viewerDid", "draftId", "assetId"] });
+      assets.createIndex("draft", ["viewerDid", "draftId"]);
+      if (blob) assets.put({ viewerDid: did, draftId: id, assetId: cover.id, blob });
+    };
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => { open.result.close(); resolve(); };
+  });
+}
+
+it("imports a v1 owner's browser draft and cover after another device completed migration, then checks only dirty drafts", async () => {
+  const bytes = new Blob(["Chrome-only cover"], { type: cover.mimeType });
+  await seedBrowserV1(bytes);
+  const { actor, client, gateway } = fixture();
+  client.accountMigrationComplete = true;
+  const pending = await Browser.browserDraftsToImport(did);
+  expect(pending).toEqual([id]);
+  await importBrowserArticleDrafts(actor, pending, () => {});
+  const remote = await getCloudArticleDraft(actor, id);
+  expect(remote?.draft).toEqual(withCover);
+  expect(await (await downloadArticleSpaceAttachment(actor, remote!.attachments[0].asset, id)).text()).toBe(await bytes.text());
+  expect(await Browser.browserDraftsToImport(did)).toEqual([]);
+  expect(await Browser.browserDraftsToImport("did:plc:bob")).toEqual([id]);
+  expect((await Browser.getArticleDraft("did:plc:bob", id))?.markdown).toBe("Bob's private article");
+  const original = await Browser.getArticleDraft(did, id);
+  await Browser.saveArticleDraft(did, { ...original!, markdown: "Edited offline", updatedAt: "2027-01-01T00:00:00Z" });
+  await importBrowserArticleDrafts(actor, await Browser.browserDraftsToImport(did), () => {});
+  expect((await getCloudArticleDraft(actor, id))?.draft?.markdown).toBe("Edited offline");
+  expect(await Browser.browserDraftsToImport(did)).toEqual([]);
+  expect(gateway).not.toHaveBeenCalled();
+  expect(client.listRecords).not.toHaveBeenCalled();
+});
+
+it("imports a conflicting browser body and cover as a second private draft without replacing the newer original", async () => {
+  await seedBrowserV1(new Blob(["Original cover"], { type: cover.mimeType }));
+  const { actor, client, gateway } = fixture();
+  client.accountMigrationComplete = true;
+  const newer = { ...draft, markdown: "Newer Space body", updatedAt: "2027-01-01T00:00:00Z" };
+  await putCloudArticleDraft(actor, { ...input, draft: newer });
+  await importBrowserArticleDrafts(actor, [id], () => {});
+  const drafts = await Browser.listArticleDrafts(did);
+  expect(drafts).toHaveLength(2);
+  const restored = drafts.find(draft => draft.id !== id)!;
+  expect((await getCloudArticleDraft(actor, id))?.draft).toEqual(newer);
+  const copy = await getCloudArticleDraft(actor, restored.id);
+  expect(copy?.draft?.markdown).toBe(withCover.markdown);
+  expect(await (await downloadArticleSpaceAttachment(actor, copy!.attachments[0].asset, restored.id)).text()).toBe("Original cover");
+  expect(await Browser.browserDraftsToImport(did)).toEqual([]);
+  expect(client.listRecords).not.toHaveBeenCalled();
+  expect(gateway).not.toHaveBeenCalled();
+});
+
+it("retains a missing attachment and an old AppView receipt for retry without claiming a successful import", async () => {
+  await seedBrowserV1();
+  const { actor, client, gateway } = fixture();
+  client.accountMigrationComplete = true;
+  await Browser.updateArticleDraftSyncState(did, id, () => ({ draftId: id, serverRevision: 7, ackedLocalRevision: 0 }));
+  await expect(importBrowserArticleDrafts(actor, [id], () => {})).rejects.toThrow(/missing/i);
+  expect(await Browser.browserDraftsToImport(did)).toEqual([id]);
+  expect((await Browser.getArticleDraft(did, id))?.markdown).toBe(withCover.markdown);
+  expect(await getCloudArticleDraft(actor, id)).toBeUndefined();
+  expect((await Browser.getArticleDraftSyncState(did, id))?.verifiedSpaceRevision).toBeUndefined();
+  await Browser.saveArticleDraftAsset(did, id, cover.id, new Blob(["Restored"], { type: cover.mimeType }));
+  await importBrowserArticleDrafts(actor, [id], () => {});
+  expect((await getCloudArticleDraft(actor, id))?.revision).toBe(1);
+  expect(await Browser.browserDraftsToImport(did)).toEqual([]);
+  expect(gateway).not.toHaveBeenCalled();
+  expect(client.listRecords).not.toHaveBeenCalled();
+});
+
 
 it("exposes legacy HTTP failures and cannot mistake a missing endpoint for an absent draft", async () => {
   const { actor, gateway } = fixture();

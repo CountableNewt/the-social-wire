@@ -123,9 +123,12 @@ async function latest(actor: ArticleDraftActor, base: Pointer): Promise<ArticleD
 
 export async function getSpaceArticle(actor: ArticleDraftActor, draftId: string) {
   if (!articleUUID.test(draftId)) throw new Error("Invalid Article Draft ID.");
-  await requireFrozenSource(actor);
+  assertArticleDraftActor(actor);
+  const accountMigrated = personalSpaceClient(actor.session).accountMigrationComplete;
+  if (!accountMigrated) await requireFrozenSource(actor);
   let base = await readPointer(actor, draftId);
   if (!base) {
+    if (accountMigrated) return undefined;
     const imported = importedLegacyIds.get(actor.session);
     if (imported && !imported.has(draftId)) return undefined;
     const legacy = await getLegacyArticleDraft(actor, draftId);

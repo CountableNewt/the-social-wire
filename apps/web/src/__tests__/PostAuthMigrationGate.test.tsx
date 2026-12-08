@@ -20,7 +20,7 @@ function deferred<T>() {
   const promise = new Promise<T>((accept, fail) => { resolve = accept; reject = fail; });
   return { promise, resolve, reject };
 }
-function fixture() {
+function fixture(ready = false) {
   let path = "/social";
   let oauth = { did: "did:plc:one" } as unknown as OAuthSession;
   let revision = 1;
@@ -34,7 +34,7 @@ function fixture() {
 
   let phase: ((stage: SpaceReadStatePhase) => void) | undefined;
   const prepare = spyOn(Migration, "checkAccountSpaceMigration").mockImplementation(async () =>
-    await config.promise ? { state: "pending", publicCollections: [] } : { state: "unsupported" });
+    await config.promise ? ready ? { state: "ready" } : { state: "pending", publicCollections: [] } : { state: "unsupported" });
   const migrate = spyOn(Migration, "migrateAccountSpace").mockImplementation(async (_session, _collections, _signal, _report, history) => history());
   const release = mock(() => {});
   const verify = mock(async (onProgress: (stage: SpaceReadStatePhase) => void) => { phase = onProgress; await history.promise; });
@@ -172,4 +172,34 @@ test("leaving a failed migration cancels pending automatic retry", async () => {
   await act(async () => timer.advance());
   expect(f.verify).toHaveBeenCalledTimes(1);
   expect(screen.getByText("Public route")).toBeTruthy();
+});
+
+
+test("completed accounts import only this browser's outstanding drafts before opening the workspace", async () => {
+  const storage = await import("@/lib/articles/articleDraftStorage");
+  const importer = await import("@/lib/articles/browserArticleDraftImport");
+  const inventory = spyOn(storage, "browserDraftsToImport").mockResolvedValue(["local-draft"]);
+  const finish = deferred<void>();
+  const local = spyOn(importer, "importBrowserArticleDrafts").mockImplementation(async (_actor, _ids, progress) => {
+    progress("Moving browser article draft…");
+    await finish.promise;
+  });
+  restore.push(() => inventory.mockRestore(), () => local.mockRestore());
+  const f = fixture(true);
+  await act(async () => f.config.resolve("ready"));
+  expect(f.mounted).not.toHaveBeenCalled();
+  expect(inventory).toHaveBeenCalledWith("did:plc:one");
+  expect(screen.getByRole("status").textContent).toContain("Moving browser article draft");
+  expect(local.mock.calls[0][0].session.did).toBe("did:plc:one");
+  expect(local.mock.calls[0][1]).toEqual(["local-draft"]);
+  await act(async () => finish.resolve());
+  expect(screen.getByRole("textbox")).toBeTruthy();
+  inventory.mockResolvedValue([]);
+  f.renew("did:plc:two");
+  await act(async () => {});
+  expect(screen.getByRole("textbox")).toBeTruthy();
+  expect(inventory).toHaveBeenCalledWith("did:plc:two");
+  expect(local).toHaveBeenCalledTimes(1);
+  expect(f.load).not.toHaveBeenCalled();
+  expect(f.verify).not.toHaveBeenCalled();
 });

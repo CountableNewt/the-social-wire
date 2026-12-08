@@ -90,6 +90,18 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
       setError(undefined);
       const check = await checkAccountSpaceMigration(oauth, controller.signal);
       if (!current()) return;
+      if (check.state === "ready") {
+        // The public marker belongs to the account; this browser profile may still have offline drafts.
+        const { browserDraftsToImport } = await import("@/lib/articles/articleDraftStorage");
+        const ids = await browserDraftsToImport(viewer);
+        if (!current()) return;
+        if (ids.length) {
+          const { importBrowserArticleDrafts } = await import("@/lib/articles/browserArticleDraftImport");
+          await importBrowserArticleDrafts({ session: oauth, viewerDid: viewer, signal: controller.signal }, ids, label => {
+            if (current()) setProgress({ label, migrating: true });
+          });
+        }
+      }
       if (check.state === "pending") {
         await migrateAccountSpace(oauth, check.publicCollections, controller.signal, label => {
           if (current()) setProgress({ label, migrating: true });
