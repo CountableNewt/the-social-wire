@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runVerification, verificationCommands, verificationEnvironment, verifyCheckout, verifyProductionParity } from './tangled-verify.mjs';
@@ -93,4 +93,41 @@ test('Production parity uses current Development guard and complete remote histo
   assert.deepEqual(commands[2][1].slice(1), ['--base', 'd'.repeat(40), '--head', commit, '--development', 'refs/remotes/origin/dev']);
   assert.throws(() => verifyProductionParity({ TANGLED_REF_NAME: 'main', TANGLED_SHA: commit }, '/repo', () => { throw new Error('fetch failed'); }, { readGit }));
   verifyProductionParity({ TANGLED_REF_NAME: 'dev', TANGLED_SHA: commit }, '/repo', () => assert.fail('Development cannot run Production parity'), { readGit: () => assert.fail('unexpected git read') });
+});
+
+test('the trusted executable checks the complete protected main push against Development', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tangled-main-parity-'));
+  const run = (tool, args) => execFileSync(tool, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = args => run('git', args);
+  const addCommit = name => {
+    writeFileSync(join(cwd, name), name);
+    git(['add', name]);
+    git(['commit', '-qm', name]);
+    return git(['rev-parse', 'HEAD']);
+  };
+  try {
+    git(['init', '-qb', 'main']);
+    git(['config', 'user.email', 'ci@example.invalid']);
+    git(['config', 'user.name', 'CI Fixture']);
+    mkdirSync(join(cwd, 'scripts/ci'), { recursive: true });
+    copyFileSync(new URL('./development-parity.mjs', import.meta.url), join(cwd, 'scripts/ci/development-parity.mjs'));
+    git(['add', 'scripts']);
+    const base = addCommit('base');
+    git(['switch', '-qc', 'dev']);
+    addCommit('second-change');
+    git(['switch', '-q', 'main']);
+    addCommit('first-change');
+    const head = addCommit('second-change');
+    git(['remote', 'add', 'origin', '.']);
+    const env = { TANGLED_REF_NAME: 'main', TANGLED_PIPELINE_KIND: 'push', TANGLED_SHA: head };
+    verifyProductionParity(env, cwd, run);
+    assert.throws(() => verifyProductionParity(env, cwd, run, { pushBase: base }), /missing from Development/);
+    git(['switch', '-q', 'dev']);
+    const development = addCommit('first-change');
+    git(['switch', '-q', 'main']);
+    verifyProductionParity(env, cwd, run, { pushBase: base });
+    assert.throws(() => verifyProductionParity(env, cwd, run, { pushBase: development }), /must be an ancestor/);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

@@ -128,7 +128,8 @@ test('verification polling is bounded, public and waits through pending checks',
     if (requests++ === 0) p.workflows[0].status = 'running';
     return new Response(JSON.stringify(p));
   };
-  await waitForVerification(context, { request, attempts: 2, intervalMS: 0, sleep: async () => { sleeps++; } });
+  const evidence = await waitForVerification(context, { request, attempts: 2, intervalMS: 0, sleep: async () => { sleeps++; } });
+  assert.deepEqual(evidence, { complete: true, trigger: pipeline().trigger });
   assert.equal(requests, 2); assert.equal(sleeps, 1);
   await assert.rejects(waitForVerification(context, { attempts: 181 }));
   await assert.rejects(waitForVerification(context, { attempts: 1, request: async () => new Response('denied', { status: 401 }) }));
@@ -599,6 +600,9 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
     development: { deploymentId: 'dpl_accepted', url: 'https://accepted.vercel.app', projectId: artifactProject, commit: sourceCommit, branch: 'dev', target: 'preview', readyState: 'READY', vcrImage: artifactImage, integrationsHealthy: true } };
   write(withArtifact && !artifactInput ? 'config/integrations-artifact.json' : 'release-note.txt', withArtifact && !artifactInput ? JSON.stringify(manifest) : 'release record\n');
   git(['add', '.']); git(['commit', '-qm', 'reviewed release record']);
+  // The push includes the release record and a second source-independent change.
+  write('release-summary.txt', 'release verified\n');
+  git(['add', '.']); git(['commit', '-qm', 'include release summary']);
   const releaseCommit = git(['rev-parse', 'HEAD']);
   git(['update-ref', 'refs/remotes/origin/dev', releaseCommit]); git(['update-ref', 'refs/remotes/origin/main', sourceCommit]);
   const env = { ...environment, TANGLED_SHA: releaseCommit, TANGLED_REF_NAME: branch, TANGLED_REF: `refs/heads/${branch}`, TANGLED_REPO_REPO_DID: manifest.repository,
@@ -650,14 +654,15 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
     assert.fail(`Unexpected API ${path}`);
   };
   const verifyImport = (accepted, image, options) => { calls.push({ tool: 'verify-import', args: [] }); assert.equal(accepted.commit, sourceCommit); assert.equal(image, artifactPlatformImage); assert.equal(options.releaseSource.releaseCommit, releaseCommit); return { platformImage: artifactPlatformImage, platformDigest: artifactDigest, platformImportVerified: true, applicationRebuilt: false }; };
-  return { cwd, env, calls, manifest, sourceCommit, releaseCommit, execute, verifyImport, cleanup: () => rmSync(cwd, { recursive: true, force: true }) };
+  const pushEvidence = { complete: true, trigger: { $type: 'org.tangled.event.push', repo: manifest.repository, ref: `refs/heads/${branch}`, oldSha: sourceCommit, newSha: releaseCommit } };
+  return { cwd, env, calls, manifest, sourceCommit, releaseCommit, execute, verifyImport, pushEvidence, cleanup: () => rmSync(cwd, { recursive: true, force: true }) };
 }
 
 test('reviewed artifact dispatch prebuilds the same integrations digest for both release environments and preserves activation gates', async () => {
   for (const branch of ['dev', 'main']) {
     const fixture = artifactReleaseFixture({ branch, artifactInput: branch === 'main' });
     try {
-      const receipt = await deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport, wait: async () => fixture.calls.push({ tool: 'checks', args: [] }) });
+      const receipt = await deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport, wait: async () => { fixture.calls.push({ tool: 'checks', args: [] }); return fixture.pushEvidence; } });
       assert.equal(receipt.integrationsArtifact.vcr.image, artifactImage);
       assert.equal(receipt.deployments[0].platformImport.platformImage, artifactPlatformImage);
       assert.equal(receipt.integrationsArtifact.source.sourceCommit, fixture.sourceCommit);
@@ -673,7 +678,7 @@ test('reviewed artifact dispatch prebuilds the same integrations digest for both
       const owned = fixture.calls.filter(call => call.args[0] === 'curl' && call.args[1] === '/v1/semble/collections');
       assert.equal(owned.length, 2, 'Previous Development and new candidate must both answer their owned routes.');
       assert.ok(fixture.calls.findIndex(call => call.tool === 'checks') < fixture.calls.findIndex(call => call.args[0] === 'pull'));
-      if (branch === 'main') assert.ok(fixture.calls.some(call => call.tool === process.execPath), 'Production parity remains enforced.');
+      if (branch === 'main') assert.equal(fixture.calls.find(call => call.tool === process.execPath)?.args[2], fixture.sourceCommit);
     } finally { fixture.cleanup(); }
   }
 });
@@ -688,7 +693,7 @@ test('push releases prepare their verified image while siblings run and check th
         inspect: async ctx => {
           assert.equal(ctx.verificationPipeline, env.TANGLED_PIPELINE_ID);
           assert.ok(fixture.calls.every(call => call.tool === 'git'));
-          return false;
+          return { ...fixture.pushEvidence, complete: false };
         },
         wait: async ctx => {
           assert.equal(ctx.verificationPipeline, env.TANGLED_PIPELINE_ID);
@@ -698,12 +703,48 @@ test('push releases prepare their verified image while siblings run and check th
         },
       });
       assert.equal(receipt.verificationPipeline, env.TANGLED_PIPELINE_ID);
+      if (branch === 'main') assert.equal(fixture.calls.find(call => call.tool === process.execPath)?.args[2], fixture.sourceCommit);
       const index = fixture.calls.findIndex(call => call.tool === 'checks-passed');
       assert.equal(fixture.calls[index + 1].tool, 'git');
       assert.equal(fixture.calls[index + 1].args[0], 'ls-remote');
       assert.equal(fixture.calls[index + 2].args[0], 'deploy');
     } finally { fixture.cleanup(); }
   }
+});
+
+test('automatic and manual Production releases reject missing, invalid or empty push ranges before Vercel', async () => {
+  const fixture = artifactReleaseFixture({ branch: 'main' });
+  try {
+    for (const kind of ['push', 'manual']) {
+      const env = { ...fixture.env, TANGLED_PIPELINE_KIND: kind };
+      if (kind === 'push') delete env.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
+      for (const oldSha of [undefined, '', 'HEAD^', '0'.repeat(40), 'a'.repeat(64), fixture.releaseCommit]) {
+        const evidence = { ...fixture.pushEvidence, trigger: { ...fixture.pushEvidence.trigger, oldSha } };
+        await assert.rejects(deploy({ cwd: fixture.cwd, environment: env, execute: fixture.execute,
+          inspect: async () => evidence, wait: async () => evidence }), /previous commit/);
+      }
+      await assert.rejects(deploy({ cwd: fixture.cwd, environment: env, execute: fixture.execute,
+        inspect: async () => undefined, wait: async () => undefined }), /verified protected pipeline evidence/);
+    }
+    assert.ok(fixture.calls.every(call => call.tool === 'git'));
+  } finally { fixture.cleanup(); }
+});
+
+test('manual Production release without a push record requires the exact commit to have reached Development', async () => {
+  const fixture = artifactReleaseFixture({ branch: 'main' });
+  const wait = async () => ({ complete: true, trigger: {
+    $type: 'org.tangled.ci.trigger.manual', repo, ref: 'refs/heads/main', commit: fixture.releaseCommit,
+  } });
+  try {
+    const attempt = () => deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport, wait });
+    const setDevelopment = sha => execFileSync('git', ['update-ref', 'refs/remotes/origin/dev', sha], { cwd: fixture.cwd });
+    setDevelopment(fixture.sourceCommit);
+    await assert.rejects(attempt(), /exact release commit is in Development/);
+    assert.ok(fixture.calls.every(call => call.tool === 'git'));
+    setDevelopment(fixture.releaseCommit);
+    const receipt = await attempt();
+    assert.equal(receipt.deployments[0].id, 'dpl_candidate');
+  } finally { fixture.cleanup(); }
 });
 
 test('invalid push evidence stops credentialed preparation and failed siblings stop deployment upload', async () => {
@@ -731,7 +772,7 @@ test('suppresses default attestations only for the verified Vercel wrapper build
     try {
       const receipt = await deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute,
         verifyImport: (...args) => { importedEnvironment = args[2].environment; return fixture.verifyImport(...args); },
-        wait: async () => {} });
+        wait: async () => fixture.pushEvidence });
       const build = fixture.calls.find(call => call.tool === 'vercel' && call.args[0] === 'build');
       const pull = fixture.calls.find(call => call.tool === 'vercel' && call.args[0] === 'pull');
       assert.deepEqual(build.options.environment, { ...pull.options.environment, BUILDX_NO_DEFAULT_ATTESTATIONS: '1' });
