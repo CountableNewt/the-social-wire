@@ -1,62 +1,7 @@
 package operations
 
 // The rebuild migrations below are copied from SQLiteOperationsStore's
-// migrateJetstreamCheckpointSnapshotCompleteIfNeeded and
 // migrateIngestionInboxFilteredScopeIfNeeded.
-
-// checkpointRebuildSQL recreates appview_jetstream_checkpoints with the
-// snapshot_complete state; %s is the replay_before_seq source expression.
-const checkpointRebuildSQL = `
-ALTER TABLE appview_jetstream_checkpoints
-  RENAME TO appview_jetstream_checkpoints_before_snapshot_complete;
-CREATE TABLE appview_jetstream_checkpoints (
-  environment TEXT NOT NULL, source_generation TEXT NOT NULL, source_host TEXT NOT NULL,
-  stream_nsid TEXT NOT NULL, filter_fingerprint TEXT NOT NULL,
-  cursor_kind TEXT NOT NULL CHECK (cursor_kind = 'jetstream_v2_seq'),
-  last_staged_seq INTEGER, last_staged_event_at TEXT, last_staged_at TEXT,
-  last_applied_seq INTEGER, last_applied_event_at TEXT, last_applied_at TEXT,
-  last_reconciled_repo_rev TEXT, last_reconciled_at TEXT,
-  replay_state TEXT NOT NULL DEFAULT 'idle'
-    CHECK (replay_state IN (
-      'idle', 'replaying', 'live', 'paused_budget', 'failed', 'snapshot_complete'
-    )),
-  replay_after_seq INTEGER, replay_before_seq INTEGER, replay_sealed_seq INTEGER,
-  replay_bytes_downloaded INTEGER NOT NULL DEFAULT 0,
-  replay_retry_count INTEGER NOT NULL DEFAULT 0,
-  replay_range_resume_count INTEGER NOT NULL DEFAULT 0,
-  replay_last_progress_at TEXT, replay_etag TEXT, updated_at TEXT NOT NULL,
-  CHECK (last_staged_seq IS NULL OR last_staged_seq >= 0),
-  CHECK (last_applied_seq IS NULL OR last_applied_seq >= 0),
-  CHECK (last_applied_seq IS NULL OR last_staged_seq IS NULL OR last_applied_seq <= last_staged_seq),
-  CHECK (replay_before_seq IS NULL OR replay_before_seq >= 0),
-  CHECK (replay_before_seq IS NULL OR (
-    replay_after_seq IS NOT NULL AND replay_after_seq < replay_before_seq
-  )),
-  CHECK (replay_state != 'snapshot_complete' OR (
-    replay_after_seq IS NOT NULL AND replay_before_seq IS NOT NULL
-    AND replay_after_seq < replay_before_seq
-    AND replay_sealed_seq = replay_before_seq
-    AND (last_staged_seq IS NULL OR last_staged_seq <= replay_before_seq)
-  )),
-  PRIMARY KEY (environment, source_generation)
-);
-INSERT INTO appview_jetstream_checkpoints
-  (environment, source_generation, source_host, stream_nsid, filter_fingerprint,
-   cursor_kind, last_staged_seq, last_staged_event_at, last_staged_at,
-   last_applied_seq, last_applied_event_at, last_applied_at,
-   last_reconciled_repo_rev, last_reconciled_at, replay_state, replay_after_seq,
-   replay_before_seq, replay_sealed_seq, replay_bytes_downloaded, replay_retry_count,
-   replay_range_resume_count, replay_last_progress_at, replay_etag, updated_at)
-SELECT environment, source_generation, source_host, stream_nsid, filter_fingerprint,
-       cursor_kind, last_staged_seq, last_staged_event_at, last_staged_at,
-       last_applied_seq, last_applied_event_at, last_applied_at,
-       last_reconciled_repo_rev, last_reconciled_at, replay_state, replay_after_seq,
-       %s, replay_sealed_seq, replay_bytes_downloaded,
-       replay_retry_count, replay_range_resume_count, replay_last_progress_at,
-       replay_etag, updated_at
-FROM appview_jetstream_checkpoints_before_snapshot_complete;
-DROP TABLE appview_jetstream_checkpoints_before_snapshot_complete;
-`
 
 // inboxRebuildCreateSQL recreates appview_ingestion_inbox with filtered_scope.
 const inboxRebuildCreateSQL = `
@@ -135,22 +80,7 @@ CREATE INDEX IF NOT EXISTS idx_appview_ingestion_inbox_repo_fifo
 
 // lifecycleBackfillSQL is the unconditional retention normalization migrate runs.
 const lifecycleBackfillSQL = `
-UPDATE operations_commands
-SET status = 'queued', claimed_by = NULL, lease_expires_at = NULL,
-    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), version = version + 1
-WHERE status = 'running' AND (claimed_by IS NULL OR lease_expires_at IS NULL);
-UPDATE operations_commands
-SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', COALESCE(completed_at, updated_at), '+365 days')
-WHERE status IN ('completed', 'failed');
 UPDATE appview_ingestion_gaps
 SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+365 days')
 WHERE status IN ('resolved', 'ignored');
-UPDATE appview_backfill_jobs
-SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', COALESCE(completed_at, updated_at), '+365 days')
-WHERE status IN ('completed', 'failed', 'cancelled');
-UPDATE operations_alerts
-SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+365 days')
-WHERE status = 'resolved';
-UPDATE operations_audit_events
-SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', occurred_at, '+365 days');
 `

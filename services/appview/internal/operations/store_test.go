@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
 
 func TestMigrateIsIdempotent(t *testing.T) {
@@ -21,8 +23,8 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := db.Reader().QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'operations_change_%'`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 10 {
-		t.Fatalf("triggers = %d", count)
+	if count != 0 {
+		t.Fatalf("retired change-event triggers = %d", count)
 	}
 }
 
@@ -99,53 +101,58 @@ VALUES ('dev', 'v2', 2, 'jetstream.example', 'jetstream_v2_seq', 'commit',
 	}
 }
 
-func TestMigrateUpgradesExistingCheckpointSchema(t *testing.T) {
+func TestMigrateRetiresIngestionOperationsTables(t *testing.T) {
 	db, _ := openFileDB(t)
-	now := "2026-08-20T12:00:00.000Z"
+	// A database initialized before the retirement carries the old tables and
+	// the trigger that fed operations_change_events from appview_ingestion_gaps.
 	if _, err := db.Writer().Exec(`
-CREATE TABLE appview_jetstream_checkpoints (
-  environment TEXT NOT NULL, source_generation TEXT NOT NULL, source_host TEXT NOT NULL,
-  stream_nsid TEXT NOT NULL, filter_fingerprint TEXT NOT NULL,
-  cursor_kind TEXT NOT NULL CHECK (cursor_kind = 'jetstream_v2_seq'),
-  last_staged_seq INTEGER, last_staged_event_at TEXT, last_staged_at TEXT,
-  last_applied_seq INTEGER, last_applied_event_at TEXT, last_applied_at TEXT,
-  last_reconciled_repo_rev TEXT, last_reconciled_at TEXT,
-  replay_state TEXT NOT NULL DEFAULT 'idle'
-    CHECK (replay_state IN ('idle', 'replaying', 'live', 'paused_budget', 'failed')),
-  replay_after_seq INTEGER, replay_sealed_seq INTEGER,
-  replay_bytes_downloaded INTEGER NOT NULL DEFAULT 0,
-  replay_retry_count INTEGER NOT NULL DEFAULT 0,
-  replay_range_resume_count INTEGER NOT NULL DEFAULT 0,
-  replay_last_progress_at TEXT, replay_etag TEXT, updated_at TEXT NOT NULL,
-  PRIMARY KEY (environment, source_generation)
+CREATE TABLE appview_jetstream_checkpoints (environment TEXT, source_generation TEXT);
+CREATE TABLE appview_tap_repo_state (environment TEXT, repo_did TEXT);
+CREATE TABLE operations_commands (environment TEXT, id TEXT);
+CREATE TABLE operations_change_event_watermarks (environment TEXT PRIMARY KEY, latest_cursor INTEGER);
+CREATE TABLE operations_change_events (environment TEXT, cursor INTEGER);
+CREATE TABLE appview_ingestion_gaps (
+  environment TEXT NOT NULL, id TEXT NOT NULL, source TEXT NOT NULL, reason TEXT NOT NULL,
+  status TEXT NOT NULL, detected_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (environment, id)
 );
-INSERT INTO appview_jetstream_checkpoints
-  (environment, source_generation, source_host, stream_nsid, filter_fingerprint,
-   cursor_kind, replay_state, updated_at)
-VALUES ('dev', 'existing-v2', 'jetstream.example',
-        'network.bsky.jetstream.subscribeEvents', 'filter-v1', 'jetstream_v2_seq', 'live', ?);`, now); err != nil {
+CREATE TRIGGER operations_change_appview_ingestion_gaps_insert
+AFTER INSERT ON appview_ingestion_gaps
+BEGIN
+  INSERT INTO operations_change_events (environment, cursor) VALUES (NEW.environment, 1);
+END;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := thinstore.Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
 	if err := Migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
-	definition := schemaText(t, db.Reader(), "appview_jetstream_checkpoints")
-	if !strings.Contains(definition, "'snapshot_complete'") || !strings.Contains(definition, "replay_before_seq") {
-		t.Fatalf("schema not upgraded: %s", definition)
-	}
-	if _, err := db.Writer().Exec(`
-INSERT INTO appview_jetstream_checkpoints
-  (environment, source_generation, source_host, stream_nsid, filter_fingerprint,
-   cursor_kind, last_staged_seq, replay_state, replay_after_seq, replay_before_seq,
-   replay_sealed_seq, updated_at)
-VALUES ('dev', 'bounded-v2', 'jetstream.example',
-        'network.bsky.jetstream.subscribeEvents', 'filter-v1',
-        'jetstream_v2_seq', 200, 'snapshot_complete', 100, 200, 200, ?)`, now); err != nil {
+	var retired int
+	if err := db.Reader().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name IN (
+		'appview_jetstream_checkpoints','appview_tap_repo_state','operations_commands',
+		'operations_change_event_watermarks','operations_change_events',
+		'operations_change_appview_ingestion_gaps_insert')`).Scan(&retired); err != nil {
 		t.Fatal(err)
 	}
-	var count int
-	if err := db.Reader().QueryRow(`SELECT COUNT(*) FROM appview_jetstream_checkpoints`).Scan(&count); err != nil || count != 2 {
-		t.Fatalf("count %d err %v", count, err)
+	if retired != 0 {
+		t.Fatalf("%d retired schema objects remain", retired)
+	}
+	if _, err := db.Writer().Exec(`INSERT INTO appview_ingestion_gaps
+		(environment, id, source, reason, status, detected_at, updated_at)
+		VALUES ('dev', 'gap', 'jetstream', 'test', 'suspected', 'now', 'now')`); err != nil {
+		t.Fatalf("retained gaps table no longer writable: %v", err)
+	}
+	// Initialization stays idempotent and does not recreate the retired tables.
+	if err := thinstore.Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Reader().QueryRow(`SELECT count(*) FROM sqlite_schema WHERE name='operations_commands'`).Scan(&retired); err != nil || retired != 0 {
+		t.Fatalf("retired table recreated: %d %v", retired, err)
 	}
 }
 
