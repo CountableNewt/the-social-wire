@@ -227,3 +227,30 @@ it("refuses unsupported Spaces, missing fences, divergent imported revisions, an
   retry.gateway.mockImplementation(async () => Response.json({ drafts: [], cursor: id }));
   await expect(listLegacyArticleDrafts(retry.actor)).rejects.toThrow("Pagination Repeated");
 });
+
+it("streams independent private drafts in bounded batches after migration and still audits the legacy source on request", async () => {
+  const { actor, client, rows, gateway } = fixture();
+  client.accountMigrationComplete = true;
+  const ids = Array.from({ length: 6 }, () => crypto.randomUUID());
+  for (const draftId of ids) rows.set(ARTICLE_DRAFT_HEAD + "/" + draftId, {
+    $type: ARTICLE_DRAFT_HEAD, version: 1, draftId, revision: 1, mutationId, updatedAt: draft.updatedAt, deleted: true,
+  });
+
+  let release!: () => void, batchStarted!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const firstBatch = new Promise<void>(resolve => { batchStarted = resolve; });
+  const observed = new Set<string>();
+  const listing = listCloudArticleDrafts(actor, false, async doc => {
+    observed.add(doc.draftId);
+    if (observed.size === 4) batchStarted();
+    await blocked;
+  });
+  await firstBatch;
+  expect([...observed].sort()).toEqual(ids.slice(0, 4).sort());
+  release();
+  expect((await listing).map(doc => doc.draftId)).toEqual(ids);
+  expect(gateway).not.toHaveBeenCalled();
+  await listCloudArticleDrafts(actor, true);
+  expect(gateway.mock.calls.some(([, path]) => path.endsWith("beginSpaceMigration"))).toBe(true);
+  expect(gateway.mock.calls.some(([, path]) => path.includes(".list?"))).toBe(true);
+});
