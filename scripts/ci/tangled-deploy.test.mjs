@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, verifyPreviewDomainStaging, waitForVerification } from './tangled-deploy.mjs';
 
-const sha = 'a'.repeat(40), repo = 'did:plc:repository';
+const sha = 'a'.repeat(40), repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
 const environment = {
   TANGLED_REF: 'refs/heads/dev', TANGLED_REF_NAME: 'dev', TANGLED_SHA: sha,
   TANGLED_PIPELINE_KIND: 'manual', TANGLED_PIPELINE_ID: '3mdeploy', TANGLED_REPO_REPO_DID: repo,
@@ -25,6 +25,17 @@ function pipeline(overrides = {}) {
       source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })), ...overrides };
 }
 
+test('release workflow triggers only on pushes and manual dispatches for main and dev', () => {
+  const workflow = readFileSync(new URL('../../.tangled/workflows/deploy.yml', import.meta.url), 'utf8');
+  const triggers = workflow.match(/^when:\n(?:[^\S\n]+[^\n]+\n)+/gm);
+  assert.deepEqual(triggers, [`when:
+  - event: push
+    branch: [main, dev]
+  - event: manual
+    branch: [main, dev]
+`]);
+});
+
 test('deployment context requires manual release, explicit verification selection and protected branch', () => {
   for (const override of [
     { TANGLED_PIPELINE_KIND: 'push' }, { TANGLED_PIPELINE_KIND: 'pull_request' }, { TANGLED_PIPELINE_SOURCE: 'did:plc:fork' },
@@ -37,6 +48,34 @@ test('deployment context requires manual release, explicit verification selectio
   assert.equal(context.target, 'preview');
   assert.equal(context.pipeline, '3mdeploy');
   assert.equal(context.verificationPipeline, '3mverification');
+});
+
+test('only the deploy runner accepts canonical branch pushes and always selects the current pipeline', () => {
+  const push = { ...environment, TANGLED_PIPELINE_KIND: 'push' };
+  delete push.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
+  for (const branch of ['main', 'dev']) {
+    const env = { ...push, TANGLED_REF: `refs/heads/${branch}`, TANGLED_REF_NAME: branch };
+    assert.throws(() => deploymentContext(env), /trigger/, 'Schema and pilot consumers remain manual-only.');
+    const selected = deploymentContext(env, { allowPush: true });
+    assert.equal(selected.kind, 'push');
+    assert.equal(selected.verificationPipeline, selected.pipeline);
+    const trigger = { $type: 'org.tangled.event.push', repo, ref: env.TANGLED_REF, newSha: sha };
+    const evidence = pipeline({ id: selected.pipeline, trigger });
+    evidence.workflows.push({ id: 'deploy.yml', status: 'running' });
+    assert.equal(pipelineVerified(evidence, selected), true);
+    assert.throws(() => pipelineVerified({ ...evidence, id: 'another' }, selected));
+    assert.throws(() => pipelineVerified({ ...evidence, trigger: { ...trigger, $type: 'org.tangled.ci.trigger.manual', commit: sha } }, selected));
+    assert.throws(() => pipelineVerified({ ...evidence, trigger: { ...trigger, newSha: 'b'.repeat(40) } }, selected));
+    evidence.workflows[0].status = 'pending';
+    assert.equal(pipelineVerified(evidence, selected), false);
+    evidence.workflows[0].status = 'failed';
+    assert.throws(() => pipelineVerified(evidence, selected), /did not succeed/);
+  }
+  for (const override of [
+    { TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'another' }, { TANGLED_REPO_REPO_DID: 'did:plc:other' },
+    { TANGLED_PIPELINE_SOURCE: 'did:plc:fork' }, { TANGLED_SPINDLE_URL: 'https://other.example.org' },
+    { TANGLED_PIPELINE_KIND: 'pull_request' }, { TANGLED_REF: 'refs/tags/dev' }, { TANGLED_SHA: 'dev' },
+  ]) assert.throws(() => deploymentContext({ ...push, ...override }, { allowPush: true }));
 });
 
 test('requires every exact selected-pipeline file definition and successful status', () => {
@@ -635,6 +674,50 @@ test('reviewed artifact dispatch prebuilds the same integrations digest for both
       assert.equal(owned.length, 2, 'Previous Development and new candidate must both answer their owned routes.');
       assert.ok(fixture.calls.findIndex(call => call.tool === 'checks') < fixture.calls.findIndex(call => call.args[0] === 'pull'));
       if (branch === 'main') assert.ok(fixture.calls.some(call => call.tool === process.execPath), 'Production parity remains enforced.');
+    } finally { fixture.cleanup(); }
+  }
+});
+
+test('push releases prepare their verified image while siblings run and check the branch after the upload gate', async () => {
+  for (const branch of ['dev', 'main']) {
+    const fixture = artifactReleaseFixture({ branch });
+    try {
+      const env = { ...fixture.env, TANGLED_PIPELINE_KIND: 'push' };
+      delete env.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
+      const receipt = await deploy({ cwd: fixture.cwd, environment: env, execute: fixture.execute, verifyImport: fixture.verifyImport,
+        inspect: async ctx => {
+          assert.equal(ctx.verificationPipeline, env.TANGLED_PIPELINE_ID);
+          assert.ok(fixture.calls.every(call => call.tool === 'git'));
+          return false;
+        },
+        wait: async ctx => {
+          assert.equal(ctx.verificationPipeline, env.TANGLED_PIPELINE_ID);
+          assert.ok(fixture.calls.some(call => call.args[0] === 'build'));
+          assert.ok(!fixture.calls.some(call => call.args[0] === 'deploy'));
+          fixture.calls.push({ tool: 'checks-passed', args: [] });
+        },
+      });
+      assert.equal(receipt.verificationPipeline, env.TANGLED_PIPELINE_ID);
+      const index = fixture.calls.findIndex(call => call.tool === 'checks-passed');
+      assert.equal(fixture.calls[index + 1].tool, 'git');
+      assert.equal(fixture.calls[index + 1].args[0], 'ls-remote');
+      assert.equal(fixture.calls[index + 2].args[0], 'deploy');
+    } finally { fixture.cleanup(); }
+  }
+});
+
+test('invalid push evidence stops credentialed preparation and failed siblings stop deployment upload', async () => {
+  for (const invalidAtStart of [true, false]) {
+    const fixture = artifactReleaseFixture({ branch: 'dev' });
+    try {
+      const env = { ...fixture.env, TANGLED_PIPELINE_KIND: 'push' };
+      delete env.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
+      await assert.rejects(deploy({ cwd: fixture.cwd, environment: env, execute: fixture.execute, verifyImport: fixture.verifyImport,
+        inspect: async () => { if (invalidAtStart) throw new Error('invalid provenance'); return false; },
+        wait: async () => { throw new Error('failed sibling'); },
+      }), invalidAtStart ? /invalid provenance/ : /failed sibling/);
+      assert.equal(fixture.calls.some(call => call.tool === 'vercel'), !invalidAtStart);
+      assert.ok(!fixture.calls.some(call => call.args[0] === 'deploy'));
     } finally { fixture.cleanup(); }
   }
 });
