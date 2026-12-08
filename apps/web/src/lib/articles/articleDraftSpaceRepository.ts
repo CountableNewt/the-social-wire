@@ -138,8 +138,11 @@ export async function getSpaceArticle(actor: ArticleDraftActor, draftId: string)
   return latest(actor, base);
 }
 
-export async function listSpaceArticles(actor: ArticleDraftActor, verifyFiles = false) {
-  await requireFrozenSource(actor);
+export async function listSpaceArticles(actor: ArticleDraftActor, verifyFiles = false,
+  onDocument?: (document: ArticleDraftDocument) => Promise<void>) {
+  assertArticleDraftActor(actor);
+  const checkLegacy = verifyFiles || !personalSpaceClient(actor.session).accountMigrationComplete;
+  if (checkLegacy) await requireFrozenSource(actor);
   const heads = new Map<string, Pointer>();
   const cursors = new Set<string>();
   let cursor: string | undefined;
@@ -156,17 +159,29 @@ export async function listSpaceArticles(actor: ArticleDraftActor, verifyFiles = 
     if (cursor) cursors.add(cursor);
   } while (cursor);
   const imported = importedLegacyIds.get(actor.session);
-  if (verifyFiles || !imported || [...imported].some(id => !heads.has(id))) {
+  if (checkLegacy && (verifyFiles || !imported || [...imported].some(id => !heads.has(id)))) {
     const legacy = await listLegacyArticleDrafts(actor);
     for (const doc of legacy) heads.set(doc.draftId, await copyLegacy(actor, doc, heads.get(doc.draftId) ?? null));
     importedLegacyIds.set(actor.session, new Set(legacy.map(doc => doc.draftId)));
   }
   const records: ArticleDraftDocument[] = [];
-  for (const head of heads.values()) {
-    const document = await latest(actor, head);
-    if (verifyFiles) for (const { asset } of document.attachments)
-      await readSpaceFile(actor, document.draftId, asset, asset.contentType);
-    records.push(document);
+  const pointers = [...heads.values()];
+  // Each draft has an independent revision history. Keep full file audits sequential.
+  const batchSize = verifyFiles ? 1 : 4;
+  for (let i = 0; i < pointers.length; i += batchSize) {
+    assertArticleDraftActor(actor);
+    const batch = await Promise.allSettled(pointers.slice(i, i + batchSize).map(async head => {
+      const document = await latest(actor, head);
+      if (verifyFiles) for (const { asset } of document.attachments)
+        await readSpaceFile(actor, document.draftId, asset, asset.contentType);
+      assertArticleDraftActor(actor);
+      await onDocument?.(document);
+      return document;
+    }));
+    for (const result of batch) {
+      if (result.status === "rejected") throw result.reason;
+      records.push(result.value);
+    }
   }
   assertArticleDraftActor(actor);
   return records;
