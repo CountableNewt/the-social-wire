@@ -11,7 +11,8 @@ extension PersonalSpaceClient {
             var rows: [RepoRecord<Value>] = []
             for row in page.records {
                 guard let key = row.uri.split(separator: "/").last.map(String.init) else { throw SocialWireError.invalidATURI }
-                guard try await publicRecord(collection: collection, rkey: key) == nil else { continue }
+                // Skyreader memberships use their full source URI for edits and removal.
+                if collection != SkyreaderSubscriptions.collection, try await publicRecord(collection: collection, rkey: key) != nil { continue }
                 let value = try JSONDecoder().decode(Value.self, from: JSONEncoder().encode(row.value))
                 rows.append(RepoRecord(uri: row.uri, cid: row.cid, value: value))
             }

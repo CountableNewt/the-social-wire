@@ -4,6 +4,7 @@ struct AddPublicationView: View {
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
 
+    @State private var feedDestination = SkyreaderFeedDestination.privateSpace
     @State private var input: String
     @State private var title = ""
     @State private var result: ResolveAddPublicationResultDTO?
@@ -39,13 +40,16 @@ struct AddPublicationView: View {
                     Section("Preview") {
                         PublicationResolutionPreviewView(
                             result: result,
-                            isSubscribed: appModel.isSubscribed(to: result),
+                            isSubscribed: appModel.isSubscribed(to: result, destination: feedDestination),
                             isAdding: isAdding,
                             showsAddButton: false,
                             onAdd: add
                         )
 
                         if result.kind == "rss" {
+                            Picker("RSS Feed List", selection: $feedDestination) {
+                                ForEach(SkyreaderFeedDestination.allCases) { Text($0.rawValue).tag($0) }
+                            }
                             TextField("Custom Title", text: $title)
                         }
                     }
@@ -65,7 +69,7 @@ struct AddPublicationView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add", action: add)
-                        .disabled(result == nil || isAdding || result.map(appModel.isSubscribed(to:)) == true)
+                        .disabled(result == nil || isAdding || result.map { appModel.isSubscribed(to: $0, destination: feedDestination) } == true)
                 }
             }
             .task {
@@ -103,7 +107,7 @@ struct AddPublicationView: View {
             do {
                 try await appModel.addResolvedPublication(
                     result,
-                    title: title.isEmpty ? nil : title
+                    title: title.isEmpty ? nil : title, destination: feedDestination
                 )
                 dismiss()
             } catch {

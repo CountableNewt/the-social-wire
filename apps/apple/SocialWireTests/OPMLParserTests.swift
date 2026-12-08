@@ -9,10 +9,10 @@ struct OPMLParserTests {
         let document = """
         <?xml version="1.0" encoding="UTF-8"?>
         <opml version="2.0"><body>
-          <outline text="Technology">
+          <outline text="News"><outline text="Technology">
             <outline text="Example" xmlUrl="http://EXAMPLE.com/feed.xml#latest" htmlUrl="http://example.com" />
             <outline title="Duplicate" xmlUrl="https://example.com/feed.xml" />
-          </outline>
+          </outline></outline>
         </body></opml>
         """
 
@@ -20,8 +20,22 @@ struct OPMLParserTests {
 
         #expect(feeds.count == 1)
         #expect(feeds[0].title == "Example")
+        #expect(feeds[0].category == "News / Technology")
         #expect(feeds[0].feedURL == "https://example.com/feed.xml")
         #expect(feeds[0].siteURL == "https://example.com")
+    }
+
+    @Test("A rate-limited OPML import preserves successes and stops before the next PDS write")
+    @MainActor
+    func stopsOnRateLimit() async {
+        let feeds = ["a", "b", "c"].map { OPMLFeed(title: $0, feedURL: "https://example.com/" + $0, siteURL: nil) }
+        var attempts: [String] = [], progress: [Int] = []
+        let failures = await OPMLImportModel.writeFeeds(feeds, progress: { done, _ in progress.append(done) }) { feed in
+            attempts.append(feed.title)
+            if feed.title == "b" { throw PersonalSpaceRequestError(status: 429, code: "RateLimitExceeded") }
+        }
+        #expect(attempts == ["a", "b"] && progress == [1])
+        #expect(failures.map(\.feed.title) == ["b", "c"])
     }
 
     @Test("rejects files over two megabytes")

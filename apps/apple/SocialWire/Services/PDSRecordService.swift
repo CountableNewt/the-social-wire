@@ -1,4 +1,5 @@
 import Foundation
+import ReadStateCore
 
 @MainActor
 final class PDSRecordService {
@@ -100,11 +101,17 @@ final class PDSRecordService {
         try await xrpc.deleteRecord(collection: Self.standardSiteSubscription, rkey: rkey, expectedViewer: expectedViewer)
     }
 
-    func listSkyreaderSubscriptions() async throws -> [RepoRecord<SkyreaderFeedSubscriptionRecord>] {
-        try await allConfigurationRecords(collection: Self.skyreaderFeedSubscription)
+    func listSkyreaderSubscriptions(publicOnly: Bool = false) async throws -> [RepoRecord<SkyreaderFeedSubscriptionRecord>] {
+        let skyreader = try await xrpc.skyreaderSubscriptions()
+        if publicOnly { return try await skyreader.publicRecords() }
+        let existing: [RepoRecord<SkyreaderFeedSubscriptionRecord>] = try await allConfigurationRecords(collection: Self.skyreaderFeedSubscription)
+        let external = try await skyreader.records().map { row in
+            RepoRecord(uri: row.uri, cid: row.cid, value: try JSONDecoder().decode(SkyreaderFeedSubscriptionRecord.self, from: JSONEncoder().encode(row.value)))
+        }
+        return existing + external
     }
 
-    func createSkyreaderSubscription(feedURL: String, title: String?, siteURL: String? = nil) async throws {
+    func createSkyreaderSubscription(feedURL: String, title: String?, siteURL: String? = nil, category: String? = nil, destination: SkyreaderFeedDestination = .privateSpace, expectedViewer: String? = nil) async throws {
         let now = DateFormatters.string()
         let record = SkyreaderFeedSubscriptionRecord(
             type: Self.skyreaderFeedSubscription,
@@ -114,13 +121,15 @@ final class PDSRecordService {
             title: title,
             siteUrl: siteURL ?? URL(string: feedURL)?.host.map { "https://\($0)" },
             source: "the-social-wire",
-            sourceType: "rss"
+            sourceType: "rss", category: category
         )
-        try await xrpc.createRecord(collection: Self.skyreaderFeedSubscription, record: record)
+        let skyreader = try await xrpc.skyreaderSubscriptions()
+        if let expectedViewer, expectedViewer != skyreader.client.did { throw ReadStateSyncFailure.accountChanged }
+        try await skyreader.create(record, destination: destination)
     }
 
-    func deleteSkyreaderSubscription(rkey: String) async throws {
-        try await xrpc.deleteRecord(collection: Self.skyreaderFeedSubscription, rkey: rkey)
+    func changeSkyreaderSubscription(uri: String, _ change: SkyreaderSubscriptions.Change) async throws {
+        try await xrpc.skyreaderSubscriptions().change(uri: uri, change)
     }
 
     func listStandardSiteRecommendations() async throws -> [RepoRecord<StandardSiteRecommendRecord>] {

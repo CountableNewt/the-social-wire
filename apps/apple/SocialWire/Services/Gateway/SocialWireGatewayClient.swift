@@ -571,6 +571,7 @@ final class SocialWireGatewayClient {
         body: Data? = nil
     ) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
         let spaceDelegation = try await configurationDelegation(path: url.path)
+        let skyreaderDelegation = try await skyreaderDelegation(path: url.path, viewer: session.did)
         return try await auth.dpop.withNonceSequence(for: session.pdsURL, exclusive: false) { [self] in
             for attempt in 0 ..< 2 {
                 try Task.checkCancellation()
@@ -581,6 +582,7 @@ final class SocialWireGatewayClient {
                 request.httpMethod = method
                 request.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
                 if let spaceDelegation { request.setValue(spaceDelegation, forHTTPHeaderField: "X-ATProto-Space-Delegation") }
+                if let skyreaderDelegation { request.setValue(skyreaderDelegation, forHTTPHeaderField: "X-ATProto-Skyreader-Space-Delegation") }
                 if let body {
                     request.httpBody = body
                     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -711,9 +713,44 @@ final class SocialWireGatewayClient {
             || path.hasPrefix("/xrpc/app.thesocialwire.publication.")
     }
 
+    nonisolated static func needsSkyreaderDelegation(path: String) -> Bool {
+        [SocialWireXRPCMethod.getSidebar, SocialWireXRPCMethod.refreshSidebar, SocialWireXRPCMethod.getFeed,
+         SocialWireXRPCMethod.refreshFeed, SocialWireXRPCMethod.listEntries, SocialWireXRPCMethod.getUnreadCounts,
+         SocialWireXRPCMethod.getEntry, SocialWireXRPCMethod.markAllRead, SocialWireXRPCMethod.getReadAgeOptions,
+         SocialWireXRPCMethod.markReadBefore, "/v1/appview/bootstrap-stream"].contains(path)
+    }
+
+    private func skyreaderDelegation(path: String, viewer: String) async throws -> String? {
+        guard Self.needsSkyreaderDelegation(path: path), let session = auth.session, session.did == viewer,
+              SkyreaderSubscriptions.grants(session.scope, action: "read", did: viewer) else { return nil }
+        let subscriptions = try await spaceXRPC.skyreaderSubscriptions()
+        guard subscriptions.client.did == viewer else { throw ReadStateSyncFailure.accountChanged }
+        let result: [String: JSONValue]
+        do {
+            guard try await subscriptions.open() else { return nil }
+            result = try await subscriptions.client.call("com.atproto.space.getDelegationToken", query: ["space": subscriptions.space])
+        } catch let error as PersonalSpaceRequestError where Self.missingReaderDelegation(error) {
+            return nil
+        }
+        guard let token = result["token"]?.string, !token.isEmpty, token.utf8.count <= 32_768 else {
+            throw SocialWireError.badResponse("Invalid Skyreader feed list delegation.")
+        }
+        return token
+    }
+
+    nonisolated static func missingReaderDelegation(_ error: PersonalSpaceRequestError) -> Bool {
+        [401, 403].contains(error.status) || error.isMissing(["SpaceNotFound", "SpaceDeleted", "RepoNotFound", "NotAuthorized", "InsufficientScope"])
+    }
+
     private func configurationDelegation(path: String) async throws -> String? {
         guard Self.needsConfigurationDelegation(path: path) else { return nil }
         let client = try await spaceXRPC.personalSpaceClient()
+        if [SocialWireXRPCMethod.getFeed, SocialWireXRPCMethod.getEntry, SocialWireXRPCMethod.listEntries,
+            SocialWireXRPCMethod.getUnreadCounts, SocialWireXRPCMethod.refreshFeed].contains(path) {
+            guard SkyreaderSubscriptions.grants(auth.session?.scope, action: "read", did: client.did, spaceType: PersonalSpaceClient.spaceType) else { return nil }
+            do { return try await client.existingDelegationToken() }
+            catch let error as PersonalSpaceRequestError where Self.missingReaderDelegation(error) { return nil }
+        }
         guard try await client.ensure() != nil else { return nil }
         for collection in XRPCClient.privateConfigurationCollections.sorted() {
             _ = try await client.migrateCollection(collection: collection)
@@ -744,8 +781,9 @@ final class SocialWireGatewayClient {
             throw SocialWireError.invalidURL
         }
 
-        let spaceDelegation = try await configurationDelegation(path: path)
         let session = try await auth.validSession()
+        let spaceDelegation = try await configurationDelegation(path: path)
+        let skyreaderDelegation = try await skyreaderDelegation(path: path, viewer: session.did)
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
         return try await auth.dpop.withNonceSequence(for: session.pdsURL, exclusive: false, preemptsBackground: method != "GET") { [self] in
             try Task.checkCancellation()
@@ -760,6 +798,7 @@ final class SocialWireGatewayClient {
                 request.httpMethod = method
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
                 if let spaceDelegation { request.setValue(spaceDelegation, forHTTPHeaderField: "X-ATProto-Space-Delegation") }
+                if let skyreaderDelegation { request.setValue(skyreaderDelegation, forHTTPHeaderField: "X-ATProto-Skyreader-Space-Delegation") }
                 request.httpBody = body
                 if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
                 if let tag = trimmedEntityTag(ifNoneMatch) { request.setValue(tag, forHTTPHeaderField: "If-None-Match") }

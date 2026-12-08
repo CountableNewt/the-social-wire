@@ -2020,6 +2020,7 @@ final class SocialWireAppModel {
     }
 
     private func applyGatewaySidebarProjection(_ projection: PublicationSidebarResponseDTO) {
+        standardReaderLists.applySkyreader(projection.skyreaderLists ?? [], viewer: projection.viewerDid)
         cachedPriorityProjection = projection
         sidebarUnread.cachedPriorityProjection = projection
         sidebarScopesByPublicationId = projection.scopesByPublicationId()
@@ -2997,7 +2998,15 @@ final class SocialWireAppModel {
         }
     }
 
-    func assign(_ publication: DiscoveredPublication, to folder: RepoRecord<FolderRecord>?) async {
+    func assign(_ publication: DiscoveredPublication, to folder: RepoRecord<FolderRecord>?, source: String? = nil) async {
+        if publication.publicationId.hasPrefix("rss:") {
+            do {
+                let uri = try await rssSubscriptionSource(publication, selected: source)
+                try await pds.changeSkyreaderSubscription(uri: uri, .category(folder?.value.name))
+                await refreshSidebarProjection()
+            } catch { errorMessage = error.localizedDescription }
+            return
+        }
         let rollback = captureSidebarLayoutRollback()
         let toFolderRkey = folder.map { rkey(from: $0.uri) }
         OptimisticSidebarMutation.movePublication(
@@ -3030,21 +3039,8 @@ final class SocialWireAppModel {
 
     func addPublication(input: String, title: String?) async {
         do {
-            let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let resolved = try? await gateway.resolveAddPublication(input: normalized),
-               let result = resolved.result
-            {
-                try await addResolvedPublication(result, title: title)
-            } else if normalized.contains(".") || normalized.hasPrefix("http") {
-                try await pds.createSkyreaderSubscription(
-                    feedURL: rss.normalizeFeedURL(normalized),
-                    title: title
-                )
-            } else {
-                let did = try await resolver.resolveDID(handleOrDID: normalized)
-                try await pds.createPublicationSubscription(publication: did)
-            }
-            await refreshAll()
+            let result = try await resolvePublication(input: input)
+            try await addResolvedPublication(result, title: title)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -3053,6 +3049,11 @@ final class SocialWireAppModel {
     func resolvePublication(input: String) async throws -> ResolveAddPublicationResultDTO {
         let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { throw SocialWireError.invalidURL }
+        let looksLikeURL = normalized.contains("://") || normalized.contains("/") || normalized.contains("?")
+        let candidate = normalized.contains("://") ? normalized : "https://" + normalized
+        if looksLikeURL && !normalized.hasPrefix("at://") && !SkyreaderSubscriptions.safeURL(candidate) {
+            throw SocialWireError.badResponse("Enter a public feed URL without credentials or a personal key.")
+        }
         let response = try await gateway.resolveAddPublication(input: normalized)
         if let result = response.result { return result }
         throw SocialWireError.badResponse(response.error ?? "Publication could not be resolved.")
@@ -3060,7 +3061,7 @@ final class SocialWireAppModel {
 
     func addResolvedPublication(
         _ result: ResolveAddPublicationResultDTO,
-        title: String? = nil
+        title: String? = nil, destination: SkyreaderFeedDestination = .privateSpace
     ) async throws {
         switch result.kind {
         case "standard-site":
@@ -3075,7 +3076,7 @@ final class SocialWireAppModel {
             try await pds.createSkyreaderSubscription(
                 feedURL: rss.normalizeFeedURL(feedUrl),
                 title: title ?? result.title,
-                siteURL: result.siteUrl
+                siteURL: result.siteUrl, destination: destination
             )
         default:
             throw SocialWireError.badResponse("This publication type is not supported.")
@@ -3083,7 +3084,7 @@ final class SocialWireAppModel {
         await refreshAll()
     }
 
-    func isSubscribed(to result: ResolveAddPublicationResultDTO) -> Bool {
+    func isSubscribed(to result: ResolveAddPublicationResultDTO, destination: SkyreaderFeedDestination = .privateSpace) -> Bool {
         if let publicationAtUri = result.publicationAtUri {
             return subscribedPublications.contains {
                 normalizeATRepoParam($0.publicationId) == normalizeATRepoParam(publicationAtUri)
@@ -3093,7 +3094,9 @@ final class SocialWireAppModel {
         }
         if let feedUrl = result.feedUrl {
             let publicationId = rss.publicationID(normalizedFeedURL: rss.normalizeFeedURL(feedUrl))
-            return subscribedPublications.contains { $0.publicationId == publicationId }
+            return subscribedPublications.contains { row in
+                row.publicationId == publicationId && (destination != .publicRepo || row.rssSubscriptionSources.contains { $0.hasPrefix("at://") })
+            }
         }
         return false
     }
@@ -3118,16 +3121,12 @@ final class SocialWireAppModel {
         }
     }
 
-    func unsubscribe(from publication: DiscoveredPublication) async {
+    func unsubscribe(from publication: DiscoveredPublication, source: String? = nil) async {
         defer { socialEmbedViewerState.invalidate() }
         do {
-            if let feedURL = rss.normalizedFeedURL(from: publication.publicationId) {
-                let normalized = rss.normalizeFeedURL(feedURL)
-                let subscriptions = try await pds.listSkyreaderSubscriptions()
-                guard let record = subscriptions.first(where: {
-                    $0.value.feedUrl.map(rss.normalizeFeedURL) == normalized
-                }) else { return }
-                try await pds.deleteSkyreaderSubscription(rkey: rkey(from: record.uri))
+            if publication.publicationId.hasPrefix("rss:") {
+                let uri = try await rssSubscriptionSource(publication, selected: source)
+                try await pds.changeSkyreaderSubscription(uri: uri, .delete)
             } else {
                 let targetKeys = Set(publicationSubscriptionMatchKeys(for: publication))
                 let subscriptions = try await pds.listPublicationSubscriptions()
@@ -3147,31 +3146,40 @@ final class SocialWireAppModel {
         }
     }
 
-    func existingSkyreaderFeedURLs() async -> Set<String> {
-        guard let records = try? await pds.listSkyreaderSubscriptions() else { return [] }
+    func renameSkyreaderSubscription(_ publication: DiscoveredPublication, source: String, title: String) async {
+        do {
+            let uri = try await rssSubscriptionSource(publication, selected: source)
+            let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            try await pds.changeSkyreaderSubscription(uri: uri, .customTitle(name.isEmpty ? nil : name))
+            await refreshSidebarProjection()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    private func rssSubscriptionSource(_ publication: DiscoveredPublication, selected: String?) async throws -> String {
+        var sources = publication.rssSubscriptionSources
+        if sources.isEmpty, let raw = rss.normalizedFeedURL(from: publication.publicationId), let feed = OPMLParser.normalizeFeedURL(raw) {
+            let records = try await pds.listSkyreaderSubscriptions()
+            sources = records.filter { $0.value.feedUrl.flatMap(OPMLParser.normalizeFeedURL) == feed }.map(\.uri)
+        }
+        return try SkyreaderSubscriptions.selectedSource(selected, from: sources)
+    }
+
+    func existingSkyreaderFeedURLs(destination: SkyreaderFeedDestination) async throws -> Set<String> {
+        let records = try await pds.listSkyreaderSubscriptions(publicOnly: destination == .publicRepo)
         return Set(records.compactMap { record in
             record.value.feedUrl.flatMap(OPMLParser.normalizeFeedURL)
         })
     }
 
     func importOPMLFeeds(
-        _ feeds: [OPMLFeed],
+        _ feeds: [OPMLFeed], destination: SkyreaderFeedDestination = .privateSpace,
         progress: @escaping @MainActor (_ completed: Int, _ total: Int) -> Void
     ) async -> [OPMLImportFailure] {
         let viewer = viewerDID
-        var failures: [OPMLImportFailure] = []
-        for (index, feed) in feeds.enumerated() {
-            guard viewer != nil, viewerDID == viewer else { break }
-            do {
-                try await pds.createSkyreaderSubscription(
-                    feedURL: feed.feedURL,
-                    title: feed.title,
-                    siteURL: feed.siteURL
-                )
-            } catch {
-                failures.append(OPMLImportFailure(feed: feed, message: error.localizedDescription))
-            }
-            progress(index + 1, feeds.count)
+        let failures = await OPMLImportModel.writeFeeds(feeds, progress: progress) { feed in
+            guard let viewer, self.viewerDID == viewer else { throw ReadStateSyncFailure.accountChanged }
+            try await self.pds.createSkyreaderSubscription(feedURL: feed.feedURL, title: feed.title, siteURL: feed.siteURL,
+                category: feed.category, destination: destination, expectedViewer: viewer)
         }
         if viewerDID == viewer { await refreshAll() }
         return failures

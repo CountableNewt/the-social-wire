@@ -4,6 +4,7 @@ struct PersonalSpaceRequestError: LocalizedError, Sendable {
     let status: Int
     let code: String
     var message: String? = nil
+    var skyreader = false
 
     private var signInRequired: Bool {
         ["AuthRequired", "AuthenticationRequired", "InsufficientScope", "CleanupPermissionRequired"].contains(code)
@@ -16,6 +17,13 @@ struct PersonalSpaceRequestError: LocalizedError, Sendable {
     }
 
     var errorDescription: String? {
+        if skyreader {
+            if [401, 403].contains(status) || ["InsufficientScope", "NotAuthorized", "RepoNotFound"].contains(code) {
+                return "Sign in again and allow access to your Skyreader feed list."
+            }
+            if isUnsupported { return "Your account service does not support a private Skyreader feed list." }
+            return "Your account service could not complete the Skyreader request (\(code), HTTP \(status))."
+        }
         if signInRequired {
             return "Sign Out And Sign In Again To Enable Personal Spaces."
         }

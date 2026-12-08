@@ -5,6 +5,7 @@ struct PublicationSearchView: View {
 
     let query: String
 
+    @State private var feedDestination = SkyreaderFeedDestination.privateSpace
     @State private var result: ResolveAddPublicationResultDTO?
     @State private var isResolving = false
     @State private var isAdding = false
@@ -27,9 +28,14 @@ struct PublicationSearchView: View {
                 }
 
                 if let result {
+                    if result.kind == "rss" {
+                        Picker("RSS Feed List", selection: $feedDestination) {
+                            ForEach(SkyreaderFeedDestination.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                    }
                     PublicationResolutionPreviewView(
                         result: result,
-                        isSubscribed: appModel.isSubscribed(to: result),
+                        isSubscribed: appModel.isSubscribed(to: result, destination: feedDestination),
                         isAdding: isAdding,
                         onAdd: add
                     )
@@ -89,7 +95,7 @@ struct PublicationSearchView: View {
             errorMessage = nil
             defer { isAdding = false }
             do {
-                try await appModel.addResolvedPublication(result)
+                try await appModel.addResolvedPublication(result, destination: feedDestination)
             } catch {
                 errorMessage = error.localizedDescription
             }

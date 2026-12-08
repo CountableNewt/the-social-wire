@@ -1,4 +1,5 @@
 import Foundation
+import ReadStateCore
 import Observation
 
 @Observable
@@ -52,6 +53,25 @@ final class OPMLImportModel {
         completedCount = 0
         failures = []
         isImporting = true
+    }
+
+    static func writeFeeds(_ feeds: [OPMLFeed], progress: (Int, Int) -> Void,
+                           create: (OPMLFeed) async throws -> Void) async -> [OPMLImportFailure] {
+        var failures: [OPMLImportFailure] = []
+        for (index, feed) in feeds.enumerated() {
+            do { try await create(feed) }
+            catch {
+                let limited = (error as? PersonalSpaceRequestError)?.status == 429
+                if limited || error is ReadStateSyncFailure {
+                    let message = limited ? "The feed server has limited this import. Retry later." : error.localizedDescription
+                    failures += feeds[index...].map { OPMLImportFailure(feed: $0, message: message) }
+                    break
+                }
+                failures.append(OPMLImportFailure(feed: feed, message: error.localizedDescription))
+            }
+            progress(index + 1, feeds.count)
+        }
+        return failures
     }
 
     func noteProgress(_ completed: Int) {

@@ -75,14 +75,15 @@ final class PersonalSpaceClient {
         return nil
     }
 
-    private func open() async throws -> String? {
+    private func open(createIfMissing: Bool = true) async throws -> String? {
         let space = "at:space/\(did)/\(Self.spaceType)/self"
         let result: [String: JSONValue]
         do {
             result = try await call("com.atproto.space.getSpace", query: ["space": space])
         } catch let error as PersonalSpaceRequestError {
             if error.isUnsupported { return nil }
-            guard error.isMissing(["SpaceNotFound"]) else { throw error }
+            guard error.isMissing(["SpaceNotFound", "SpaceDeleted"]) else { throw error }
+            guard createIfMissing else { return nil }
             do {
                 _ = try await call("com.atproto.space.createSpace", body: [
                     "spaceType": .string(Self.spaceType), "skey": .string("self"),
@@ -264,7 +265,7 @@ final class PersonalSpaceClient {
         }
     }
 
-    private static func validRecordKey(_ rkey: String) -> Bool {
+    static func validRecordKey(_ rkey: String) -> Bool {
         (1...512).contains(rkey.utf8.count) && rkey != "." && rkey != ".." && rkey.utf8.allSatisfy { byte in
             (65...90).contains(byte) || (97...122).contains(byte) || (48...57).contains(byte)
                 || [46, 95, 126, 58, 45].contains(byte)
@@ -366,7 +367,17 @@ final class PersonalSpaceClient {
     }
 
     func delegationToken() async throws -> String {
-        let space = try await requireSpace()
+        try await issueDelegation(for: requireSpace())
+    }
+
+    func existingDelegationToken() async throws -> String? {
+        if unsupported { return nil }
+        if let ready { return try await issueDelegation(for: ready) }
+        guard let space = try await open(createIfMissing: false) else { return nil }
+        return try await issueDelegation(for: space)
+    }
+
+    private func issueDelegation(for space: String) async throws -> String {
         let result = try await call("com.atproto.space.getDelegationToken", query: ["space": space])
         guard let token = result["token"]?.string, !token.isEmpty, token.utf8.count <= 32_768 else {
             throw SocialWireError.badResponse("Invalid Personal Space Delegation Token.")
@@ -379,7 +390,7 @@ final class PersonalSpaceClient {
         return space
     }
 
-    private func checkedRecord(_ object: [String: JSONValue], space: String, collection: String, rkey: String) throws -> RepoRecord<JSONValue> {
+    func checkedRecord(_ object: [String: JSONValue], space: String, collection: String, rkey: String) throws -> RepoRecord<JSONValue> {
         guard let uri = object["uri"]?.string, uri == "\(space)/\(did)/\(collection)/\(rkey)",
               let cid = object["cid"]?.string, !cid.isEmpty,
               let value = object["value"], value.object?["$type"]?.string == collection else {
