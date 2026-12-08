@@ -1,6 +1,7 @@
 "use client";
 
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { LoaderCircle } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { isWorkspacePath } from "@/components/WorkspaceBoundary";
@@ -18,18 +19,22 @@ const historyStage: Record<SpaceReadStatePhase, string> = {
   confirming: "Verifying your read history…",
 };
 
-type Progress = { label: string; migrating?: boolean };
-const initialProgress: Progress = { label: "Checking your personal Space…" };
 // Completion lasts for this OAuth handle and auth revision only. A new sign-in
 // or page reload verifies the PDS again before opening the workspace.
 const verifiedSessions = new WeakMap<OAuthSession, number>();
 
-function MigrationScreen({ progress, error, retry, connectUrl }: { progress: Progress; error?: string; retry?: () => void; connectUrl?: string }) {
+function WorkspaceLoading() {
+  return <main className="grid min-h-[calc(100svh-var(--environment-banner-height,0px))] place-items-center" aria-busy="true" aria-label="Loading workspace">
+    <LoaderCircle className="size-5 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />
+  </main>;
+}
+
+function MigrationScreen({ progress, error, retry, connectUrl }: { progress?: string; error?: string; retry?: () => void; connectUrl?: string }) {
   return <main className="flex min-h-[calc(100svh-var(--environment-banner-height,0px))] items-center justify-center p-6">
     <section className="w-full max-w-sm space-y-4" aria-labelledby="migration-title">
-      <h1 id="migration-title" className="text-xl font-semibold">{error ? "Account Setup Paused" : progress.migrating ? "Moving Data to Your Personal Space" : "Opening Your Workspace"}</h1>
+      <h1 id="migration-title" className="text-xl font-semibold">{error ? (progress ? "Account Setup Paused" : "Couldn’t Open Your Workspace") : "Moving Data to Your Personal Space"}</h1>
       {error ? <>
-        <p className="text-sm font-medium">Paused while {progress.label.replace(/…$/, "").toLowerCase()}.</p>
+        {progress && <p className="text-sm font-medium">Paused while {progress.replace(/…$/, "").toLowerCase()}.</p>}
         <p role="alert" className="text-sm text-muted-foreground">{error}</p>
         <div className="flex items-center gap-4">
           {connectUrl && <a href={connectUrl} target="_blank" rel="noopener noreferrer" className="text-sm underline">Connect Scheduling</a>}
@@ -37,9 +42,8 @@ function MigrationScreen({ progress, error, retry, connectUrl }: { progress: Pro
           <a href="/login" onClick={rememberOAuthReturnPath} className="text-sm underline">Sign In Again</a>
         </div>
       </> : <>
-        <progress aria-label={progress.label} className="block h-2 w-full accent-primary" />
-        <p role="status" className="text-sm text-muted-foreground">{progress.label}
-        </p>
+        <progress aria-label={progress} className="block h-2 w-full accent-primary" />
+        <p role="status" className="text-sm text-muted-foreground">{progress}</p>
       </>}
     </section>
   </main>;
@@ -49,7 +53,7 @@ export function PostAuthMigrationGate({ children, publicContent }: { children: R
   const pathname = usePathname();
   const { session, isLoading, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   if (!isWorkspacePath(pathname)) return publicContent;
-  if (isLoading) return <MigrationScreen progress={{ label: "Restoring your sign-in…" }} />;
+  if (isLoading) return <WorkspaceLoading />;
   if (!session) return children;
   return <AuthenticatedGate key={session.did} viewer={session.did}
     oauth={getOAuthSession()} revision={oauthSessionReloadSeq}>{children}</AuthenticatedGate>;
@@ -61,7 +65,7 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
   // Changes before admission still retire the in-flight attempt in effect cleanup.
   const [ready, setReady] = useState(() => !!oauth && oauth.did === viewer && verifiedSessions.get(oauth) === revision);
   const [attempt, setAttempt] = useState(0);
-  const [progress, setProgress] = useState(initialProgress);
+  const [progress, setProgress] = useState<string>();
   const [error, setError] = useState<{ message: string; waitForServer?: boolean; connectUrl?: string }>();
   useEffect(() => {
     if (ready || !oauth || oauth.did !== viewer) return;
@@ -86,7 +90,7 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
     const prepare = async () => {
       const { checkAccountSpaceMigration, migrateAccountSpace } = await import("@/lib/accountSpaceMigration");
       if (!current()) return;
-      setProgress(initialProgress);
+      setProgress(undefined);
       setError(undefined);
       const check = await checkAccountSpaceMigration(oauth, controller.signal);
       if (!current()) return;
@@ -96,20 +100,22 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
         const ids = await browserDraftsToImport(viewer);
         if (!current()) return;
         if (ids.length) {
+          setProgress("Moving browser article drafts…");
           const { importBrowserArticleDrafts } = await import("@/lib/articles/browserArticleDraftImport");
           await importBrowserArticleDrafts({ session: oauth, viewerDid: viewer, signal: controller.signal }, ids, label => {
-            if (current()) setProgress({ label, migrating: true });
+            if (current()) setProgress(label);
           });
         }
       }
       if (check.state === "pending") {
+        setProgress("Preparing your personal Space…");
         await migrateAccountSpace(oauth, check.publicCollections, controller.signal, label => {
-          if (current()) setProgress({ label, migrating: true });
+          if (current()) setProgress(label);
         }, async () => {
           const runtime = await loadPDSReadStateSync(oauth);
           controller.signal.throwIfAborted();
           release ??= runtime.retain();
-          await runtime.prepareWorkspace(phase => { if (current()) setProgress({ label: historyStage[phase], migrating: true }); }, true);
+          await runtime.prepareWorkspace(phase => { if (current()) setProgress(historyStage[phase]); }, true);
         });
       }
       if (current()) {
@@ -154,6 +160,7 @@ function AuthenticatedGate({ children, viewer, oauth, revision }: { children: Re
   }, [attempt, getOAuthSession, oauth, ready, revision, viewer]);
   if (ready) return children;
   const unavailable = !oauth || oauth.did !== viewer;
+  if (!progress && !error && !unavailable) return <WorkspaceLoading />;
   return <MigrationScreen progress={progress} connectUrl={error?.connectUrl} error={unavailable ? "Your sign-in could not be restored. Sign in again to continue." : error?.message}
-    retry={unavailable || error?.waitForServer ? undefined : () => { setProgress(initialProgress); setError(undefined); setAttempt(value => value + 1); }} />;
+    retry={unavailable || error?.waitForServer ? undefined : () => { setProgress(undefined); setError(undefined); setAttempt(value => value + 1); }} />;
 }
