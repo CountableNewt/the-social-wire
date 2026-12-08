@@ -53,3 +53,26 @@ func TestCanonicalRecordMustBeInExplicitHead(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicationIconResolvesBlobThroughPDS(t *testing.T) {
+	service := &resolver{pds: func(_ context.Context, did string) (string, error) {
+		if did != "did:plc:publisher" {
+			t.Fatalf("unexpected DID %s", did)
+		}
+		return "https://pds.example/", nil
+	}}
+	blob := map[string]any{"$type": "blob", "ref": map[string]any{"$link": "bafkicon"}, "mimeType": "image/png"}
+	if got := service.publicationIcon(t.Context(), "did:plc:publisher", blob); got != "https://pds.example/xrpc/com.atproto.sync.getBlob?cid=bafkicon&did=did%3Aplc%3Apublisher" {
+		t.Fatalf("unexpected blob icon %q", got)
+	}
+	if got := service.publicationIcon(t.Context(), "did:plc:publisher", "https://publisher.example/icon.png"); got != "https://publisher.example/icon.png" {
+		t.Fatalf("unexpected URL icon %q", got)
+	}
+	if got := service.publicationIcon(t.Context(), "did:plc:publisher", "http://publisher.example/icon.png"); got != "" {
+		t.Fatalf("accepted insecure icon %q", got)
+	}
+	service.pds = func(context.Context, string) (string, error) { return "https://atproto.brid.gy", nil }
+	if got := service.publicationIcon(t.Context(), "did:plc:publisher", blob); got != "" {
+		t.Fatalf("accepted Bridgy blob icon %q", got)
+	}
+}

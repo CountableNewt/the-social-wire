@@ -10,6 +10,7 @@ export interface StandardSiteEmbed {
   publicationUri: string;
   publicationName: string;
   publicationUrl: string;
+  publicationIconUrl?: string;
   articleUrl: string;
   title: string;
   description?: string;
@@ -31,8 +32,10 @@ export function parseStandardSiteEmbed(value: unknown): StandardSiteEmbed | null
     } catch { return null; }
   }
   if (row.description !== undefined && typeof row.description !== "string") return null;
-  const { contentLabels, ...metadata } = row;
-  return { ...metadata, ...articleContentLabelFields(contentLabels) } as unknown as StandardSiteEmbed;
+  const { contentLabels, publicationIconUrl, ...metadata } = row;
+  const icon = typeof publicationIconUrl === "string" && URL.canParse(publicationIconUrl) &&
+    new URL(publicationIconUrl).protocol === "https:" ? publicationIconUrl : undefined;
+  return { ...metadata, ...(icon ? { publicationIconUrl: icon } : {}), ...articleContentLabelFields(contentLabels) } as unknown as StandardSiteEmbed;
 }
 
 export async function fetchStandardSiteEmbed(session: OAuthSession, url: string, signal?: AbortSignal): Promise<StandardSiteEmbed | null> {

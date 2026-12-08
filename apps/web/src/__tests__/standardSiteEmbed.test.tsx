@@ -34,6 +34,17 @@ describe("Standard.site Social article card", () => {
     for (const button of root.querySelectorAll("button")) expect(button.closest("a")).toBeNull();
     for (const link of links) expect(link.rel).toBe("noopener noreferrer");
   });
+  it("shows the publication icon beside the publication name and drops unsafe icons", () => {
+    const iconUrl = "https://pds.example/xrpc/com.atproto.sync.getBlob?did=did%3Aplc%3Aqtapiembzpxlzsiagnc7eyy3&cid=bafkicon";
+    const withIcon = parseStandardSiteEmbed({ ...metadata, publicationIconUrl: iconUrl });
+    expect(withIcon?.publicationIconUrl).toBe(iconUrl);
+    expect(parseStandardSiteEmbed({ ...metadata, publicationIconUrl: "http://pds.example/icon.png" })).not.toHaveProperty("publicationIconUrl");
+    const root = document.createElement("div");
+    root.innerHTML = renderToStaticMarkup(<StandardSiteArticleCard metadata={withIcon!} />);
+    const publication = [...root.querySelectorAll("a")].find(link => link.textContent === metadata.publicationName);
+    expect(publication?.querySelector("img")?.getAttribute("src")).toBe(iconUrl);
+    expect(publication?.querySelector("svg")).toBeNull();
+  });
   it("displays canonical publisher labels without hiding previews or changing article actions", () => {
     const labelled = parseStandardSiteEmbed({ ...metadata, contentLabels: ["sexual", "ai-generated", "unknown", "sexual"] });
     expect(labelled?.contentLabels).toEqual(["ai-generated", "sexual"]);
