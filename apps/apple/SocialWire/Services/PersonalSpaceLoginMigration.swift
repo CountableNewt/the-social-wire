@@ -17,7 +17,7 @@ final class PersonalSpaceLoginMigration {
         if case .migration = status {
             status = .migration(.failed(error.localizedDescription))
         } else {
-            status = .unavailable(error.localizedDescription)
+            status = .unavailable((error as? PersonalSpaceRequestError)?.accountCheckDescription ?? error.localizedDescription)
         }
     }
 
