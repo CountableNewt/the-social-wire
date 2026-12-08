@@ -47,8 +47,8 @@ struct ReaderFeedReliabilityTests {
             title: id, discoveredAt: "2026-10-26T00:00:00Z")
     }
 
-    private func applySidebar(_ model: SocialWireAppModel) throws {
-        let rows = ["publication-a", "publication-b"].map { id in
+    private func applySidebar(_ model: SocialWireAppModel, ids: [String] = ["publication-a", "publication-b"]) throws {
+        let rows = ids.map { id in
             SidebarPublicationRowDTO(publicationId: id, subscriptionPublicationId: nil,
                 authorDid: "did:web:example.test", authorHandle: "example.test", title: id,
                 iconUrl: nil, avatarUrl: nil, discoveredAt: "2026-10-26T00:00:00Z",
@@ -62,6 +62,68 @@ struct ReaderFeedReliabilityTests {
         let encoded = String(decoding: body, as: UTF8.self)
         let event = try #require(BootstrapStreamNDJSON.parseLines("{\"kind\":\"sidebarPriority\",\"sidebarPriority\":\(encoded)}").first)
         model.applyBootstrapStreamEvent(event)
+    }
+
+    @Test("Subscribed unread counts hydrate private publications omitted from the exact bootstrap snapshot")
+    func bootstrapDeferredUnreadCounts() async throws {
+        let (model, transport) = try await fixture()
+        defer { model.signOut() }
+        try applySidebar(model, ids: ["public-unread", "public-zero", "rss:private"])
+        let unread = try #require(BootstrapStreamNDJSON.parseLines(
+            #"{"kind":"unreadCounts","unreadCounts":{"counts":{"public-unread":2},"replacePublicationIds":["public-unread","public-zero"]}}"#
+        ).first)
+        model.applyBootstrapStreamEvent(unread)
+        #expect(model.topLevelUnreadCount(for: .subscribed) == 2)
+
+        // Keep this test independent of the delayed feed-page refresh after bootstrap.
+        model.feedSelection = .publication("public-unread")
+        let done = try #require(BootstrapStreamNDJSON.parseLines(
+            #"{"kind":"done","done":{"refreshedAt":"2026-10-26T00:00:00Z"}}"#
+        ).first)
+        model.applyBootstrapStreamEvent(done)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while await transport.requestURL(0) == nil, clock.now < deadline { await Task.yield() }
+        let url = try #require(await transport.requestURL(0))
+        #expect(url.path.hasSuffix("app.thesocialwire.appview.getUnreadCounts"))
+        #expect(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ==
+                [URLQueryItem(name: "publicationIds", value: "rss:private")])
+        await transport.complete(0, body: #"{"counts":{"rss:private":3}}"#)
+        while model.topLevelUnreadCount(for: .subscribed) != 5, clock.now < deadline { await Task.yield() }
+        #expect(model.topLevelUnreadCount(for: .subscribed) == 5)
+    }
+
+    @Test("A failed private count request preserves the last count while public counts refresh")
+    func partialUnreadCountFailure() async throws {
+        let (model, transport) = try await fixture()
+        defer { model.signOut() }
+        try applySidebar(model, ids: ["public", "rss:private"])
+        model.feedSelection = .publication("public")
+        let previous = try #require(BootstrapStreamNDJSON.parseLines(
+            #"{"kind":"unreadCounts","unreadCounts":{"counts":{"public":1,"rss:private":3},"replacePublicationIds":["public","rss:private"]}}"#
+        ).first)
+        model.applyBootstrapStreamEvent(previous)
+        let viewer = try #require(model.viewerDID)
+        let refresh = Task { await model.readStateSync.onSynchronized?(viewer) }
+        await transport.waitForRequests(1)
+        await transport.complete(0, body: #"{"counts":{"public":2}}"#)
+        await transport.waitForRequests(2)
+        await transport.complete(1, body: #"{"error":"NotFound"}"#, status: 404)
+        await refresh.value
+        #expect(model.topLevelUnreadCount(for: .subscribed) == 5)
+    }
+
+    @Test("Signing out during unread refresh discards the prior viewer's late counts")
+    func lateUnreadCountAfterSignOut() async throws {
+        let (model, transport) = try await fixture()
+        try applySidebar(model, ids: ["public"])
+        let viewer = try #require(model.viewerDID)
+        let refresh = Task { await model.readStateSync.onSynchronized?(viewer) }
+        await transport.waitForRequests(1)
+        model.signOut()
+        await transport.complete(0, body: #"{"counts":{"public":12}}"#)
+        await refresh.value
+        #expect(model.unreadCachedBadge(for: publication("public")) == 0)
     }
 
     @Test("An older aggregate response cannot replace a later destination or its cursor")

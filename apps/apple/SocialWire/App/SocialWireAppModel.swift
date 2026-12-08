@@ -1692,6 +1692,7 @@ final class SocialWireAppModel {
             }
         case .unreadCounts:
             guard let payload = event.unreadCounts else { return }
+            bootstrapCoordinator.countedPublicationIDs = payload.replacePublicationIds.map { Set($0).union(payload.counts.keys) }
             applyStreamUnreadCounts(
                 payload.counts,
                 replacePublicationIds: payload.replacePublicationIds,
@@ -1759,6 +1760,9 @@ final class SocialWireAppModel {
             bootstrapCompletedAt = Date()
             rebuildSidebarTreeViewModel()
             logBootstrapPhase("done", startedAt: streamStarted)
+            bootstrapCoordinator.fetchMissingUnreadCounts(publicationIDs: sidebarPublicationIds()) { [weak self] ids in
+                await self?.refreshSidebarUnreadCounts(publicationIds: ids, force: true)
+            }
             scheduleBootstrapFeedRefresh()
             bootstrapCoordinator.schedulePendingSelection { [weak self] in
                 await self?.applyPendingStreamedBootstrapSelectionIfNeeded()
@@ -2132,21 +2136,21 @@ final class SocialWireAppModel {
         if !force, SidebarFetchScheduler.shouldSkipUnreadRefresh(since: bootstrapCompletedAt) {
             return
         }
-        let ids = publicationIds ?? gatewayAllPublicationRows.map(\.publicationId)
-        guard !ids.isEmpty else { return }
-        let requestViewer = viewerDID
-        do {
-            let snapshot = try await gateway.fetchAppViewUnreadCounts(publicationIds: ids)
-            guard viewerDID == requestViewer else { return }
-            applyFetchedUnreadCounts(
-                snapshot.counts ?? [:],
-                publicationIds: ids,
-                generation: snapshot.generation,
-                accuracy: snapshot.accuracy,
-                countedAt: snapshot.countedAt
-            )
-        } catch {
-            markAppViewUnavailableIfNeeded(error)
+        let ids = publicationIds ?? sidebarPublicationIds()
+        guard let requestViewer = viewerDID else { return }
+        let revision = sidebarRefreshRevision
+        for batch in SidebarUnreadController.requestBatches(for: ids) {
+            guard !Task.isCancelled, viewerDID == requestViewer, sidebarRefreshRevision == revision else { return }
+            do {
+                let snapshot = try await gateway.fetchAppViewUnreadCounts(publicationIds: batch)
+                guard !Task.isCancelled, viewerDID == requestViewer, sidebarRefreshRevision == revision else { return }
+                if let counts = snapshot.counts {
+                    applyFetchedUnreadCounts(counts, publicationIds: batch, generation: snapshot.generation,
+                                             accuracy: snapshot.accuracy, countedAt: snapshot.countedAt)
+                }
+            } catch {
+                markAppViewUnavailableIfNeeded(error)
+            }
         }
     }
 

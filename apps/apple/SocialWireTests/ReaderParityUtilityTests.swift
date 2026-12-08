@@ -250,6 +250,16 @@ struct PublicationUnreadCountLookupTests {
 @MainActor
 @Suite("SidebarUnreadController")
 struct SidebarUnreadControllerTests {
+    @Test("Unread count requests isolate public counts and bound private RSS requests")
+    func unreadCountBatches() {
+        let rss = (0..<17).map { "rss:\($0)" }
+        let publicIDs = ["at://did:plc:author/site.standard.publication/test", "did:plc:author"]
+        let groups = SidebarUnreadController.requestBatches(for: rss + publicIDs + rss)
+        #expect(groups == [publicIDs, Array(rss[0..<8]), Array(rss[8..<16]), [rss[16]]])
+        let longID = String(repeating: "😀", count: 300)
+        #expect(SidebarUnreadController.requestBatches(for: [longID, longID + "2"]) == [[longID], [longID + "2"]])
+    }
+
     @Test("displayCount memoizes until read revision bumps")
     func displayCountMemoizes() {
         let controller = SidebarUnreadController()

@@ -14,6 +14,7 @@ import { normalizeHttpUrlToHttps } from "@/lib/publicResourceUrl";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { socialWireXrpc } from "@/lib/socialWireXrpc";
 import { sourceRefreshErrorFromResponse } from "@/lib/publicationSourceRefreshError";
+import { isRssPublicationId } from "@/lib/rssFeedCore";
 import { requestUnreadCountChunk } from "@/lib/appViewUnreadCountRequests";
 
 export type AppViewEntriesPage = {
@@ -295,10 +296,12 @@ export async function getEntryFromAppView(
 
 /** Encoded query budget per request; Safari rejects very long URLs as "bad URL". */
 const UNREAD_COUNTS_MAX_QUERY_LENGTH = 6_000;
+/** The AppView accepts at most eight private RSS sources per exact count request. */
+const UNREAD_COUNTS_MAX_RSS_PUBLICATIONS = 8;
 /** Bound queued work per refresh; the session lane also caps all callers at two. */
 const UNREAD_COUNTS_MAX_CONCURRENCY = 2;
 
-/** Split publication IDs into requests whose encoded query stays under the URL budget. */
+/** RSS IDs can represent either public or private feeds. */
 export function chunkUnreadCountPublicationIds(
   publicationIds: readonly string[],
   maxQueryLength = UNREAD_COUNTS_MAX_QUERY_LENGTH
@@ -306,14 +309,18 @@ export function chunkUnreadCountPublicationIds(
   const chunks: string[][] = [];
   let current: string[] = [];
   let length = 0;
+  let rssCount = 0;
   for (const publicationId of new Set(publicationIds)) {
     const paramLength =
       new URLSearchParams({ publicationIds: publicationId }).toString().length + 1;
-    if (current.length > 0 && length + paramLength > maxQueryLength) {
+    const rss = isRssPublicationId(publicationId);
+    if ((current.length > 0 && length + paramLength > maxQueryLength) || (rss && rssCount >= UNREAD_COUNTS_MAX_RSS_PUBLICATIONS)) {
       chunks.push(current);
       current = [];
       length = 0;
+      rssCount = 0;
     }
+    if (rss) rssCount++;
     current.push(publicationId);
     length += paramLength;
   }
@@ -377,7 +384,7 @@ async function fetchAppViewUnreadCountsChunk(
     { method: "GET", signal }
   );
   if (!res.ok) {
-    throw new Error(`Thin AppView unread counts failed (${res.status})`);
+    throw await appViewResponseError(res, "Thin AppView unread counts failed");
   }
   const json = (await res.json()) as {
     counts?: Record<string, number>;
