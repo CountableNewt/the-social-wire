@@ -6,10 +6,11 @@ import { legacyEntryMarks, publicMigrationCollections } from "./accountSpaceColl
 type Check = { state: "ready" | "unsupported" } | { state: "pending"; publicCollections: string[] };
 type Progress = (label: string) => void;
 
-async function confirmHistoricalMarks(session: OAuthSession, signal: AbortSignal) {
+async function confirmHistoricalMarks(session: OAuthSession, signal: AbortSignal, report?: Progress) {
   const client = personalSpaceClient(session);
   for (const collection of legacyEntryMarks) {
     if (!await hasRecords(session, collection, "private", signal)) continue;
+    report?.("Verifying historical read marks…");
     const { PDSReadStateGateway } = await import("./pdsReadStateGateway");
     const status = await new PDSReadStateGateway(session, () => signal.throwIfAborted()).confirmSpace(await client.getDelegationToken(), true);
     if (status.storage !== "space" || status.authority !== "pds" || status.migrationState !== "verified" || status.spaceUri !== await client.ensure())
@@ -70,7 +71,7 @@ export async function migrateAccountSpace(session: OAuthSession, publicCollectio
   }
   signal.throwIfAborted();
   await migrateHistory();
-  await confirmHistoricalMarks(session, signal);
+  await confirmHistoricalMarks(session, signal, report);
   for (const source of historySources) if (publicCollections.includes(source)) await copy(source);
 
   report("Verifying article drafts and schedules…");
