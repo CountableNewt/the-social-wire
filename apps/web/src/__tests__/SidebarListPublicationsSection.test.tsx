@@ -1,3 +1,4 @@
+import { SkyreaderListContents } from "@/components/AppSidebar/SkyreaderListContents";
 import {
   afterAll,
   beforeAll,
@@ -98,6 +99,21 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_APP_ENV = savedAppEnv;
 });
 describe("SidebarListPublicationsSection", () => {
+  it("keeps categories inside Skyreader and navigates to the actual category and feed IDs", () => {
+    const onSelectGroup = mock(() => {});
+    const onSelectFeed = mock(() => {});
+    const root = { id: "skyreader:did:plc:viewer", title: "Skyreader", publicationIds: ["pub1", "pub2"],
+      categories: [{ id: "skyreader:did:plc:viewer/category/VGVjaA", title: "Tech", publicationIds: ["pub1"] }] };
+    const rows = ["News", "Local"].map((title, i) => ({ title, publicationId: `pub${i + 1}`,
+      authorDid: "did:plc:author", authorHandle: "", discoveredAt: "" }));
+    render(<SidebarProvider><ul><SkyreaderListContents list={root} rows={rows} selectedId={root.id}
+      selectedPublication={null} loading={false} onSelectGroup={onSelectGroup} onSelectFeed={onSelectFeed} /></ul></SidebarProvider>);
+    expect(screen.getByText("Uncategorized")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Tech" }));
+    expect(onSelectGroup).toHaveBeenCalledWith(root.categories[0].id);
+    fireEvent.click(screen.getByRole("button", { name: "News" }));
+    expect(onSelectFeed).toHaveBeenCalledWith("pub1");
+  });
   it("preserves exact membership order and opens the exact publication reference", () => {
     const select = mock(() => undefined);
     mount({onSelectPub: select, selectedPubId: first});

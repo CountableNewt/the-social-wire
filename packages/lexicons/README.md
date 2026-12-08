@@ -41,7 +41,7 @@ The only data we write to the user's PDS is what the protocol doesn't already ha
 | `link.latr.bookmarks.metadata` | L@tr-owned archive state, note, and last-opened metadata for a community bookmark |
 | `app.skyreader.feed.subscription` | RSS/Atom subscriptions (Skyreader-compatible) on the user's PDS; see [`app/skyreader/feed/subscription.json`](app/skyreader/feed/subscription.json) |
 
-All records are public by default (ATProto repos are public). Any client that can read a PDS can see a user's Social Wire folders and preferences.
+Regular ATProto repository records are public. Skyreader's private feed list uses the singleton `app.skyreader.space.subscriptions/self` on the reader's PDS. It contains `app.skyreader.feed.subscription` records with TID keys. The same collection in the public repository holds feeds that a reader chooses to share publicly. The `category` field groups feeds within the list. [Skyreader developer guide](https://docs.skyreader.app/developers/#the-feed-list)
 
 Feed read/unread state is not stored in ATProto repo records. Clients keep a local cache for immediate UI and write authenticated read marks to Social Wire AppView for unread filtering and counters.
 

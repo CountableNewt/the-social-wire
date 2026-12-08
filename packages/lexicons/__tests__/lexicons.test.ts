@@ -32,6 +32,14 @@ describe("lexicon JSON schemas", () => {
     expect(ids).toContain("link.latr.saved.external");
   });
 
+  it("pins the Skyreader feed-list space to its singleton and TID subscription collection", () => {
+    const space = JSON.parse(readFileSync(join(ROOT, "app/skyreader/space/subscriptions.json"), "utf8"));
+    const subscription = JSON.parse(readFileSync(join(ROOT, "app/skyreader/feed/subscription.json"), "utf8"));
+    expect(space.id).toBe("app.skyreader.space.subscriptions");
+    expect(space.defs.main).toMatchObject({ type: "space", key: "literal:self", collections: [subscription.id] });
+    expect(subscription.defs.main.key).toBe("tid");
+  });
+
   it("stores account migration completion as a public singleton boolean", () => {
     const actor = JSON.parse(readFileSync(join(ROOT, "app/thesocialwire/actor.json"), "utf8"));
     expect(actor.defs.main.key).toBe("literal:self");

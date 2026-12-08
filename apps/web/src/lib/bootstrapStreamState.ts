@@ -91,6 +91,12 @@ export function applySidebarPriorityEvent(
     for (const row of section.publications) addPriorityRow(row);
   }
 
+  // A complete Skyreader list replaces the reader's earlier membership, including after access is revoked.
+  const previousFeedIds = new Set(current.skyreaderLists?.flatMap(list => list.publicationIds));
+  const currentFeedIds = new Set(payload.skyreaderLists?.flatMap(list => list.publicationIds));
+  const stillVisible = (row: SidebarRow) => !previousFeedIds.has(row.publicationId) ||
+    currentFeedIds.has(row.publicationId) || priorityRowsById.has(normalizeAtRepoParam(row.publicationId));
+
   const mergeRow = (row: SidebarRow) => {
     const priority = priorityRowsById.get(
       normalizeAtRepoParam(row.publicationId)
@@ -141,11 +147,12 @@ export function applySidebarPriorityEvent(
 
   return {
     ...countProjection,
+    skyreaderLists: payload.skyreaderLists,
     refreshedAt: payload.refreshedAt,
-    allPublicationRows: appendNewPriorityRows(current.allPublicationRows),
+    allPublicationRows: appendNewPriorityRows(current.allPublicationRows.filter(stillVisible)),
     myPublications: mergeList(current.myPublications, payload.myPublications),
     subscribedUnfoldered: mergeList(
-      current.subscribedUnfoldered,
+      current.subscribedUnfoldered.filter(stillVisible),
       payload.subscribedUnfoldered
     ),
     followingTabPublications: mergeList(
@@ -154,7 +161,7 @@ export function applySidebarPriorityEvent(
     ),
     folderSections: current.folderSections?.map((section) => ({
       ...section,
-      publications: section.publications.map(mergeRow),
+      publications: section.publications.filter(stillVisible).map(mergeRow),
     })),
     enrollAuthorDids: [
       ...new Set([...current.enrollAuthorDids, ...payload.enrollAuthorDids]),

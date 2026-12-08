@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { List, Plus, Search } from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { SearchStandardReaderListsDialog } from "./SearchStandardReaderListsDialog";
@@ -21,6 +22,7 @@ import type { StandardReaderList } from "@/lib/standardReaderListsClient";
 
 export type SidebarListsSectionProps = {
   lists: StandardReaderList[];
+  skyreaderList?: { id: string; title: string };
   creatorResults: StandardReaderList[];
   selectedUri: string | null;
   loading: boolean;
@@ -42,6 +44,7 @@ const iconButtonClass =
   "flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export function SidebarListsSection({
   lists,
+  skyreaderList,
   creatorResults,
   selectedUri,
   loading,
@@ -164,6 +167,14 @@ export function SidebarListsSection({
         </div>
       ) : null}
       <SidebarMenu className="gap-0.5">
+        {skyreaderList && <SidebarMenuItem>
+          <SidebarMenuButton type="button" tooltip={skyreaderList.title}
+            isActive={selectedUri === skyreaderList.id || selectedUri?.startsWith(skyreaderList.id + "/") === true}
+            onClick={() => onSelect(skyreaderList.id)}>
+            <List aria-hidden="true" />
+            <span className="truncate">{skyreaderList.title}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>}
         {loading && lists.length === 0 ? (
           <SidebarMenuItem
             role="status"
@@ -172,7 +183,7 @@ export function SidebarListsSection({
             Loading Lists…
           </SidebarMenuItem>
         ) : null}
-        {!loading && !error && !localError && lists.length === 0 ? (
+        {!loading && !error && !localError && !skyreaderList && lists.length === 0 ? (
           <SidebarMenuItem className="px-2 py-2 text-xs text-muted-foreground">
             No Lists Yet.
           </SidebarMenuItem>
