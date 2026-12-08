@@ -41,16 +41,18 @@ export async function writeSpaceFile(actor: ArticleDraftActor, draftId: string, 
   assertArticleDraftActor(actor);
 }
 
-export async function readSpaceFile(actor: ArticleDraftActor, draftId: string, file: SpaceFile, type: string): Promise<Blob> {
+export async function readAvailableSpaceFile(actor: ArticleDraftActor, draftId: string, file: SpaceFile, type: string): Promise<Blob | undefined> {
   assertFile(file);
   const parts: Uint8Array<ArrayBuffer>[] = [];
   const client = personalSpaceClient(actor.session);
   for (let offset = 0, part = 0; offset < file.byteLength; offset += chunkSize, part++) {
     assertArticleDraftActor(actor);
     const result = await client.getRecord<StoredChunk>(ARTICLE_DRAFT_CHUNK, chunkKey(draftId, file, part));
-    const value = result?.value;
+    assertArticleDraftActor(actor);
+    if (!result) return undefined;
+    const value = result.value;
     const size = Math.min(chunkSize, file.byteLength - offset);
-    if (!value || value.version !== 1 || value.draftId !== draftId || value.sha256 !== file.sha256 || value.part !== part
+    if (!value || value.$type !== ARTICLE_DRAFT_CHUNK || value.version !== 1 || value.draftId !== draftId || value.sha256 !== file.sha256 || value.part !== part
       || typeof value.data !== "string" || value.data.length !== Math.ceil(size / 3) * 4) throw new Error("Private article file is incomplete in your Space.");
     const bytes = Uint8Array.from(atob(value.data), char => char.charCodeAt(0));
     if (bytes.length !== size) throw new Error("Private article chunk has an incorrect length.");
@@ -59,6 +61,12 @@ export async function readSpaceFile(actor: ArticleDraftActor, draftId: string, f
   const blob = new Blob(parts, { type });
   if (await draftAttachmentSHA256(blob) !== file.sha256) throw new Error("Private article file checksum differs in your Space.");
   assertArticleDraftActor(actor);
+  return blob;
+}
+
+export async function readSpaceFile(actor: ArticleDraftActor, draftId: string, file: SpaceFile, type: string): Promise<Blob> {
+  const blob = await readAvailableSpaceFile(actor, draftId, file, type);
+  if (!blob) throw new Error("Private article file is incomplete in your Space.");
   return blob;
 }
 

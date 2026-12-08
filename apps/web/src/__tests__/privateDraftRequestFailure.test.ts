@@ -27,3 +27,11 @@ it("bounds message length and preserves gateway error-only explanations", async 
   const long = await privateDraftRequestFailure(Response.json({ message: "x".repeat(2000) }, { status: 503 }), "Saving the private draft");
   expect(long.message).not.toContain("x".repeat(501));
 });
+
+it("explains recovery when a ready attachment is missing from private storage", async () => {
+  const response = Response.json({ error: "AttachmentBytesMissing", message: "The stored attachment file is missing" }, { status: 503 });
+  const failure = await privateDraftRequestFailure(response, "Downloading the draft attachment");
+  expect(failure.code).toBe("AttachmentBytesMissing");
+  expect(failure.message).toContain("browser profile where you edited this draft");
+  expect(failure.message).toContain("restored from backup");
+});

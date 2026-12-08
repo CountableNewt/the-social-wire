@@ -2,7 +2,7 @@ import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import * as Browser from "@/lib/articles/articleDraftStorage";
 import { importBrowserArticleDrafts } from "@/lib/articles/browserArticleDraftImport";
-import { downloadArticleSpaceAttachment } from "@/lib/articles/articleDraftSpaceBytes";
+import { downloadArticleSpaceAttachment, writeSpaceFile } from "@/lib/articles/articleDraftSpaceBytes";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Gateway from "@/lib/socialWireGatewayClient";
 import * as Legacy from "@/lib/articles/articleDraftLegacyClient";
@@ -177,6 +177,98 @@ it("freezes legacy writes first, copies metadata and private files, and verifies
   expect(download).toHaveBeenCalledTimes(1);
   rows.delete(ARTICLE_DRAFT_CHUNK+"/"+id+":"+asset.sha256+":1");
   await expect(listCloudArticleDrafts(actor, true)).rejects.toThrow("incomplete");
+});
+
+async function legacyWithCover(bytes: Blob): Promise<ArticleDraftDocument> {
+  const asset = { assetId: "77777777-7777-4777-8777-777777777777", name: cover.name, contentType: cover.mimeType,
+    byteLength: bytes.size, sha256: await Attachments.draftAttachmentSHA256(bytes), kind: "photo" as const, state: "ready" as const };
+  return { ...document, draft: withCover, attachments: [{ localAssetId: cover.id, asset }] };
+}
+
+it("resumes from verified Space bytes when a previous attempt stopped before the draft head", async () => {
+  const bytes = new Blob(["a".repeat(40000)], { type: cover.mimeType });
+  const legacy = await legacyWithCover(bytes);
+  const { rows, actor, client } = fixture([legacy]);
+  const asset = legacy.attachments[0].asset;
+  await writeSpaceFile(actor, id, bytes, asset);
+  const download = spyOn(Attachments, "downloadDraftAttachment").mockRejectedValue(new Error("Legacy bytes are unavailable"));
+  const create = spyOn(client, "createRecord");
+  create.mockClear();
+  expect(await listCloudArticleDrafts(actor, true)).toEqual([legacy]);
+  expect(download).not.toHaveBeenCalled();
+  expect(create.mock.calls.some(([collection, key]) => collection === ARTICLE_DRAFT_CHUNK && key.includes(asset.sha256))).toBe(false);
+  expect(rows.has(ARTICLE_DRAFT_HEAD + "/" + id)).toBe(true);
+});
+
+it("refuses an existing unverified Space file even when its chunk keys and length match", async () => {
+  const bytes = new Blob(["abc"], { type: cover.mimeType });
+  const legacy = await legacyWithCover(bytes);
+  const { rows, actor } = fixture([legacy]);
+  const asset = legacy.attachments[0].asset;
+  await writeSpaceFile(actor, id, bytes, asset);
+  rows.get(ARTICLE_DRAFT_CHUNK + "/" + id + ":" + asset.sha256 + ":0")!.data = btoa("bad");
+  await expect(listCloudArticleDrafts(actor, true)).rejects.toThrow("checksum differs");
+  expect(rows.has(ARTICLE_DRAFT_HEAD + "/" + id)).toBe(false);
+  expect(await getLegacyArticleDraft(actor, id)).toEqual(legacy);
+});
+
+it("propagates Space transport errors and resumes a partial file without replacing its verified chunks", async () => {
+  const bytes = new Blob(["a".repeat(40000)], { type: cover.mimeType });
+  const legacy = await legacyWithCover(bytes);
+  const { rows, actor, client } = fixture([legacy]);
+  const asset = legacy.attachments[0].asset;
+  const key = id + ":" + asset.sha256 + ":";
+  await writeSpaceFile(actor, id, bytes, asset);
+  rows.delete(ARTICLE_DRAFT_CHUNK + "/" + key + "1");
+  const get = (client.getRecord as ReturnType<typeof mock<typeof client.getRecord>>).getMockImplementation()!;
+  let interrupted = true;
+  spyOn(client, "getRecord").mockImplementation(async (collection, rkey) => {
+    if (collection === ARTICLE_DRAFT_CHUNK && rkey === key+"1" && interrupted) throw new PersonalSpaceRequestError(503, "Unavailable");
+    return get(collection, rkey);
+  });
+  const download = spyOn(Attachments, "downloadDraftAttachment").mockResolvedValue(bytes);
+  await expect(listCloudArticleDrafts(actor, true)).rejects.toBeInstanceOf(PersonalSpaceRequestError);
+  expect(download).not.toHaveBeenCalled();
+  expect(rows.has(ARTICLE_DRAFT_HEAD + "/" + id)).toBe(false);
+  interrupted = false;
+  const create = spyOn(client, "createRecord");
+  create.mockClear();
+  expect(await listCloudArticleDrafts(actor, true)).toEqual([legacy]);
+  const writtenParts = create.mock.calls.filter(([collection, rkey]) => collection === ARTICLE_DRAFT_CHUNK && rkey.startsWith(key));
+  expect(writtenParts.map(([, rkey]) => rkey)).toEqual([key+"1"]);
+  expect(download).toHaveBeenCalledTimes(1);
+});
+
+it("recovers a missing legacy attachment from the owner's matching browser bytes and verifies the Space file", async () => {
+  const bytes = new Blob(["original"], { type: cover.mimeType });
+  await seedBrowserV1(bytes);
+  const legacy = await legacyWithCover(bytes);
+  const { actor } = fixture([legacy]);
+  spyOn(Attachments, "downloadDraftAttachment").mockRejectedValue(Object.assign(new Error("Private draft storage unavailable"), { status: 503, error: "AttachmentBytesMissing" }));
+  expect(await listCloudArticleDrafts(actor, true)).toEqual([legacy]);
+  expect(await (await downloadArticleSpaceAttachment(actor, legacy.attachments[0].asset, id)).text()).toBe("original");
+  expect(await (await Browser.getArticleDraftAsset(did, id, cover.id))?.text()).toBe("original");
+});
+
+it.each([
+  ["mismatched hash", new Blob(["changed!"], { type: cover.mimeType }), 503],
+  ["mismatched length", new Blob(["short"], { type: cover.mimeType }), 503],
+  ["mismatched MIME type", new Blob(["original"], { type: "image/jpeg" }), 503],
+  ["a lost authorization grant", new Blob(["original"], { type: cover.mimeType }), 403],
+] as const)("keeps the frozen and local drafts pending for %s", async (_case, cached, status) => {
+  const original = new Blob(["original"], { type: cover.mimeType });
+  await seedBrowserV1(cached);
+  await Browser.saveArticleDraftAsset("did:plc:bob", id, cover.id, original);
+  const legacy = await legacyWithCover(original);
+  const { actor, rows } = fixture([legacy]);
+  const failure = Object.assign(new Error("Private draft request failed"), { status });
+  spyOn(Attachments, "downloadDraftAttachment").mockRejectedValue(failure);
+  await expect(listCloudArticleDrafts(actor, true)).rejects.toThrow(failure.message);
+  expect(rows.size).toBe(0);
+  expect(await getLegacyArticleDraft(actor, id)).toEqual(legacy);
+  const preserved = await Browser.getArticleDraftAsset(did, id, cover.id);
+  expect(preserved?.type).toBe(cached.type);
+  expect(await preserved?.text()).toBe(await cached.text());
 });
 
 it("leaves legacy files and draft intact when a chunk fails readback and resumes on retry", async () => {

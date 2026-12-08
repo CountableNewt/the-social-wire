@@ -2,7 +2,8 @@ import { personalSpaceClient, PersonalSpaceRequestError } from "@/lib/personalSp
 import { downloadDraftAttachment, draftAttachmentSHA256 } from "@/lib/socialDraftAttachmentClient";
 import { freezeLegacyArticleDrafts, getLegacyArticleDraft, listLegacyArticleDrafts } from "./articleDraftLegacyClient";
 import { ArticleDraftRequestError, articleUUID, assertArticleDraftActor, validateDraftDocument } from "./articleDraftValidation";
-import { readSpaceFile, writeSpaceFile, type SpaceFile } from "./articleDraftSpaceBytes";
+import { getArticleDraftAsset } from "./articleDraftStorage";
+import { readAvailableSpaceFile, readSpaceFile, writeSpaceFile, type SpaceFile } from "./articleDraftSpaceBytes";
 import type { ArticleDraftActor, ArticleDraftDocument } from "./articleDraftCloudTypes";
 
 export const ARTICLE_DRAFT_HEAD = "app.thesocialwire.articleDraftHead";
@@ -83,6 +84,24 @@ export async function storeSpaceRevision(actor: ArticleDraftActor, document: Art
   return decodePointer(actor, saved);
 }
 
+async function copyLegacyAttachment(actor: ArticleDraftActor, draftId: string, { asset, localAssetId }: ArticleDraftDocument["attachments"][number]) {
+  // A previous attempt can finish the file before it publishes the draft head.
+  if (await readAvailableSpaceFile(actor, draftId, asset, asset.contentType)) return;
+
+  let bytes: Blob;
+  try {
+    bytes = await downloadDraftAttachment(actor, asset);
+  } catch (error) {
+    if (!(error instanceof Error && "status" in error && (error.status === 503 || error.status === 404))) throw error;
+    assertArticleDraftActor(actor);
+    const local = await getArticleDraftAsset(actor.viewerDid, draftId, localAssetId).catch(() => undefined);
+    assertArticleDraftActor(actor);
+    if (!local || local.type !== asset.contentType || local.size !== asset.byteLength || await draftAttachmentSHA256(local) !== asset.sha256) throw error;
+    bytes = local;
+  }
+  await writeSpaceFile(actor, draftId, bytes, asset);
+}
+
 async function copyLegacy(actor: ArticleDraftActor, doc: ArticleDraftDocument, existing: Pointer | null) {
   if (existing) {
     const sha = doc.deleted ? undefined : await draftAttachmentSHA256(encodeDocument(doc));
@@ -90,10 +109,7 @@ async function copyLegacy(actor: ArticleDraftActor, doc: ArticleDraftDocument, e
       || existing.deleted !== doc.deleted || existing.updatedAt !== doc.updatedAt) throw articleConflict();
     return existing;
   }
-  for (const { asset } of doc.attachments) {
-    const bytes = await downloadDraftAttachment(actor, asset);
-    await writeSpaceFile(actor, doc.draftId, bytes, asset);
-  }
+  for (const binding of doc.attachments) await copyLegacyAttachment(actor, doc.draftId, binding);
   await storeSpaceRevision(actor, doc, true);
   const pointer = await readPointer(actor, doc.draftId);
   if (!pointer) throw new Error("The migrated article could not be read back from your Space.");
