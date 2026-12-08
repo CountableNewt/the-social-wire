@@ -11,7 +11,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
 
-func TestRSSPollRetainsSubscribedSourcesWithoutCurrentArticles(t *testing.T) {
+func TestRSSPollSelectsOnlySubscribedSources(t *testing.T) {
 	db, err := sqlitedb.OpenMemory()
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,9 @@ func TestRSSPollRetainsSubscribedSourcesWithoutCurrentArticles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{"https://expired.example/feed", "https://empty.example/feed", "https://legacy.example/feed"}
+	// legacy.example has live articles but no subscription; it must not be
+	// polled, or its sliding expiry would keep it alive indefinitely.
+	want := []string{"https://expired.example/feed", "https://empty.example/feed"}
 	for _, limit := range []int{10, 1} {
 		got, err := indexedFeeds(t.Context(), db, limit)
 		if err != nil {

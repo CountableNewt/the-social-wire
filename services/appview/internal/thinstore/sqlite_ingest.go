@@ -14,16 +14,25 @@ type SQLiteIngestStore struct {
 	DB *sqlitedb.DB
 }
 
+// contentUpsertConflict rewrites an unchanged article only when its retained
+// expiry would fall more than contentExpiryRefreshDays behind the new one.
+// Every poll offers a fresh sliding expiry; rewriting each unchanged row on
+// every poll multiplied row writes and fired pds_content_UPDATE, which dirties
+// every migrated viewer's unread counters.
 const contentUpsertConflict = `
 		DO UPDATE SET
 			cid=excluded.cid,author_did=excluded.author_did,collection=excluded.collection,
 			created_at=excluded.created_at,indexed_at=excluded.indexed_at,created_at_us=excluded.created_at_us,indexed_at_us=excluded.indexed_at_us,publication_site=excluded.publication_site,
 			render_json=excluded.render_json,expires_at=excluded.expires_at
 		WHERE (content_items.cid,content_items.author_did,content_items.collection,content_items.created_at,
-			content_items.publication_site,content_items.render_json,content_items.expires_at)
+			content_items.publication_site,content_items.render_json)
 		IS NOT (excluded.cid,excluded.author_did,excluded.collection,excluded.created_at,
-			excluded.publication_site,excluded.render_json,excluded.expires_at)
+			excluded.publication_site,excluded.render_json)
+		OR julianday(content_items.expires_at) IS NULL OR julianday(excluded.expires_at) IS NULL
+		OR julianday(content_items.expires_at)<julianday(excluded.expires_at)-` + contentExpiryRefreshDays + `
 	`
+
+const contentExpiryRefreshDays = "7"
 
 func (s SQLiteIngestStore) UpsertContentItem(ctx context.Context, item IndexedContentItem) error {
 	_, err := s.writeContentItem(ctx, item, contentUpsertConflict)
