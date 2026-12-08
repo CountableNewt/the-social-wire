@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // LoadSpaceJournal verifies the complete journal before exposing state. Orphan
@@ -18,8 +17,8 @@ func LoadSpaceJournal(ctx context.Context, scope SpaceJournalScope, repository S
 	if limits.MaximumChunks < 1 || limits.MaximumBytes < 1 {
 		return nil, ErrSizeLimit
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// The authenticated caller owns the confirmation deadline; the same context
+	// also bounds each PDS page and the final projection installation.
 	loaded := &LoadedSpaceJournal{Actions: []SpaceJournalAction{}, CommitReferences: []Reference{}}
 	bound := func(record FetchedRecord) error {
 		if err := ctx.Err(); err != nil {
@@ -90,6 +89,60 @@ func LoadSpaceJournal(ctx context.Context, scope SpaceJournalScope, repository S
 		}
 		cursors[cursor] = true
 	}
+	// List the referenced shards in one pass. The private repository exposes
+	// authenticated pages, so individual lookups can repeatedly scan the same
+	// prefix when a journal spans many pages.
+	wanted := make(map[string]bool)
+	for _, entry := range entries {
+		for i, ref := range entry.commit.shards {
+			rkey := entry.key + "-" + strconv.Itoa(i)
+			uri, err := SpaceJournalRecordURI(scope, SpaceJournalShardCollection, rkey)
+			if err != nil || ref.URI != uri {
+				return nil, ErrInvalidReference
+			}
+			wanted[uri] = true
+			if len(wanted) > limits.MaximumChunks-loaded.RecordCount {
+				return nil, ErrSizeLimit
+			}
+		}
+	}
+	shards := make(map[string]FetchedRecord, len(wanted))
+	cursor, cursors = "", map[string]bool{}
+	for pages := 0; len(shards) < len(wanted); pages++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if pages >= limits.MaximumChunks {
+			return nil, ErrSizeLimit
+		}
+		page, err := repository.ListRecords(ctx, SpaceJournalShardCollection, cursor)
+		if err != nil {
+			return nil, err
+		}
+		for _, record := range page.Records {
+			if !wanted[record.URI] {
+				continue
+			}
+			if _, seen := shards[record.URI]; seen {
+				return nil, ErrInvalidReference
+			}
+			if err := bound(record); err != nil {
+				return nil, err
+			}
+			shards[record.URI] = record
+		}
+		cursor = page.Cursor
+		if cursor == "" {
+			if len(shards) < len(wanted) {
+				return nil, ErrIncompleteGeneration
+			}
+			break
+		}
+		if len(cursor) > 4096 || cursors[cursor] {
+			return nil, ErrInvalidReference
+		}
+		cursors[cursor] = true
+	}
 	for _, entry := range entries {
 		commit := entry.commit
 		operations := []Operation{}
@@ -98,24 +151,8 @@ func LoadSpaceJournal(ctx context.Context, scope SpaceJournalScope, repository S
 				return nil, err
 			}
 			rkey := entry.key + "-" + strconv.Itoa(index)
-			uri, err := SpaceJournalRecordURI(scope, SpaceJournalShardCollection, rkey)
-			if err != nil {
-				return nil, err
-			}
-			if reference.URI != uri {
-				return nil, ErrInvalidReference
-			}
-			record, err := repository.GetRecord(ctx, SpaceJournalShardCollection, rkey)
-			if err != nil {
-				return nil, err
-			}
-			if record == nil {
-				return nil, ErrIncompleteGeneration
-			}
-			if err := bound(*record); err != nil {
-				return nil, err
-			}
-			if err := verifySpaceJournalRecord(*record, scope, SpaceJournalShardCollection, rkey, reference.CID); err != nil {
+			record := shards[reference.URI]
+			if err := verifySpaceJournalRecord(record, scope, SpaceJournalShardCollection, rkey, reference.CID); err != nil {
 				return nil, err
 			}
 			shard, err := decodeSpaceJournalShard(record.JSON, scope)

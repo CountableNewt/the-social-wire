@@ -8,9 +8,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -227,5 +232,84 @@ func TestSkyreaderDelegationIsBoundToExternalSpaceAndOwner(t *testing.T) {
 		if rows, err := PrivateSubscriptionRecords(ctx, viewer); err != nil || len(rows) != 0 || calls != 2 || !SkyreaderExists(ctx, viewer) {
 			t.Fatal("owner listing failed", err)
 		}
+	}
+}
+
+func TestLargeHistoricalCollectionUsesCompactPages(t *testing.T) {
+	for _, collection := range []string{"app.thesocialwire.entryReadState", "com.thesocialwire.entryReadState"} {
+		t.Run(collection, func(t *testing.T) {
+			const total = 3201
+			calls := 0
+			r := setup(t, func(req *http.Request) (*http.Response, error) {
+				q := req.URL.Query()
+				if q.Get("limit") != "100" || q.Get("collection") != collection {
+					t.Fatalf("unexpected listing %v", q)
+				}
+				start := calls * 100
+				if start != 0 && q.Get("cursor") != strconv.Itoa(start) {
+					t.Fatalf("unexpected cursor %q", q.Get("cursor"))
+				}
+				end := min(start+100, total)
+				rows := make([]any, 0, end-start)
+				for i := start; i < end; i++ {
+					rows = append(rows, map[string]any{"collection": collection, "rkey": strconv.Itoa(i), "cid": "test", "value": map[string]string{"$type": collection}})
+				}
+				cursor := ""
+				if end < total {
+					cursor = strconv.Itoa(end)
+				}
+				calls++
+				return response(200, map[string]any{"records": rows, "cursor": cursor}), nil
+			})
+			var cursor string
+			count := 0
+			for {
+				page, err := r.ListRecords(t.Context(), collection, cursor)
+				if err != nil {
+					t.Fatal(err)
+				}
+				count += len(page.Records)
+				cursor = page.Cursor
+				if cursor == "" {
+					break
+				}
+			}
+			if calls != 33 || count != total {
+				t.Fatalf("received %d rows in %d pages", count, calls)
+			}
+		})
+	}
+}
+
+func TestOversizedHistoricalPageRetriesItsCursorWithSmallPages(t *testing.T) {
+	var requests []string
+	r := setup(t, func(req *http.Request) (*http.Response, error) {
+		q := req.URL.Query()
+		requests = append(requests, q.Get("cursor")+"/"+q.Get("limit"))
+		if q.Get("limit") == "100" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(strings.Repeat("x", maximumPageBytes+1)))}, nil
+		}
+		return response(200, map[string]any{"records": []any{}, "cursor": "following"}), nil
+	})
+	page, err := r.ListRecords(t.Context(), "app.thesocialwire.entryReadState", "middle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.ListRecords(t.Context(), "app.thesocialwire.entryReadState", page.Cursor); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"middle/100", "middle/25", "following/25"}
+	if !slices.Equal(requests, want) || r.bytes <= maximumPageBytes {
+		t.Fatalf("attempts %v, bytes %d", requests, r.bytes)
+	}
+}
+
+func TestPersonalSpaceTransportTimeoutIsRetryable(t *testing.T) {
+	r := setup(t, func(req *http.Request) (*http.Response, error) {
+		return nil, &url.Error{Op: "Get", URL: req.URL.String(), Err: os.ErrDeadlineExceeded}
+	})
+	_, err := r.ListRecords(t.Context(), "app.thesocialwire.entryReadState", "")
+	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "pds.example") {
+		t.Fatalf("unexpected timeout: %v", err)
 	}
 }

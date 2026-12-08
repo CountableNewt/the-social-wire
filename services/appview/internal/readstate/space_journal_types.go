@@ -29,7 +29,6 @@ type SpaceJournalPage struct {
 // resolved PDS. Implementations must not substitute public-repository reads.
 type SpaceJournalRepository interface {
 	ListRecords(context.Context, string, string) (SpaceJournalPage, error)
-	GetRecord(context.Context, string, string) (*FetchedRecord, error)
 }
 
 type SpaceJournalBaseline struct {

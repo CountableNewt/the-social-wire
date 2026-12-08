@@ -256,7 +256,7 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 			return err
 		}
 	}
-	exact := projectionBatch{tx: tx, insert: "INSERT INTO appview_pds_read_state_exact", row: "(?,?,?,?,?)", conflict: `
+	exact := projectionBatch{tx: tx, insert: "INSERT INTO appview_pds_read_state_exact", conflict: `
 		ON CONFLICT(viewer_did,subject_uri) DO UPDATE SET sequence=excluded.sequence,is_read=excluded.is_read,acted_at=excluded.acted_at
 		WHERE sequence < excluded.sequence OR (sequence=0 AND excluded.sequence=0 AND excluded.acted_at<acted_at)`}
 	// Journal operations start at sequence one, so any later explicit unread
@@ -267,7 +267,7 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 		}
 	}
 	boundaries := projectionBatch{tx: tx, insert: `INSERT OR REPLACE INTO appview_pds_read_state_boundaries
-		(viewer_did,sequence,rule_key,is_read,acted_at,author_did,scope_keys,boundary_at,boundary_uri,boundary_at_us)`, row: "(?,?,?,?,?,?,?,?,?,?)"}
+		(viewer_did,sequence,rule_key,is_read,acted_at,author_did,scope_keys,boundary_at,boundary_uri,boundary_at_us)`}
 	hasBoundaries := false
 	for _, op := range projection.Operations {
 		for _, id := range op.SubjectURIs {

@@ -5,6 +5,30 @@ import Testing
 @Suite("SocialWireGatewayClient")
 @MainActor
 struct SocialWireGatewayClientTests {
+    @Test("Only Space read history confirmation allows the full server verification deadline")
+    func spaceReadHistoryConfirmationTimeout() async throws {
+        let store = OAuthTestSessionStore()
+        let auth = ATProtoOAuthService(keychain: store)
+        let session = AuthSession(did: "did:plc:viewer", pdsURL: URL(string: "https://pds.example.test")!,
+            tokenEndpoint: URL(string: "https://issuer.example.test/token")!, accessToken: "fixture-access",
+            refreshToken: "fixture-refresh", tokenType: "DPoP", scope: "atproto", expiresAt: .distantFuture)
+        let record: [String: Any] = [
+            "session": try JSONSerialization.jsonObject(with: JSONEncoder().encode(session)),
+            "dpopPrivateKey": Data(repeating: 1, count: 32).base64EncodedString(),
+            "clientID": ATProtoOAuthConfig.clientID,
+        ]
+        store.set(try JSONSerialization.data(withJSONObject: record).base64EncodedString(), for: "oauth.session.v2")
+        await auth.restoreSession()
+
+        let transport = OAuthTestTransport([.init(status: 200, body: "{}"), .init(status: 200, body: "{}")])
+        let gateway = SocialWireGatewayClient(auth: auth, transport: { try await transport.send($0) })
+        let _: [String: String] = try await gateway.pdsReadStateRequest("confirmSpaceReadState", body: Data("{}".utf8))
+        let _: [String: String] = try await gateway.pdsReadStateRequest("confirmReadState", body: Data("{}".utf8))
+        let requests = await transport.recordedRequests()
+        #expect(requests.map { $0.url?.path } == [SocialWireXRPCMethod.confirmSpaceReadState, SocialWireXRPCMethod.confirmReadState])
+        #expect(requests.map(\.timeoutInterval) == [255, URLRequest(url: session.pdsURL).timeoutInterval])
+    }
+
     @Test("Reader and list actions delegate private configuration while recovery stays reachable")
     func privateConfigurationPaths() {
         for path in ["/v1/appview/bootstrap-stream", "/v1/lists", "/v1/lists/refresh",

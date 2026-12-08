@@ -795,6 +795,10 @@ final class SocialWireGatewayClient {
                     throw ReadStateSyncFailure.accountChanged
                 }
                 var request = URLRequest(url: url)
+                if method == "POST", path == SocialWireXRPCMethod.confirmSpaceReadState {
+                    // AppView can spend up to four minutes verifying a large private history.
+                    request.timeoutInterval = 255
+                }
                 request.httpMethod = method
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
                 if let spaceDelegation { request.setValue(spaceDelegation, forHTTPHeaderField: "X-ATProto-Space-Delegation") }
