@@ -6,10 +6,74 @@ import Testing
 @Suite("ATProtoOAuthService")
 @MainActor
 struct ATProtoOAuthServiceTests {
+    @Test("Authorization server discovery accepts only a single HTTPS origin")
+    func issuerValidation() throws {
+        #expect(try ATProtoOAuthService.validatedIssuerURL(["https://issuer.example:8443"]).absoluteString == "https://issuer.example:8443")
+        for issuers in [[], ["https://one.example", "https://two.example"],
+                        ["http://issuer.example"], ["https://user@issuer.example"],
+                        ["https://issuer.example/"], ["https://issuer.example/path"],
+                        ["https://issuer.example?x=1"], ["https://issuer.example#fragment"],
+                        ["https://issuer.example:443"]] {
+            #expect(throws: (any Error).self) {
+                try ATProtoOAuthService.validatedIssuerURL(issuers)
+            }
+        }
+    }
+
+    @Test("Callbacks require unique parameters, the expected redirect, state and issuer")
+    func callbackValidation() throws {
+        func callback(_ query: [URLQueryItem]) -> URLComponents {
+            var components = URLComponents(string: ATProtoOAuthConfig.redirectURI)!
+            components.queryItems = query
+            return components
+        }
+        let valid = [
+            URLQueryItem(name: "state", value: "state"),
+            URLQueryItem(name: "iss", value: "https://issuer.example"),
+            URLQueryItem(name: "code", value: "code"),
+        ]
+        #expect(try ATProtoOAuthService.validatedCallbackParameters(
+            callback(valid), expectedState: "state", expectedIssuer: "https://issuer.example"
+        )["code"] == "code")
+        for invalid in [
+            Array(valid.dropFirst()),
+            [valid[0], valid[2]],
+            valid + [valid[1]],
+            [valid[0], URLQueryItem(name: "iss", value: "https://other.example"), valid[2]],
+            [URLQueryItem(name: "state", value: "wrong"), valid[1], valid[2]],
+        ] {
+            #expect(throws: (any Error).self) {
+                try ATProtoOAuthService.validatedCallbackParameters(
+                    callback(invalid), expectedState: "state", expectedIssuer: "https://issuer.example"
+                )
+            }
+        }
+        var wrongPath = callback(valid)
+        wrongPath.path = "/other"
+        #expect(throws: (any Error).self) {
+            try ATProtoOAuthService.validatedCallbackParameters(
+                wrongPath, expectedState: "state", expectedIssuer: "https://issuer.example"
+            )
+        }
+    }
+
+    @Test("Initial tokens must explicitly grant atproto")
+    func initialScopeValidation() throws {
+        try ATProtoOAuthService.validateInitialScope("atproto repo:example.record?action=create")
+        try ATProtoOAuthService.validateInitialScope("atproto")
+        for invalid: String? in [nil, "", "repo:example.record?action=create", "atproto-other"] {
+            #expect(throws: (any Error).self) {
+                try ATProtoOAuthService.validateInitialScope(invalid)
+            }
+        }
+    }
+
     @Test("Space OAuth scopes follow explicit PDS capability without downgrading on outages")
     func personalSpaceCapabilityConsent() throws {
         let grant = "space:app.thesocialwire.personal?manage=create"
-        let requested = "atproto " + grant + " space:link.latr.personal?manage=create repo:app.thesocialwire.preferences?action=update"
+        let latrGrant = "space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences"
+        #expect(ATProtoOAuthService.scopes.split(separator: " ").contains(Substring(latrGrant)))
+        let requested = "atproto \(grant) \(latrGrant) repo:app.thesocialwire.preferences?action=update"
         #expect(ATProtoOAuthService.personalSpaceAwareScopes(requested, supported: true) == requested)
         #expect(ATProtoOAuthService.personalSpaceAwareScopes(requested, supported: false) == "atproto repo:app.thesocialwire.preferences?action=update")
         #expect(try ATProtoOAuthService.personalSpaceCapability(status: 501, data: Data(#"{"error":"MethodNotImplemented"}"#.utf8)) == false)
