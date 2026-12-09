@@ -48,6 +48,7 @@ export function command(command, args, { cwd, environment, input, capture = fals
 }
 
 export async function runPilot({ cwd = process.cwd(), environment = process.env, execute = command,
+  beforePublication,
   checkout = sha => verifyCheckout(sha, { cwd }),
   createDirectory = () => mkdtempSync(join(tmpdir(), 'social-wire-atcr-')),
   removeDirectory = path => rmSync(path, { recursive: true, force: true }),
@@ -67,6 +68,7 @@ export async function runPilot({ cwd = process.cwd(), environment = process.env,
     const acceptedIdentity = imageIdentity(builtInspection);
     if (!digestPattern.test(acceptedLocalImageID ?? '')) throw new Error('Built image identity is invalid.');
     execute(process.execPath, ['scripts/ci/verify-container-image.mjs', acceptedLocalImageID], { cwd, environment: clean });
+    if (beforePublication) await beforePublication();
     const tested = checkout(context.sha);
     if (tested.tree !== before.tree || tested.commit !== before.commit) throw new Error('Source changed during image acceptance.');
     run(['login', 'atcr.io', '--username', context.handle, '--password-stdin'], { environment: registry, input: `${environment[context.credentialName]}\n`, capture: true });

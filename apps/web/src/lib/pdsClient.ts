@@ -14,6 +14,7 @@ import { Agent } from "@atproto/api";
 import { personalConfigurationRepository } from "@/lib/personalConfigurationRepository";
 import { personalSpaceClient } from "@/lib/personalSpaceClient";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import type { AccentColorPreference } from "@/lib/appearance";
 import {
   STANDARD_READER_LIST_COLLECTION,
   STANDARD_READER_LIST_SAVE_COLLECTION,
@@ -205,7 +206,7 @@ export interface PreferencesRecord {
   >;
   rssArticleOpenMode?: "reader" | "original";
   automaticallyMarkAsRead?: boolean;
-  webAppearance?: { theme: "system" | "light" | "dark"; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean };
+  webAppearance?: { theme: "system" | "light" | "dark"; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; accentColor?: AccentColorPreference };
   appleAppearance?: { theme: "system" | "light" | "dark"; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
   articleLabelPreferences?: Partial<Record<"sexual" | "ai-generated", "show" | "warn" | "hide">>;
   createdAt: string;

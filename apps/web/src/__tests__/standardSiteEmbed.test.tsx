@@ -2,6 +2,7 @@ import { ArticleModerationContext } from "@/contexts/ArticleModerationContext";
 import { describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseStandardSiteEmbed, type StandardSiteEmbed } from "@/lib/standardSiteEmbedClient";
+import { contrastRatio, resolvePublicationFont, resolveStandardSiteCardTheme } from "@/lib/standardSiteTheme";
 import { StandardSiteArticleCard } from "@/components/Social/StandardSiteArticleCard";
 
 const metadata: StandardSiteEmbed = {
@@ -25,9 +26,9 @@ describe("Standard.site Social article card", () => {
   });
   it("keeps article and publication destinations distinct and actions outside links", () => {
     const root = document.createElement("div");
-    root.innerHTML = renderToStaticMarkup(<StandardSiteArticleCard metadata={metadata} thumb="https://example.com/cover.jpg"><button>Subscribe</button><button>Recommend</button></StandardSiteArticleCard>);
+    root.innerHTML = renderToStaticMarkup(<StandardSiteArticleCard metadata={metadata} thumb="https://example.com/cover.jpg" headerActions={<button type="button">Subscribe</button>} footerActions={<button type="button">Recommend</button>} />);
     const links = [...root.querySelectorAll("a")];
-    expect(links.find(link => link.textContent === "Read Article")?.getAttribute("href")).toBe(metadata.articleUrl);
+    expect(links.find(link => link.textContent === "Open Article")?.getAttribute("href")).toBe(metadata.articleUrl);
     expect(links.find(link => link.textContent === "View Publication")?.getAttribute("href")).toBe(metadata.publicationUrl);
     expect(root.textContent).toContain(metadata.publicationName);
     expect(root.textContent).toContain(metadata.title);
@@ -53,9 +54,68 @@ describe("Standard.site Social article card", () => {
     expect(root.textContent).toContain("AI"); expect(root.textContent).toContain("NSFW");
     expect(root.textContent).toContain(metadata.title); expect(root.textContent).toContain(metadata.description!);
     expect(root.querySelector("img")?.getAttribute("src")).toBe("https://example.com/cover.jpg");
-    expect(root.querySelector("a")?.getAttribute("href")).toBe(metadata.articleUrl);
+    expect([...root.querySelectorAll("a")].some(link => link.getAttribute("href") === metadata.articleUrl)).toBe(true);
     expect(root.querySelectorAll("button,[tabindex],[role]")).toHaveLength(0);
     expect(parseStandardSiteEmbed({ ...metadata, contentLabels: ["nsfw"] })).not.toHaveProperty("contentLabels");
+  });
+  it("parses publication theme colors and fonts while dropping invalid values", () => {
+    const themed = parseStandardSiteEmbed({
+      ...metadata,
+      theme: {
+        background: "#FAF4EA",
+        foreground: "#231914",
+        accent: "#C8461B",
+        accentForeground: "#FFFFFF",
+        headingFont: "Lora",
+        bodyFont: "Source Sans 3",
+      },
+    });
+    expect(themed?.theme).toEqual({
+      background: "#faf4ea",
+      foreground: "#231914",
+      accent: "#c8461b",
+      accentForeground: "#ffffff",
+      headingFont: "Lora",
+      bodyFont: "Source Sans 3",
+    });
+
+    const partial = parseStandardSiteEmbed({
+      ...metadata,
+      theme: {
+        background: "rgb(255,0,0)",
+        accent: "#2563eb",
+        headingFont: "Lora; url(evil)",
+        bodyFont: "Atkinson Hyperlegible Next",
+      },
+    });
+    expect(partial?.theme).toEqual({
+      accent: "#2563eb",
+      bodyFont: "Atkinson Hyperlegible Next",
+    });
+  });
+  it("applies publication theme colors and allowlisted fonts with contrast guard and user-font fallback", () => {
+    const resolved = resolveStandardSiteCardTheme({
+      background: "#faf4ea",
+      foreground: "#f5efe6", // unreadable low contrast on cream -> replaced automatically
+      accent: "#c8461b",
+      accentForeground: "#c2410c", // low contrast on terracotta -> replaced automatically
+      headingFont: "Lora",
+      bodyFont: "Unknown Custom Font",
+    });
+    const style = resolved.style as Record<string, string>;
+    expect(style["--stansite-bg"]).toBe("#faf4ea");
+    expect(contrastRatio("#faf4ea", style["--stansite-fg"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#c8461b", style["--stansite-accent-fg"])).toBeGreaterThanOrEqual(4.5);
+    expect(style["--stansite-heading-font"]).toContain("Lora");
+    expect(style["--stansite-body-font"]).toBe("var(--app-font-family)");
+    expect(resolved.googleFamilies).toEqual(["Lora:wght@400;600;700"]);
+    expect(resolvePublicationFont("Source Sans 3")?.googleFamily).toBe("Source+Sans+3:wght@400;600;700");
+
+    const fallback = resolveStandardSiteCardTheme(undefined).style as Record<string, string>;
+    expect(fallback["--stansite-bg"]).toBe("var(--card)");
+    expect(fallback["--stansite-accent"]).toBe("var(--primary)");
+    expect(fallback["--stansite-heading-font"]).toBe("var(--app-font-family)");
+    expect(fallback["--stansite-body-font"]).toBe("var(--app-font-family)");
   });
   it("omits unsafe thumbnail URLs and escapes publisher text", () => {
     const html = renderToStaticMarkup(<StandardSiteArticleCard metadata={{ ...metadata, title: "<script>bad()</script>" }} thumb="javascript:alert(1)" />);

@@ -67,6 +67,11 @@
                 "type": "string",
                 "knownValues": ["ai-generated", "sexual"]
               }
+            },
+            "theme": {
+              "type": "ref",
+              "ref": "#articleTheme",
+              "description": "Normalized publication theme colors and optional host typography hints."
             }
           }
         }
@@ -82,6 +87,36 @@
           "name": "UpstreamUnavailable"
         }
       ]
+    },
+    "articleTheme": {
+      "type": "object",
+      "description": "Normalized hex colors from site.standard.theme.basic and optional font names from supported publication themes.",
+      "properties": {
+        "background": {
+          "type": "string",
+          "maxLength": 7
+        },
+        "foreground": {
+          "type": "string",
+          "maxLength": 7
+        },
+        "accent": {
+          "type": "string",
+          "maxLength": 7
+        },
+        "accentForeground": {
+          "type": "string",
+          "maxLength": 7
+        },
+        "headingFont": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "bodyFont": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
     }
   }
 }

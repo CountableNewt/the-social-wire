@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, verifyCandidate, verifyPreviewDomainStaging, waitForVerification } from './tangled-deploy.mjs';
+import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, unifiedWorkflow, verificationShards, releaseWorkflow, verifyCandidate, verifyPreviewDomainStaging, verifyWorkflowProvenance, waitForVerification } from './tangled-deploy.mjs';
 
 const sha = 'a'.repeat(40), repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
 const environment = {
@@ -25,15 +25,23 @@ function pipeline(overrides = {}) {
       source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })), ...overrides };
 }
 
-test('release workflow triggers only on pushes and manual dispatches for main and dev', () => {
-  const workflow = readFileSync(new URL('../../.tangled/workflows/deploy.yml', import.meta.url), 'utf8');
-  const triggers = workflow.match(/^when:\n(?:[^\S\n]+[^\n]+\n)+/gm);
-  assert.deepEqual(triggers, [`when:
-  - event: push
-    branch: [main, dev]
-  - event: manual
-    branch: [main, dev]
-`]);
+test('verification is sharded, releases are protected, and manual recovery remains available', () => {
+  const workflows = '../../.tangled/workflows/';
+  const source = id => readFileSync(new URL(workflows + id, import.meta.url), 'utf8');
+  for (const id of verificationShards.keys()) {
+    const yaml = source(id);
+    assert.match(yaml, /event: pull_request/);
+    assert.match(yaml, /event: push/);
+    assert.ok(yaml.includes('node scripts/ci/tangled-ci.mjs shard ' + id));
+    assert.equal(yaml.includes('event: manual'), id === unifiedWorkflow);
+  }
+  assert.match(source(releaseWorkflow), /event: push\n    branch: \[main, dev\]/);
+  assert.doesNotMatch(source(releaseWorkflow), /pull_request|event: manual/);
+  assert.match(source(releaseWorkflow), /node scripts\/ci\/tangled-ci.mjs release/);
+  for (const id of ['deploy.yml', 'pilot-atcr.yml']) {
+    assert.match(source(id), /event: manual/);
+    assert.doesNotMatch(source(id), /event: push|event: pull_request/);
+  }
 });
 
 test('deployment context requires manual release, explicit verification selection and protected branch', () => {
@@ -159,6 +167,74 @@ test('verification retries transport failures without retrying rejected pipeline
       sleep: async () => assert.fail('Rejected evidence must not be retried.') }));
     assert.equal(requests, 1);
   }
+});
+
+test('accepts the unified ci.yml verification workflow and rejects forged or failed unified runs', () => {
+  const unified = (status = 'success', overrides = {}) => ({
+    id: context.verificationPipeline, repo, commit: sha,
+    trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', newSha: sha },
+    workflows: [...verificationShards.keys()].map(id => ({ id, status, definition: { id,
+      source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })),
+    ...overrides,
+  });
+  assert.equal(pipelineVerified(unified('success'), context), true);
+  assert.equal(pipelineVerified(unified('running'), context), false);
+  assert.equal(pipelineVerified(unified('pending'), context), false);
+  for (const status of ['failed', 'blocked', 'timeout', 'cancelled', 'unknown']) {
+    assert.throws(() => pipelineVerified(unified(status), context));
+  }
+  for (const id of verificationShards.keys()) {
+    const incomplete = unified('success');
+    incomplete.workflows = incomplete.workflows.filter(workflow => workflow.id !== id);
+    assert.throws(() => pipelineVerified(incomplete, context));
+    const failed = unified('success');
+    failed.workflows.find(workflow => workflow.id === id).status = 'failed';
+    assert.throws(() => pipelineVerified(failed, context));
+  }
+  const manual = unified('success');
+  manual.trigger = { $type: 'org.tangled.ci.trigger.manual', repo, ref: 'refs/heads/dev', commit: sha };
+  manual.workflows = manual.workflows.filter(workflow => workflow.id === unifiedWorkflow);
+  assert.equal(pipelineVerified(manual, context), true);
+  const forged = unified('success');
+  forged.workflows[0].definition.source.path = '.tangled/workflows/forged.yml';
+  assert.throws(() => pipelineVerified(forged, context), /provenance/);
+  const duplicate = unified('success');
+  duplicate.workflows.push(duplicate.workflows[0]);
+  assert.throws(() => pipelineVerified(duplicate, context), /ambiguous/);
+
+  const running = unified('running');
+  const verified = verifyWorkflowProvenance(running, context, unifiedWorkflow);
+  assert.equal(verified.workflow.status, 'running');
+  assert.equal(verified.trigger.newSha, sha);
+  assert.throws(() => verifyWorkflowProvenance(unified('failed'), context, unifiedWorkflow), /did not succeed/);
+});
+
+test('verifiedLocally deploys in-pipeline without polling Spindle while preserving main parity guards', async () => {
+  for (const branch of ['dev', 'main']) {
+    const fixture = artifactReleaseFixture({ branch });
+    try {
+      const env = { ...fixture.env, TANGLED_PIPELINE_KIND: 'push' };
+      delete env.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
+      const receipt = await deploy({
+        cwd: fixture.cwd, environment: env, execute: fixture.execute, verifyImport: fixture.verifyImport,
+        verifiedLocally: true, verifiedTrigger: fixture.pushEvidence.trigger,
+        inspect: async () => assert.fail('verifiedLocally must not inspect Spindle again'),
+        wait: async () => assert.fail('verifiedLocally must not poll Spindle'),
+      });
+      assert.equal(receipt.verificationPipeline, env.TANGLED_PIPELINE_ID);
+      assert.equal(receipt.deployments[0].id, 'dpl_candidate');
+      if (branch === 'main') assert.equal(fixture.calls.find(call => call.tool === process.execPath)?.args[2], fixture.sourceCommit);
+    } finally { fixture.cleanup(); }
+  }
+  const mainFixture = artifactReleaseFixture({ branch: 'main' });
+  try {
+    const env = { ...mainFixture.env, TANGLED_PIPELINE_KIND: 'push' };
+    delete env.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
+    await assert.rejects(deploy({
+      cwd: mainFixture.cwd, environment: env, execute: mainFixture.execute, verifyImport: mainFixture.verifyImport,
+      verifiedLocally: true, verifiedTrigger: undefined,
+    }), /verified protected pipeline evidence/);
+  } finally { mainFixture.cleanup(); }
 });
 
 test('stale branch revision cannot deploy', () => {

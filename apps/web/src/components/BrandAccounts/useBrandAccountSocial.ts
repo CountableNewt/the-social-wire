@@ -10,6 +10,7 @@ import { getBlueskyProfilePage } from "@/lib/blueskyProfileClient";
 import { getSocialNotificationUnread, getSocialNotificationsPage, markSocialNotificationsSeen, nextDiscoveryCursor } from "@/lib/blueskySocialDiscoveryClient";
 import { getBlueskyPostThread, setBlueskyPostEngagement, type SocialEngagementKind } from "@/lib/blueskyPostClient";
 import { publishBrandPost } from "@/lib/brandAccounts/brandAccountSocialClient";
+import { delegatedNotificationUnreadQueryOptions } from "@/hooks/useDelegatedNotificationUnread";
 
 export function useBrandAccountSocial(ownerDid: string, brandDid: string, threadUri?: string, options: { includePosts?: boolean } = {}) {
   const connection = useBrandAccountSession(ownerDid, brandDid);
@@ -23,7 +24,9 @@ export function useBrandAccountSocial(ownerDid: string, brandDid: string, thread
   const profile = useQuery({ queryKey: [...key, "profile"], enabled: !!connection.session && !!moderation, queryFn: ({ signal }) => read(async session => { const data = (await createAuthenticatedAppViewAgent(session).app.bsky.actor.getProfile({ actor: brandDid }, { signal })).data; if (data.did !== brandDid) throw new Error("The Delegated Account Profile Does Not Match."); return data; }), retry: false });
   const posts = useInfiniteQuery({ queryKey: [...key, "posts"], enabled: options.includePosts !== false && !!moderation && !!connection.session, initialPageParam: undefined as string | undefined, queryFn: ({ pageParam, signal }) => read(session => getBlueskyProfilePage({ session, tab: "posts", moderation: moderation!, cursor: pageParam, signal })), getNextPageParam: (page, _pages, _last, params) => page.cursor && !params.includes(page.cursor) ? page.cursor : undefined, retry: false });
   const notifications = useInfiniteQuery({ queryKey: [...key, "notifications"], enabled: !!moderation && !!connection.session, initialPageParam: undefined as string | undefined, queryFn: ({ pageParam, signal }) => read(session => getSocialNotificationsPage({ session, moderation: moderation!, cursor: pageParam, signal })), getNextPageParam: (page, _pages, _last, params) => nextDiscoveryCursor(page, params), retry: false });
-  const unread = useQuery({ queryKey: [...key, "unread"], enabled: !!moderation && !!connection.session, queryFn: ({ signal }) => read(session => getSocialNotificationUnread(session, signal)), retry: false });
+  const unreadOptions = delegatedNotificationUnreadQueryOptions(ownerDid, brandDid, signal => read(session => getSocialNotificationUnread(session, signal)));
+  const unread = useQuery({ ...unreadOptions, enabled: !!moderation && !!connection.session });
+  const invalidate = () => Promise.all([cache.invalidateQueries({ queryKey: key }), cache.invalidateQueries({ queryKey: unreadOptions.queryKey })]);
   const thread = useQuery({ queryKey: [...key, "thread", threadUri], enabled: !!threadUri && !!moderation && !!connection.session, queryFn: ({ signal }) => read(session => getBlueskyPostThread({ session, uri: threadUri!, moderation: moderation!, signal })), retry: false });
   const mutation = useMutation({ mutationFn: async (action: { kind: "post"; text: string; linkPreview?: ComposeLinkPreview; parent?: AppBskyFeedDefs.PostView } | { kind: "seen"; seenAt?: string } | { kind: SocialEngagementKind; post: AppBskyFeedDefs.PostView }) => {
     if (locked.current) throw new Error("Wait for the Current Action to Finish.");
@@ -41,8 +44,8 @@ export function useBrandAccountSocial(ownerDid: string, brandDid: string, thread
       setInteractions(previous => ({ ...previous, [action.post.uri]: { ...(previous[action.post.uri] ?? action.post.viewer), [action.kind]: uri } }));
     }
     connection.assertCurrentActor();
-    await cache.invalidateQueries({ queryKey: key });
+    await invalidate();
     } finally { locked.current = false; }
   }, retry: false });
-  return { connection, profile, moderation, catalog, posts, notifications, unread, thread, mutation, interactions, refresh: () => cache.invalidateQueries({ queryKey: key }), key };
+  return { connection, profile, moderation, catalog, posts, notifications, unread, thread, mutation, interactions, refresh: invalidate, key };
 }

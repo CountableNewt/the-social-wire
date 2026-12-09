@@ -4,6 +4,15 @@ import { socialWireXrpc } from "@/lib/socialWireXrpc";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { parseAtUri } from "@/lib/atprotoClient";
 
+export interface StandardSiteTheme {
+  background?: string;
+  foreground?: string;
+  accent?: string;
+  accentForeground?: string;
+  headingFont?: string;
+  bodyFont?: string;
+}
+
 export interface StandardSiteEmbed {
   contentLabels?: string[];
   documentUri: string;
@@ -15,6 +24,41 @@ export interface StandardSiteEmbed {
   title: string;
   description?: string;
   authorDid: string;
+  theme?: StandardSiteTheme;
+}
+
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+const FONT_NAME_PATTERN = /^[a-zA-Z0-9 _-]{1,100}$/;
+
+function parseThemeColor(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return HEX_COLOR_PATTERN.test(trimmed) ? trimmed.toLowerCase() : undefined;
+}
+
+function parseThemeFont(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return FONT_NAME_PATTERN.test(trimmed) ? trimmed : undefined;
+}
+
+function parseStandardSiteTheme(value: unknown): StandardSiteTheme | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const theme: StandardSiteTheme = {};
+  const background = parseThemeColor(raw.background);
+  const foreground = parseThemeColor(raw.foreground);
+  const accent = parseThemeColor(raw.accent);
+  const accentForeground = parseThemeColor(raw.accentForeground);
+  const headingFont = parseThemeFont(raw.headingFont);
+  const bodyFont = parseThemeFont(raw.bodyFont);
+  if (background) theme.background = background;
+  if (foreground) theme.foreground = foreground;
+  if (accent) theme.accent = accent;
+  if (accentForeground) theme.accentForeground = accentForeground;
+  if (headingFont) theme.headingFont = headingFont;
+  if (bodyFont) theme.bodyFont = bodyFont;
+  return Object.keys(theme).length > 0 ? theme : undefined;
 }
 
 export function parseStandardSiteEmbed(value: unknown): StandardSiteEmbed | null {
@@ -32,10 +76,16 @@ export function parseStandardSiteEmbed(value: unknown): StandardSiteEmbed | null
     } catch { return null; }
   }
   if (row.description !== undefined && typeof row.description !== "string") return null;
-  const { contentLabels, publicationIconUrl, ...metadata } = row;
+  const { contentLabels, publicationIconUrl, theme: rawTheme, ...metadata } = row;
   const icon = typeof publicationIconUrl === "string" && URL.canParse(publicationIconUrl) &&
     new URL(publicationIconUrl).protocol === "https:" ? publicationIconUrl : undefined;
-  return { ...metadata, ...(icon ? { publicationIconUrl: icon } : {}), ...articleContentLabelFields(contentLabels) } as unknown as StandardSiteEmbed;
+  const theme = parseStandardSiteTheme(rawTheme);
+  return {
+    ...metadata,
+    ...(icon ? { publicationIconUrl: icon } : {}),
+    ...(theme ? { theme } : {}),
+    ...articleContentLabelFields(contentLabels),
+  } as unknown as StandardSiteEmbed;
 }
 
 export async function fetchStandardSiteEmbed(session: OAuthSession, url: string, signal?: AbortSignal): Promise<StandardSiteEmbed | null> {

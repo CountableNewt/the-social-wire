@@ -137,6 +137,20 @@ for explicit schema initialization, stable domains and recovery. Railway resourc
 retirement requires a separate operator step; source cleanup does not delete infrastructure.
 The Dockerfiles remain available for local verification and recovery.
 
+## Published packages
+
+Reusable pieces of The Social Wire are published for anyone to use. JavaScript
+packages are on npm under `@samclemente/*` (browsable on [npmx](https://npmx.dev))
+and on [ATPkgs](https://atpkgs.easrng.net/) under `@samclemente.me/*`; each is
+versioned independently with `<package>-vX.Y.Z` tags on
+[Tangled](https://tangled.org/samclemente.me/the-social-wire/tags).
+
+| Package | What it is |
+|---------|------------|
+| [`@samclemente/social-wire-read-state`](packages/read-state) | PDS-backed feed read state, offline outbox and private-space journals |
+| [`@samclemente/social-wire-lexicons`](packages/lexicons) | ATProto lexicon schemas |
+| [`@samclemente/social-wire-spec`](packages/spec) | OpenAPI contract for the AppView API |
+
 ## Docs
 
 - **[Test plans](docs/test-plans/README.md)** — verification commands and coverage inventory
@@ -158,4 +172,4 @@ The Dockerfiles remain available for local verification and recovery.
 
 ## License
 
-This project is licensed under the MIT License — see [LICENSE](LICENSE).
+MIT © [Sam Clemente](https://samclemente.me) — see [LICENSE](LICENSE).

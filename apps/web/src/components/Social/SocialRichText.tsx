@@ -5,11 +5,14 @@ import { isSocialProfileActor, socialProfileActorFromUrl } from "@/lib/socialPro
 import { SocialProfileLink } from "./SocialProfileLink";
 import { socialMarkdownBlocks, socialMarkdownInline, type MarkdownRange, type SocialMarkdownInline } from "./socialMarkdown";
 import { markdownPostLinkUrl } from "@/lib/composePostText";
+import { cashtagFromTag, cashtagRanges } from "@/lib/cashtags";
+import { CashtagHoverCard } from "./Markets/CashtagHoverCard";
 
-type FacetRange = MarkdownRange & { href?: string; actor?: string };
+type FacetRange = MarkdownRange & { href?: string; actor?: string; cashtag?: string };
 const linkClassName = "text-primary underline-offset-4 hover:underline";
 
-export function SocialRichText({ record, markdown = true }: { record: AppBskyFeedPost.Record; markdown?: boolean }) {
+/** `cashtags` adds live price chips; it needs the app's auth and query providers. */
+export function SocialRichText({ record, markdown = true, cashtags = false }: { record: AppBskyFeedPost.Record; markdown?: boolean; cashtags?: boolean }) {
   // The SDK converts UTF-8 byte facets before Markdown is interpreted. Keeping
   // source positions lets formatting and emoji coexist with native facet links.
   const facets: FacetRange[] = [];
@@ -19,12 +22,23 @@ export function SocialRichText({ record, markdown = true }: { record: AppBskyFee
       const feature = segment.facet.features.find(value => AppBskyRichtextFacet.isLink(value) || AppBskyRichtextFacet.isMention(value) || AppBskyRichtextFacet.isTag(value));
       let href: string | undefined;
       let actor: string | undefined;
+      let cashtag: string | undefined;
       if (AppBskyRichtextFacet.isLink(feature)) href = socialHttpsUrl(feature.uri);
       else if (AppBskyRichtextFacet.isMention(feature) && feature.did.startsWith("did:") && isSocialProfileActor(feature.did)) actor = feature.did;
-      else if (AppBskyRichtextFacet.isTag(feature)) href = `https://bsky.app/search?q=${encodeURIComponent(`#${feature.tag}`)}`;
-      facets.push({ start: offset, end: offset + segment.text.length, href, actor });
+      else if (AppBskyRichtextFacet.isTag(feature)) {
+        href = `https://bsky.app/search?q=${encodeURIComponent(`#${feature.tag}`)}`;
+        if (cashtags) cashtag = cashtagFromTag(feature.tag) ?? undefined;
+      }
+      facets.push({ start: offset, end: offset + segment.text.length, href, actor, cashtag });
     }
     offset += segment.text.length;
+  }
+  // Many clients publish cashtags without tag facets; link those occurrences too.
+  if (cashtags) {
+    for (const range of cashtagRanges(record.text, facets.map(facet => [facet.start, facet.end]))) {
+      facets.push({ start: range.start, end: range.end, cashtag: range.ticker });
+    }
+    facets.sort((a, b) => a.start - b.start);
   }
   const anchor = (href: string, children: ReactNode, key: number) => {
     const actor = socialProfileActorFromUrl(href);
@@ -33,13 +47,14 @@ export function SocialRichText({ record, markdown = true }: { record: AppBskyFee
   const textWithFacets = (node: Extract<SocialMarkdownInline, { kind: "text" | "code" }>): ReactNode => {
     const children: ReactNode[] = [];
     let cursor = node.start;
-    for (const facet of facets.filter(range => (range.href || range.actor) && range.end > node.start && range.start < node.end)) {
+    for (const facet of facets.filter(range => (range.href || range.actor || range.cashtag) && range.end > node.start && range.start < node.end)) {
       const start = Math.max(cursor, facet.start);
       const end = Math.min(node.end, facet.end);
       if (start > cursor) children.push(node.text.slice(cursor - node.start, start - node.start));
       if (end > start) {
         const text = node.text.slice(start - node.start, end - node.start);
-        children.push(facet.actor ? <SocialProfileLink key={start} actor={facet.actor} className={linkClassName}>{text}</SocialProfileLink> : anchor(facet.href!, text, start));
+        children.push(facet.cashtag ? <CashtagHoverCard key={start} ticker={facet.cashtag}>{text}</CashtagHoverCard>
+          : facet.actor ? <SocialProfileLink key={start} actor={facet.actor} className={linkClassName}>{text}</SocialProfileLink> : anchor(facet.href!, text, start));
       }
       cursor = Math.max(cursor, end);
     }

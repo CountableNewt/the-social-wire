@@ -49,3 +49,6 @@ src/lib/livePosts/livePostTypes.ts
 
 # Livestream contracts contain only erased TypeScript declarations.
 src/lib/livestream/livestreamTypes.ts
+
+# Forge embed contracts contain only erased TypeScript declarations.
+src/lib/forgeEmbed/forgeEmbedTypes.ts
