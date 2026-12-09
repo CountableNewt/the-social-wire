@@ -46,8 +46,7 @@ struct SocialModerationGate<Content: View>: View {
                     }
                 }
             case .hide:
-                Label("Post Hidden By Moderation Settings", systemImage: "eye.slash")
-                    .foregroundStyle(.secondary)
+                EmptyView()
             case nil:
                 if let error = services.moderation.errorMessage {
                     VStack(alignment: .leading, spacing: 8) {
@@ -57,7 +56,7 @@ struct SocialModerationGate<Content: View>: View {
                         }
                     }
                 } else {
-                    ProgressView("Loading Moderation Settings…")
+                    EmptyView()
                 }
             }
         }

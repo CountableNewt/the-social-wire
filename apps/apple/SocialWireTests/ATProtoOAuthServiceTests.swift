@@ -249,6 +249,8 @@ struct ATProtoOAuthServiceTests {
         let actual = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
         #expect(expected.allSatisfy(actual.contains))
         #expect(actual.contains("rpc:app.bsky.actor.getPreferences\(audience)"))
+        #expect(actual.contains("rpc:app.bsky.actor.putPreferences\(audience)"))
+        #expect(actual.contains("rpc:app.bsky.labeler.getServices\(audience)"))
     }
 
     @Test("Existing scopes restore normally while PDS writes require explicit reauthorization")

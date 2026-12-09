@@ -13,6 +13,7 @@ struct SocialModerationSnapshot: Sendable {
         var adult = false
         var configurable = true
         var allowsSelf = false
+        var badgeOnly = false
     }
 
     private let activeLabelers: Set<String>
@@ -51,7 +52,8 @@ struct SocialModerationSnapshot: Sendable {
                           !identifier.hasPrefix("!") else { continue }
                     values[identifier] = Definition(
                         visibility: Self.visibility(item["defaultSetting"] as? String) ?? .warn,
-                        adult: item["adultOnly"] as? Bool ?? false
+                        adult: item["adultOnly"] as? Bool ?? false,
+                        badgeOnly: item["blurs"] as? String == "none"
                     )
                 }
                 definitions[did] = values
@@ -81,7 +83,8 @@ struct SocialModerationSnapshot: Sendable {
             } else {
                 visibility = scoped[label.source]?[label.value] ?? global[label.value] ?? definition.visibility
             }
-            result = max(result, visibility)
+            // Labels that do not blur content are badges, even when set to warn.
+            result = max(result, definition.badgeOnly && visibility == .warn ? .show : visibility)
         }
         return result
     }
