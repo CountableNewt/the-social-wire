@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { detect, ensurePinnedVercelCli, planPath, readPlan, retryOperation, runDeployment, runTests, sectionCommands } from './tangled-ci.mjs';
@@ -11,7 +11,8 @@ const repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
 
 function createGitFixture() {
   const cwd = mkdtempSync(join(tmpdir(), 'tangled-ci-fixture-'));
-  const tmp = join(cwd, '.tmp-plans');
+  const home = mkdtempSync(join(tmpdir(), 'tangled-ci-home-'));
+  const tmp = join(home, 'tmp');
   mkdirSync(tmp, { recursive: true });
   const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const write = (rel, content) => {
@@ -55,7 +56,7 @@ function createGitFixture() {
   const envFor = (sha, overrides = {}) => ({
     PATH: process.env.PATH,
     TMPDIR: tmp,
-    HOME: tmp,
+    HOME: home,
     TANGLED_PIPELINE_KIND: 'push',
     TANGLED_PIPELINE_ID: 'pipe-1',
     TANGLED_REF_NAME: 'dev',
@@ -80,14 +81,16 @@ function createGitFixture() {
     commitFiles,
     pipelineFor,
     envFor,
-    cleanup: () => rmSync(cwd, { recursive: true, force: true }),
+    cleanup: () => {
+      rmSync(cwd, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    },
   };
 }
 
 test('detect classifies web-only, Apple-only, docs-only and pin-only pushes accurately', async () => {
   const fixture = createGitFixture();
   try {
-    // Remove tmp dir from inside git working tree so verifyCheckout sees clean status.
     const externalTmp = mkdtempSync(join(tmpdir(), 'tangled-ci-plans-'));
     rmSync(fixture.tmp, { recursive: true, force: true });
     try {
@@ -220,6 +223,7 @@ test('runTests executes only planned sections with secrets stripped and records 
         assert.equal(opts.env.VERCEL_WEB_TOKEN, undefined);
         assert.equal(opts.env.ATCR_APP_PASSWORD, undefined);
         assert.equal(opts.env.RELEASE_GIT_SSH_KEY, undefined);
+        assert.equal(opts.env.PYTHONDONTWRITEBYTECODE, '1');
         executed.push([tool, ...args]);
         return '';
       },
@@ -313,12 +317,18 @@ test('runDeployment dispatches standard deploy for web changes and container pil
       readArtifact: () => ({ source: { commit: fixture.base } }),
       retryOptions: { attempts: 1, baseDelayMS: 0 },
     });
-    runTests({ cwd: fixture.cwd, environment: webEnv, commandsForSection: () => [], execute: () => '' });
+    // Spindle clears each step's temporary directory when that step completes.
+    const testTmp = mkdtempSync(join(externalTmp, 'test-'));
+    const deployTmp = mkdtempSync(join(externalTmp, 'deploy-'));
+    const path = planPath(webEnv);
+    assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    runTests({ cwd: fixture.cwd, environment: { ...webEnv, TMPDIR: testTmp }, commandsForSection: () => [], execute: () => '' });
 
     let deployedArgs;
     const webReceipt = await runDeployment({
       cwd: fixture.cwd,
-      environment: webEnv,
+      environment: { ...webEnv, TMPDIR: deployTmp },
       execute: (tool, args) => {
         if (tool === 'git' && args[0] === 'ls-remote') return `${webHead}\trefs/heads/dev`;
         return execFileSync(tool, args, { cwd: fixture.cwd, encoding: 'utf8' }).trim();
