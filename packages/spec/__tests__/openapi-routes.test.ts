@@ -84,6 +84,14 @@ describe("OpenAPI route drift", () => {
     expect(output.required).not.toContain("contentLabels");
     expect(output.properties.contentLabels).toEqual(expect.objectContaining({ type: "array", maxLength: 2 }));
     expect(output.properties.contentLabels.items.knownValues).toEqual(labels.items.enum);
+    expect(output.required).not.toContain("theme");
+    expect(output.properties.theme).toEqual(expect.objectContaining({ type: "ref", ref: "#articleTheme" }));
+    expect(document.paths["/v1/publications/article-embed"].get.responses["200"].content["application/json"].schema.properties.theme).toEqual({
+      $ref: "#/components/schemas/ArticleEmbedTheme",
+    });
+    expect(Object.keys(document.components.schemas.ArticleEmbedTheme.properties).sort()).toEqual(
+      Object.keys(lexicon.defs.articleTheme.properties).sort()
+    );
   });
 
   it("documents reconciled RSS source failures without treating enrollment as successful", () => {

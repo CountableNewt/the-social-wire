@@ -393,6 +393,106 @@ html[data-bold-text="true"] {
   .article-content > :last-child {
     margin-bottom: 0;
   }
+
+  /* Standard.site A+D folio card: accent outer shell + melted inset sheet */
+  .stansite-folio {
+    --stansite-muted: color-mix(in srgb, var(--stansite-fg) 68%, var(--stansite-bg));
+    --stansite-soft: color-mix(in srgb, var(--stansite-accent) 12%, var(--stansite-bg));
+    --stansite-soft-hover: color-mix(in srgb, var(--stansite-accent) 20%, var(--stansite-bg));
+    background: linear-gradient(
+      138deg,
+      var(--stansite-accent) 0%,
+      color-mix(in srgb, var(--stansite-accent) 78%, var(--stansite-fg)) 100%
+    );
+    color: var(--stansite-accent-fg);
+    box-shadow:
+      0 14px 32px -18px color-mix(in srgb, var(--stansite-accent) 62%, oklch(0 0 0 / 0.42)),
+      inset 0 1px 0 color-mix(in srgb, var(--stansite-accent-fg) 22%, transparent);
+  }
+
+  .stansite-sheet {
+    background: var(--stansite-bg);
+    color: var(--stansite-fg);
+    box-shadow: 0 3px 12px oklch(0 0 0 / 0.16);
+  }
+
+  .stansite-hero-melt {
+    background: linear-gradient(
+      to bottom,
+      transparent 40%,
+      color-mix(in srgb, var(--stansite-bg) 42%, transparent) 74%,
+      var(--stansite-bg) 100%
+    );
+  }
+
+  .stansite-title {
+    font-family: var(--stansite-heading-font);
+    color: var(--stansite-fg);
+  }
+
+  .stansite-excerpt {
+    font-family: var(--stansite-body-font);
+    color: var(--stansite-muted);
+  }
+
+  .stansite-dock {
+    background: color-mix(in srgb, var(--stansite-accent) 9%, var(--stansite-bg));
+    border-top: 1px solid color-mix(in srgb, var(--stansite-accent) 18%, transparent);
+  }
+
+  .stansite-btn-on-accent {
+    background: color-mix(in srgb, var(--stansite-accent-fg) 14%, transparent);
+    color: var(--stansite-accent-fg);
+    border: 1px solid color-mix(in srgb, var(--stansite-accent-fg) 28%, transparent);
+  }
+
+  .stansite-btn-on-accent:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--stansite-accent-fg) 24%, transparent);
+  }
+
+  .stansite-btn-on-accent-solid {
+    background: var(--stansite-accent-fg);
+    color: var(--stansite-accent);
+    border: 1px solid transparent;
+    box-shadow: 0 2px 8px -2px oklch(0 0 0 / 0.25);
+  }
+
+  .stansite-btn-on-accent-solid:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+
+  .stansite-btn-on-accent-solid[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--stansite-accent-fg) 18%, transparent);
+    color: var(--stansite-accent-fg);
+    border-color: color-mix(in srgb, var(--stansite-accent-fg) 45%, transparent);
+    box-shadow: none;
+  }
+
+  .stansite-btn-accent {
+    background: var(--stansite-accent);
+    color: var(--stansite-accent-fg);
+    box-shadow: 0 2px 10px -3px color-mix(in srgb, var(--stansite-accent) 55%, transparent);
+  }
+
+  .stansite-btn-accent:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+
+  .stansite-btn-recommend {
+    background: transparent;
+    color: var(--stansite-fg);
+    border: 1px solid color-mix(in srgb, var(--stansite-fg) 18%, transparent);
+  }
+
+  .stansite-btn-recommend:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--stansite-fg) 8%, transparent);
+  }
+
+  .stansite-btn-recommend[aria-pressed="true"] {
+    background: var(--stansite-accent);
+    color: var(--stansite-accent-fg);
+    border-color: transparent;
+  }
 }
 
 

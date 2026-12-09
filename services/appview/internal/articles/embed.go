@@ -25,16 +25,17 @@ var missingArticle = errors.New("verified article not found")
 var unavailable = errors.New("article verification unavailable")
 
 type embed struct {
-	DocumentURI     string   `json:"documentUri"`
-	PublicationURI  string   `json:"publicationUri"`
-	PublicationName string   `json:"publicationName"`
-	PublicationURL  string   `json:"publicationUrl"`
-	PublicationIcon string   `json:"publicationIconUrl,omitempty"`
-	ArticleURL      string   `json:"articleUrl"`
-	Title           string   `json:"title"`
-	Description     string   `json:"description,omitempty"`
-	AuthorDID       string   `json:"authorDid"`
-	ContentLabels   []string `json:"contentLabels,omitempty"`
+	DocumentURI     string      `json:"documentUri"`
+	PublicationURI  string      `json:"publicationUri"`
+	PublicationName string      `json:"publicationName"`
+	PublicationURL  string      `json:"publicationUrl"`
+	PublicationIcon string      `json:"publicationIconUrl,omitempty"`
+	ArticleURL      string      `json:"articleUrl"`
+	Title           string      `json:"title"`
+	Description     string      `json:"description,omitempty"`
+	AuthorDID       string      `json:"authorDid"`
+	ContentLabels   []string    `json:"contentLabels,omitempty"`
+	Theme           *embedTheme `json:"theme,omitempty"`
 }
 
 type cachedEmbed struct {
@@ -161,6 +162,7 @@ func (s *resolver) verify(ctx context.Context, key string, body []byte) (embed, 
 		PublicationURL: base, ArticleURL: key, Title: title, Description: description,
 		AuthorDID: document.Repo, ContentLabels: thinstore.ContentLabelsFromRecord(record.Value),
 		PublicationIcon: s.publicationIcon(ctx, publication.Repo, pub.Value["icon"]),
+		Theme:           publicationTheme(pub.Value),
 	}
 	if err := ctx.Err(); err != nil {
 		return embed{}, err

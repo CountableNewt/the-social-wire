@@ -512,6 +512,29 @@ components:
         type: string
         enum: [ai-generated, sexual]
 
+    ArticleEmbedTheme:
+      type: object
+      description: Normalized hex colors from site.standard.theme.basic and optional font names from supported publication themes.
+      properties:
+        background:
+          type: string
+          pattern: '^#[0-9a-f]{6}$'
+        foreground:
+          type: string
+          pattern: '^#[0-9a-f]{6}$'
+        accent:
+          type: string
+          pattern: '^#[0-9a-f]{6}$'
+        accentForeground:
+          type: string
+          pattern: '^#[0-9a-f]{6}$'
+        headingFont:
+          type: string
+          maxLength: 100
+        bodyFont:
+          type: string
+          maxLength: 100
+
     EntryListItem:
       type: object
       required: [entryId, title, publishedAt, isRead]
@@ -1472,6 +1495,7 @@ paths:
                   description: {type: string}
                   authorDid: {type: string}
                   contentLabels: {$ref: '#/components/schemas/ArticleContentLabels'}
+                  theme: {$ref: '#/components/schemas/ArticleEmbedTheme'}
         '400': {description: Invalid HTTPS URL}
         '401': {description: Authentication Required}
         '404': {description: Verified Article Not Found}
