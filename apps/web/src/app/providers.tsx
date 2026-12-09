@@ -20,6 +20,7 @@ import type { PublicationSidebarProjection } from "@/lib/publicationProjectionCl
 import { shouldPersistSidebarProjection } from "@/lib/sidebarProjectionPersist";
 import { shouldPersistSocialQuery, prepareSocialQueryPersistence, restoreSocialQueryData } from "@/lib/socialQueryPersist";
 import { prepareEntriesQueryPersistence, shouldPersistEntriesQuery } from "@/lib/entriesQueryPersist";
+import { joinSocialCatalogs, splitSocialCatalogs } from "@/lib/socialCatalogPersist";
 import { SocialViewerCacheCleanup } from "@/components/Social/SocialViewerCacheCleanup";
 
 /** IndexedDB key for dehydrated React Query cache (sidebar + bounded entry lists). */
@@ -64,6 +65,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       /** Entry streams: throttle persist writes. */
       throttleTime: 2000,
       prepareClient: client => prepareEntriesQueryPersistence(prepareSocialQueryPersistence(client)),
+      /** Moderation catalogs can reach megabytes; rewrite them only when they change. */
+      separateRecord: { key: `${QUERY_PERSIST_KEY}.social-catalogs`, split: splitSocialCatalogs, join: joinSocialCatalogs },
     })
   );
 
