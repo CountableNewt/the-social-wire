@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TimelineFeedView: View {
     @Environment(SocialWireAppModel.self) private var appModel
+    @Environment(AppServices.self) private var services
     let timeline: TimelineModel
     let pinnedFeeds: PinnedFeedsModel
     @State private var initialVisiblePostID: String?
@@ -34,7 +35,8 @@ struct TimelineFeedView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if timeline.posts.isEmpty, timeline.isLoading {
+                    if (timeline.posts.isEmpty && timeline.isLoading)
+                        || (services.moderation.snapshot == nil && services.moderation.errorMessage == nil) {
                         ProgressView("Loading Timeline")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 40)
@@ -120,6 +122,7 @@ struct TimelineFeedView: View {
                 initialVisiblePostID = nil
                 await timeline.load()
             }
+            .task { await services.moderation.load(services: services) }
             .onDisappear { refreshExtrasTask?.cancel() }
         }
     }

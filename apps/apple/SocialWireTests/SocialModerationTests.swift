@@ -11,7 +11,10 @@ struct SocialModerationTests {
         let prefs = preferences + [["$type": "app.bsky.actor.defs#adultContentPref", "enabled": adult]]
         let definitions: [String: Any] = ["views": [[
             "creator": ["did": labeler],
-            "policies": ["labelValueDefinitions": [["identifier": "spoiler", "defaultSetting": "warn"]]],
+            "policies": ["labelValueDefinitions": [
+                ["identifier": "spoiler", "defaultSetting": "warn"],
+                ["identifier": "badge", "defaultSetting": "warn", "blurs": "none"],
+            ]],
         ]]]
         return try SocialModerationSnapshot(
             preferencesData: JSONSerialization.data(withJSONObject: ["preferences": prefs]),
@@ -37,6 +40,14 @@ struct SocialModerationTests {
         let label = SocialModerationSnapshot.Label(source: labeler, value: "spoiler")
         #expect(try snapshot().decision(labels: [label], authorDID: author) == .warn)
         #expect(try snapshot([preference("hide")]).decision(labels: [label], authorDID: author) == .hide)
+    }
+
+    @Test("Badge labels never create warnings, while explicit hide still hides")
+    func badgeLabels() throws {
+        let label = SocialModerationSnapshot.Label(source: labeler, value: "badge")
+        #expect(try snapshot().decision(labels: [label], authorDID: author) == .show)
+        #expect(try snapshot([preference("ignore", label: "badge")]).decision(labels: [label], authorDID: author) == .show)
+        #expect(try snapshot([preference("hide", label: "badge")]).decision(labels: [label], authorDID: author) == .hide)
     }
 
     @Test("Adult-disabled restrictions cannot be revealed or overridden")
