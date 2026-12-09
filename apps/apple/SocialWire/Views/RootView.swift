@@ -40,9 +40,15 @@ struct RootView: View {
             await appModel.restoreSession()
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                // Background refresh only runs while the app is open.
+                appModel.stopProactiveFeedRefreshLoop()
+                return
+            }
             guard phase == .active, appModel.isSignedIn, appModel.loginMigration.status == .ready else { return }
             Task {
                 await appModel.syncCrossClientReadState()
+                appModel.resumeProactiveFeedRefreshLoop()
             }
         }
         .alert("Something went wrong", isPresented: Binding(

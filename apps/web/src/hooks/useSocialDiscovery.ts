@@ -1,6 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import type { ModerationOpts } from "@atproto/api";
 import { useAuth } from "./useAuth";
@@ -36,22 +36,35 @@ export function useSocialExplore(query: string, kind: SocialExploreKind, moderat
   });
 }
 
-export function useSocialNotifications(moderation?: ModerationOpts) {
-  const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
-  return useInfiniteQuery({
-    queryKey: ["blueskySocial", session?.did ?? "", "notifications", oauthSessionReloadSeq, moderation?.prefs.labelers.map(labeler => labeler.did)],
-    enabled: !!session && moderation?.userDid === session.did,
+/** Shared by the Notifications page and the sidebar's background prefetch so both use one cache entry. */
+export function socialNotificationsQueryOptions(args: {
+  did: string | undefined;
+  oauthSessionReloadSeq: number;
+  moderation: ModerationOpts | undefined;
+  getOAuthSession: () => OAuthSession | null;
+}) {
+  const { did, oauthSessionReloadSeq, moderation, getOAuthSession } = args;
+  return infiniteQueryOptions({
+    queryKey: ["blueskySocial", did ?? "", "notifications", oauthSessionReloadSeq, moderation?.prefs.labelers.map(labeler => labeler.did)],
+    enabled: !!did && moderation?.userDid === did,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       const oauth = getOAuthSession();
       if (!oauth) throw new Error(SCOPE_RECOVERY_MESSAGE);
-      if (oauth.did !== session?.did || moderation?.userDid !== oauth.did) throw new Error("Your account changed. Please reload this page.");
+      if (oauth.did !== did || moderation?.userDid !== oauth.did) throw new Error("Your account changed. Please reload this page.");
       return getSocialNotificationsPage({ session: oauth, moderation, cursor: pageParam, signal });
     },
-    getNextPageParam: (page, _pages, _last, pageParams) => nextDiscoveryCursor(page, pageParams),
+    getNextPageParam: (page: SocialNotificationPage, _pages: SocialNotificationPage[], _last: string | undefined, pageParams: unknown[]) => nextDiscoveryCursor(page, pageParams),
     staleTime: 30_000,
+    // Keep the last list while the viewer is elsewhere, so returning paints rows immediately.
+    gcTime: 30 * 60_000,
     retry: false,
   });
+}
+
+export function useSocialNotifications(moderation?: ModerationOpts) {
+  const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
+  return useInfiniteQuery(socialNotificationsQueryOptions({ did: session?.did, oauthSessionReloadSeq, moderation, getOAuthSession }));
 }
 
 export function useSocialNotificationUnread(enabled: boolean, refetchInterval?: number) {

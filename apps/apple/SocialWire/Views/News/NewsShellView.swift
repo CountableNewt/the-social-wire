@@ -17,6 +17,7 @@ struct NewsShellView: View {
     @State private var isProfilePresented = false
 #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     /// One viewer's Social state, shared by the Social and DMs tabs.
     @State private var socialEnvironments = SocialEnvironmentCache()
 #endif
@@ -68,6 +69,11 @@ struct NewsShellView: View {
             }
         }
         .task(bootstrap)
+#if os(iOS)
+        .task(id: SocialActivityRefreshKey(viewerDID: appModel.viewerDID, isActive: scenePhase == .active)) {
+            await refreshSocialActivityWhileActive()
+        }
+#endif
         .onChange(of: selectedSlot, selectedSlotChanged)
         .onChange(of: selectedSection, selectedSectionChanged)
         .onChange(of: appModel.viewerDID, viewerDidChange)
@@ -228,6 +234,16 @@ struct NewsShellView: View {
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// Keeps the Social badge and Notifications list current while the app is open, before
+    /// the viewer visits Social. Restarts on account changes; stops in the background.
+    private func refreshSocialActivityWhileActive() async {
+        guard scenePhase == .active, let environment = currentSocialEnvironment() else { return }
+        while !Task.isCancelled {
+            await environment.refreshActivity()
+            try? await Task.sleep(for: .seconds(30))
         }
     }
 

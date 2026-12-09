@@ -1,22 +1,23 @@
 "use client";
 
-import { useEffect } from "react";
 import { useSidebarBootstrap } from "@/contexts/PublicationSidebarContext";
+import { useAuth } from "@/hooks/useAuth";
+import { useVisibleFeedRefresh } from "@/hooks/useVisibleFeedRefresh";
 
-/** Refresh AppView unread baselines when the tab becomes visible again. */
+/** Poll interval for sidebar unread baselines while the tab is visible. */
+export const UNREAD_COUNTS_REFRESH_INTERVAL_MS = 60_000;
+
+/**
+ * Keep AppView unread baselines current while the tab is visible, and refresh them
+ * immediately when the tab becomes visible or focused again.
+ */
 export function useCrossClientReadSync(enabled = true) {
   const { refreshUnreadCountsFromAppView } = useSidebarBootstrap();
+  const { session, oauthSessionReloadSeq } = useAuth();
 
-  useEffect(() => {
-    if (!enabled) return;
-    if (typeof document === "undefined") return;
-
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      void refreshUnreadCountsFromAppView();
-    };
-
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [enabled, refreshUnreadCountsFromAppView]);
+  useVisibleFeedRefresh(
+    enabled && session ? JSON.stringify([session.did, oauthSessionReloadSeq]) : null,
+    () => refreshUnreadCountsFromAppView(),
+    UNREAD_COUNTS_REFRESH_INTERVAL_MS,
+  );
 }

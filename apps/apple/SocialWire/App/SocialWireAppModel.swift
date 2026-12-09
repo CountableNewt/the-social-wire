@@ -57,7 +57,10 @@ final class SocialWireAppModel {
         didSet { readAgeRevision &+= 1 }
     }
     var entries: [EntryListItem] = [] {
-        didSet { readAgeRevision &+= 1 }
+        didSet {
+            readAgeRevision &+= 1
+            rememberAggregateFeedSnapshot()
+        }
     }
     var selectedPublication: DiscoveredPublication?
     var selectedEntry: EntryDetail?
@@ -104,7 +107,9 @@ final class SocialWireAppModel {
     private(set) var isSignedIn = false
     private(set) var hasCompletedSessionRestore = false
     /// Next AppView page cursor for the active publication entry list (`nil` when exhausted).
-    private var entriesNextCursor: String?
+    private var entriesNextCursor: String? {
+        didSet { rememberAggregateFeedSnapshot() }
+    }
     /// Lexical account preferences returned by **`app.thesocialwire.sync.getPreferences`** (optional read-later hints).
     var personalSpaceCleanupPending = false
     var preferencesFromGateway: PreferencesRecord?
@@ -189,6 +194,7 @@ final class SocialWireAppModel {
     private var bootstrapSelectionNavigationRevision = 0
     private var bootstrapSawSidebarSection = false
     private var bootstrapCompletedAt: Date?
+    @ObservationIgnored private var aggregateFeedSnapshots = AggregateFeedSnapshotCache()
     private var pendingRestoredFeedSelection: FeedSelection?
     private(set) var sidebarTreeViewModel = SidebarTreeViewModel(
         folders: [],
@@ -1070,6 +1076,7 @@ final class SocialWireAppModel {
         hasSidebarSnapshot = false
         cachedPriorityProjection = nil
         stopProactiveFeedRefreshLoop()
+        aggregateFeedSnapshots.removeAll()
         cachedFolderSections = nil
         cachedFolderRows = nil
         sidebarExpandedKeysViewerDid = nil
@@ -1315,6 +1322,16 @@ final class SocialWireAppModel {
         default: return
         }
         guard feedSelection == expectedSelection else { return }
+        if cursor == nil, entries.isEmpty,
+           let snapshot = aggregateFeedSnapshots.snapshot(for: expectedSelection, filter: readerFilter) {
+            // Paint the last rows for this feed, then prepend its fresh first page without a spinner.
+            // Cursor first: the entries assignment then snapshots a consistent pair.
+            entriesNextCursor = snapshot.cursor
+            entries = snapshot.entries
+            entriesPaginationTriggeredForEntryId = nil
+            await refreshAggregateFeedInBackground(kind: kind, id: id)
+            return
+        }
         let context = beginReaderRequest()
         if cursor == nil {
             entriesNextCursor = nil
@@ -2273,6 +2290,7 @@ final class SocialWireAppModel {
     private static let publicationAvatarPrefetchLimit = 12
     private static let feedPostBootstrapRefreshDelay: Duration = .seconds(1)
     private static let feedProactiveRefreshInterval: Duration = .seconds(45)
+    private static let inactiveFeedWarmInterval: TimeInterval = 3 * 60
     private var proactiveFeedRefreshTask: Task<Void, Never>?
     private var prefetchedPublicationAvatarURLs: Set<URL> = []
 
@@ -2414,12 +2432,55 @@ final class SocialWireAppModel {
         return merged
     }
 
+    /// While the app is active: refresh the visible feed, sidebar unread counts, and the
+    /// first page of the top-level feeds the viewer is not looking at.
     func startProactiveFeedRefreshLoop() {
         proactiveFeedRefreshTask?.cancel()
-        proactiveFeedRefreshTask = Task(priority: .utility) { @MainActor in
+        proactiveFeedRefreshTask = Task(priority: .utility) { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.feedProactiveRefreshInterval)
+                guard !Task.isCancelled, let self else { return }
                 await self.refreshActivePublicationFeedIfNeeded(skipEnroll: true)
+                await self.refreshSidebarUnreadCounts(force: true)
+                await self.warmInactiveTopLevelFeeds()
+            }
+        }
+    }
+
+    /// Restarts the loop on return to the foreground once the first bootstrap has finished.
+    func resumeProactiveFeedRefreshLoop() {
+        guard proactiveFeedRefreshTask == nil, bootstrapCompletedAt != nil, viewerDID != nil else { return }
+        startProactiveFeedRefreshLoop()
+    }
+
+    private func rememberAggregateFeedSnapshot() {
+        guard selectedPublication == nil, Self.aggregateFeedScope(for: feedSelection) != nil else { return }
+        aggregateFeedSnapshots.store(entries, cursor: entriesNextCursor, for: feedSelection, filter: readerFilter)
+    }
+
+    /// Keeps Subscribed and Following warm so switching to them paints current rows.
+    private func warmInactiveTopLevelFeeds() async {
+        guard let viewer = viewerDID else { return }
+        let filter = readerFilter
+        for source in feedPreferences.visibleFeeds {
+            let selection = FeedSelection.topLevel(source)
+            guard !Task.isCancelled,
+                  selection != feedSelection,
+                  let scope = Self.aggregateFeedScope(for: selection),
+                  aggregateFeedSnapshots.isStale(selection, filter: filter, maxAge: Self.inactiveFeedWarmInterval)
+            else { continue }
+            guard let page = try? await gateway.fetchAggregateAppViewFeed(
+                kind: scope.kind,
+                id: scope.id,
+                filter: filter,
+                cursor: nil,
+                limit: Self.aggregateFeedPageSize
+            ) else { continue }
+            guard viewerDID == viewer, readerFilter == filter, feedSelection != selection else { continue }
+            applyAuthoritativeReadState(from: page.entries)
+            aggregateFeedSnapshots.store(page.entries, cursor: page.cursor, for: selection, filter: filter)
+            if filter == .all {
+                persistAggregateEntriesByPublication(page.entries)
             }
         }
     }
