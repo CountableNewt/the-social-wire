@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BlockDocumentRenderer, MarkdownBlockEditor, importMarkdownDocument, markdownCodeText, markdownHeadingText, parseMarkdownBlocks } from "@stygian/markdown-editor";
+import { BlockDocumentRenderer, MarkdownBlockEditor, importMarkdownDocument, markdownCodeText, markdownHeadingText, parseMarkdownBlocks } from "@samclemente/markdown-editor";
 
 afterEach(cleanup);
 function viewer(markdown: string) {

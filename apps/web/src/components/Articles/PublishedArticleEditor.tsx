@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { BlockEditorHandle } from "@stygian/markdown-editor";
+import type { BlockEditorHandle } from "@samclemente/markdown-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { publishedArticleMarkdown, type ArticleEditCapability } from "@/lib/articles/articleEditCapability";

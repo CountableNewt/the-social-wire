@@ -3,8 +3,8 @@
 /* eslint-disable @next/next/no-img-element -- Private original image blobs retain their format. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BlockEditorHandle } from "@stygian/markdown-editor";
-import { ArrowLeft, ChevronDown, PanelRight, Plus } from "lucide-react";
+import type { BlockEditorHandle } from "@samclemente/markdown-editor";
+import { ArrowLeft, ChevronDown, PanelRight, Plus, RefreshCw, X } from "lucide-react";
 import { ArticleSchedulingNotSubmittedError } from "@/lib/articles/articleSchedulingError";
 import { assertPostSchedulingEnabled, isPostSchedulingEnabled } from "@/lib/postScheduling";
 import { useSkejScheduling } from "@/hooks/useSkejScheduling";
@@ -23,7 +23,6 @@ import type { ArticleImageAsset, PublishedArticle } from "@/lib/articles/article
 import { publishedArticleUrl } from "@/lib/articles/publishedArticleUrl";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
-import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +34,7 @@ import { PublishedArticleEditor, type PublishedArticleEdit } from "./PublishedAr
 import { ArticleLibrary, type ArticleLibraryTab } from "./ArticleLibrary";
 import { ArticleDraftSaveStatus } from "./ArticleDraftSaveStatus";
 import { ArticlePanelResizeHandle } from "./ArticlePanelResizeHandle";
+import { articleMetadataInitiallyVisible, articleMetadataPanelClasses } from "./articleMetadataPanel";
 import { ArticleBodyViews, type ArticleBodyMode } from "./ArticleBodyViews";
 
 export function ArticlesWorkspace({ initialDraftId }: { initialDraftId?: string } = {}) {
@@ -68,7 +68,7 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
   const [publishedArticle, setPublishedArticle] = useState<PublishedArticle>();
   const [editingPublished, setEditingPublished] = useState(false);
   const [publishedDeletion, setPublishedDeletion] = useState<PublishedArticle>();
-  const [metadataVisible, setMetadataVisible] = useState(true);
+  const [metadataVisible, setMetadataVisible] = useState(articleMetadataInitiallyVisible);
   const [metadataWidth, setMetadataWidth] = useState(320);
   const [tab, setTab] = useState<ArticleLibraryTab>("drafts");
   const [mode, setMode] = useState<ArticleBodyMode>("editor");
@@ -86,7 +86,7 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
     await selectRequestedDraft(id);
     context.assertCurrentActor();
     if (!mounted.current) return;
-    setPublishedUrl(undefined); setPublishedArticle(undefined); setMetadataVisible(true); setEditorOpen(true); setTab("drafts"); setRequestedDraftFailure(undefined);
+    setPublishedUrl(undefined); setPublishedArticle(undefined); setMetadataVisible(articleMetadataInitiallyVisible()); setEditorOpen(true); setTab("drafts"); setRequestedDraftFailure(undefined);
   }, [selectRequestedDraft, draftActor]);
   useEffect(() => {
     if (!initialDraftId || openedDraftRequest.current === initialDraftId) return;
@@ -316,27 +316,27 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
     && matchingSchedules.every(item => item.status === "canceled" && item.record.status === "canceled");
   const error = failure ?? local.error ?? (publications.error ? socialErrorMessage(publications.error) : undefined);
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-    <FeedHeader title="Articles" subtitle={editorOpen ? "Write and Publish" : "Your Articles"} desktopSidebarToggle>
-      {editorOpen || publishedArticle ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => { void perform(async () => { await local.persist(); setEditorOpen(false); setPublishedArticle(undefined); setEditingPublished(false); }); }}><ArrowLeft className="size-4" />Back to Articles</Button> : null}
-      {editorOpen || (publishedArticle && !editingPublished) ? <Button variant="ghost" size="sm" aria-label={metadataVisible ? "Hide Metadata" : "Show Metadata"} aria-expanded={metadataVisible} aria-controls="article-metadata" onClick={() => setMetadataVisible(value => !value)}><PanelRight className="size-4" />Metadata</Button> : null}
-      <Button variant="ghost" size="sm" disabled={busy || local.syncing} onClick={() => { void local.refresh(); }}>Sync Drafts</Button>
-      <Button size="sm" disabled={busy || local.loading || !canCreateDraft} onClick={() => { if (!canCreateDraft) return; void perform(async () => { await local.create(firstEditablePublication?.uri); setEditorOpen(true); setMetadataVisible(true); setPublishedArticle(undefined); setTab("drafts"); setPublishedUrl(undefined); }); }}><Plus className="size-4" />New Article</Button>
+    <FeedHeader title="Articles" subtitle={editorOpen ? "Write and Publish" : "Your Articles"} desktopSidebarToggle className="[&_[data-slot=feed-header-actions]]:w-auto [&_[data-slot=feed-header-actions]]:flex-nowrap [&_[data-slot=feed-header-actions]]:gap-1 flex-nowrap">
+      {editorOpen || publishedArticle ? <Button variant="ghost" size="sm" aria-label="Back to Articles" title="Back to Articles" disabled={busy} onClick={() => { void perform(async () => { await local.persist(); setEditorOpen(false); setPublishedArticle(undefined); setEditingPublished(false); }); }}><ArrowLeft className="size-4" /><span className="hidden xl:inline">Back to Articles</span></Button> : null}
+      {editorOpen || (publishedArticle && !editingPublished) ? <Button variant="ghost" size="sm" aria-label={metadataVisible ? "Hide Metadata" : "Show Metadata"} aria-expanded={metadataVisible} aria-controls="article-metadata" title={metadataVisible ? "Hide Metadata" : "Show Metadata"} onClick={() => setMetadataVisible(value => !value)}><PanelRight className="size-4" /><span className="hidden xl:inline">Metadata</span></Button> : null}
+      <Button variant="ghost" size="sm" aria-label="Sync Drafts" title="Sync Drafts" disabled={busy || local.syncing} onClick={() => { void local.refresh(); }}><RefreshCw className={`size-4 ${local.syncing ? "animate-spin" : ""}`} /><span className="hidden xl:inline">Sync Drafts</span></Button>
+      <Button size="sm" aria-label="New Article" title="New Article" disabled={busy || local.loading || !canCreateDraft} onClick={() => { if (!canCreateDraft) return; void perform(async () => { await local.create(firstEditablePublication?.uri); setEditorOpen(true); setMetadataVisible(articleMetadataInitiallyVisible()); setPublishedArticle(undefined); setTab("drafts"); setPublishedUrl(undefined); }); }}><Plus className="size-4" /><span className="hidden xl:inline">New Article</span></Button>
     </FeedHeader>
     {(editorOpen && publication && publicationDisabledReason) || (publishedArticle && publishedPublication && articlePublicationDisabledReason(publishedPublication)) ? <p className="border-b px-4 py-3 text-sm text-muted-foreground">{PCKT_EXTERNAL_EDITORS_MESSAGE} Its Blogs Are Disabled.</p> : null}
     {error ? <div role="alert" className="border-b p-3 text-sm text-destructive">{error}<Button variant="outline" size="sm" className="ml-2" onClick={() => { void perform(async () => { if (requestedDraftFailure) await openRequestedDraft(requestedDraftFailure); else { await local.persist(); await publications.refetch(); } }); }}>Retry</Button></div> : null}
     {!editorOpen && !publishedArticle ? <ArticleLibrary did={did} publications={publications.data ?? []} publicationsReady={!publications.isPending && !publications.error} tab={tab} onTabChange={setTab} drafts={local.drafts} loading={local.loading || (local.syncing && !local.drafts.length)} busy={busy}
       onDeleteDraft={target => { setFailure(undefined); setDraftDeletion(target); }}
-      onOpenDraft={id => { void perform(async () => { await local.select(id); setPublishedUrl(undefined); setPublishedArticle(undefined); setMetadataVisible(true); setEditorOpen(true); }); }}
-      published={history.data ?? []} publishedPending={history.isPending} publishedFetching={history.isFetching} publishedError={history.error} onRetryPublished={() => { void history.refetch(); }} onOpenPublished={article => { setPublishedArticle(article); setEditingPublished(false); setMetadataVisible(true); }}
+      onOpenDraft={id => { void perform(async () => { await local.select(id); setPublishedUrl(undefined); setPublishedArticle(undefined); setMetadataVisible(articleMetadataInitiallyVisible()); setEditorOpen(true); }); }}
+      published={history.data ?? []} publishedPending={history.isPending} publishedFetching={history.isFetching} publishedError={history.error} onRetryPublished={() => { void history.refetch(); }} onOpenPublished={article => { setPublishedArticle(article); setEditingPublished(false); setMetadataVisible(articleMetadataInitiallyVisible()); }}
       onEditPublished={article => { setFailure(undefined); setPublishedArticle(article); setEditingPublished(true); }}
       onDeletePublished={article => { setFailure(undefined); setPublishedDeletion(article); }}
       research={<ResearchWorkspace did={did} />} scheduled={<ArticleScheduledList did={did} publications={publications.data ?? []} scheduler={scheduler} onCanceled={async item => {
         if (isSkejArticleSchedule(item) && draftRef.current?.scheduleRecordKey === item.record.publishRkey && draftRef.current?.scheduleUri === item.scheduleUri) { local.update({ scheduleRecordKey: undefined, scheduleUri: undefined, publicationClaimId: undefined }); await local.persist(); }
       }} />} /> : publishedArticle && editingPublished && publishedEditCapability !== "none" ? <PublishedArticleEditor key={publishedArticle.cid} article={publishedArticle} capability={publishedEditCapability} busy={busy} onCancel={() => setEditingPublished(false)} onSave={edit => { void savePublished(edit); }} />
-      : publishedArticle ? <PublishedArticleView article={publishedArticle} publications={publications.data ?? []} metadataVisible={metadataVisible} metadataWidth={metadataWidth} onMetadataWidthChange={setMetadataWidth} busy={busy} onEdit={publishedEditCapability === "none" ? undefined : () => { setFailure(undefined); setEditingPublished(true); }} onDelete={publishedDeletable ? () => { setFailure(undefined); setPublishedDeletion(publishedArticle); } : undefined} /> : <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
-      {!draft ? <div className="flex min-h-60 flex-1 items-center justify-center p-6 text-muted-foreground">Select a Draft or Create an Article.</div> : <div className="flex min-w-0 shrink-0 flex-col md:min-h-0 md:flex-1 lg:flex-row">
-        <section aria-label="Article Editor" aria-busy={busy} className="min-w-0 shrink-0 p-4 sm:p-6 md:min-h-0 md:flex-1 md:overflow-y-auto">
-          <div className="mb-4 flex flex-wrap items-center gap-2"><ArticleDraftSaveStatus status={local.status} syncing={local.syncing} /><Button variant="outline" size="sm" disabled={editingDisabled} onClick={() => { if (!publicationDisabledReason) void perform(local.persist); }}>Save Draft</Button><Button size="sm" disabled={busy || !publication || !!publicationDisabledReason || !draft.title.trim() || !draft.markdown.trim() || !!draft.publishedUri || !!draft.scheduleRecordKey || !!draft.publishingRecordKey} onClick={() => setPublishing(true)}>Publish Article</Button>{isPostSchedulingEnabled() ? <Button size="sm" variant="outline" disabled={busy || !scheduler.readiness.data?.connected || !publication || !!publicationDisabledReason || !draft.title.trim() || !draft.markdown.trim() || !!draft.publishedUri || !!draft.scheduleRecordKey || !!draft.publishingRecordKey} onClick={() => setScheduling(true)}>Schedule Article</Button> : null}</div>
+      : publishedArticle ? <PublishedArticleView article={publishedArticle} publications={publications.data ?? []} metadataVisible={metadataVisible} onMetadataClose={() => setMetadataVisible(false)} metadataWidth={metadataWidth} onMetadataWidthChange={setMetadataWidth} busy={busy} onEdit={publishedEditCapability === "none" ? undefined : () => { setFailure(undefined); setEditingPublished(true); }} onDelete={publishedDeletable ? () => { setFailure(undefined); setPublishedDeletion(publishedArticle); } : undefined} /> : <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      {!draft ? <div className="flex min-h-60 flex-1 items-center justify-center p-6 text-muted-foreground">Select a Draft or Create an Article.</div> : <div className="flex min-h-0 min-w-0 flex-1">
+        <section aria-label="Article Editor" aria-busy={busy} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center gap-2"><ArticleDraftSaveStatus status={local.status} syncing={local.syncing} /><Button variant="outline" size="sm" disabled={editingDisabled} onClick={() => { if (!publicationDisabledReason) void perform(local.persist); }}>Save Draft</Button>{isPostSchedulingEnabled() ? <Button size="sm" variant="outline" disabled={busy || !scheduler.readiness.data?.connected || !publication || !!publicationDisabledReason || !draft.title.trim() || !draft.markdown.trim() || !!draft.publishedUri || !!draft.scheduleRecordKey || !!draft.publishingRecordKey} onClick={() => setScheduling(true)}>Schedule Article</Button> : null}<Button size="sm" disabled={busy || !publication || !!publicationDisabledReason || !draft.title.trim() || !draft.markdown.trim() || !!draft.publishedUri || !!draft.scheduleRecordKey || !!draft.publishingRecordKey} onClick={() => setPublishing(true)}>Publish Article</Button></div>
           {isPostSchedulingEnabled() && !scheduler.readiness.data?.connected ? <p className="mb-3 text-xs text-muted-foreground">Open Scheduled to Connect Skej.</p> : null}
           {draft.publishingRecordKey ? <p role="status" className="mb-4 rounded-lg bg-muted p-3 text-sm">Publication May Have Completed. Check Published Articles Before Taking Further Action.</p> : null}
           {draft.publishingRecordKey ? <div className="mb-4">{pendingArticleUrl ? <a href={pendingArticleUrl} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", className: "h-auto px-4 py-2" })} onClick={() => { void perform(() => checkPendingResult("publish")); }}>Open Article</a> : <Button variant="outline" disabled={busy} className="h-auto px-4 py-2" onClick={() => { void perform(() => checkPendingResult("publish")); }}>Check Publication</Button>}</div> : null}
@@ -348,10 +348,10 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
           {mode === "viewer" ? <header className="mb-5 space-y-2"><h1 className="break-words text-3xl font-semibold leading-tight">{draft.title || "Untitled Article"}</h1>{draft.excerpt ? <p className="whitespace-pre-wrap text-muted-foreground">{draft.excerpt}</p> : null}</header> : <label className="mb-5 block"><span className="mb-2 block text-sm font-medium">Title</span><Input aria-label="Article Title" placeholder="Untitled Article" value={draft.title} disabled={editingDisabled} onChange={event => local.update({ title: event.target.value })} className="h-auto py-2 text-xl font-semibold" /></label>}
           <ArticleBodyViews draftId={draft.id} markdown={draft.markdown} mode={mode} onModeChange={setMode} onChange={markdown => local.update({ markdown })} editorRef={editor} resolveImageURL={resolveImage} onImageFiles={(files, index) => addImages(files, index)} readOnly={editingDisabled} busy={busy} controls={<ArticleImageInput label="Add Images" multiple disabled={editingDisabled} onFiles={files => addImages(files)} />} />
         </section>
-        <aside id="article-metadata" aria-label="Article Details" hidden={!metadataVisible} style={{ "--article-metadata-width": `${metadataWidth}px` } as React.CSSProperties} className={`${floatingGlassClasses} relative m-4 min-h-0 shrink-0 p-4 lg:w-[var(--article-metadata-width)] lg:max-w-[40%] ${metadataVisible ? "" : "hidden"}`}>
+        <aside id="article-metadata" aria-label="Article Details" hidden={!metadataVisible} style={{ "--article-metadata-width": `${metadataWidth}px` } as React.CSSProperties} className={`${articleMetadataPanelClasses} ${metadataVisible ? "" : "hidden"}`} onKeyDown={event => { if (event.key === "Escape" && !window.matchMedia?.("(min-width: 64rem)").matches) setMetadataVisible(false); }}>
           <ArticlePanelResizeHandle width={metadataWidth} onWidthChange={setMetadataWidth} />
           <div className="h-full min-h-0 space-y-4 overflow-y-auto">
-          <h2 className="text-sm font-semibold">Article Details</h2>
+          <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Article Details</h2><Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Close Metadata" onClick={() => setMetadataVisible(false)}><X className="size-4" /></Button></div>
           <label className="block space-y-1 text-sm"><span>Publication</span><div className="relative"><select aria-label="Article Publication" value={draft.publicationUri} disabled={busy || !!draft.publishedUri || !!draft.scheduleRecordKey || !!draft.publishingRecordKey} onChange={event => { const selected = publications.data?.find(value => value.uri === event.target.value); if (!event.target.value || (selected && !articlePublicationDisabledReason(selected))) local.update({ publicationUri: event.target.value }); }} className="w-full appearance-none rounded-md border bg-background py-2 pl-3 pr-9"><option value="">Select a Publication</option>{publications.data?.map(pub => <option key={pub.uri} value={pub.uri} disabled={!!articlePublicationDisabledReason(pub)}>{pub.name}{articlePublicationDisabledReason(pub) ? ` — ${PCKT_EXTERNAL_EDITORS_MESSAGE}` : ""}</option>)}</select><ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2" aria-hidden="true" /></div></label>
           {publications.isPending ? <p role="status" className="text-xs">Loading Publications…</p> : !publications.error && !publications.data?.length ? <p className="text-xs text-muted-foreground">Create a publication in your publishing app, then refresh here.</p> : null}
           <Button size="sm" variant="outline" disabled={busy || publications.isFetching} onClick={() => { void publications.refetch(); }}>Refresh Publications</Button>

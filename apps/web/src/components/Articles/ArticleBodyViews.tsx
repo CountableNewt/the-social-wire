@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, type RefObject } from "react";
-import type { BlockEditorHandle } from "@stygian/markdown-editor";
+import type { BlockEditorHandle } from "@samclemente/markdown-editor";
 import { MarkdownBodyViews, type MarkdownBodyMode } from "@/components/shared/MarkdownBodyViews";
 
 export type ArticleBodyMode = MarkdownBodyMode;

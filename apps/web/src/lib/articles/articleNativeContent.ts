@@ -1,4 +1,4 @@
-import { markdownCodeText, markdownHeadingText, parseMarkdownBlocks, type MarkdownBlock } from "@stygian/markdown-editor/model";
+import { markdownCodeText, markdownHeadingText, parseMarkdownBlocks, type MarkdownBlock } from "@samclemente/markdown-editor/model";
 import type { ArticleHost, ArticleImageAsset, ArticleRecord } from "./articlePublishingTypes";
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;

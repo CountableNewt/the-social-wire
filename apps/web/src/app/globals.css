@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@stygian/markdown-editor/styles";
+@import "@samclemente/markdown-editor/styles";
 @import "./articleTypography.css";
 
 @custom-variant dark (&:is(.dark *));

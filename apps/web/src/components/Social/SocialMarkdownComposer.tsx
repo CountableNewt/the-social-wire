@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import type { BlockEditorHandle } from "@stygian/markdown-editor";
+import type { BlockEditorHandle } from "@samclemente/markdown-editor";
 import { MarkdownBodyViews, type MarkdownBodyMode } from "@/components/shared/MarkdownBodyViews";
 import { SocialPeopleTextField } from "./SocialPeopleTextField";
 import { SocialComposePreview } from "./SocialComposePreview";

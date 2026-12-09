@@ -1,4 +1,4 @@
-import { parseMarkdownBlocks } from "@stygian/markdown-editor/model";
+import { parseMarkdownBlocks } from "@samclemente/markdown-editor/model";
 import { requestPreparation } from "@/lib/anypub/preparationClient";
 import { assertArticlePublicationEditable } from "./articlePublicationCapabilities";
 import type { ArticlePublishInput, ArticleRecord } from "./articlePublishingTypes";
