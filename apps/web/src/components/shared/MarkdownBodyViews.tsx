@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, type ReactNode, type RefObject } from "react";
-import { BlockDocumentRenderer, MarkdownBlockEditor, importMarkdownDocument, type BlockEditorHandle } from "@stygian/markdown-editor";
+import { BlockDocumentRenderer, MarkdownBlockEditor, importMarkdownDocument, type BlockEditorHandle } from "@samclemente/markdown-editor";
 import { Button } from "@/components/ui/button";
 
 export type MarkdownBodyMode = "editor" | "markdown" | "viewer";

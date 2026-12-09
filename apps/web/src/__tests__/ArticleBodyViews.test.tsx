@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from "bun:test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useRef, useState } from "react";
-import type { BlockEditorHandle } from "@stygian/markdown-editor";
+import type { BlockEditorHandle } from "@samclemente/markdown-editor";
 import { ArticleBodyViews, type ArticleBodyMode } from "@/components/Articles/ArticleBodyViews";
 
 const globals = ["requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle"] as const;
