@@ -190,7 +190,6 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     private var pendingTokenEndpoint: URL?
     private var pendingAuthorizationIssuer: String?
     private var pendingOAuthState: String?
-    private var pendingRequestedScopes: String?
     private var pendingSessionRevision: UUID?
     private var webAuthenticationSession: ASWebAuthenticationSession?
 
@@ -330,7 +329,6 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         pendingTokenEndpoint = asMetadata.tokenEndpoint
         pendingAuthorizationIssuer = asMetadata.issuer
         pendingOAuthState = state
-        pendingRequestedScopes = requestedScopes
         pendingSessionRevision = revision
 
         let requestURI: String
@@ -339,7 +337,6 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         } catch OptionalSkyreaderScopeError.invalidScope {
             guard sessionRevision == revision else { throw CancellationError() }
             requestedScopes = requestedScopes.split(separator: " ").filter { $0 != Substring(SkyreaderSubscriptions.scope) }.joined(separator: " ")
-            pendingRequestedScopes = requestedScopes
             requestURI = try await pushedAuthorizationRequest(metadata: asMetadata, codeChallenge: challenge, state: state, loginHint: did, requestedScopes: requestedScopes)
         }
         guard sessionRevision == revision else { throw CancellationError() }
@@ -399,10 +396,8 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw SocialWireError.badResponse("Invalid OAuth callback URL.")
         }
-        let queryItems = components.queryItems ?? []
-        let query = Dictionary(
-            queryItems.map { ($0.name, $0.value ?? "") },
-            uniquingKeysWith: { _, latest in latest }
+        let query = try Self.validatedCallbackParameters(
+            components, expectedState: pendingOAuthState, expectedIssuer: pendingAuthorizationIssuer
         )
 
         if let oauthError = query["error"], !oauthError.isEmpty {
@@ -418,14 +413,6 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
             resetPendingOAuthState()
             throw SocialWireError.badResponse("OAuth callback missing code.")
         }
-        guard let state = query["state"], let expectedState = pendingOAuthState, state == expectedState else {
-            resetPendingOAuthState()
-            throw SocialWireError.badResponse("OAuth state mismatch.")
-        }
-        if let iss = query["iss"], !iss.isEmpty, let expectedIss = pendingAuthorizationIssuer, iss != expectedIss {
-            resetPendingOAuthState()
-            throw SocialWireError.badResponse("OAuth issuer mismatch.")
-        }
         guard
             let verifier = pkceVerifier,
             let did = pendingDID,
@@ -437,15 +424,15 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         }
 
         guard let revision = pendingSessionRevision, sessionRevision == revision else { throw CancellationError() }
-        let requestedScopes = pendingRequestedScopes ?? Self.scopes
         let tokens = try await exchangeCode(code: code, verifier: verifier, tokenEndpoint: tokenEndpoint)
         guard sessionRevision == revision else { throw CancellationError() }
         guard tokens.subject == did else { throw SocialWireError.badResponse("OAuth Account Did Not Match The Requested Account.") }
-        if requireSpace && !OAuthScopePermissions.grants(tokens.scope ?? requestedScopes, contain: [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope, PersonalSpaceClient.migrationScope], actorDID: did) {
+        try Self.validateInitialScope(tokens.scope)
+        if requireSpace && !OAuthScopePermissions.grants(tokens.scope ?? "", contain: [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope, PersonalSpaceClient.migrationScope], actorDID: did) {
             throw SocialWireError.badResponse("The delegated account did not grant the personal Space permissions needed for drafts and scheduling. Reauthorize the account and approve personal Space access.")
         }
         await persist(did: did, pdsURL: pdsURL, tokenEndpoint: tokenEndpoint,
-            tokens: tokens, expectedRevision: revision, fallbackScope: requestedScopes)
+            tokens: tokens, expectedRevision: revision)
         guard sessionRevision == revision else { throw CancellationError() }
         resetPendingOAuthState()
     }
@@ -730,24 +717,67 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         throw SocialWireError.badResponse("Could Not Determine Whether This PDS Supports Spaces. Retry Sign-In.")
     }
 
+    static func validatedIssuerURL(_ issuers: [String]) throws -> URL {
+        guard issuers.count == 1, let issuer = issuers.first,
+              let components = URLComponents(string: issuer),
+              components.scheme == "https", let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.path.isEmpty, components.query == nil, components.fragment == nil,
+              components.port != 443, let url = components.url, url.absoluteString == issuer else {
+            throw SocialWireError.badResponse("Invalid authorization server issuer URL.")
+        }
+        return url
+    }
+
+    static func validatedCallbackParameters(
+        _ components: URLComponents, expectedState: String?, expectedIssuer: String?
+    ) throws -> [String: String] {
+        guard let redirect = URLComponents(string: ATProtoOAuthConfig.redirectURI),
+              components.scheme == redirect.scheme, components.host == redirect.host,
+              components.port == redirect.port, components.path == redirect.path,
+              components.user == nil, components.password == nil, components.fragment == nil else {
+            throw SocialWireError.badResponse("Invalid OAuth callback URL.")
+        }
+        var query: [String: String] = [:]
+        for item in components.queryItems ?? [] {
+            guard query[item.name] == nil, let value = item.value else {
+                throw SocialWireError.badResponse("Invalid OAuth callback parameters.")
+            }
+            query[item.name] = value
+        }
+        guard let expectedState, !expectedState.isEmpty, query["state"] == expectedState else {
+            throw SocialWireError.badResponse("OAuth state mismatch.")
+        }
+        guard let expectedIssuer, !expectedIssuer.isEmpty, query["iss"] == expectedIssuer else {
+            throw SocialWireError.badResponse("OAuth issuer mismatch.")
+        }
+        return query
+    }
+
+    static func validateInitialScope(_ scope: String?) throws {
+        guard let scope, scope.split(separator: " ").contains("atproto") else {
+            throw SocialWireError.badResponse("OAuth response missing required account permission.")
+        }
+    }
+
     private static func fetchAuthorizationServerMetadata(pdsURL: URL) async throws -> AuthorizationServerMetadata {
         let protectedResourceURL = pdsURL.appending(path: ".well-known/oauth-protected-resource")
         let protected: OAuthProtectedResourceMetadata = try await fetchJSON(protectedResourceURL)
-        guard let issuerString = protected.authorizationServers.first else {
-            throw SocialWireError.badResponse("OAuth protected resource metadata missing authorization_servers.")
-        }
-        guard let issuerURL = URL(string: issuerString) else {
-            throw SocialWireError.badResponse("Invalid authorization server issuer URL.")
-        }
+        let issuerURL = try validatedIssuerURL(protected.authorizationServers)
         let asMetadataURL = issuerURL.appending(path: ".well-known/oauth-authorization-server")
-        return try await fetchJSON(asMetadataURL)
+        let metadata: AuthorizationServerMetadata = try await fetchJSON(asMetadataURL)
+        guard metadata.issuer == issuerURL.absoluteString else {
+            throw SocialWireError.badResponse("OAuth authorization server issuer mismatch.")
+        }
+        return metadata
     }
 
     private static func fetchJSON<T: Decodable>(_ url: URL) async throws -> T {
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        let (data, response) = try await PDSNoRedirectSession.session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.mimeType?.lowercased() == "application/json" else {
             throw SocialWireError.badResponse("Request failed for \(url.absoluteString).")
         }
         return try JSONDecoder().decode(T.self, from: data)
@@ -811,7 +841,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     }
 
     private func persist(did: String, pdsURL: URL, tokenEndpoint: URL, tokens: TokenResponse,
-                         expectedRevision: UUID, fallbackScope: String? = nil) async {
+                         expectedRevision: UUID) async {
         let next = AuthSession(
             did: did,
             pdsURL: pdsURL,
@@ -819,7 +849,7 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
             accessToken: tokens.accessToken,
             refreshToken: tokens.refreshToken,
             tokenType: tokens.tokenType,
-            scope: tokens.scope ?? fallbackScope ?? session?.scope ?? keychain.string(for: "oauth.scope") ?? "atproto",
+            scope: tokens.scope ?? session?.scope ?? keychain.string(for: "oauth.scope") ?? "atproto",
             expiresAt: Date().addingTimeInterval(tokens.expiresIn ?? 3600)
         )
         let rawKey = await dpop.exportPrivateKey()
@@ -907,7 +937,6 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         pendingTokenEndpoint = nil
         pendingAuthorizationIssuer = nil
         pendingOAuthState = nil
-        pendingRequestedScopes = nil
         pendingSessionRevision = nil
     }
 
