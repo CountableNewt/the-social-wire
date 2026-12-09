@@ -21,6 +21,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/drafts"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/ingest"
 	jobrunner "github.com/CountableNewt/the-social-wire/services/appview/internal/jobs"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/market"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/operations"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reader"
@@ -240,6 +241,9 @@ func initialize(ctx context.Context, db *sqlitedb.DB, draftsEnabled bool) error 
 	}
 	if err := analytics.Migrate(ctx, db); err != nil {
 		return fmt.Errorf("initialize analytics schema: %w", err)
+	}
+	if err := market.Migrate(ctx, db); err != nil {
+		return fmt.Errorf("initialize market data cache: %w", err)
 	}
 	if draftsEnabled {
 		if err := drafts.Migrate(ctx, db); err != nil {

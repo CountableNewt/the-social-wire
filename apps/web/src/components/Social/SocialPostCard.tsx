@@ -18,6 +18,7 @@ import { socialModerationScope } from "@/lib/socialQueryScope";
 import { SocialContentWarning } from "./SocialContentWarning";
 import { SocialPostEmbed } from "./SocialPostEmbed";
 import { SocialRichText } from "./SocialRichText";
+import { SocialPostCashtagCard } from "./Markets/SocialPostCashtagCard";
 import { SocialReplyLabel } from "./SocialReplyLabel";
 import { SocialActionGlyph } from "./SocialActionGlyph";
 import { SocialPostLabels } from "./SocialPostLabels";
@@ -155,13 +156,13 @@ export function SocialPostCard({
         {!detailedTimestamp ? <SocialPostTimestamp timestamp={timestamp} /> : null}
       </div>
       <SocialPostLabels post={post} moderation={moderation} />
-      <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={record.value} /></div>
+      <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={record.value} cashtags /></div>
       <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
         <SocialContentWarning decision={media} label="Media">
           <SocialPostEmbed embed={post.embed} moderation={moderation} onOpenPost={onOpenPost} />
         </SocialContentWarning>
-      }</div> : null}
+      }</div> : <div data-social-feed-section="cashtags" className="min-w-0 empty:hidden"><SocialPostCashtagCard text={record.value.text} /></div>}
       {detailedTimestamp && !Number.isNaN(date.getTime()) ? (
         <time className="text-xs text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString()}</time>
       ) : null}

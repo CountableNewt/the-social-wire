@@ -199,6 +199,10 @@
               "fontFamily": {
                 "type": "string",
                 "maxLength": 16
+              },
+              "accentColor": {
+                "type": "string",
+                "maxLength": 16
               }
             }
           },

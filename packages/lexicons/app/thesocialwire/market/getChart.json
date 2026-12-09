@@ -1,0 +1,105 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.market.getChart",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Read adjusted daily bars for one ticker over a calendar range, with 52-week extremes and a best-effort current quote. History refreshes once per trading day.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "ticker"
+        ],
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "range": {
+            "type": "string",
+            "knownValues": [
+              "1W",
+              "1M",
+              "3M",
+              "1Y",
+              "5Y"
+            ],
+            "default": "1M"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "ticker",
+            "range",
+            "bars",
+            "stale"
+          ],
+          "properties": {
+            "ticker": {
+              "type": "string",
+              "maxLength": 8
+            },
+            "name": {
+              "type": "string",
+              "maxGraphemes": 300
+            },
+            "exchange": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "range": {
+              "type": "string",
+              "knownValues": [
+                "1W",
+                "1M",
+                "3M",
+                "1Y",
+                "5Y"
+              ]
+            },
+            "bars": {
+              "type": "array",
+              "maxLength": 1400,
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.market.defs#bar"
+              }
+            },
+            "yearHigh": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "yearLow": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "quote": {
+              "type": "ref",
+              "ref": "app.thesocialwire.market.defs#quote"
+            },
+            "stale": {
+              "type": "boolean",
+              "description": "True when expired cached history was served."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "NotFound",
+          "description": "The provider has no listing for this symbol."
+        },
+        {
+          "name": "UpstreamUnavailable"
+        }
+      ]
+    }
+  }
+}

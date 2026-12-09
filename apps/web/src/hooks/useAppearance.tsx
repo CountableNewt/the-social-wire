@@ -11,15 +11,19 @@ import {
 } from "react";
 
 import {
+  ACCENT_COLOR_STORAGE_KEY,
   BOLD_TEXT_STORAGE_KEY,
+  DEFAULT_ACCENT_COLOR,
   FONT_FAMILY_STORAGE_KEY,
   FONT_STORAGE_KEY,
+  isAccentColorPreference,
   isBoldTextPreference,
   isFontFamilyPreference,
   isFontPreference,
   isThemePreference,
   resolveComputedTheme,
   THEME_STORAGE_KEY,
+  type AccentColorPreference,
   type ComputedTheme,
   type FontFamilyPreference,
   type FontPreference,
@@ -36,11 +40,13 @@ type AppearanceContextValue = {
   setFontFamily: (fontFamily: FontFamilyPreference) => void;
   boldText: boolean;
   setBoldText: (enabled: boolean) => void;
+  accentColor: AccentColorPreference;
+  setAccentColor: (accentColor: AccentColorPreference) => void;
 };
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
 const subscribers = new Set<() => void>();
-const SERVER_SNAPSHOT = "system|sans|system|0|light";
+const SERVER_SNAPSHOT = `system|sans|system|0|light|${DEFAULT_ACCENT_COLOR}`;
 
 function readStoredTheme(): ThemePreference {
   try {
@@ -78,6 +84,15 @@ function readStoredBoldText(): boolean {
   }
 }
 
+function readStoredAccentColor(): AccentColorPreference {
+  try {
+    const stored = window.localStorage.getItem(ACCENT_COLOR_STORAGE_KEY);
+    return isAccentColorPreference(stored) ? stored : DEFAULT_ACCENT_COLOR;
+  } catch {
+    return DEFAULT_ACCENT_COLOR;
+  }
+}
+
 function readSystemDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
@@ -89,12 +104,19 @@ function getSnapshot(): string {
     readStoredFontFamily(),
     readStoredBoldText() ? "1" : "0",
     readSystemDark() ? "dark" : "light",
+    readStoredAccentColor(),
   ].join("|");
 }
 
 function parseSnapshot(snapshot: string) {
-  const [storedTheme, storedFont, storedFontFamily, storedBold, systemTheme] =
-    snapshot.split("|");
+  const [
+    storedTheme,
+    storedFont,
+    storedFontFamily,
+    storedBold,
+    systemTheme,
+    storedAccent,
+  ] = snapshot.split("|");
   return {
     theme: isThemePreference(storedTheme) ? storedTheme : "system",
     font: isFontPreference(storedFont) ? storedFont : "sans",
@@ -103,6 +125,9 @@ function parseSnapshot(snapshot: string) {
       : "system",
     boldText: isBoldTextPreference(storedBold) ? storedBold === "1" : false,
     systemDark: systemTheme === "dark",
+    accentColor: isAccentColorPreference(storedAccent)
+      ? storedAccent
+      : DEFAULT_ACCENT_COLOR,
   };
 }
 
@@ -129,6 +154,7 @@ function applyAppearance(
   font: FontPreference,
   fontFamily: FontFamilyPreference,
   boldText: boolean,
+  accentColor: AccentColorPreference,
 ) {
   const computedTheme = resolveComputedTheme(theme, systemDark);
   const root = document.documentElement;
@@ -139,17 +165,18 @@ function applyAppearance(
   root.dataset.font = font;
   root.dataset.fontFamily = fontFamily;
   root.dataset.boldText = boldText ? "true" : "false";
+  root.dataset.accent = accentColor;
   root.style.colorScheme = computedTheme;
 }
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_SNAPSHOT);
-  const { theme, font, fontFamily, boldText, systemDark } =
+  const { theme, font, fontFamily, boldText, systemDark, accentColor } =
     parseSnapshot(snapshot);
 
   useEffect(() => {
-    applyAppearance(theme, systemDark, font, fontFamily, boldText);
-  }, [boldText, font, fontFamily, systemDark, theme]);
+    applyAppearance(theme, systemDark, font, fontFamily, boldText, accentColor);
+  }, [accentColor, boldText, font, fontFamily, systemDark, theme]);
 
   const setTheme = useCallback((nextTheme: ThemePreference) => {
     try {
@@ -203,6 +230,22 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     notify();
   }, []);
 
+  const setAccentColor = useCallback(
+    (nextAccentColor: AccentColorPreference) => {
+      try {
+        if (nextAccentColor === DEFAULT_ACCENT_COLOR) {
+          window.localStorage.removeItem(ACCENT_COLOR_STORAGE_KEY);
+        } else {
+          window.localStorage.setItem(ACCENT_COLOR_STORAGE_KEY, nextAccentColor);
+        }
+      } catch {
+        // Ignore unavailable browser storage.
+      }
+      notify();
+    },
+    [],
+  );
+
   const value = useMemo(
     () => ({
       theme,
@@ -214,11 +257,15 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setFontFamily,
       boldText,
       setBoldText,
+      accentColor,
+      setAccentColor,
     }),
     [
+      accentColor,
       boldText,
       font,
       fontFamily,
+      setAccentColor,
       setBoldText,
       setFont,
       setFontFamily,

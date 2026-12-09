@@ -1,0 +1,106 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.market.defs",
+  "defs": {
+    "quote": {
+      "type": "object",
+      "description": "A cached public price summary. `change` and `changePercent` compare `price` with the previous regular-session close.",
+      "required": [
+        "ticker",
+        "price",
+        "previousClose",
+        "change",
+        "changePercent",
+        "asOf",
+        "marketOpen",
+        "stale"
+      ],
+      "properties": {
+        "ticker": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "Provider symbol; share classes use a hyphen (BRK-B)."
+        },
+        "name": {
+          "type": "string",
+          "maxGraphemes": 300
+        },
+        "exchange": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "price": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Last price as a base-10 decimal string."
+        },
+        "previousClose": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Previous regular-session close as a base-10 decimal string."
+        },
+        "change": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "price minus previousClose as a base-10 decimal string."
+        },
+        "changePercent": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Change in percent, rounded to two places, as a base-10 decimal string."
+        },
+        "asOf": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "marketOpen": {
+          "type": "boolean",
+          "description": "Whether the regular US session was open when the response was built."
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "True when the provider budget or an outage forced an expired cached value."
+        }
+      }
+    },
+    "bar": {
+      "type": "object",
+      "description": "One split- and dividend-adjusted daily bar. Prices are base-10 decimal strings.",
+      "required": [
+        "date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume"
+      ],
+      "properties": {
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Trading day as YYYY-MM-DD."
+        },
+        "open": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "high": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "low": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "close": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "volume": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

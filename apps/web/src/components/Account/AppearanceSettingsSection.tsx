@@ -13,10 +13,12 @@ import {
 import type { CSSProperties } from "react";
 
 import { useAppearance } from "@/hooks/useAppearance";
-import type {
-  FontFamilyPreference,
-  FontPreference,
-  ThemePreference,
+import {
+  ACCENT_COLOR_PREFERENCES,
+  type AccentColorPreference,
+  type FontFamilyPreference,
+  type FontPreference,
+  type ThemePreference,
 } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
 
@@ -73,6 +75,25 @@ const fontFamilyOptions: Array<{
   },
 ];
 
+/** Light-mode primaries from globals.css `[data-accent]`, used as swatches. */
+const accentSwatches: Record<AccentColorPreference, string> = {
+  red: "oklch(0.58 0.22 27)",
+  orange: "oklch(0.72 0.18 55)",
+  yellow: "oklch(0.85 0.17 92)",
+  green: "oklch(0.56 0.17 150)",
+  mint: "oklch(0.76 0.13 180)",
+  teal: "oklch(0.64 0.11 210)",
+  cyan: "oklch(0.7 0.14 235)",
+  blue: "oklch(0.55 0.22 258)",
+  indigo: "oklch(0.49 0.255 289)",
+  purple: "oklch(0.55 0.24 315)",
+  pink: "oklch(0.6 0.23 5)",
+};
+
+function accentLabel(accent: AccentColorPreference): string {
+  return accent.charAt(0).toUpperCase() + accent.slice(1);
+}
+
 const fontLabels: Record<FontPreference, string> = {
   sans: "Sans",
   serif: "Serif",
@@ -93,6 +114,8 @@ export function AppearanceSettingsSection() {
     setFontFamily,
     boldText,
     setBoldText,
+    accentColor,
+    setAccentColor,
   } = useAppearance();
 
   return (
@@ -138,6 +161,51 @@ export function AppearanceSettingsSection() {
                   />
                   <span className="min-w-0 flex-1 font-medium text-foreground">
                     {option.label}
+                  </span>
+                  {active ? (
+                    <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-medium text-foreground">Theme Color</h3>
+            <span className="text-xs text-muted-foreground">
+              {accentLabel(accentColor)}
+            </span>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Theme Color"
+            className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
+          >
+            {ACCENT_COLOR_PREFERENCES.map((accent) => {
+              const active = accent === accentColor;
+              return (
+                <button
+                  key={accent}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setAccentColor(accent)}
+                  className={cn(
+                    "flex min-h-10 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+                    active
+                      ? "border-primary bg-accent text-accent-foreground"
+                      : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-4 shrink-0 rounded-full ring-1 ring-inset ring-foreground/10"
+                    style={{ backgroundColor: accentSwatches[accent] }}
+                  />
+                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                    {accentLabel(accent)}
                   </span>
                   {active ? (
                     <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />

@@ -16,6 +16,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/edge"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	jobrunner "github.com/CountableNewt/the-social-wire/services/appview/internal/jobs"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/market"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/operations"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reader"
@@ -83,6 +84,7 @@ func buildRouter(core config.Core, env config.Env, services runtimeServices) (ht
 		publicationsService := publications.New(services.db, services.repo)
 		readState := reader.Register(protected, services.db, publicationsService, services.enroll, services.readerOptions)
 		publications.Register(protected.Use(readState), publicationsService)
+		market.Register(protected, market.New(services.db, env, services.repo.HTTPClient()))
 	}
 	if services.surface.includes(Analytics) && services.analytics != nil {
 		analytics.Register(protected, services.analytics, services.repo)

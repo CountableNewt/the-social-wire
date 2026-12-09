@@ -1,0 +1,16 @@
+meta {
+  name: Get Cashtag Chart
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.market.getChart?ticker=NVDA&range=1M
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+}

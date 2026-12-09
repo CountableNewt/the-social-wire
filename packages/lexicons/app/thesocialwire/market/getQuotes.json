@@ -1,0 +1,56 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.market.getQuotes",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Read cached price summaries for cashtags. Unknown or temporarily unavailable symbols are omitted rather than failing the batch. Quotes refresh at most every 15 minutes during the regular US session and otherwise hold the closing price until the next open.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "tickers"
+        ],
+        "properties": {
+          "tickers": {
+            "type": "array",
+            "minLength": 1,
+            "maxLength": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "description": "Ticker symbols with or without a leading $; share classes may use a dot (BRK.B)."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "quotes"
+          ],
+          "properties": {
+            "quotes": {
+              "type": "array",
+              "maxLength": 10,
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.market.defs#quote"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "UpstreamUnavailable",
+          "description": "Market data is not configured or initialized for this environment."
+        }
+      ]
+    }
+  }
+}

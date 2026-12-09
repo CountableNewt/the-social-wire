@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { AppearanceSettingsSection } from "@/components/Account/AppearanceSettingsSection";
 import { AppearanceProvider } from "@/hooks/useAppearance";
 import {
+  ACCENT_COLOR_STORAGE_KEY,
   BOLD_TEXT_STORAGE_KEY,
   FONT_FAMILY_STORAGE_KEY,
   FONT_STORAGE_KEY,
@@ -48,6 +49,7 @@ beforeEach(() => {
   window.localStorage.removeItem(FONT_STORAGE_KEY);
   window.localStorage.removeItem(FONT_FAMILY_STORAGE_KEY);
   window.localStorage.removeItem(BOLD_TEXT_STORAGE_KEY);
+  window.localStorage.removeItem(ACCENT_COLOR_STORAGE_KEY);
 });
 
 afterEach(() => {
@@ -64,6 +66,7 @@ afterEach(() => {
   delete document.documentElement.dataset.font;
   delete document.documentElement.dataset.fontFamily;
   delete document.documentElement.dataset.boldText;
+  delete document.documentElement.dataset.accent;
   document.documentElement.style.removeProperty("color-scheme");
 });
 
@@ -212,6 +215,30 @@ describe("AppearanceSettingsSection", () => {
 
     expect(window.localStorage.getItem(FONT_FAMILY_STORAGE_KEY)).toBeNull();
     expect(document.documentElement.dataset.fontFamily).toBe("system");
+  });
+
+  it("defaults to the Indigo Theme Color and persists a new choice", () => {
+    render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
+
+    expect(screen.getByRole("radio", { name: "Indigo" }).getAttribute("aria-checked")).toBe("true");
+    expect(document.documentElement.dataset.accent).toBe("indigo");
+    expect(window.localStorage.getItem(ACCENT_COLOR_STORAGE_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Teal" }));
+    expect(window.localStorage.getItem(ACCENT_COLOR_STORAGE_KEY)).toBe("teal");
+    expect(document.documentElement.dataset.accent).toBe("teal");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Indigo" }));
+    expect(window.localStorage.getItem(ACCENT_COLOR_STORAGE_KEY)).toBeNull();
+    expect(document.documentElement.dataset.accent).toBe("indigo");
+  });
+
+  it("ignores an unknown stored Theme Color", () => {
+    window.localStorage.setItem(ACCENT_COLOR_STORAGE_KEY, "chartreuse");
+    render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
+
+    expect(screen.getByRole("radio", { name: "Indigo" }).getAttribute("aria-checked")).toBe("true");
+    expect(document.documentElement.dataset.accent).toBe("indigo");
   });
 
   it("ignores an unknown stored font family", () => {

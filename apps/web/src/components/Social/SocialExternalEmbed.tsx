@@ -4,8 +4,10 @@ import { memo, useContext, useEffect, useRef, useState } from "react";
 import type { AppBskyEmbedExternal } from "@atproto/api";
 import { socialHttpsUrl } from "./socialUrls";
 import { atmoRsvpEventReference } from "@/lib/atmoRsvpEmbedClient";
+import { forgeEmbedReference } from "@/lib/forgeEmbed/forgeEmbedClient";
 import { SocialStandardSiteEmbed } from "./SocialStandardSiteEmbed";
 import { SocialAtmoRsvpEmbed } from "./SocialAtmoRsvpEmbed";
+import { SocialForgeEmbed } from "./ForgeEmbed/SocialForgeEmbed";
 import { SocialFeedViewportContext } from "./SocialFeedViewportContext";
 import { SocialFeedViewportBoundary } from "./SocialFeedViewportBoundary";
 
@@ -36,7 +38,9 @@ export const SocialExternalEmbed = memo(function SocialExternalEmbed({ external,
   </a>;
   const enhanced = atmoRsvpEventReference(href)
     ? <SocialAtmoRsvpEmbed key={href} external={external} href={href} fallback={fallback} />
-    : <SocialStandardSiteEmbed key={href} external={external} href={href} fallback={fallback} />;
+    : forgeEmbedReference(href)
+      ? <SocialForgeEmbed key={href} external={external} href={href} fallback={fallback} />
+      : <SocialStandardSiteEmbed key={href} external={external} href={href} fallback={fallback} />;
   const content = <div ref={container}>{visible ? enhanced : fallback}</div>;
   // The near-viewport switch can immediately reveal already-cached metadata.
   return viewport ? <SocialFeedViewportBoundary {...viewport}>{content}</SocialFeedViewportBoundary> : content;

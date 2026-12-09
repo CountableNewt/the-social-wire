@@ -512,6 +512,37 @@ components:
         type: string
         enum: [ai-generated, sexual]
 
+    MarketDecimal:
+      type: string
+      pattern: '^-?[0-9]+(\.[0-9]+)?$'
+      maxLength: 32
+      description: Base-10 decimal string; Lexicon has no floating-point type.
+    MarketQuote:
+      type: object
+      description: Cached public price summary; change fields compare price with the previous regular-session close.
+      required: [ticker, price, previousClose, change, changePercent, asOf, marketOpen, stale]
+      properties:
+        ticker: {type: string, maxLength: 8, description: Provider symbol; share classes use a hyphen (BRK-B).}
+        name: {type: string, maxLength: 1200}
+        exchange: {type: string, maxLength: 32}
+        price: {$ref: "#/components/schemas/MarketDecimal"}
+        previousClose: {$ref: "#/components/schemas/MarketDecimal"}
+        change: {$ref: "#/components/schemas/MarketDecimal"}
+        changePercent: {$ref: "#/components/schemas/MarketDecimal"}
+        asOf: {type: string, format: date-time}
+        marketOpen: {type: boolean}
+        stale: {type: boolean, description: True when the provider budget or an outage forced an expired cached value.}
+    MarketBar:
+      type: object
+      description: One split- and dividend-adjusted daily bar.
+      required: [date, open, high, low, close, volume]
+      properties:
+        date: {type: string, format: date}
+        open: {$ref: "#/components/schemas/MarketDecimal"}
+        high: {$ref: "#/components/schemas/MarketDecimal"}
+        low: {$ref: "#/components/schemas/MarketDecimal"}
+        close: {$ref: "#/components/schemas/MarketDecimal"}
+        volume: {type: integer, minimum: 0}
     ArticleEmbedTheme:
       type: object
       description: Normalized hex colors from site.standard.theme.basic and optional font names from supported publication themes.
@@ -1533,6 +1564,80 @@ paths:
         '401': {description: Authentication Required}
         '404': {description: No Link Metadata Found}
         '502': {description: Temporary Source Failure}
+  /xrpc/app.thesocialwire.market.getQuotes:
+    get:
+      operationId: marketGetQuotes
+      summary: Read Cashtag Quotes
+      description: |
+        Returns cached price summaries for up to 10 tickers. Unknown or temporarily unavailable symbols are omitted.
+        Quotes refresh at most every 15 minutes during the regular US session and otherwise hold the closing price
+        until the next open. A shared provider budget serves expired values (stale=true) instead of exceeding plan limits.
+      tags: [Market]
+      security: [{ATProtoOAuthDPoP: []}]
+      parameters:
+        - in: query
+          name: tickers
+          required: true
+          style: form
+          explode: true
+          schema: {type: array, minItems: 1, maxItems: 10, items: {type: string, maxLength: 16}}
+      responses:
+        '200':
+          description: Quotes for the known tickers.
+          headers:
+            Cache-Control: {schema: {type: string, const: 'private, max-age=60'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [quotes]
+                properties:
+                  quotes:
+                    type: array
+                    maxItems: 10
+                    items: {$ref: "#/components/schemas/MarketQuote"}
+        '400': {description: Invalid Ticker List}
+        '401': {description: Authentication Required}
+        '503': {description: Market Data Not Configured, Initialized or Reachable}
+  /xrpc/app.thesocialwire.market.getChart:
+    get:
+      operationId: marketGetChart
+      summary: Read Cashtag Chart
+      description: |
+        Returns adjusted daily bars for a calendar range with 52-week extremes and a best-effort current quote.
+        History refreshes once per trading day after end-of-day prices publish.
+      tags: [Market]
+      security: [{ATProtoOAuthDPoP: []}]
+      parameters:
+        - {in: query, name: ticker, required: true, schema: {type: string, maxLength: 16}}
+        - {in: query, name: range, required: false, schema: {type: string, enum: [1W, 1M, 3M, 1Y, 5Y], default: 1M}}
+      responses:
+        '200':
+          description: Daily bars for the requested range.
+          headers:
+            Cache-Control: {schema: {type: string, const: 'private, max-age=300'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticker, range, bars, stale]
+                properties:
+                  ticker: {type: string, maxLength: 8}
+                  name: {type: string, maxLength: 1200}
+                  exchange: {type: string, maxLength: 32}
+                  range: {type: string, enum: [1W, 1M, 3M, 1Y, 5Y]}
+                  bars:
+                    type: array
+                    maxItems: 1400
+                    items: {$ref: "#/components/schemas/MarketBar"}
+                  yearHigh: {$ref: "#/components/schemas/MarketDecimal"}
+                  yearLow: {$ref: "#/components/schemas/MarketDecimal"}
+                  quote: {$ref: "#/components/schemas/MarketQuote"}
+                  stale: {type: boolean}
+        '400': {description: Invalid Ticker or Range}
+        '401': {description: Authentication Required}
+        '404': {description: Unknown Symbol}
+        '503': {description: Market Data Not Configured, Initialized or Reachable}
   /xrpc/app.thesocialwire.socialDraft.getGifFile:
     get:
       operationId: socialDraftGetGifFile
@@ -3955,6 +4060,8 @@ tags:
     description: Authenticated L@tr read-later iOS proxy (`LATR_IOS_PROXY_*` server credentials)
   - name: Semble
     description: Authenticated, viewer-owned Semble read-later projections with public-PDS link enrichment
+  - name: Market
+    description: Cached public US equity quotes and daily charts for cashtags (Tiingo; TIINGO_API_TOKEN server credential)
 
   - name: Analytics
     description: Creator engagement snapshots and scoped Social Wire observations

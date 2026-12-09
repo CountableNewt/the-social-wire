@@ -744,6 +744,20 @@
       "path": "/xrpc/app.thesocialwire.appview.confirmSpaceReadState",
       "classification": "first-party-xrpc",
       "xrpcNsid": "app.thesocialwire.appview.confirmSpaceReadState"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.market.getQuotes",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.market.getQuotes"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.market.getChart",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.market.getChart"
     }
   ]
 }

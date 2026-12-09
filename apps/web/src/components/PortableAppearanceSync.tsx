@@ -6,11 +6,17 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAppearance } from "@/hooks/useAppearance";
 import { usePDSClient } from "@/hooks/usePDSClient";
 import { accountPreferencesQueryKey, useAccountPreferences } from "@/hooks/useReadLaterPreferences";
-import { isFontFamilyPreference, isFontPreference, isThemePreference } from "@/lib/appearance";
+import { DEFAULT_ACCENT_COLOR, isAccentColorPreference, isFontFamilyPreference, isFontPreference, isThemePreference } from "@/lib/appearance";
 import type { PreferencesRecord } from "@/lib/pdsClient";
 
 function valid(value: PreferencesRecord["webAppearance"]): value is NonNullable<PreferencesRecord["webAppearance"]> {
   return !!value && isThemePreference(value.theme) && isFontPreference(value.font) && isFontFamilyPreference(value.fontFamily) && typeof value.boldText === "boolean";
+}
+
+type WebAppearance = NonNullable<PreferencesRecord["webAppearance"]>;
+/** Records written before Theme Color existed fall back to the default accent. */
+function portable(value: WebAppearance): Required<WebAppearance> {
+  return { theme: value.theme, font: value.font, fontFamily: value.fontFamily, boldText: value.boldText, accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR };
 }
 
 /** Local appearance remains the first-paint/offline cache; account data is canonical. */
@@ -22,8 +28,8 @@ export function PortableAppearanceSync() {
   useEffect(() => { const retry = () => setRetryEpoch(value => value + 1); window.addEventListener("online",retry); return () => window.removeEventListener("online",retry); },[]);
   const writes = useRef<{ viewer?: string; tail: Promise<void> }>({ tail: Promise.resolve() });
   const hydrated = useRef<{ viewer: string; initial: string; pending: boolean; remote: string; saved: string } | undefined>(undefined);
-  const current = { theme: appearance.theme, font: appearance.font, fontFamily: appearance.fontFamily, boldText: appearance.boldText };
-  const signature = JSON.stringify(current), remote = account.data?.value.webAppearance, remoteSignature = valid(remote) ? JSON.stringify(remote) : "";
+  const current = portable(appearance);
+  const signature = JSON.stringify(current), remote = account.data?.value.webAppearance, remoteSignature = valid(remote) ? JSON.stringify(portable(remote)) : "";
   const did = session?.did;
 
   useEffect(() => {
@@ -33,8 +39,10 @@ export function PortableAppearanceSync() {
       const initial = remoteSignature || signature;
       hydrated.current = { viewer: did, initial, pending: true, remote: remoteSignature, saved: remoteSignature };
       if (valid(remote)) {
-        appearance.setTheme(remote.theme); appearance.setFont(remote.font);
-        appearance.setFontFamily(remote.fontFamily); appearance.setBoldText(remote.boldText);
+        const next = portable(remote);
+        appearance.setTheme(next.theme); appearance.setFont(next.font);
+        appearance.setFontFamily(next.fontFamily); appearance.setBoldText(next.boldText);
+        appearance.setAccentColor(next.accentColor);
       }
     }
     // Hook setters are stable; the canonical remote snapshot owns hydration.
@@ -60,7 +68,7 @@ export function PortableAppearanceSync() {
           // First migration discovers authoritative remote settings without
           // writing local defaults over them or issuing a redundant update.
           const remoteWins = !state.remote && valid(existing?.value.webAppearance);
-          const value = remoteWins ? existing!.value.webAppearance! : current;
+          const value = remoteWins ? portable(existing!.value.webAppearance!) : current;
           const saved = remoteWins ? existing! : await pds.upsertPreferences({ webAppearance: value }, existing);
           if (cancelled || getOAuthSession() !== oauth || hydrated.current !== state) return;
           state.saved = JSON.stringify(value); if (state.saved === signature) state.remote = state.saved;
