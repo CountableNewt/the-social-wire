@@ -1,12 +1,8 @@
-# Every Development push checks whether the pinned AppView container image still
-# matches its image inputs. When it does not, this builds one image for all six Go
-# Functions, publishes it to ATCR, stages a health-checked Development candidate
-# from the verified VCR copy and pushes a pin commit to dev; that commit deploys.
-# A manual run publishes only, or also stages and pins with STAGE_CONTAINER=true.
+# Manual operator trigger for publishing (and optionally staging/pinning with
+# STAGE_CONTAINER=true) the AppView container image on Development.
+# Automatic Development pushes handle container piloting inside ci.yml once tests pass.
 # Staging never changes live aliases. Pinning needs the RELEASE_GIT_SSH_KEY secret.
 when:
-  - event: push
-    branch: [dev]
   - event: manual
     branch: [dev]
 

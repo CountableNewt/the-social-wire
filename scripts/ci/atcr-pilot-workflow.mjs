@@ -16,9 +16,10 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   mirror = stageRegistry, stage = stagePilot, pin = pinContainerArtifact,
   readArtifact = readContainerArtifact,
   record = () => {},
+  allowSelfManual = false,
 } = {}) {
   pilotContext(environment);
-  const context = deploymentContext(environment, { allowPush: true });
+  const context = deploymentContext(environment, { allowPush: true, allowSelfManual });
   if (environment.TANGLED_INPUT_STAGE_CONTAINER && environment.TANGLED_INPUT_STAGE_CONTAINER !== 'true') throw new Error('STAGE_CONTAINER must be true or omitted.');
   if (context.topology !== 'consolidated') throw new Error('Pilot requires the existing consolidated Services topology.');
   const clean = pilotEnvironment(environment, '/tmp/social-wire-unused-docker-config');

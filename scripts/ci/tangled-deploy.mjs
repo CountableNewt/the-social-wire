@@ -8,6 +8,7 @@ import { readContainerArtifact, validateContainerArtifact, verifyContainerArtifa
   applyContainerArtifact, containerArtifactReceipt, containerHandlers, verifyContainerBuildOutput, writeContainerWrappers } from './container-artifact.mjs';
 import { verifyPlatformImport } from './stage-atcr-vcr.mjs';
 
+export const unifiedWorkflow = 'ci.yml';
 export const requiredWorkflows = ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml'];
 const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const failureStates = new Set(['failed', 'timeout', 'cancelled', 'blocked']);
@@ -22,7 +23,7 @@ function httpsOrigin(raw) {
   return url.origin;
 }
 
-export function deploymentContext(environment, { allowPush = false } = {}) {
+export function deploymentContext(environment, { allowPush = false, allowSelfManual = false } = {}) {
   const branch = environment.TANGLED_REF_NAME;
   if (!['main', 'dev'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}`) throw new Error('Deployments require an explicit main or dev branch.');
   const kind = environment.TANGLED_PIPELINE_KIND;
@@ -33,20 +34,52 @@ export function deploymentContext(environment, { allowPush = false } = {}) {
   const spindle = httpsOrigin(environment.TANGLED_SPINDLE_URL);
   const pipeline = environment.TANGLED_PIPELINE_ID;
   const selected = environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
+  let verificationPipeline;
   if (kind === 'push') {
     if (environment.TANGLED_REPO_REPO_DID !== canonicalRepo || spindle !== 'https://spindle.tangled.network') throw new Error('Push deployments require the canonical repository and spindle.');
     if (selected !== undefined) throw new Error('Push deployments verify their own pipeline.');
+    verificationPipeline = pipeline;
+  } else if (allowSelfManual && selected === undefined) {
+    if (environment.TANGLED_REPO_REPO_DID !== canonicalRepo || spindle !== 'https://spindle.tangled.network') throw new Error('Self-verified manual deployments require the canonical repository and spindle.');
+    verificationPipeline = pipeline;
   } else if (!/^[A-Za-z0-9._~-]{1,128}$/.test(selected ?? '')) {
     throw new Error('An explicit verification pipeline ID is required.');
+  } else {
+    verificationPipeline = selected;
   }
   if (environment.TANGLED_PIPELINE_SOURCE && environment.TANGLED_PIPELINE_SOURCE !== environment.TANGLED_REPO_REPO_DID) throw new Error('Fork source cannot deploy.');
   const topology = environment.TANGLED_VERCEL_TOPOLOGY;
   if (!['split', 'consolidated'].includes(topology)) throw new Error('Explicit split or consolidated deployment topology is required.');
   return {
     branch, sha: environment.TANGLED_SHA, repo: environment.TANGLED_REPO_REPO_DID,
-    pipeline, kind, verificationPipeline: kind === 'push' ? pipeline : selected, spindle, topology,
+    pipeline, kind, verificationPipeline, spindle, topology,
     appEnv: branch === 'main' ? 'prod' : 'dev', target: branch === 'main' ? 'production' : 'preview',
   };
+}
+
+function assertWorkflowFileSource(pipeline, context, id) {
+  const matches = pipeline.workflows.filter(workflow => workflow.id === id);
+  if (matches.length !== 1) throw new Error(`Required verification is missing or ambiguous: ${id}`);
+  const workflow = matches[0], source = workflow.definition?.source;
+  if (workflow.definition?.id !== id || source?.repo !== context.repo || source?.commit !== context.sha ||
+    source?.path !== `.tangled/workflows/${id}` ||
+    source?.$type !== 'org.tangled.ci.defs#fileSource') throw new Error(`Verification provenance is invalid: ${id}`);
+  return workflow;
+}
+
+/** Verify pipeline identity, trigger, and exact file-based provenance for a workflow ID. */
+export function verifyWorkflowProvenance(pipeline, context, workflowId = unifiedWorkflow) {
+  if (!pipeline || pipeline.id !== context.verificationPipeline || pipeline.repo !== context.repo || pipeline.commit !== context.sha ||
+    (pipeline.sourceRepo && pipeline.sourceRepo !== context.repo)) throw new Error('Pipeline identity does not match the deployment.');
+  const trigger = pipeline.trigger;
+  if (!trigger || trigger.repo !== context.repo || trigger.ref !== `refs/heads/${context.branch}` ||
+    (trigger.$type !== pushType && !(context.kind === 'manual' && trigger.$type === manualType)) ||
+    (trigger.$type === pushType ? trigger.newSha : trigger.commit) !== context.sha) throw new Error('Pipeline trigger does not match the protected branch revision.');
+  if (!Array.isArray(pipeline.workflows) || pipeline.workflows.length > 50) throw new Error('Invalid pipeline workflows.');
+  const workflow = assertWorkflowFileSource(pipeline, context, workflowId);
+  if (failureStates.has(workflow.status)) throw new Error(`Required verification did not succeed: ${workflowId}`);
+  if (!['pending', 'scheduled', 'running', 'success'].includes(workflow.status)) throw new Error(`Unknown verification status: ${workflowId}`);
+  return { workflow, trigger };
 }
 
 /** Accept only explicitly selected file-based checks on this exact protected revision. */
@@ -58,14 +91,10 @@ export function pipelineVerified(pipeline, context) {
     (trigger.$type !== pushType && !(context.kind === 'manual' && trigger.$type === manualType)) ||
     (trigger.$type === pushType ? trigger.newSha : trigger.commit) !== context.sha) throw new Error('Pipeline trigger does not match the protected branch revision.');
   if (!Array.isArray(pipeline.workflows) || pipeline.workflows.length > 50) throw new Error('Invalid pipeline workflows.');
+  const expected = pipeline.workflows.some(workflow => workflow.id === unifiedWorkflow) ? [unifiedWorkflow] : requiredWorkflows;
   let complete = true;
-  for (const id of requiredWorkflows) {
-    const matches = pipeline.workflows.filter(workflow => workflow.id === id);
-    if (matches.length !== 1) throw new Error(`Required verification is missing or ambiguous: ${id}`);
-    const workflow = matches[0], source = workflow.definition?.source;
-    if (workflow.definition?.id !== id || source?.repo !== context.repo || source?.commit !== context.sha ||
-      source?.path !== `.tangled/workflows/${id}` ||
-      source?.$type !== 'org.tangled.ci.defs#fileSource') throw new Error(`Verification provenance is invalid: ${id}`);
+  for (const id of expected) {
+    const workflow = assertWorkflowFileSource(pipeline, context, id);
     if (failureStates.has(workflow.status)) throw new Error(`Required verification did not succeed: ${id}`);
     if (!['pending', 'scheduled', 'running', 'success'].includes(workflow.status)) throw new Error(`Unknown verification status: ${id}`);
     if (workflow.status !== 'success') complete = false;
@@ -75,27 +104,31 @@ export function pipelineVerified(pipeline, context) {
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function verificationStatus(context, { request = fetch, sleep = delay } = {}) {
+export async function fetchPipeline(context, { request = fetch, sleep = delay, retries = 1 } = {}) {
   const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle);
-  url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.verificationPipeline);
+  url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.verificationPipeline ?? context.pipeline);
   let response;
-  for (let connectionAttempt = 0; connectionAttempt < 2; connectionAttempt++) {
+  for (let connectionAttempt = 0; connectionAttempt <= retries; connectionAttempt++) {
     try {
       // Long synchronous image operations can outlive a pooled connection.
       response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json', Connection: 'close' } });
       break;
     } catch (error) {
-      if (connectionAttempt === 1) {
+      if (connectionAttempt === retries) {
         const code = /^[A-Z0-9_]{1,64}$/.test(error.cause?.code ?? '') ? error.cause.code : 'unavailable';
         throw new Error(`Spindle verification request failed (code ${code}).`);
       }
-      await sleep(200);
+      await sleep(200 * (connectionAttempt + 1));
     }
   }
   if (!response.ok) throw new Error(`Spindle verification query failed (${response.status}).`);
   const body = await response.text();
   if (Buffer.byteLength(body) > 1024 * 1024) throw new Error('Spindle verification response is too large.');
-  const pipeline = JSON.parse(body);
+  return JSON.parse(body);
+}
+
+async function verificationStatus(context, { request = fetch, sleep = delay } = {}) {
+  const pipeline = await fetchPipeline(context, { request, sleep });
   return { complete: pipelineVerified(pipeline, context), trigger: pipeline.trigger };
 }
 
@@ -386,8 +419,9 @@ export async function activateCandidate(candidate, context, execute = command, {
 
 export async function deploy({ cwd = process.cwd(), environment = process.env, execute = command, wait = waitForVerification,
   inspect = verificationStatus, verifyImport = verifyPlatformImport,
+  verifiedLocally = false, verifiedTrigger = undefined,
 } = {}) {
-  const context = deploymentContext(environment, { allowPush: true });
+  const context = deploymentContext(environment, { allowPush: true, allowSelfManual: verifiedLocally });
   verifyCheckout(context.sha, { cwd });
   const targets = deploymentTargets(context, environment, { cwd });
   for (const target of targets) {
@@ -412,8 +446,11 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
     }
   }
   // Authenticate the push and its sibling definitions before using release credentials.
-  // Compilation can overlap those checks. The upload below requires their success.
-  const evidence = context.kind === 'push' ? await inspect(context) : await wait(context, { attempts: 1, intervalMS: 0 });
+  // When running inside the unified ci.yml pipeline right after Step 2 verified this
+  // exact commit, Step 1 already verified the running ci.yml pipeline provenance.
+  const evidence = verifiedLocally
+    ? { complete: true, trigger: verifiedTrigger }
+    : context.kind === 'push' ? await inspect(context) : await wait(context, { attempts: 1, intervalMS: 0 });
   const parityOptions = {};
   if (context.branch === 'main') {
     const trigger = evidence?.trigger;
@@ -493,7 +530,7 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
         if (platformImport.platformImportVerified !== true || JSON.stringify(platformImport.platformImages) !== JSON.stringify(handlers)) throw new Error('Platform import did not verify the generated container output.');
         verifyContainerBuildOutput(outputDirectory, platformImport.platformImages);
       }
-      if (context.kind === 'push') await wait(context);
+      if (context.kind === 'push' && !verifiedLocally) await wait(context);
       assertCurrentBranch(context, readGit);
       const output = execute('vercel', [...deploymentArguments(context, target), ...(artifact ? ['--prebuilt', '--archive=tgz', '--env', 'PORT=8081',
         '--meta', `appviewImageSourceCommit=${artifact.source.commit}`, '--meta', `appviewAtcrDigest=${artifact.atcr.digest}`,

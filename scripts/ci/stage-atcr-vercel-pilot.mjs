@@ -38,8 +38,9 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
   prepare = prepareSourceArchive, verify = verifyCandidate, verifyDomains = verifyPreviewDomainStaging, verifyImport = verifyPlatformImport,
   createDirectory = () => mkdtempSync(join(tmpdir(), 'social-wire-atcr-stage-')),
   removeDirectory = path => rmSync(path, { recursive: true, force: true }),
+  allowSelfManual = false,
 } = {}) {
-  const context = deploymentContext(environment, { allowPush: true });
+  const context = deploymentContext(environment, { allowPush: true, allowSelfManual });
   if (context.branch !== 'dev' || context.target !== 'preview' || context.topology !== 'consolidated' ||
     context.repo !== 'did:plc:akmh2xiv3o33rhjl6v3iyn6n' || environment.VERCEL_ORG_ID !== teamID ||
     environment.VERCEL_WEB_PROJECT_ID !== projectID || !environment.VERCEL_WEB_TOKEN) throw new Error('Pilot staging requires the existing canonical Development project.');
