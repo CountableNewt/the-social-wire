@@ -16,7 +16,7 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   mirror = stageRegistry, stage = stagePilot, pin = pinContainerArtifact,
   readArtifact = readContainerArtifact,
   record = () => {},
-  allowSelfManual = false,
+  allowSelfManual = false, prepareWhileVerifying = false,
 } = {}) {
   pilotContext(environment);
   const context = deploymentContext(environment, { allowPush: true, allowSelfManual });
@@ -38,8 +38,14 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
       reason: 'The pinned container image already matches these image inputs.' };
   }
   // A push pilot shares its pipeline with the verification workflows.
-  await (context.kind === 'push' ? wait(context) : wait(context, { attempts: 1, intervalMS: 0 }));
-  const receipt = await publish({ cwd, environment });
+  const verifyBeforePublication = async () => {
+    await (context.kind === 'push' ? wait(context) : wait(context, { attempts: 1, intervalMS: 0 }));
+    assertCurrentBranch(context, readGit);
+  };
+  if (!prepareWhileVerifying) await verifyBeforePublication();
+  const receipt = await publish({ cwd, environment,
+    ...(prepareWhileVerifying ? { beforePublication: verifyBeforePublication } : {}),
+  });
   record('atcr-accepted', receipt);
   assertCurrentBranch(context, readGit);
   if (context.kind === 'manual' && environment.TANGLED_INPUT_STAGE_CONTAINER !== 'true') {

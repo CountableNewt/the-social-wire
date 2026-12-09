@@ -1,6 +1,6 @@
 # Manual operator trigger for publishing (and optionally staging/pinning with
 # STAGE_CONTAINER=true) the AppView container image on Development.
-# Automatic Development pushes handle container piloting inside ci.yml once tests pass.
+# Automatic Development pushes handle container piloting inside ci-release.yml. Registry writes wait for every verification shard.
 # Staging never changes live aliases. Pinning needs the RELEASE_GIT_SSH_KEY secret.
 when:
   - event: manual

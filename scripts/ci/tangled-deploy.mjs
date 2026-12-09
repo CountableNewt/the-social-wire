@@ -9,6 +9,13 @@ import { readContainerArtifact, validateContainerArtifact, verifyContainerArtifa
 import { verifyPlatformImport } from './stage-atcr-vcr.mjs';
 
 export const unifiedWorkflow = 'ci.yml';
+export const verificationShards = new Map([
+  [unifiedWorkflow, ['ci', 'docs', 'contracts']],
+  ['ci-go.yml', ['go']],
+  ['ci-appview-image.yml', ['appviewImage']],
+  ['ci-web.yml', ['web']],
+]);
+export const releaseWorkflow = 'ci-release.yml';
 export const requiredWorkflows = ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml'];
 const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const failureStates = new Set(['failed', 'timeout', 'cancelled', 'blocked']);
@@ -91,7 +98,11 @@ export function pipelineVerified(pipeline, context) {
     (trigger.$type !== pushType && !(context.kind === 'manual' && trigger.$type === manualType)) ||
     (trigger.$type === pushType ? trigger.newSha : trigger.commit) !== context.sha) throw new Error('Pipeline trigger does not match the protected branch revision.');
   if (!Array.isArray(pipeline.workflows) || pipeline.workflows.length > 50) throw new Error('Invalid pipeline workflows.');
-  const expected = pipeline.workflows.some(workflow => workflow.id === unifiedWorkflow) ? [unifiedWorkflow] : requiredWorkflows;
+  const split = pipeline.workflows.some(workflow => verificationShards.has(workflow.id) || workflow.id === releaseWorkflow);
+  // The explicitly dispatched ci.yml run verifies every section itself. Pushes
+  // use independent VMs and must supply every exact-revision verification shard.
+  const expected = split ? (trigger.$type === manualType && pipeline.workflows.length === 1
+    ? [unifiedWorkflow] : [...verificationShards.keys()]) : requiredWorkflows;
   let complete = true;
   for (const id of expected) {
     const workflow = assertWorkflowFileSource(pipeline, context, id);

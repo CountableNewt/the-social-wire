@@ -1,5 +1,5 @@
 # Manual operator release recovery against a completed verification pipeline.
-# Automatic push verification and deployment run through .tangled/workflows/ci.yml.
+# Automatic protected pushes release through ci-release.yml after all verification shards pass.
 # No native job is required here until the separate Apple CI path is configured.
 when:
   - event: manual

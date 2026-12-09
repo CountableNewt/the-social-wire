@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, unifiedWorkflow, verifyCandidate, verifyPreviewDomainStaging, verifyWorkflowProvenance, waitForVerification } from './tangled-deploy.mjs';
+import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, unifiedWorkflow, verificationShards, releaseWorkflow, verifyCandidate, verifyPreviewDomainStaging, verifyWorkflowProvenance, waitForVerification } from './tangled-deploy.mjs';
 
 const sha = 'a'.repeat(40), repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
 const environment = {
@@ -25,28 +25,22 @@ function pipeline(overrides = {}) {
       source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })), ...overrides };
 }
 
-test('unified ci.yml owns automatic push/PR verification and deploy while deploy.yml and pilot-atcr.yml stay manual-only', () => {
-  const ciWorkflow = readFileSync(new URL('../../.tangled/workflows/ci.yml', import.meta.url), 'utf8');
-  assert.deepEqual(ciWorkflow.match(/^when:\n(?:[^\S\n]+[^\n]+\n)+/gm), [`when:
-  - event: push
-    branch: [main, dev]
-  - event: pull_request
-    branch: [main, dev]
-  - event: manual
-    branch: [main, dev]
-`]);
-  const deployWorkflow = readFileSync(new URL('../../.tangled/workflows/deploy.yml', import.meta.url), 'utf8');
-  assert.deepEqual(deployWorkflow.match(/^when:\n(?:[^\S\n]+[^\n]+\n)+/gm), [`when:
-  - event: manual
-    branch: [main, dev]
-`]);
-  const pilotWorkflowFile = readFileSync(new URL('../../.tangled/workflows/pilot-atcr.yml', import.meta.url), 'utf8');
-  assert.deepEqual(pilotWorkflowFile.match(/^when:\n(?:[^\S\n]+[^\n]+\n)+/gm), [`when:
-  - event: manual
-    branch: [dev]
-`]);
-  for (const legacy of ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml', 'verify-docs.yml']) {
-    assert.equal(existsSync(new URL(`../../.tangled/workflows/${legacy}`, import.meta.url)), false, `Legacy workflow ${legacy} should be unified into ci.yml`);
+test('verification is sharded, releases are protected, and manual recovery remains available', () => {
+  const workflows = '../../.tangled/workflows/';
+  const source = id => readFileSync(new URL(workflows + id, import.meta.url), 'utf8');
+  for (const id of verificationShards.keys()) {
+    const yaml = source(id);
+    assert.match(yaml, /event: pull_request/);
+    assert.match(yaml, /event: push/);
+    assert.ok(yaml.includes('node scripts/ci/tangled-ci.mjs shard ' + id));
+    assert.equal(yaml.includes('event: manual'), id === unifiedWorkflow);
+  }
+  assert.match(source(releaseWorkflow), /event: push\n    branch: \[main, dev\]/);
+  assert.doesNotMatch(source(releaseWorkflow), /pull_request|event: manual/);
+  assert.match(source(releaseWorkflow), /node scripts\/ci\/tangled-ci.mjs release/);
+  for (const id of ['deploy.yml', 'pilot-atcr.yml']) {
+    assert.match(source(id), /event: manual/);
+    assert.doesNotMatch(source(id), /event: push|event: pull_request/);
   }
 });
 
@@ -179,8 +173,8 @@ test('accepts the unified ci.yml verification workflow and rejects forged or fai
   const unified = (status = 'success', overrides = {}) => ({
     id: context.verificationPipeline, repo, commit: sha,
     trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', newSha: sha },
-    workflows: [{ id: unifiedWorkflow, status, definition: { id: unifiedWorkflow,
-      source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${unifiedWorkflow}` } } }],
+    workflows: [...verificationShards.keys()].map(id => ({ id, status, definition: { id,
+      source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })),
     ...overrides,
   });
   assert.equal(pipelineVerified(unified('success'), context), true);
@@ -189,6 +183,18 @@ test('accepts the unified ci.yml verification workflow and rejects forged or fai
   for (const status of ['failed', 'blocked', 'timeout', 'cancelled', 'unknown']) {
     assert.throws(() => pipelineVerified(unified(status), context));
   }
+  for (const id of verificationShards.keys()) {
+    const incomplete = unified('success');
+    incomplete.workflows = incomplete.workflows.filter(workflow => workflow.id !== id);
+    assert.throws(() => pipelineVerified(incomplete, context));
+    const failed = unified('success');
+    failed.workflows.find(workflow => workflow.id === id).status = 'failed';
+    assert.throws(() => pipelineVerified(failed, context));
+  }
+  const manual = unified('success');
+  manual.trigger = { $type: 'org.tangled.ci.trigger.manual', repo, ref: 'refs/heads/dev', commit: sha };
+  manual.workflows = manual.workflows.filter(workflow => workflow.id === unifiedWorkflow);
+  assert.equal(pipelineVerified(manual, context), true);
   const forged = unified('success');
   forged.workflows[0].definition.source.path = '.tangled/workflows/forged.yml';
   assert.throws(() => pipelineVerified(forged, context), /provenance/);

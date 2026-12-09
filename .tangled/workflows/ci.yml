@@ -1,8 +1,4 @@
-# Unified change-aware Tangled CI and Vercel release pipeline:
-# 1. Detect changed sections, verify immutable checkout and Development parity.
-# 2. Test only the sections affected by the diff (with all credentials stripped).
-# 3. Deploy to Vercel automatically on protected pushes when tests pass and
-#    deployable surfaces changed (never deploys pull requests or unrelated edits).
+# Spindle gives each workflow a separate time budget. Each computes its own exact-revision plan.
 when:
   - event: push
     branch: [main, dev]
@@ -18,16 +14,11 @@ virtualisation:
   docker: true
 
 environment:
-  ATCR_PUBLISH_HANDLE: samclemente.me
   TANGLED_SPINDLE_URL: https://spindle.tangled.network
   TANGLED_VERCEL_TOPOLOGY: consolidated
   VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
 
 steps:
-  - name: Detect changed sections and validate revision
-    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY node scripts/ci/tangled-ci.mjs detect
-  - name: Test affected sections
-    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY node scripts/ci/tangled-ci.mjs test
-  - name: Deploy verified changes to Vercel
-    command: env -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY node scripts/ci/tangled-ci.mjs deploy
+  - name: Verify CI, documentation and standalone contracts
+    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY node scripts/ci/tangled-ci.mjs shard ci.yml

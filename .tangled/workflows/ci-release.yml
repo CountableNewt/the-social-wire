@@ -1,0 +1,21 @@
+# Build locally while sibling checks run. Remote publication waits for verified Spindle receipts.
+when:
+  - event: push
+    branch: [main, dev]
+
+engine: microvm
+image: nixos
+dependencies: [nodejs_24, bun, git, openssh, docker, docker-buildx, python3]
+virtualisation:
+  docker: true
+
+environment:
+  ATCR_PUBLISH_HANDLE: samclemente.me
+  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  TANGLED_VERCEL_TOPOLOGY: consolidated
+  VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
+  VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
+
+steps:
+  - name: Release verified changes on the protected branch
+    command: env -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY node scripts/ci/tangled-ci.mjs release

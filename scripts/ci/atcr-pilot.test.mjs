@@ -151,3 +151,14 @@ test('latest must resolve to the accepted digest', async () => {
     ? JSON.stringify({ digest: `sha256:${'0'.repeat(64)}` }) : execute(cmd, args, options);
   await assert.rejects(runPilot(setup.options), /Latest tag differs/);
 });
+
+test('a failed hosted verification permits only the credential-free local build and smoke', async () => {
+  const setup = fixture();
+  setup.options.beforePublication = async () => {
+    assert.ok(setup.calls.some(call => call.cmd === process.execPath));
+    throw new Error('verification shard failed');
+  };
+  await assert.rejects(runPilot(setup.options), /verification shard failed/);
+  assert.ok(!setup.calls.some(call => call.args[0] === 'login' || call.args[0] === 'push'));
+  assert.deepEqual(setup.removed, ['/tmp/isolated']);
+});

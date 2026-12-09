@@ -11,6 +11,9 @@ import {
   deploymentContext,
   fetchPipeline,
   unifiedWorkflow,
+  verificationShards,
+  releaseWorkflow,
+  waitForVerification,
   verifyWorkflowProvenance,
 } from './tangled-deploy.mjs';
 import { containerInputChanges, readContainerArtifact } from './container-artifact.mjs';
@@ -119,6 +122,7 @@ export async function detect({
   execute = defaultExecute,
   checkout = expected => verifyCheckout(expected, { cwd }),
   fetchSpindle = fetchPipeline,
+  workflowId = unifiedWorkflow,
   parity = verifyProductionParity,
   retryOptions = { attempts: 3, baseDelayMS: 1000 },
   readArtifact = readContainerArtifact,
@@ -153,8 +157,13 @@ export async function detect({
   } else if (kind === 'push') {
     const context = deploymentContext(environment, { allowPush: true });
     const pipeline = await fetchSpindle(context, { retries: 2 });
-    const verified = verifyWorkflowProvenance(pipeline, context, unifiedWorkflow);
+    const verified = verifyWorkflowProvenance(pipeline, context, workflowId);
     trigger = verified.trigger;
+    // A shallow checkout treats HEAD as a root even after fetching its previous
+    // tip by SHA, which would otherwise turn pin-only pushes into full builds.
+    if (readGit(['rev-parse', '--is-shallow-repository']) === 'true') {
+      await fetchGit(['--unshallow', '--no-tags', 'origin', `refs/heads/${branch}`]);
+    }
     const oldSha = trigger?.oldSha;
     const validOldSha = typeof oldSha === 'string' && shaPattern.test(oldSha) &&
       oldSha.length === before.commit.length && !/^0+$/.test(oldSha) && oldSha !== before.commit;
@@ -178,7 +187,7 @@ export async function detect({
     // Manual runs verify everything and validate provenance on protected branches.
     const context = deploymentContext(environment, { allowPush: true, allowSelfManual: true });
     const pipeline = await fetchSpindle(context, { retries: 2 });
-    const verified = verifyWorkflowProvenance(pipeline, context, unifiedWorkflow);
+    const verified = verifyWorkflowProvenance(pipeline, context, workflowId);
     trigger = verified.trigger;
     if (branch === 'main') parity(environment, cwd, runClean, { readGit, requireDevelopmentAncestry: true });
     forceMatchAll = true;
@@ -268,6 +277,7 @@ export function runTests({
   execute = defaultExecute,
   checkout = expected => verifyCheckout(expected, { cwd }),
   commandsForSection = section => sectionCommands(section, cwd),
+  selectedSections,
   now = Date.now,
 } = {}) {
   const before = checkout(environment.TANGLED_SHA);
@@ -282,7 +292,8 @@ export function runTests({
   const cleanEnv = { ...verificationEnvironment(environment), PYTHONDONTWRITEBYTECODE: '1' };
   const durations = {};
 
-  for (const section of plan.verificationSteps) {
+  const steps = plan.verificationSteps.filter(section => !selectedSections || selectedSections.includes(section));
+  for (const section of steps) {
     const started = now();
     console.log(`=== Verifying section: ${section} ===`);
     for (const [tool, args] of commandsForSection(section)) {
@@ -294,14 +305,14 @@ export function runTests({
   const after = checkout(environment.TANGLED_SHA);
   if (before.commit !== after.commit || before.tree !== after.tree) throw new Error('Source changed during verification.');
 
-  const updated = { ...plan, verified: true, durations };
+  const updated = { ...plan, verified: steps.length === plan.verificationSteps.length, durations };
   writePlan(path, updated);
   return {
     version: 1,
     target: 'ci',
     commit: after.commit,
     tree: after.tree,
-    sections: plan.verificationSteps,
+    sections: steps,
     durations,
   };
 }
@@ -339,6 +350,7 @@ export async function runDeployment({
   installVercel = ensurePinnedVercelCli,
   deployRelease = runDeploy,
   runContainerPilot = pilotWorkflow,
+  hostedShards = false,
   stageContainerPilot = stagePilot,
   readArtifact = readContainerArtifact,
   retryOptions = { attempts: 3, baseDelayMS: 1000 },
@@ -356,7 +368,8 @@ export async function runDeployment({
     tree: before.tree,
     pipeline: environment.TANGLED_PIPELINE_ID,
   });
-  if (plan.verified !== true) throw new Error('Deployment blocked: verification step has not completed for this exact revision.');
+  if (!hostedShards && plan.verified !== true) throw new Error('Deployment blocked: verification step has not completed for this exact revision.');
+  if (hostedShards && plan.kind !== 'push') throw new Error('Sharded release requires a protected push.');
   if (plan.branch !== environment.TANGLED_REF_NAME) throw new Error('Deployment plan branch differs from current ref.');
 
   const context = deploymentContext(environment, { allowPush: true, allowSelfManual: true });
@@ -398,12 +411,13 @@ export async function runDeployment({
     const pilotEnv = context.kind === 'manual'
       ? { ...withVercelPath, TANGLED_INPUT_STAGE_CONTAINER: 'true' }
       : withVercelPath;
-    const verifiedWait = async () => ({ complete: true, trigger: plan.trigger });
+    const verifiedWait = hostedShards ? waitForVerification : async () => ({ complete: true, trigger: plan.trigger });
     const receipt = await runContainerPilot({
       cwd,
       environment: pilotEnv,
       allowSelfManual: true,
       wait: verifiedWait,
+      prepareWhileVerifying: hostedShards,
       stage: (mirrored, options) => stageContainerPilot(mirrored, {
         ...options,
         allowSelfManual: true,
@@ -420,13 +434,27 @@ export async function runDeployment({
   return deployRelease({
     cwd,
     environment: deployEnv,
-    verifiedLocally: true,
+    verifiedLocally: !hostedShards,
     verifiedTrigger: plan.trigger,
   });
 }
 
 export async function main(args = process.argv.slice(2), environment = process.env) {
-  const [subcommand] = args;
+  const [subcommand, workflowId] = args;
+  if (args.length === 2 && subcommand === 'shard' && verificationShards.has(workflowId)) {
+    const plan = await detect({ environment, workflowId });
+    const selectedSections = plan.kind === 'manual' && workflowId === unifiedWorkflow
+      ? undefined : verificationShards.get(workflowId);
+    const receipt = runTests({ environment, selectedSections });
+    console.log(`CI_VERIFICATION_RECEIPT ${JSON.stringify({ ...receipt, workflowId })}`);
+    return;
+  }
+  if (args.length === 1 && subcommand === 'release') {
+    await detect({ environment, workflowId: releaseWorkflow });
+    const receipt = await runDeployment({ environment, hostedShards: true });
+    console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`);
+    return;
+  }
   if (args.length !== 1 || !['detect', 'test', 'deploy'].includes(subcommand)) {
     throw new Error('Usage: tangled-ci.mjs <detect|test|deploy>');
   }

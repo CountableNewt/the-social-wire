@@ -2,6 +2,10 @@ import { execFileSync } from 'node:child_process';
 
 const fullVerificationFiles = new Set([
   '.tangled/workflows/ci.yml',
+  '.tangled/workflows/ci-go.yml',
+  '.tangled/workflows/ci-appview-image.yml',
+  '.tangled/workflows/ci-release.yml',
+  '.tangled/workflows/ci-web.yml',
   'scripts/ci/tangled-ci.mjs',
   'scripts/ci/tangled-changes.mjs',
   'scripts/ci/tangled-verify.mjs',

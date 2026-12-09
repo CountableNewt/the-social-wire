@@ -323,6 +323,10 @@ test('runDeployment dispatches standard deploy for web changes and container pil
     const path = planPath(webEnv);
     assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
     assert.equal(statSync(path).mode & 0o777, 0o600);
+    const filtered = runTests({ cwd: fixture.cwd, environment: webEnv, selectedSections: ['go'],
+      commandsForSection: () => assert.fail('unaffected Go section must not execute') });
+    assert.deepEqual(filtered.sections, []);
+    assert.equal(readPlan(path).verified, false);
     runTests({ cwd: fixture.cwd, environment: { ...webEnv, TMPDIR: testTmp }, commandsForSection: () => [], execute: () => '' });
 
     let deployedArgs;
