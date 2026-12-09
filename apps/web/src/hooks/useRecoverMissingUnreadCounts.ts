@@ -13,6 +13,8 @@ import { AppViewRequestError, fetchAppViewUnreadCounts, type AppViewUnreadCounts
 
 class SupersededUnreadRecovery extends Error {}
 
+const TRANSIENT_RETRY_LIMIT = 4;
+
 /** Missing evidence differs from an authoritative sparse zero-count snapshot. */
 function missingPublicationIds(projection: PublicationSidebarProjection): string[] {
   const known = new Set<string>();
@@ -48,8 +50,10 @@ export function useRecoverMissingUnreadCounts(projection: PublicationSidebarProj
     staleTime: Infinity,
     retry: (attempt, error) => error instanceof SupersededUnreadRecovery
       ? attempt < 2
-      : attempt < 1 && error instanceof AppViewRequestError && [502, 503, 504].includes(error.status),
-    retryDelay: 500,
+      : attempt < TRANSIENT_RETRY_LIMIT && error instanceof AppViewRequestError && [502, 503, 504].includes(error.status),
+    // Space authorization can fail for a whole burst of concurrent reads (bootstrap
+    // prefetch). Back off past the burst instead of hiding totals for the visit.
+    retryDelay: (attempt, error) => error instanceof SupersededUnreadRecovery ? 500 : Math.min(1_000 * 2 ** attempt, 8_000),
     retryOnMount: false,
     refetchOnMount: false,
     refetchOnWindowFocus: true,
