@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
    LastUpgradeVersion = "1600"
-   version = "1.7">
+   version = "1.3">
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
-      buildArchitectures = "Automatic"
-      runPostActionsOnFailure = "NO">
+      buildArchitectures = "Automatic">
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -17,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "337307595C5D02A8544D547B"
-               BuildableName = "SocialWireMac.app"
+               BuildableName = "SocialWire.app"
                BlueprintName = "SocialWireMac"
                ReferencedContainer = "container:The Social Wire.xcodeproj">
             </BuildableReference>
@@ -56,13 +55,12 @@
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "YES"
-      onlyGenerateCoverageForSpecifiedTargets = "NO">
+      shouldUseLaunchSchemeArgsEnv = "YES">
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "337307595C5D02A8544D547B"
-            BuildableName = "SocialWireMac.app"
+            BuildableName = "SocialWire.app"
             BlueprintName = "SocialWireMac"
             ReferencedContainer = "container:The Social Wire.xcodeproj">
          </BuildableReference>
@@ -80,8 +78,7 @@
             </BuildableReference>
          </TestableReference>
          <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
+            skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "0F26AEE0E5197C40B8BB5902"
@@ -91,8 +88,6 @@
             </BuildableReference>
          </TestableReference>
       </Testables>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -109,13 +104,11 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "337307595C5D02A8544D547B"
-            BuildableName = "SocialWireMac.app"
+            BuildableName = "SocialWire.app"
             BlueprintName = "SocialWireMac"
             ReferencedContainer = "container:The Social Wire.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"
@@ -128,13 +121,11 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "337307595C5D02A8544D547B"
-            BuildableName = "SocialWireMac.app"
+            BuildableName = "SocialWire.app"
             BlueprintName = "SocialWireMac"
             ReferencedContainer = "container:The Social Wire.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </ProfileAction>
    <AnalyzeAction
       buildConfiguration = "Debug">
