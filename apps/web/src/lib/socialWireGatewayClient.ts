@@ -173,22 +173,12 @@ async function configurationHeaders(session: OAuthSession, route: string): Promi
   return headers;
 }
 
-// Concurrent membership reads use the same two owner-scoped grants. Share the queued
-// PDS work only while pending, and continue signing each Gateway request individually.
-const pendingMembershipHeaders = new WeakMap<OAuthSession, { headers?: Promise<Headers> }>();
+// Space delegation tokens are single-use: the PDS rejects a second
+// authorizeSpaceSync with InvalidDelegationToken. Every Gateway request
+// therefore prepares its own grants, queued to keep PDS nonce order.
 function queuedConfigurationHeaders(session: OAuthSession, route: string, signal?: AbortSignal | null) {
   signal?.throwIfAborted();
-  const prepare = () => configurationHeaders(session, route);
-  if (!membershipReadRoutes.has(route)) {
-    return waitForAbort(enqueueForGatewayOrigin(gatewayBaseUrl(), prepare, { signal }), signal);
-  }
-  const group = pendingMembershipHeaders.get(session) ?? {};
-  pendingMembershipHeaders.set(session, group);
-  const readOnce = () => {
-    group.headers ??= prepare().finally(() => pendingMembershipHeaders.delete(session));
-    return group.headers;
-  };
-  return waitForAbort(group.headers ?? enqueueForGatewayOrigin(gatewayBaseUrl(), readOnce, { signal }), signal);
+  return waitForAbort(enqueueForGatewayOrigin(gatewayBaseUrl(), () => configurationHeaders(session, route), { signal }), signal);
 }
 
 export async function gatewayFetch(
