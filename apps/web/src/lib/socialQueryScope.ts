@@ -6,12 +6,21 @@ export function socialLabelerDids(moderation: ModerationOpts | undefined): strin
   return moderation && [...new Set(moderation.prefs.labelers.map(labeler => labeler.did))].sort();
 }
 
+// Label definitions can reach megabytes, and every rendered post reads the scope.
+const moderationScopes = new WeakMap<ModerationOpts, string>();
+
 /** Includes every safety input that validated catalog names, avatars, and posts. */
 export function socialModerationScope(moderation: ModerationOpts | undefined): string {
-  return hashKey([moderation?.userDid, moderation && {
-    ...moderation.prefs,
-    labelers: [...moderation.prefs.labelers].sort((a, b) => a.did.localeCompare(b.did)),
-  }, moderation?.labelDefs]);
+  if (!moderation) return hashKey([undefined, undefined, undefined]);
+  let scope = moderationScopes.get(moderation);
+  if (scope === undefined) {
+    scope = hashKey([moderation.userDid, {
+      ...moderation.prefs,
+      labelers: [...moderation.prefs.labelers].sort((a, b) => a.did.localeCompare(b.did)),
+    }, moderation.labelDefs]);
+    moderationScopes.set(moderation, scope);
+  }
+  return scope;
 }
 
 export function socialTimelineKey(did: string, feed: SocialFeed, moderation: ModerationOpts | undefined) {
