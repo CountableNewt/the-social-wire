@@ -339,7 +339,7 @@ describe("Social Post Rendering", () => {
       'href="https://example.com/article"',
     );
   });
-  it("bounds external preview images while preserving the complete image", () => {
+  it("bounds external preview images and crops them to fill the card", () => {
     const html = card(item({
       embed: {
         $type: "app.bsky.embed.external#view",
@@ -354,10 +354,9 @@ describe("Social Post Rendering", () => {
     const element = document.createElement("div");
     element.innerHTML = html;
     const image = element.querySelector("img")!;
-    expect(image.className).toContain("absolute inset-0 h-full w-full object-contain");
+    expect(image.className).toContain("absolute inset-0 h-full w-full object-cover");
     expect(image.parentElement!.className).toContain("h-48");
     expect(image.parentElement!.className).toContain("sm:h-60");
-    expect(html).not.toContain("object-cover");
   });
   it("rejects unsafe external embed and image URLs", () => {
     expect(

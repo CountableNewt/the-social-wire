@@ -17,7 +17,7 @@ it("reserves the same thumbnail space before load and after standard.site enrich
     node.innerHTML = html;
     const image = node.querySelector("img")!;
     expect(image.parentElement!.className).toBe("relative h-48 w-full bg-muted sm:h-60");
-    expect(image.className).toBe("absolute inset-0 h-full w-full object-contain");
+    expect(image.className).toBe("absolute inset-0 h-full w-full object-cover");
     expect(image.getAttribute("src")).toBe(external.thumb);
   }
 });
