@@ -17,6 +17,8 @@ final class SocialEnvironment {
     let feeds: HomeFeedsModel
     let pinnedFeeds: PinnedFeedsModel
     let threadPositions: ThreadPositionStore
+    /// Survives section switches so Notifications reopens with its rows instead of reloading.
+    let notifications = NotificationsModel()
     /// Delegated accounts this viewer can compose as; empty unless the release gate is open.
     let delegatedAccounts: DelegatedAccountsModel
     /// Skej scheduling for this viewer; its screens stay behind the native tools release gate.
@@ -27,6 +29,8 @@ final class SocialEnvironment {
     let bookmarksStack = RouteStack()
     let listsStack = RouteStack()
     var selectedSection = SocialSection.feeds
+    /// Badge count the Notifications list was last refreshed for.
+    @ObservationIgnored private var notificationsRefreshedForBadgeCount: Int?
 
     init(viewerDID: String, services: AppServices, gateway: SocialWireGatewayClient,
          xrpc: XRPCClient, auth: ATProtoOAuthService, delegatedAccounts: DelegatedAccountsModel) {
@@ -43,6 +47,17 @@ final class SocialEnvironment {
         )
         pinnedFeeds = PinnedFeedsModel(source: services.pinnedFeedsSource)
         threadPositions = ThreadPositionStore(source: services.postThreadSource)
+    }
+
+    /// Refreshes the unread badge and, when it changed or nothing is loaded, the newest
+    /// Notifications page and its previews, so opening Notifications paints current rows.
+    func refreshActivity() async {
+        await services.notificationBadge.refresh()
+        let count = services.notificationBadge.unreadCount
+        guard notifications.notifications.isEmpty || notificationsRefreshedForBadgeCount != count else { return }
+        guard await notifications.refreshLatest(using: services.appViewRequest) else { return }
+        notificationsRefreshedForBadgeCount = count
+        await notifications.prefetchPostPreviews(using: services.appViewRequest)
     }
 
     func stack(for section: SocialSection) -> RouteStack {

@@ -85,6 +85,8 @@ final class NotificationsModel {
     private(set) var didFail = false
     private(set) var readErrorMessage: String?
     private(set) var postPreviews: [String: PostPreview] = [:]
+    /// Increments only when a mark-read request succeeds, so background refreshes don't trigger haptics.
+    private(set) var markReadSuccessCount = 0
 
     private var cursor: String?
     private var loadingPostURIs: Set<String> = []
@@ -129,6 +131,58 @@ final class NotificationsModel {
         await fetch(replacing: true, using: request)
     }
 
+    /// Prepends the newest page without a spinner, keeping older rows already loaded.
+    /// Failures keep the current rows; explicit refresh surfaces errors.
+    @discardableResult
+    func refreshLatest(using request: @escaping AppServices.AppViewRequest) async -> Bool {
+        guard !isLoading else { return false }
+        guard !notifications.isEmpty else { return await fetch(replacing: true, using: request) }
+        do {
+            let data = try await request("app.bsky.notification.listNotifications", ["limit": "50"])
+            let response = try Self.decoder.decode(Response.self, from: data)
+            // Read current rows after the await: pagination may have appended meanwhile.
+            (notifications, cursor) = Self.mergeLatest(
+                existing: notifications,
+                existingCursor: cursor,
+                fresh: response.notifications,
+                freshCursor: response.cursor
+            )
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Loads previews for the newest groups so their rows paint complete when opened.
+    func prefetchPostPreviews(
+        limit: Int = 8,
+        using request: @escaping AppServices.AppViewRequest
+    ) async {
+        let targets = visibleGroups.prefix(limit).map(\.latest)
+        await withTaskGroup(of: Void.self) { group in
+            for notification in targets {
+                group.addTask { await self.loadPostPreview(for: notification, using: request) }
+            }
+        }
+    }
+
+    /// Fresh rows replace overlapping ones (read state may have changed elsewhere). Older loaded
+    /// rows stay, with their cursor, only when the fresh page overlaps them; otherwise there may
+    /// be a gap, so the fresh page starts over.
+    static func mergeLatest(
+        existing: [NotificationItem],
+        existingCursor: String?,
+        fresh: [NotificationItem],
+        freshCursor: String?
+    ) -> (notifications: [NotificationItem], cursor: String?) {
+        let freshIDs = Set(fresh.map(\.id))
+        guard let oldest = fresh.map(\.indexedAt).min(),
+              existing.contains(where: { freshIDs.contains($0.id) })
+        else { return (fresh, freshCursor) }
+        let tail = existing.filter { !freshIDs.contains($0.id) && $0.indexedAt < oldest }
+        return (fresh + tail, tail.isEmpty ? freshCursor : existingCursor)
+    }
+
     @discardableResult
     func refreshAndMarkPreviouslyLoadedRead(
         using request: @escaping AppServices.AppViewRequest,
@@ -167,6 +221,7 @@ final class NotificationsModel {
         do {
             let body = try JSONEncoder.notificationEncoder.encode(UpdateSeenRequest(seenAt: date))
             _ = try await procedure("app.bsky.notification.updateSeen", body)
+            markReadSuccessCount += 1
             return true
         } catch {
             notifications = previous

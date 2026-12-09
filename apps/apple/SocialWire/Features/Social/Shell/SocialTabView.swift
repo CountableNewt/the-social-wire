@@ -7,7 +7,6 @@ import SwiftUI
 struct SocialTabView: View {
     @Binding var isProfilePresented: Bool
     @Environment(SocialEnvironment.self) private var social
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var social = social
@@ -35,10 +34,6 @@ struct SocialTabView: View {
         .task { await social.services.currentProfile.load() }
         .task { await social.delegatedAccounts.restore() }
         .task(id: social.selectedSection) { await social.services.notificationBadge.refresh() }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            Task { await social.services.notificationBadge.refresh() }
-        }
     }
 
     @ViewBuilder

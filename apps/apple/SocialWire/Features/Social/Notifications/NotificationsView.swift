@@ -3,12 +3,14 @@ import SwiftUI
 
 struct NotificationsView: View {
     @Environment(AppServices.self) private var services
+    @Environment(SocialEnvironment.self) private var social
     @Environment(\.routeNavigator) private var navigator
-    @State private var model = NotificationsModel()
     @State private var actorGroup: NotificationsModel.NotificationGroup?
 
+    private var model: NotificationsModel { social.notifications }
+
     var body: some View {
-        @Bindable var model = model
+        @Bindable var model = social.notifications
 
         VStack(spacing: 0) {
             Picker("Notification Filter", selection: $model.filter) {
@@ -38,7 +40,7 @@ struct NotificationsView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: model.filter)
-        .sensoryFeedback(.success, trigger: model.notifications.filter(\.isRead).count)
+        .sensoryFeedback(.success, trigger: model.markReadSuccessCount)
         .alert("Couldn’t Mark Notifications As Read", isPresented: readErrorBinding) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -53,7 +55,12 @@ struct NotificationsView: View {
         }
         .sensoryFeedback(.selection, trigger: actorGroup?.id)
         .task {
-            await model.load(using: services.appViewRequest)
+            // Rows prefetched in the background paint immediately; only an empty list shows a spinner.
+            if model.notifications.isEmpty {
+                await model.load(using: services.appViewRequest)
+            } else {
+                await model.refreshLatest(using: services.appViewRequest)
+            }
         }
     }
 

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { useSocialNotificationUnread } from "@/hooks/useSocialDiscovery";
+import { usePrefetchSocialNotifications } from "@/hooks/usePrefetchSocialNotifications";
 import { getBlueskyMessageUnread } from "@/lib/blueskyChatClient";
 import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
@@ -10,6 +11,7 @@ import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 export function useSocialUnreadCounts() {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const notifications = useSocialNotificationUnread(true, 30_000);
+  usePrefetchSocialNotifications(notifications.isError ? undefined : notifications.data);
   const available = !!getAtprotoNetwork().chatServiceDid;
   const messages = useQuery({
     // Shares the existing chat mutation invalidation prefix and account boundary.
