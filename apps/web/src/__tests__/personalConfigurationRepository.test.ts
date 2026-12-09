@@ -151,3 +151,41 @@ test("mixed configuration pages retain private-only folders and prefer the publi
   expect(historical.data.cursor).toBeUndefined();
   expect(f.publicRows.size).toBe(1); expect(f.privateRows.size).toBe(2);
 });
+
+test("mixed configuration pagination deduplicates against listed public keys without N+1 getRecord calls", async () => {
+  const collection = "site.standard.graph.subscription", f = fixture(), session = f.session(), client = Spaces.personalSpaceClient(session);
+  const shared = f.add("shared", "Public Sub", viewer, collection);
+  await client.createRecord(collection, "shared", { $type: collection, publication: "at://did:plc:pub/site.standard.publication/shared" });
+  for (let i = 0; i < 20; i++) {
+    await client.createRecord(collection, `priv-${i}`, { $type: collection, publication: `at://did:plc:pub/site.standard.publication/p${i}` });
+  }
+  const getRecord = mock(async () => { throw new Error("unexpected per-record public lookup"); });
+  const publicRepo = {
+    listRecords: async () => ({ success: true, headers: {}, data: { records: [shared] } }),
+    getRecord,
+  } as unknown as Agent["api"]["com"]["atproto"]["repo"];
+  const repo = personalConfigurationRepository(session, publicRepo);
+  const first = await repo.listRecords({ repo: viewer, collection, limit: 100 });
+  const second = await repo.listRecords({ repo: viewer, collection, cursor: first.data.cursor, limit: 100 });
+  expect(first.data.records).toHaveLength(1);
+  expect(second.data.records).toHaveLength(20);
+  expect(second.data.cursor).toBeUndefined();
+  expect(getRecord).not.toHaveBeenCalled();
+});
+
+test("empty public repo lists private configuration directly without N+1 getRecord calls", async () => {
+  const collection = "app.thesocialwire.publicationPrefs", f = fixture(), session = f.session(), client = Spaces.personalSpaceClient(session);
+  for (let i = 0; i < 15; i++) {
+    await client.createRecord(collection, `pref-${i}`, { $type: collection, publicationId: `pub-${i}` });
+  }
+  const getRecord = mock(async () => { throw new Error("unexpected per-record public lookup"); });
+  const publicRepo = {
+    listRecords: async () => ({ success: true, headers: {}, data: { records: [] } }),
+    getRecord,
+  } as unknown as Agent["api"]["com"]["atproto"]["repo"];
+  const repo = personalConfigurationRepository(session, publicRepo);
+  const page = await repo.listRecords({ repo: viewer, collection, limit: 100 });
+  expect(page.data.records).toHaveLength(15);
+  expect(page.data.cursor).toBeUndefined();
+  expect(getRecord).not.toHaveBeenCalled();
+});

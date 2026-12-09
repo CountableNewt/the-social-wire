@@ -131,3 +131,53 @@ func TestUnreadCountsRecoverPrivatePublicationsOmittedFromBootstrap(t *testing.T
 		t.Fatalf("private fetches: %d", fetched.Load())
 	}
 }
+
+func TestUnreadCountsReturnHealthyPrivateTotalsWhenOneFeedIsUnavailableAndSidebarCacheIsCold(t *testing.T) {
+	db := testReaderDB(t)
+	now := time.Now().UTC()
+	stamp := thinstore.CursorTimestamp(now)
+	space := newSpaceReadStateTestRepository()
+	healthyFeed := "https://healthy.example/feed"
+	brokenFeed := "https://broken.example/feed"
+	space.put(t, atproto.CollectionSkyreaderSubscription, "healthy", map[string]any{"$type": atproto.CollectionSkyreaderSubscription, "feedUrl": healthyFeed})
+	space.put(t, atproto.CollectionSkyreaderSubscription, "broken", map[string]any{"$type": atproto.CollectionSkyreaderSubscription, "feedUrl": brokenFeed})
+	healthyID := atproto.RSSPublicationPrefix + atproto.EncodeBase64URL([]byte(healthyFeed))
+	brokenID := atproto.RSSPublicationPrefix + atproto.EncodeBase64URL([]byte(brokenFeed))
+	location, err := json.Marshal(map[string]string{"storage": "space", "spaceUri": space.scope.SpaceURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer().Exec("INSERT INTO appview_pds_read_state_authority(viewer_did,manifest,manifest_cid,projection_ready,last_accessed_at) VALUES(?,?,'migrated',1,?)", testViewer, string(location), stamp); err != nil {
+		t.Fatal(err)
+	}
+	// Notice: no sidebar_projection_cache row and nil RepoClient — unreadCounts must
+	// not fall back to sidebar discovery to resolve private RSS subscriptions.
+	s := service{db: db, publications: publications.New(db, nil), readPrivateRSS: func(_ context.Context, feed string) ([]thinstore.IndexedContentItem, error) {
+		if feed == brokenFeed {
+			return nil, fmt.Errorf("private feed unavailable")
+		}
+		return []thinstore.IndexedContentItem{
+			{URI: ingest.PrivateRSSArticleID(feed, "1"), CreatedAt: now, Render: thinstore.ContentRenderFields{Title: "One", PublishedAt: stamp}},
+			{URI: ingest.PrivateRSSArticleID(feed, "2"), CreatedAt: now, Render: thinstore.ContentRenderFields{Title: "Two", PublishedAt: stamp}},
+		}, nil
+	}}
+	ctx := personalspace.WithSkyreaderReader(reqctx.WithAuth(t.Context(), &reqctx.Auth{DID: testViewer}), testViewer, space)
+	router := httpx.NewRouter()
+	router.Group().Use(s.requireReadState).Get("/xrpc/app.thesocialwire.appview.getUnreadCounts", s.unreadCounts)
+	w := httptest.NewRecorder()
+	q := url.Values{"publicationIds": {healthyID, brokenID}}.Encode()
+	router.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/xrpc/app.thesocialwire.appview.getUnreadCounts?"+q, nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var payload struct {
+		Counts   map[string]int `json:"counts"`
+		Accuracy string         `json:"accuracy"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Counts[healthyID] != 2 || payload.Counts[brokenID] != 0 || payload.Accuracy != "estimated" {
+		t.Fatalf("unexpected payload: %+v", payload)
+	}
+}

@@ -445,15 +445,40 @@ func (s *service) unreadCounts(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	viewer := reqctx.ViewerDID(ctx)
 	ids := httpx.QueryAll(r, "publicationIds", true)
-	var privateRows []publications.Row
+	requestedScope := requestScope(r, viewer)
+	var candidatePrivate []publications.Row
 	if personalspace.HasSubscriptionGrant(ctx, viewer) {
-		visible, _, err := s.skyreaderRows(ctx, viewer, thinstore.NewFeedSelector(thinstore.FeedSubscribed, ""))
+		records, err := personalspace.PrivateSubscriptionRecords(ctx, viewer)
 		if err != nil {
 			return err
 		}
-		requested := requestScope(r, viewer)
-		for _, row := range visible {
-			if isSkyreaderPrivate(row) && (slices.Contains(ids, row.PublicationID) || (len(ids) == 0 && requested.AuthorDID == thinstore.RssAuthorDID && slices.Contains(requested.PublicationSiteURLs, row.Scope.PublicationSiteURLs[0]))) {
+		for _, row := range publications.PrivateRSSRows(records) {
+			if isSkyreaderPrivate(row) && (slices.Contains(ids, row.PublicationID) || (len(ids) == 0 && requestedScope.AuthorDID == thinstore.RssAuthorDID && slices.Contains(requestedScope.PublicationSiteURLs, row.Scope.PublicationSiteURLs[0]))) {
+				candidatePrivate = append(candidatePrivate, row)
+			}
+		}
+	}
+	var privateRows []publications.Row
+	var publicByID map[string]thinstore.PublicationScope
+	if len(candidatePrivate) > 0 {
+		if len(ids) > 0 {
+			err := s.db.Read(ctx, func(tx *sql.Tx) error {
+				all, err := scopes(ctx, tx, viewer, "", "")
+				if err != nil {
+					return err
+				}
+				publicByID = make(map[string]thinstore.PublicationScope, len(all))
+				for _, scope := range all {
+					publicByID[scope.PublicationID] = scope
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		}
+		for _, row := range candidatePrivate {
+			if _, isPublic := publicByID[row.PublicationID]; !isPublic {
 				privateRows = append(privateRows, row)
 			}
 		}
@@ -461,7 +486,7 @@ func (s *service) unreadCounts(w http.ResponseWriter, r *http.Request) error {
 	if len(privateRows) > privateFeedWindow {
 		return httpx.Errorf(http.StatusBadRequest, "Request unread counts for at most eight private RSS publications at a time")
 	}
-	articles, err := s.privateArticles(ctx, privateRows, false, true)
+	articles, unavailable, err := s.privateUnreadArticles(ctx, privateRows)
 	if err != nil {
 		return skyreaderFeedError(w, r, err)
 	}
@@ -469,15 +494,18 @@ func (s *service) unreadCounts(w http.ResponseWriter, r *http.Request) error {
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		var requested []thinstore.PublicationScope
 		if len(ids) == 0 {
-			requested = []thinstore.PublicationScope{requestScope(r, viewer)}
+			requested = []thinstore.PublicationScope{requestedScope}
 		} else {
-			all, err := scopes(ctx, tx, viewer, "", "")
-			if err != nil {
-				return err
-			}
-			byID := make(map[string]thinstore.PublicationScope, len(all))
-			for _, scope := range all {
-				byID[scope.PublicationID] = scope
+			byID := publicByID
+			if byID == nil {
+				all, err := scopes(ctx, tx, viewer, "", "")
+				if err != nil {
+					return err
+				}
+				byID = make(map[string]thinstore.PublicationScope, len(all))
+				for _, scope := range all {
+					byID[scope.PublicationID] = scope
+				}
 			}
 			for _, id := range ids {
 				scope, ok := byID[id]
@@ -508,7 +536,15 @@ func (s *service) unreadCounts(w http.ResponseWriter, r *http.Request) error {
 			result[*a.item.PublicationID]++
 		}
 	}
-	return httpx.OK(w, map[string]any{"counts": result})
+	accuracy := "exact"
+	if unavailable > 0 {
+		accuracy = "estimated"
+	}
+	return httpx.OK(w, map[string]any{
+		"counts":    result,
+		"accuracy":  accuracy,
+		"countedAt": time.Now().UTC().Format(time.RFC3339),
+	})
 }
 
 func (s *service) putReadMark(w http.ResponseWriter, r *http.Request) error {

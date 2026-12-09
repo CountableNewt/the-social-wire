@@ -44,6 +44,9 @@ final class PersonalSpaceClient {
     private var migratedCollections = Set<String>()
     private var collectionMigrations: [String: Task<Void, Error>] = [:]
     private var migrations: [String: Task<RepoRecord<JSONValue>?, Error>] = [:]
+    var configurationPublicKeysByToken: [String: Set<String>] = [:]
+    var configurationPublicKeyTokens: [String] = []
+    var configurationNextTokenId = 0
 
     init(did: String, request: @escaping Request) {
         self.did = did

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -155,6 +156,69 @@ func (s *service) privateArticles(ctx context.Context, rows []publications.Row, 
 		articles = append(articles, feed...)
 	}
 	return articles, nil
+}
+
+// privateUnreadArticles fetches private RSS feeds best-effort for unread count
+// recovery so one unreachable publisher cannot hide unread totals across Subscribed.
+func (s *service) privateUnreadArticles(ctx context.Context, rows []publications.Row) ([]privateArticle, int, error) {
+	var private []publications.Row
+	for _, row := range rows {
+		if isSkyreaderPrivate(row) {
+			private = append(private, row)
+		}
+	}
+	if len(private) == 0 {
+		return nil, 0, nil
+	}
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(8)
+	byFeed := make([][]privateArticle, len(private))
+	failures := make([]error, len(private))
+	fetch := s.readPrivateRSS
+	if fetch == nil {
+		fetch = ingest.ReadPrivateRSS
+	}
+	for i, row := range private {
+		group.Go(func() error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			entries, err := fetch(ctx, row.Scope.PublicationSiteURLs[0])
+			if err != nil {
+				failures[i] = err
+				return nil
+			}
+			historical := func(ref string) bool { return strings.Contains(ref, "/"+personalspace.SpaceType+"/self/") }
+			hasHistory := historical(row.SubscriptionPublicationID) || slices.ContainsFunc(row.SubscriptionRecordURIs, historical)
+			seen := map[string]bool{}
+			for _, entry := range entries {
+				item, _, ok := makeEntry(entry.URI, entry.Render.EncodedJSON(), entry.CreatedAt, false)
+				if !ok || seen[item.EntryID] {
+					continue
+				}
+				seen[item.EntryID] = true
+				byFeed[i] = append(byFeed[i], privateArticle{item: item.WithPublicationID(row.PublicationID), historical: hasHistory})
+			}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, 0, err
+	}
+	unavailable := 0
+	for _, err := range failures {
+		if err != nil {
+			unavailable++
+		}
+	}
+	if unavailable > 0 {
+		slog.WarnContext(ctx, "Private RSS unread counts partially unavailable", "failed", unavailable, "total", len(private))
+	}
+	var articles []privateArticle
+	for _, feed := range byFeed {
+		articles = append(articles, feed...)
+	}
+	return articles, unavailable, nil
 }
 
 // Only opaque article keys leave the request to look up the viewer's read marks.

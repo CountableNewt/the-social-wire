@@ -198,3 +198,36 @@ for (const supersede of ["read", "account", "cancel"] as const) it(`discards rec
   await act(async () => { resolve({ counts: { subscribed: 210 } }); });
   expect(env.client.getQueryData<PublicationSidebarProjection>(env.key)?.unreadCountsByPublicationId).toBeUndefined();
 });
+
+it("retries after a timeout and applies multi-chunk RSS counts progressively", async () => {
+  const env = fixture();
+  const rssRows = Array.from({ length: 10 }, (_, index) => row(`rss:feed-${String(index).padStart(2, "0")}`));
+  const projection: PublicationSidebarProjection = {
+    ...env.projection,
+    allPublicationRows: rssRows,
+    myPublications: [],
+    subscribedUnfoldered: rssRows,
+    followingTabPublications: [],
+    folderSections: [],
+  };
+  env.client.setQueryData(env.key, projection);
+  let secondChunkAttempts = 0;
+  env.fetch.mockImplementation(async (_oauth, ids) => {
+    if (ids.includes("rss:feed-08")) {
+      secondChunkAttempts += 1;
+      if (secondChunkAttempts === 1) throw new DOMException("Timed out", "TimeoutError");
+    }
+    return { counts: Object.fromEntries(ids.map(id => [id, 3])), accuracy: "exact" };
+  });
+  const hook = env.mount(false);
+  hook.rerender({ data: projection, enabled: true });
+  // First chunk should land immediately while the second chunk retries.
+  await waitFor(() => expect(env.client.getQueryData<PublicationSidebarProjection>(env.key)?.unreadCountsByPublicationId?.["rss:feed-00"]).toBe(3));
+  await waitFor(() => expect(env.client.getQueryData<PublicationSidebarProjection>(env.key)?.unreadCountsByPublicationId?.["rss:feed-09"]).toBe(3), { timeout: 5_000 });
+  // Retry requested only the still-missing second chunk (feeds 08 and 09), not feeds 00-07 again.
+  expect(env.fetch.mock.calls.map(call => call[1])).toEqual([
+    rssRows.slice(0, 8).map(r => r.publicationId),
+    rssRows.slice(8).map(r => r.publicationId),
+    rssRows.slice(8).map(r => r.publicationId),
+  ]);
+}, 10_000);

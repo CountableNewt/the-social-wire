@@ -52,6 +52,20 @@ export type SidebarProjectionState = {
   unreadCountsByPublicationId: Map<string, number>;
 };
 
+function isViewerOwnedPublication(
+  row: { publicationId: string; authorDid: string },
+  myIds: ReadonlySet<string>,
+  viewerDid: string
+): boolean {
+  if (myIds.has(row.publicationId)) return true;
+  if (!row.authorDid || !viewerDid) return false;
+  if (row.authorDid === viewerDid) return true;
+  return (
+    viewerDid.toLowerCase().startsWith("did:plc:") &&
+    row.authorDid.toLowerCase() === viewerDid.toLowerCase()
+  );
+}
+
 /** Derive sidebar list state from a server projection DTO. */
 export function projectionToSidebarState(
   projection: PublicationSidebarProjection
@@ -63,26 +77,31 @@ export function projectionToSidebarState(
     ] as const)
   );
 
+  const myIds = new Set(
+    projection.myPublications.map((m) => m.publicationId)
+  );
   const folderMap = new Map<string, DiscoveredPublication[]>();
 
   if (projection.folderSections?.length) {
     for (const section of projection.folderSections) {
       folderMap.set(
         section.folderRkey,
-        section.publications.map(sidebarRowToDiscoveredPublication)
+        section.publications
+          .filter((row) => !isViewerOwnedPublication(row, myIds, projection.viewerDid))
+          .map(sidebarRowToDiscoveredPublication)
       );
     }
   } else {
-    const myIds = new Set(
-      projection.myPublications.map((m) => m.publicationId)
-    );
     const followingIds = new Set(
       projection.followingTabPublications.map((f) => f.publicationId)
     );
 
     for (const row of projection.allPublicationRows) {
       const pub = sidebarRowToDiscoveredPublication(row);
-      if (myIds.has(pub.publicationId) || followingIds.has(pub.publicationId)) {
+      if (
+        isViewerOwnedPublication(pub, myIds, projection.viewerDid) ||
+        followingIds.has(pub.publicationId)
+      ) {
         continue;
       }
       const pref = prefsMap.get(pub.publicationId);
@@ -94,9 +113,9 @@ export function projectionToSidebarState(
     }
   }
 
-  const subscribed = projection.subscribedUnfoldered.map(
-    sidebarRowToDiscoveredPublication
-  );
+  const subscribed = projection.subscribedUnfoldered
+    .filter((row) => !isViewerOwnedPublication(row, myIds, projection.viewerDid))
+    .map(sidebarRowToDiscoveredPublication);
   const myPublications = projection.myPublications.map(
     sidebarRowToDiscoveredPublication
   );

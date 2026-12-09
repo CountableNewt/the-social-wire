@@ -151,3 +151,76 @@ func TestPersistBatchesKeepMembershipAtomicAndUnchangedScopesStable(t *testing.T
 		t.Fatalf("incomplete cached snapshot after rollback: %v", err)
 	}
 }
+
+func TestOwnPublicationsStayOutOfSubscribedFeedAndInvalidateLegacyCache(t *testing.T) {
+	ctx := t.Context()
+	db, err := sqlitedb.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, migrate := range []func(context.Context, *sqlitedb.DB) error{thinstore.Migrate, Migrate} {
+		if err := migrate(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := New(db, nil)
+	const viewer = "did:plc:viewer"
+	sidebar := newSidebar(viewer)
+	own := standardRow(atproto.RepoRecord{
+		URI:   "at://" + viewer + "/site.standard.publication/mine",
+		Value: map[string]any{"title": "My Blog", "site": "https://mine.example"},
+	}, sidebar.RefreshedAt)
+	subscribed := standardRow(atproto.RepoRecord{
+		URI:   "at://did:plc:other/site.standard.publication/theirs",
+		Value: map[string]any{"title": "Other Blog", "site": "https://other.example"},
+	}, sidebar.RefreshedAt)
+	folder := atproto.RepoRecord{URI: "at://" + viewer + "/app.thesocialwire.folder/reading", Value: map[string]any{"name": "Reading"}}
+	ownPref := atproto.RepoRecord{
+		URI:   "at://" + viewer + "/app.thesocialwire.publicationPrefs/mine",
+		Value: map[string]any{"publicationId": own.PublicationID, "folderId": folder.URI},
+	}
+	assembleSidebar(
+		sidebar,
+		map[string]Row{own.PublicationID: own, subscribed.PublicationID: subscribed},
+		map[string]bool{own.PublicationID: true, subscribed.PublicationID: true},
+		[]atproto.RepoRecord{folder},
+		[]atproto.RepoRecord{ownPref},
+	)
+	if len(sidebar.OwnRows) != 1 || sidebar.OwnRows[0].PublicationID != own.PublicationID {
+		t.Fatalf("own rows: %+v", sidebar.OwnRows)
+	}
+	if len(sidebar.UnfolderedRows) != 1 || sidebar.UnfolderedRows[0].PublicationID != subscribed.PublicationID {
+		t.Fatalf("subscribed unfoldered rows: %+v", sidebar.UnfolderedRows)
+	}
+	if len(sidebar.FolderSections) != 1 || len(sidebar.FolderSections[0].Publications) != 0 {
+		t.Fatalf("own publication leaked into folder section: %+v", sidebar.FolderSections)
+	}
+	if len(sidebar.FollowingRows) != 0 {
+		t.Fatalf("following rows: %+v", sidebar.FollowingRows)
+	}
+	if scope := sidebar.ScopeFor("subscribed", "", ""); len(scope) != 1 || scope[0].PublicationID != subscribed.PublicationID {
+		t.Fatalf("subscribed scope: %+v", scope)
+	}
+	if err := service.persist(ctx, sidebar); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.Reader().QueryRow(
+		"SELECT count(*) FROM appview_feed_publications WHERE viewer_did=? AND feed_kind='subscribed' AND publication_id=?",
+		viewer, own.PublicationID,
+	).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("own publication persisted in subscribed feed: count=%d err=%v", count, err)
+	}
+
+	// Stale cache snapshots that previously mixed own rows into Subscribed must rebuild.
+	stale := *sidebar
+	stale.UnfolderedRows = append([]Row{}, sidebar.UnfolderedRows...)
+	stale.UnfolderedRows = append(stale.UnfolderedRows, own)
+	if err := service.persist(ctx, &stale); err != nil {
+		t.Fatal(err)
+	}
+	if cached, err := service.Cached(ctx, viewer); err != nil || cached != nil {
+		t.Fatalf("stale snapshot with own publication in subscribedUnfoldered was reused: %+v %v", cached, err)
+	}
+}

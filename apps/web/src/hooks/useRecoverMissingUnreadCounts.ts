@@ -9,11 +9,24 @@ import { applyUnreadCountsEvent } from "@/lib/bootstrapStreamState";
 import { readFeedRefreshRevision } from "@/lib/feedRefreshCoordinator";
 import { sidebarPublicationRows, type PublicationSidebarProjection } from "@/lib/publicationProjectionClient";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
-import { AppViewRequestError, fetchAppViewUnreadCounts, type AppViewUnreadCountsResponse } from "@/lib/thinAppViewClient";
+import {
+  AppViewRequestError,
+  chunkUnreadCountPublicationIds,
+  fetchAppViewUnreadCounts,
+  type AppViewUnreadCountsResponse,
+} from "@/lib/thinAppViewClient";
 
 class SupersededUnreadRecovery extends Error {}
 
 const TRANSIENT_RETRY_LIMIT = 4;
+const RECOVERY_CHUNK_CONCURRENCY = 2;
+
+function isTransientRecoveryFailure(error: unknown): boolean {
+  if (error instanceof AppViewRequestError) {
+    return [502, 503, 504].includes(error.status);
+  }
+  return error instanceof DOMException && error.name === "TimeoutError";
+}
 
 /** Missing evidence differs from an authoritative sparse zero-count snapshot. */
 function missingPublicationIds(projection: PublicationSidebarProjection): string[] {
@@ -50,7 +63,7 @@ export function useRecoverMissingUnreadCounts(projection: PublicationSidebarProj
     staleTime: Infinity,
     retry: (attempt, error) => error instanceof SupersededUnreadRecovery
       ? attempt < 2
-      : attempt < TRANSIENT_RETRY_LIMIT && error instanceof AppViewRequestError && [502, 503, 504].includes(error.status),
+      : attempt < TRANSIENT_RETRY_LIMIT && isTransientRecoveryFailure(error),
     // Space authorization can fail for a whole burst of concurrent reads (bootstrap
     // prefetch). Back off past the burst instead of hiding totals for the visit.
     retryDelay: (attempt, error) => error instanceof SupersededUnreadRecovery ? 500 : Math.min(1_000 * 2 ** attempt, 8_000),
@@ -65,37 +78,71 @@ export function useRecoverMissingUnreadCounts(projection: PublicationSidebarProj
       const requestedIds = current?.viewerDid === oauth.did ? missingPublicationIds(current) : [];
       if (!requestedIds.length) return null;
       const revision = readFeedRefreshRevision(queryClient, oauth);
-      const lifetime = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
-      let snapshot: AppViewUnreadCountsResponse;
-      try {
-        snapshot = await awaitWithAbort(fetchAppViewUnreadCounts(oauth, requestedIds, lifetime), lifetime);
-      } catch (error) {
-        // Read gestures also cancel the shared count transport. That cancellation
-        // needs the same quiet retry as a stale response, unlike unmount/deadline.
-        lifetime.throwIfAborted();
-        if (getOAuthSession() === oauth && readFeedRefreshRevision(queryClient, oauth) !== revision) {
-          throw new SupersededUnreadRecovery();
+      const chunks = chunkUnreadCountPublicationIds(requestedIds);
+      const applyChunk = (chunkIds: string[], snapshot: AppViewUnreadCountsResponse) => {
+        const requested = new Set(chunkIds);
+        const snapshotCounts = new Map(Object.entries(snapshot.counts).map(([id, count]) => [normalizeAtRepoParam(id), count]));
+        queryClient.setQueryData<PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(oauth.did), current => {
+          if (!current || current.viewerDid !== oauth.did || getOAuthSession() !== oauth
+            || readFeedRefreshRevision(queryClient, oauth) !== revision) return current;
+          // Bootstrap or a foreground refresh may have supplied totals while this
+          // request was pending. Recovery only fills evidence that is still absent.
+          const ids = missingPublicationIds(current).filter(id => requested.has(id));
+          if (!ids.length) return current;
+          const counts = Object.fromEntries(ids.flatMap(id => snapshotCounts.has(id) ? [[id, snapshotCounts.get(id)!]] : []));
+          return applyUnreadCountsEvent(current, counts, { replacePublicationIds: ids,
+            generation: snapshot.generation, accuracy: snapshot.accuracy, countedAt: snapshot.countedAt });
+        });
+      };
+
+      const runChunk = async (chunkIds: string[]) => {
+        signal.throwIfAborted();
+        const lifetime = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+        let snapshot: AppViewUnreadCountsResponse;
+        try {
+          snapshot = await awaitWithAbort(fetchAppViewUnreadCounts(oauth, chunkIds, lifetime), lifetime);
+        } catch (error) {
+          // Read gestures also cancel the shared count transport. That cancellation
+          // needs the same quiet retry as a stale response, unlike unmount/deadline.
+          lifetime.throwIfAborted();
+          if (getOAuthSession() === oauth && readFeedRefreshRevision(queryClient, oauth) !== revision) {
+            throw new SupersededUnreadRecovery();
+          }
+          throw error;
         }
-        throw error;
+        lifetime.throwIfAborted();
+        if (getOAuthSession() !== oauth) return;
+        // A gesture retires this snapshot, but must not permanently mark missing
+        // totals as recovered. Retry against the new revision after a quiet delay.
+        if (readFeedRefreshRevision(queryClient, oauth) !== revision) throw new SupersededUnreadRecovery();
+        applyChunk(chunkIds, snapshot);
+      };
+
+      if (chunks.length === 1) {
+        await runChunk(chunks[0]!);
+        return null;
       }
-      lifetime.throwIfAborted();
-      if (getOAuthSession() !== oauth) return null;
-      // A gesture retires this snapshot, but must not permanently mark missing
-      // totals as recovered. Retry against the new revision after a quiet delay.
-      if (readFeedRefreshRevision(queryClient, oauth) !== revision) throw new SupersededUnreadRecovery();
-      const requested = new Set(requestedIds);
-      const snapshotCounts = new Map(Object.entries(snapshot.counts).map(([id, count]) => [normalizeAtRepoParam(id), count]));
-      queryClient.setQueryData<PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(oauth.did), current => {
-        if (!current || current.viewerDid !== oauth.did || getOAuthSession() !== oauth
-          || readFeedRefreshRevision(queryClient, oauth) !== revision) return current;
-        // Bootstrap or a foreground refresh may have supplied totals while this
-        // request was pending. Recovery only fills evidence that is still absent.
-        const ids = missingPublicationIds(current).filter(id => requested.has(id));
-        if (!ids.length) return current;
-        const counts = Object.fromEntries(ids.flatMap(id => snapshotCounts.has(id) ? [[id, snapshotCounts.get(id)!]] : []));
-        return applyUnreadCountsEvent(current, counts, { replacePublicationIds: ids,
-          generation: snapshot.generation, accuracy: snapshot.accuracy, countedAt: snapshot.countedAt });
-      });
+
+      let next = 0;
+      let firstError: unknown;
+      await Promise.all(
+        Array.from({ length: Math.min(RECOVERY_CHUNK_CONCURRENCY, chunks.length) }, async () => {
+          while (next < chunks.length) {
+            if (signal.aborted || getOAuthSession() !== oauth) return;
+            const chunkIds = chunks[next++]!;
+            try {
+              await runChunk(chunkIds);
+            } catch (error) {
+              if (signal.aborted) throw error;
+              if (firstError === undefined || error instanceof SupersededUnreadRecovery) {
+                firstError = error;
+              }
+            }
+          }
+        })
+      );
+      signal.throwIfAborted();
+      if (firstError !== undefined) throw firstError;
       return null;
     },
   });

@@ -28,7 +28,6 @@ export class PersonalSpaceClient {
   accountMigrationComplete?: boolean;
   readonly pendingCleanupCollections = new Set<string>();
   private copiedCollections = new Set<string>();
-  private delegationRequest?: Promise<string>;
   private collections = new Map<string, Promise<void>>();
   private migrations = new Map<string, Promise<PersonalSpaceRecord<unknown> | null | undefined>>();
   constructor(private readonly session: Pick<OAuthSession, "did" | "fetchHandler"> & Partial<Pick<OAuthSession,"getTokenInfo">>) {}
@@ -40,6 +39,7 @@ export class PersonalSpaceClient {
       signal: AbortSignal.timeout(20_000),
       ...(write ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params) } : {}),
     });
+    if (response.ok && method === "com.atproto.space.deleteRecord") return {};
     const body: unknown = response.ok ? await response.json() : await response.json().catch(() => null);
     if (!response.ok) throw new PersonalSpaceRequestError(response.status,
       body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "UnknownError",
@@ -233,9 +233,9 @@ export class PersonalSpaceClient {
     await this.request("com.atproto.space.deleteRecord", { space: await this.requireSpace(), repo: this.session.did, collection, rkey }, true);
   }
 
+  // Space delegation tokens are single-use: concurrent requests must not share one token.
   getDelegationToken(): Promise<string> {
-    this.delegationRequest ??= this.requestDelegationToken().finally(() => { this.delegationRequest = undefined; });
-    return this.delegationRequest;
+    return this.requestDelegationToken();
   }
 
   private async requestDelegationToken(): Promise<string> {
