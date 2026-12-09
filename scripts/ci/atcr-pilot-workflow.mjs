@@ -4,15 +4,21 @@ import { runPilot, pilotContext, pilotEnvironment } from './atcr-pilot.mjs';
 import { deploymentContext, assertCurrentBranch, waitForVerification } from './tangled-deploy.mjs';
 import { stageRegistry } from './stage-atcr-vcr.mjs';
 import { stagePilot } from './stage-atcr-vercel-pilot.mjs';
+import { containerInputChanges, readContainerArtifact } from './container-artifact.mjs';
+import { pinContainerArtifact } from './pin-container-artifact.mjs';
 
+// Every Development push runs this workflow. It does nothing when the pinned
+// image already matches the image inputs; otherwise it publishes, stages and
+// pins a new image, and the pin commit's own push performs the deployment.
 export async function pilotWorkflow({ environment = process.env, cwd = process.cwd(),
   execute = (tool, args, options) => execFileSync(tool, args, { cwd, encoding: 'utf8', timeout: 600_000, stdio: ['ignore', 'pipe', 'pipe'], ...options }),
   wait = waitForVerification, publish = runPilot,
-  mirror = stageRegistry, stage = stagePilot,
+  mirror = stageRegistry, stage = stagePilot, pin = pinContainerArtifact,
+  readArtifact = readContainerArtifact,
   record = () => {},
 } = {}) {
   pilotContext(environment);
-  const context = deploymentContext(environment);
+  const context = deploymentContext(environment, { allowPush: true });
   if (environment.TANGLED_INPUT_STAGE_CONTAINER && environment.TANGLED_INPUT_STAGE_CONTAINER !== 'true') throw new Error('STAGE_CONTAINER must be true or omitted.');
   if (context.topology !== 'consolidated') throw new Error('Pilot requires the existing consolidated Services topology.');
   const clean = pilotEnvironment(environment, '/tmp/social-wire-unused-docker-config');
@@ -23,18 +29,28 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
     'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n'].includes(remote)) throw new Error('Pilot requires canonical Tangled origin.');
   assertCurrentBranch(context, readGit);
-  await wait(context, { attempts: 1, intervalMS: 0 });
+  const pinned = readArtifact(cwd);
+  if (pinned) {
+    try { readGit(['rev-parse', '--verify', `${pinned.source.commit}^{commit}`]); }
+    catch { readGit(['fetch', '--no-tags', 'origin', pinned.source.commit]); }
+    if (!containerInputChanges(pinned.source.commit, context.sha, readGit)) return { skipped: true, commit: context.sha, pinnedSource: pinned.source.commit,
+      reason: 'The pinned container image already matches these image inputs.' };
+  }
+  // A push pilot shares its pipeline with the verification workflows.
+  await (context.kind === 'push' ? wait(context) : wait(context, { attempts: 1, intervalMS: 0 }));
   const receipt = await publish({ cwd, environment });
   record('atcr-accepted', receipt);
   assertCurrentBranch(context, readGit);
-  if (environment.TANGLED_INPUT_STAGE_CONTAINER === 'true') {
-    assertCurrentBranch(context, readGit);
-    const mirrored = mirror(receipt, { cwd, environment });
-    record('vcr-staged', mirrored);
-    return await stage(mirrored, { cwd, environment });
+  if (context.kind === 'manual' && environment.TANGLED_INPUT_STAGE_CONTAINER !== 'true') {
+    return { ...receipt, staging: { platformImportVerified: false }, rollout: 'published-without-staging' };
   }
-  return { ...receipt, staging: { platformImportVerified: false },
-    rollout: 'held-pending-platform-import-proof' };
+  const mirrored = mirror(receipt, { cwd, environment });
+  record('vcr-staged', mirrored);
+  const staged = await stage(mirrored, { cwd, environment });
+  record('development-staged', staged);
+  assertCurrentBranch(context, readGit);
+  const pinnedResult = pin(staged, { cwd, environment });
+  return { ...staged, pin: pinnedResult.pinCommit, rollout: 'pinned-pending-deployment' };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

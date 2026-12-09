@@ -3,14 +3,14 @@ WORKDIR /src/services/appview
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 COPY services/appview/go.mod services/appview/go.sum ./
 RUN go mod download
-COPY services/appview/cmd/integrations ./cmd/integrations
+COPY services/appview/cmd/container ./cmd/container
 COPY services/appview/internal ./internal
-RUN go build -trimpath -buildvcs=false -ldflags='-s -w' -o /out/integrations ./cmd/integrations
+RUN go build -trimpath -buildvcs=false -ldflags='-s -w' -o /out/appview ./cmd/container
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 ENV BIND_HOST=0.0.0.0 PORT=8081 RUNTIME_MODE=serverless JOBS_RUNNER_MODE=external DATABASE_BACKEND=turso
-COPY --from=builder /out/integrations /integrations
+COPY --from=builder /out/appview /appview
 USER 65532:65532
 EXPOSE 8081
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["/integrations"]
+ENTRYPOINT ["/appview"]

@@ -5,7 +5,7 @@ import { pilotContext, pilotEnvironment, runPilot, command } from './atcr-pilot.
 
 const sha = 'a'.repeat(40), tree = 'b'.repeat(40), imageID = `sha256:${'c'.repeat(64)}`;
 const pulledID = `sha256:${'d'.repeat(64)}`, configDigest = `sha256:${'f'.repeat(64)}`;
-const runtime = { Config: { User: '65532:65532', Entrypoint: ['/integrations'] }, RootFS: { Type: 'layers', Layers: [`sha256:${'e'.repeat(64)}`] }, Os: 'linux', Architecture: 'amd64' };
+const runtime = { Config: { User: '65532:65532', Entrypoint: ['/appview'] }, RootFS: { Type: 'layers', Layers: [`sha256:${'e'.repeat(64)}`] }, Os: 'linux', Architecture: 'amd64' };
 const manifest = JSON.stringify({ schemaVersion: 2, config: { digest: configDigest }, layers: [] });
 const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
 const environment = { PATH: '/bin', HOME: '/tmp/home', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev',
@@ -25,9 +25,10 @@ function fixture(overrides = {}) {
     createDirectory: () => '/tmp/isolated', removeDirectory: path => removed.push(path), ...overrides } };
 }
 
-test('only explicit manual dev revision with registry credentials can publish', () => {
+test('only a protected dev push or manual dev run with registry credentials can publish', () => {
   assert.equal(pilotContext(environment).sha, sha);
-  for (const patch of [{ TANGLED_PIPELINE_KIND: 'push' }, { TANGLED_REF_NAME: 'main' }, { TANGLED_REF: 'refs/heads/main' },
+  assert.equal(pilotContext({ ...environment, TANGLED_PIPELINE_KIND: 'push' }).sha, sha);
+  for (const patch of [{ TANGLED_PIPELINE_KIND: 'pull_request' }, { TANGLED_PIPELINE_KIND: undefined }, { TANGLED_REF_NAME: 'main' }, { TANGLED_REF: 'refs/heads/main' },
     { TANGLED_SHA: 'aaaa' }, { TANGLED_REPO_REPO_DID: 'did:plc:other' }, { TANGLED_PIPELINE_SOURCE: 'did:plc:fork' }, { ATCR_PUBLISH_HANDLE: 'bad/path' }, { ATCR_APP_PASSWORD: '' }, { ATCR_APP_PASSWORD: 'secret\nargument' }]) {
     assert.throws(() => pilotContext({ ...environment, ...patch }));
   }

@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyCheckout, verifyProductionParity, verificationEnvironment } from './tangled-verify.mjs';
-import { readIntegrationsArtifact, validateIntegrationsArtifact, verifyIntegrationsArtifactSource,
-  applyIntegrationsArtifact, integrationsArtifactReceipt, verifyContainerBuildOutput } from './integrations-artifact.mjs';
+import { readContainerArtifact, validateContainerArtifact, verifyContainerArtifactSource, containerInputChanges,
+  applyContainerArtifact, containerArtifactReceipt, containerHandlers, verifyContainerBuildOutput, writeContainerWrappers } from './container-artifact.mjs';
 import { verifyPlatformImport } from './stage-atcr-vcr.mjs';
 
 export const requiredWorkflows = ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml'];
@@ -243,24 +243,33 @@ function loginBrandingImagePaths(html, origin) {
   return assets;
 }
 
-export function verifyIntegrationsRoutes(candidate, execute = command) {
+// Each route is owned by one container surface. An application 401 proves that
+// surface's container started and admitted the request through its own router.
+export function verifyContainerRoutes(candidate, execute = command) {
   const options = { cwd: candidate.archive, environment: candidate.environment, capture: true };
-  for (const path of ['/v1/semble/collections', '/xrpc/link.latr.bookmarks.listBookmarks']) {
+  const request = (path, method = 'GET') => {
     const raw = execute('vercel', ['curl', path, '--deployment', candidate.url, '--', '--silent', '--show-error', '--max-time', '20',
-      '--retry', '2', '--retry-all-errors', '--write-out', '\n%{http_code} %{content_type}'], options);
+      '--retry', '2', '--retry-all-errors', ...(method === 'GET' ? [] : ['--request', method]), '--write-out', '\n%{http_code} %{content_type}'], options);
     const split = raw.lastIndexOf('\n');
     const [status, type] = raw.slice(split + 1).trim().split(/\s+/);
+    return { status, type, body: raw.slice(0, split) };
+  };
+  for (const path of ['/v1/semble/collections', '/xrpc/link.latr.bookmarks.listBookmarks']) {
+    const { status, type, body: raw } = request(path);
     let body;
-    try { body = JSON.parse(raw.slice(0, split)); } catch { throw new Error('Integrations route did not return the expected application JSON authentication response.'); }
+    try { body = JSON.parse(raw); } catch { throw new Error('Integrations route did not return the expected application JSON authentication response.'); }
     const expectedApplicationError = path.startsWith('/xrpc/')
       ? body.error === 'AuthRequired' && body.message === 'Missing Authorization header'
       : body.error?.message === 'Missing Authorization header';
     if (status !== '401' || !/^application\/json(?:;|$)/i.test(type ?? '') || !expectedApplicationError) throw new Error('Integrations route did not return the expected application JSON authentication response.');
   }
+  for (const [surface, path] of [['publishing', '/xrpc/app.thesocialwire.articleDraft.list'], ['analytics', '/v1/analytics/summary'], ['maintenance', '/internal/cron/scheduling']]) {
+    if (request(path).status !== '401') throw new Error(`The ${surface} container did not return its unauthenticated response.`);
+  }
 }
 
 export function verifyDevelopmentArtifact(manifest, environment, execute = command, cwd = process.cwd()) {
-  validateIntegrationsArtifact(manifest);
+  validateContainerArtifact(manifest);
   const team = 'team_bkhdFggoSZpUiLHe0aLuShOR', project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
   if (environment.VERCEL_ORG_ID !== team || environment.VERCEL_PROJECT_ID !== project) throw new Error('Artifact acceptance requires the existing Development project.');
   const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${manifest.development.deploymentId}?teamId=${team}`, '--method', 'GET'], { cwd, environment, capture: true }));
@@ -268,9 +277,9 @@ export function verifyDevelopmentArtifact(manifest, environment, execute = comma
   const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
   if (deployment.id !== manifest.development.deploymentId || deployment.projectId !== project || deployment.readyState !== 'READY' ||
     branch !== 'dev' || commit !== manifest.source.commit || deployment.url !== new URL(manifest.development.url).hostname ||
-    (deployment.target != null && deployment.target !== 'preview') || deployment.meta?.integrationsImageSourceCommit !== manifest.source.commit ||
-    deployment.meta?.integrationsAtcrDigest !== manifest.atcr.digest || deployment.meta?.integrationsVcrDigest !== manifest.vcr.digest) throw new Error('Live Development artifact acceptance differs from the reviewed deployment.');
-  verifyIntegrationsRoutes({ archive: cwd, environment, url: manifest.development.url }, execute);
+    (deployment.target != null && deployment.target !== 'preview') || deployment.meta?.appviewImageSourceCommit !== manifest.source.commit ||
+    deployment.meta?.appviewAtcrDigest !== manifest.atcr.digest || deployment.meta?.appviewVcrDigest !== manifest.vcr.digest) throw new Error('Live Development artifact acceptance differs from the reviewed deployment.');
+  verifyContainerRoutes({ archive: cwd, environment, url: manifest.development.url }, execute);
 }
 
 export function verifyCandidate(candidate, context, execute = command) {
@@ -310,7 +319,7 @@ export function verifyCandidate(candidate, context, execute = command) {
       if (status !== '200' || !/^image\//i.test(mime ?? '')) throw new Error('Candidate login branding resource must return HTTP 200 with an image content type.');
     }
   }
-  if (candidate.artifact) verifyIntegrationsRoutes(candidate, execute);
+  if (candidate.artifact) verifyContainerRoutes(candidate, execute);
   return deployment.id;
 }
 
@@ -388,6 +397,20 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   const clean = verificationEnvironment(environment);
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   assertCurrentBranch(context, readGit);
+  // Every Go service runs the accepted container. Development waits for the
+  // pilot to pin a new image; Production never releases without a current pin.
+  const artifact = context.topology === 'consolidated' ? readContainerArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT) : null;
+  if (context.topology === 'consolidated') {
+    if (artifact) {
+      try { readGit(['rev-parse', '--verify', `${artifact.source.commit}^{commit}`]); }
+      catch { execute('git', ['fetch', '--no-tags', 'origin', artifact.source.commit], { cwd, environment: clean }); }
+    }
+    if (!artifact || containerInputChanges(artifact.source.commit, context.sha, readGit)) {
+      if (context.branch !== 'dev') throw new Error('Production requires a container pin accepted for the current image inputs.');
+      return { version: 1, commit: context.sha, pipeline: context.pipeline, branch: context.branch, skipped: true,
+        reason: 'The container pilot for this revision publishes, stages and pins a new image; its pin commit deploys.' };
+    }
+  }
   // Authenticate the push and its sibling definitions before using release credentials.
   // Compilation can overlap those checks. The upload below requires their success.
   const evidence = context.kind === 'push' ? await inspect(context) : await wait(context, { attempts: 1, intervalMS: 0 });
@@ -404,17 +427,14 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   }
   verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }), parityOptions);
   assertCurrentBranch(context, readGit);
-  const artifact = readIntegrationsArtifact(cwd, environment.TANGLED_INPUT_INTEGRATIONS_ARTIFACT);
   let artifactSource;
   if (artifact) {
-    if (context.topology !== 'consolidated' || context.repo !== artifact.repository || environment.VERCEL_ORG_ID !== 'team_bkhdFggoSZpUiLHe0aLuShOR' ||
-      environment.VERCEL_WEB_PROJECT_ID !== artifact.development.projectId) throw new Error('Integrations artifact requires the canonical consolidated project.');
+    if (context.repo !== artifact.repository || environment.VERCEL_ORG_ID !== 'team_bkhdFggoSZpUiLHe0aLuShOR' ||
+      environment.VERCEL_WEB_PROJECT_ID !== artifact.development.projectId) throw new Error('Container artifact requires the canonical consolidated project.');
     const remote = readGit(['remote', 'get-url', 'origin']).trim();
     if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-      'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n'].includes(remote)) throw new Error('Integrations artifact requires canonical Tangled origin.');
-    try { readGit(['rev-parse', '--verify', `${artifact.source.commit}^{commit}`]); }
-    catch { execute('git', ['fetch', '--no-tags', 'origin', artifact.source.commit], { cwd, environment: clean }); }
-    artifactSource = verifyIntegrationsArtifactSource(artifact, { cwd, readGit });
+      'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n'].includes(remote)) throw new Error('Container artifact requires canonical Tangled origin.');
+    artifactSource = verifyContainerArtifactSource(artifact, { cwd, readGit });
     if (artifactSource.releaseCommit !== context.sha) throw new Error('Artifact release checkout differs from the verified revision.');
     verifyDevelopmentArtifact(artifact, { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: environment.VERCEL_ORG_ID,
       VERCEL_PROJECT_ID: environment.VERCEL_WEB_PROJECT_ID }, execute, cwd);
@@ -439,9 +459,9 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
         let rendered = execute('bun', args, { cwd: archive, environment: rendererEnvironment, capture: true });
         const configuration = JSON.parse(rendered);
         if (artifact) {
-          rendered = JSON.stringify(applyIntegrationsArtifact(configuration, artifact, context));
-          mkdirSync(join(archive, 'services/appview'), { recursive: true });
-          writeFileSync(join(archive, 'services/appview/Dockerfile.integrations.accepted'), `FROM ${artifact.vcr.image}\n`, { mode: 0o600, flag: 'wx' });
+          const { config, wrappers } = applyContainerArtifact(configuration, artifact, context);
+          rendered = JSON.stringify(config);
+          writeContainerWrappers(archive, wrappers);
         }
         const configRoot = join(archive, target.root);
         writeFileSync(join(configRoot, 'vercel.json'), rendered, { mode: 0o600 });
@@ -459,24 +479,25 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       let containerOutput, platformImport;
       if (artifact) {
         execute('vercel', ['pull', '--yes', '--environment', context.target, ...(context.branch === 'dev' ? ['--git-branch', 'dev'] : [])], options);
-        // This FROM-only wrapper reuses the verified software image. Suppress
-        // duplicate default BuildKit attestations only for this packaging step;
-        // canonical artifact publication and import verification keep their env.
+        // Each wrapper reuses the verified software image. Suppress duplicate
+        // default BuildKit attestations only for this packaging step; canonical
+        // artifact publication and import verification keep their env.
         execute('vercel', ['build', '--environment', context.target], {
           ...options,
           environment: { ...deployEnvironment, BUILDX_NO_DEFAULT_ATTESTATIONS: '1' },
         });
         const outputDirectory = join(archive, '.vercel/output');
         containerOutput = verifyContainerBuildOutput(outputDirectory);
-        platformImport = verifyImport(integrationsArtifactReceipt(artifact), containerOutput.handler, { cwd: archive, environment, releaseSource: artifactSource });
-        if (platformImport.platformImportVerified !== true || platformImport.platformImage !== containerOutput.handler) throw new Error('Platform import did not verify the generated container output.');
-        verifyContainerBuildOutput(outputDirectory, platformImport.platformImage);
+        const handlers = containerHandlers(containerOutput);
+        platformImport = verifyImport(containerArtifactReceipt(artifact), handlers, { cwd: archive, environment, releaseSource: artifactSource });
+        if (platformImport.platformImportVerified !== true || JSON.stringify(platformImport.platformImages) !== JSON.stringify(handlers)) throw new Error('Platform import did not verify the generated container output.');
+        verifyContainerBuildOutput(outputDirectory, platformImport.platformImages);
       }
       if (context.kind === 'push') await wait(context);
       assertCurrentBranch(context, readGit);
       const output = execute('vercel', [...deploymentArguments(context, target), ...(artifact ? ['--prebuilt', '--archive=tgz', '--env', 'PORT=8081',
-        '--meta', `integrationsImageSourceCommit=${artifact.source.commit}`, '--meta', `integrationsAtcrDigest=${artifact.atcr.digest}`,
-        '--meta', `integrationsVcrDigest=${artifact.vcr.digest}`] : [])], options);
+        '--meta', `appviewImageSourceCommit=${artifact.source.commit}`, '--meta', `appviewAtcrDigest=${artifact.atcr.digest}`,
+        '--meta', `appviewVcrDigest=${artifact.vcr.digest}`] : [])], options);
       const candidate = output.trim().split(/\s+/).at(-1);
       const url = new URL(candidate);
       if (url.protocol !== 'https:' || !url.hostname.endsWith('.vercel.app') || url.pathname !== '/' || url.search || url.hash) throw new Error('Vercel returned an invalid deployment URL.');
@@ -491,7 +512,7 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
     }
     return { version: 1, commit: context.sha, pipeline: context.pipeline, verificationPipeline: context.verificationPipeline, branch: context.branch,
       topology: context.topology, deployments: candidates.map(({ name, project, id, url, containerOutput, platformImport }) => ({ name, project, id, url, ...(containerOutput ? { containerOutput, platformImport } : {}) })),
-      ...(artifact ? { integrationsArtifact: { source: artifactSource, atcr: artifact.atcr, vcr: artifact.vcr, development: artifact.development } } : {}) };
+      ...(artifact ? { containerArtifact: { source: artifactSource, atcr: artifact.atcr, vcr: artifact.vcr, development: artifact.development } } : {}) };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

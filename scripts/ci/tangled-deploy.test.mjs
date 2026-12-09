@@ -169,39 +169,25 @@ test('stale branch revision cannot deploy', () => {
 });
 
 test('release checks the selected completed verification once before any Vercel action', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'tangled-release-gate-'));
-  const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const fixture = artifactReleaseFixture();
   try {
-    git(['init', '-q']);
-    git(['config', 'user.email', 'ci@example.invalid']);
-    git(['config', 'user.name', 'CI Fixture']);
-    mkdirSync(join(cwd, 'scripts'));
-    writeFileSync(join(cwd, 'vercel.ts'), 'export default {};\n');
-    writeFileSync(join(cwd, 'scripts/render-vercel-config.ts'), 'console.log("{}");\n');
-    git(['add', '.']); git(['commit', '-qm', 'fixture']);
-    const exactSha = git(['rev-parse', 'HEAD']);
     let waits = 0;
-    const commands = [];
-    await assert.rejects(deploy({ cwd,
-      environment: { ...environment, TANGLED_SHA: exactSha, TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_WEB_TOKEN: 'fixture' },
-      execute: (tool, args) => { commands.push(tool); assert.equal(tool, 'git'); return `${exactSha}\trefs/heads/dev`; },
+    await assert.rejects(deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute,
       wait: async (selected, options) => {
         waits++;
         assert.equal(selected.pipeline, '3mdeploy');
         assert.equal(selected.verificationPipeline, '3mverification');
         assert.deepEqual(options, { attempts: 1, intervalMS: 0 });
-        const pending = pipeline({ commit: exactSha, trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', newSha: exactSha } });
-        for (const workflow of pending.workflows) workflow.definition.source.commit = exactSha;
+        const pending = pipeline({ commit: fixture.releaseCommit, repo: fixture.manifest.repository, trigger: { $type: 'org.tangled.event.push', repo: fixture.manifest.repository, ref: 'refs/heads/dev', newSha: fixture.releaseCommit } });
+        for (const workflow of pending.workflows) { workflow.definition.source.commit = fixture.releaseCommit; workflow.definition.source.repo = fixture.manifest.repository; }
         pending.workflows[0].status = 'running';
         await waitForVerification(selected, { ...options, request: async () => new Response(JSON.stringify(pending)),
           sleep: async () => assert.fail('Release must fail immediately for pending verification.') });
       },
     }), /not completed/);
     assert.equal(waits, 1);
-    assert.deepEqual(commands, ['git']);
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
+    assert.ok(fixture.calls.every(call => call.tool === 'git'));
+  } finally { fixture.cleanup(); }
 });
 
 test('split deployment requires old split config and cannot activate root consolidation', () => {
@@ -235,27 +221,12 @@ test('consolidated Development staging requires independently verified frozen do
 });
 
 test('misbound Development domains prevent every build or deployment command', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'tangled-domain-staging-'));
-  const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const fixture = artifactReleaseFixture({ domainOverride: { gitBranch: 'dev' } });
   try {
-    git(['init', '-q']); git(['config', 'user.email', 'ci@example.invalid']); git(['config', 'user.name', 'CI Fixture']);
-    mkdirSync(join(cwd, 'scripts'));
-    writeFileSync(join(cwd, 'vercel.ts'), 'export default {};\n');
-    writeFileSync(join(cwd, 'scripts/render-vercel-config.ts'), 'console.log("{}");\n');
-    git(['add', '.']); git(['commit', '-qm', 'fixture']);
-    const exactSha = git(['rev-parse', 'HEAD']);
-    const requests = [];
-    await assert.rejects(deploy({ cwd, environment: { ...environment, TANGLED_SHA: exactSha, TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_WEB_TOKEN: 'fixture' },
-      wait: async () => {}, execute: (tool, args) => {
-        if (tool === 'git') { assert.equal(args[0], 'ls-remote'); return `${exactSha}\trefs/heads/dev`; }
-        assert.equal(tool, 'vercel'); assert.equal(args[0], 'api'); requests.push(args);
-        return JSON.stringify({ name: 'testing.thesocialwire.app', projectId: 'prj_web', verified: true, gitBranch: 'dev' });
-      },
-    }), /before staging/);
-    assert.deepEqual(requests, [['api', '/v9/projects/prj_web/domains/testing.thesocialwire.app?teamId=team_owner', '--method', 'GET']]);
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
+    await assert.rejects(deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport, wait: async () => {} }), /before staging/);
+    assert.ok(!fixture.calls.some(call => ['pull', 'build', 'deploy'].includes(call.args[0])));
+    assert.ok(fixture.calls.some(call => call.args[0] === 'api' && call.args[1].includes('/domains/testing.thesocialwire.app')));
+  } finally { fixture.cleanup(); }
 });
 
 test('deployment arguments preserve target and metadata while disabling schema initialization', () => {
@@ -362,44 +333,15 @@ test('login smoke loads each rendered branding resource once and never requests 
 });
 
 test('missing login logo or broken rendered asset prevents the release from activating domains', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'tangled-login-smoke-'));
-  const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  try {
-    git(['init', '-q']); git(['config', 'user.email', 'ci@example.invalid']); git(['config', 'user.name', 'CI Fixture']);
-    git(['remote', 'add', 'origin', 'https://tangled.org/example.test/repo']);
-    mkdirSync(join(cwd, 'scripts'));
-    writeFileSync(join(cwd, 'vercel.ts'), 'export default {};\n');
-    writeFileSync(join(cwd, 'scripts/render-vercel-config.ts'), 'console.log("{}");\n');
-    git(['add', '.']); git(['commit', '-qm', 'fixture']);
-    const exactSha = git(['rev-parse', 'HEAD']);
-    for (const missing of [true, false]) {
-      const requests = [];
-      await assert.rejects(deploy({ cwd, environment: { ...environment, TANGLED_SHA: exactSha, TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_WEB_TOKEN: 'fixture' }, wait: async () => {},
-        execute: (tool, args, options) => {
-          if (tool === 'git') return args[0] === 'ls-remote' ? `${exactSha}\trefs/heads/dev` : command(tool, args, { ...options, capture: true });
-          if (tool === 'bun') return '{}';
-          assert.equal(tool, 'vercel'); requests.push(args);
-          if (args[0] === 'deploy') return 'https://candidate.vercel.app';
-          if (args[0] === 'api') {
-            assert.equal(args[3], 'GET', 'Failed login asset smoke must not activate any alias or promotion.');
-            if (args[1].includes('/domains/')) return JSON.stringify({ name: new URL(args[1], 'https://api.vercel.com').pathname.split('/domains/')[1], projectId: 'prj_web', verified: true, gitBranch: 'chore/remove-editorial-feeds' });
-            if (args[1].startsWith('/v9/projects/')) return JSON.stringify({ id: 'prj_web', accountId: 'team_owner', rootDirectory: null });
-            return JSON.stringify({ id: 'dpl_candidate', projectId: 'prj_web', readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: exactSha },
-              env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN', 'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET', 'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'] });
-          }
-          assert.equal(args[0], 'curl');
-          if (args[1] === '/oauth/scheduling/client-metadata.json') return JSON.stringify({ client_id: 'https://api.testing.thesocialwire.app' + args[1] });
-          if (args[1] === '/oauth-client-metadata.json') return JSON.stringify({ client_id: 'https://candidate.vercel.app/oauth-client-metadata.json', redirect_uris: ['https://candidate.vercel.app/callback'] });
-          if (args[1] === '/login') return missing ? '<html>Missing logo</html>' : loginHTML;
-          if (args[1] === brandingAsset) throw new Error('resource returned 404');
-          return 'fixture';
-        },
-      }), missing ? /branding image/ : /resource returned 404/);
-      assert.equal(requests.filter(args => args[0] === 'deploy').length, 1);
-      assert.equal(requests.filter(args => args[0] === 'api' && args[3] === 'POST').length, 0);
-    }
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
+  for (const missing of [true, false]) {
+    const fixture = artifactReleaseFixture({ login: () => missing ? '<html>Missing logo</html>' : loginHTML,
+      branding: () => { throw new Error('resource returned 404'); } });
+    try {
+      await assert.rejects(deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport, wait: async () => {} }),
+        missing ? /branding image/ : /resource returned 404/);
+      assert.equal(fixture.calls.filter(call => call.args[0] === 'deploy').length, 1);
+      assert.equal(fixture.calls.filter(call => call.args[0] === 'api' && call.args[3] === 'POST').length, 0);
+    } finally { fixture.cleanup(); }
   }
 });
 
@@ -577,15 +519,19 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
 const artifactProject = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', artifactTeam = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const artifactDigest = `sha256:${'c'.repeat(64)}`;
 const artifactImage = `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${artifactDigest}`;
-const artifactPlatformImage = artifactImage.replace('/social-wire-appview@', '/integrations@');
+const artifactSurfaces = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
+const artifactPlatformImages = Object.fromEntries(artifactSurfaces.map((surface, index) => [surface, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/${surface}@sha256:${String(index).repeat(64)}`]));
 const artifactNative = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' },
-  services: { web: { framework: 'nextjs' }, reader: { framework: 'go' }, integrations: { root: 'services/appview', framework: 'go', entrypoint: 'cmd/integrations/main.go', buildCommand: 'native build', functions: { 'cmd/integrations/main.go': { maxDuration: 300, regions: ['sfo1'] } } } },
+  services: { web: { framework: 'nextjs' }, ...Object.fromEntries(artifactSurfaces.map(surface => [surface, { root: 'services/appview', framework: 'go', entrypoint: `cmd/${surface}/main.go`, buildCommand: 'native build', functions: { [`cmd/${surface}/main.go`]: { maxDuration: 300, regions: ['sfo1'] } } }])) },
   rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'integrations' } }], schedules: { maintenance: { schedule: '*/15 * * * *' } } };
 const artifactRuntimeEnv = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN', 'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET', 'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
 const appUnauthorized = '{"error":{"message":"Missing Authorization header"}}\n401 application/json';
 const xrpcUnauthorized = '{"error":"AuthRequired","message":"Missing Authorization header"}\n401 application/json';
 
-function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactInput = false, developmentOverride = {}, routeResponse = appUnauthorized, xrpcResponse = xrpcUnauthorized, wrongArtifactMetadata = false } = {}) {
+const statusOnly = status => `{}\n${status} application/json`;
+
+function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactInput = false, developmentOverride = {}, routeResponse = appUnauthorized, xrpcResponse = xrpcUnauthorized, wrongArtifactMetadata = false,
+  staleImageInputs = false, surfaceStatus = {}, domainOverride = {}, login = () => loginHTML, branding = () => '200 image/png' } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'tangled-artifact-release-'));
   const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const write = (path, value) => { mkdirSync(join(cwd, path, '..'), { recursive: true }); writeFileSync(join(cwd, path), value); };
@@ -595,18 +541,19 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
   write('scripts/ci/development-parity.mjs', 'trusted guard fixture\n'); write('services/appview/internal/source.go', 'image source\n');
   git(['add', '.']); git(['commit', '-qm', 'accepted artifact source']);
   const sourceCommit = git(['rev-parse', 'HEAD']), sourceTree = git(['rev-parse', 'HEAD^{tree}']);
-  const manifest = { version: 1, service: 'integrations', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', source: { commit: sourceCommit, tree: sourceTree, pipeline: 'accepted-pilot' },
+  const manifest = { version: 2, service: 'appview', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', surfaces: artifactSurfaces, source: { commit: sourceCommit, tree: sourceTree, pipeline: 'accepted-pilot' },
     atcr: { image: `atcr.io/samclemente.me/social-wire-appview@${artifactDigest}`, digest: artifactDigest }, vcr: { image: artifactImage, digest: artifactDigest },
-    development: { deploymentId: 'dpl_accepted', url: 'https://accepted.vercel.app', projectId: artifactProject, commit: sourceCommit, branch: 'dev', target: 'preview', readyState: 'READY', vcrImage: artifactImage, integrationsHealthy: true } };
-  write(withArtifact && !artifactInput ? 'config/integrations-artifact.json' : 'release-note.txt', withArtifact && !artifactInput ? JSON.stringify(manifest) : 'release record\n');
+    development: { deploymentId: 'dpl_accepted', url: 'https://accepted.vercel.app', projectId: artifactProject, commit: sourceCommit, branch: 'dev', target: 'preview', readyState: 'READY', vcrImage: artifactImage, surfacesHealthy: true } };
+  write(withArtifact && !artifactInput ? 'config/appview-container-artifact.json' : 'release-note.txt', withArtifact && !artifactInput ? JSON.stringify(manifest) : 'release record\n');
   git(['add', '.']); git(['commit', '-qm', 'reviewed release record']);
   // The push includes the release record and a second source-independent change.
   write('release-summary.txt', 'release verified\n');
+  if (staleImageInputs) write('services/appview/internal/source.go', 'changed image source\n');
   git(['add', '.']); git(['commit', '-qm', 'include release summary']);
   const releaseCommit = git(['rev-parse', 'HEAD']);
   git(['update-ref', 'refs/remotes/origin/dev', releaseCommit]); git(['update-ref', 'refs/remotes/origin/main', sourceCommit]);
   const env = { ...environment, TANGLED_SHA: releaseCommit, TANGLED_REF_NAME: branch, TANGLED_REF: `refs/heads/${branch}`, TANGLED_REPO_REPO_DID: manifest.repository,
-    TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_WEB_PROJECT_ID: artifactProject, VERCEL_ORG_ID: artifactTeam, VERCEL_WEB_TOKEN: 'fixture-token', ...(artifactInput ? { TANGLED_INPUT_INTEGRATIONS_ARTIFACT: JSON.stringify(manifest) } : {}) };
+    TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_WEB_PROJECT_ID: artifactProject, VERCEL_ORG_ID: artifactTeam, VERCEL_WEB_TOKEN: 'fixture-token', ...(artifactInput ? { TANGLED_INPUT_CONTAINER_ARTIFACT: JSON.stringify(manifest) } : {}) };
   const calls = []; let promoted = false;
   const execute = (tool, args, options = {}) => {
     calls.push({ tool, args, options });
@@ -620,13 +567,17 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
     assert.equal(tool, 'vercel');
     if (args[0] === 'build') {
       const config = JSON.parse(readFileSync(join(options.cwd, 'vercel.json'), 'utf8'));
-      assert.equal(config.services.integrations.entrypoint, 'Dockerfile.integrations.accepted');
-      assert.equal(readFileSync(join(options.cwd, 'services/appview/Dockerfile.integrations.accepted'), 'utf8'), `FROM ${artifactImage}\n`);
+      for (const surface of artifactSurfaces) {
+        assert.equal(config.services[surface].runtime, 'container');
+        assert.equal(config.services[surface].entrypoint, `Dockerfile.${surface}.accepted`);
+        assert.equal(readFileSync(join(options.cwd, `services/appview/Dockerfile.${surface}.accepted`), 'utf8'), `FROM ${artifactImage}\nENV APPVIEW_SURFACE=${surface}\n`);
+        const path = join(options.cwd, `.vercel/output/services/${surface}/functions/container.func`); mkdirSync(path, { recursive: true });
+        writeFileSync(join(path, '.vc-config.json'), JSON.stringify({ runtime: 'container', handler: artifactPlatformImages[surface], maxDuration: 300, regions: ['sfo1'] }));
+      }
       assert.deepEqual(config.schedules, artifactNative.schedules);
-      assert.deepEqual(config.services.reader, artifactNative.services.reader);
+      assert.deepEqual(config.services.web, artifactNative.services.web);
+      assert.deepEqual(config.rewrites, artifactNative.rewrites);
       assert.equal(config.env.BUILDX_NO_DEFAULT_ATTESTATIONS, undefined);
-      const path = join(options.cwd, '.vercel/output/services/integrations/functions/container.func'); mkdirSync(path, { recursive: true });
-      writeFileSync(join(path, '.vc-config.json'), JSON.stringify({ runtime: 'container', handler: artifactPlatformImage, maxDuration: 300, regions: ['sfo1'] }));
       return '';
     }
     if (args[0] === 'deploy') return 'https://candidate.vercel.app';
@@ -635,15 +586,18 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
       if (args[1] === '/oauth/scheduling/client-metadata.json') return JSON.stringify({ client_id: (branch === 'main' ? 'https://api.thesocialwire.app' : 'https://api.testing.thesocialwire.app') + args[1] });
       if (args[1] === '/v1/semble/collections') return routeResponse;
       if (args[1] === '/xrpc/link.latr.bookmarks.listBookmarks') return xrpcResponse;
+      if (args[1] === '/xrpc/app.thesocialwire.articleDraft.list') return statusOnly(surfaceStatus.publishing ?? 401);
+      if (args[1] === '/v1/analytics/summary') return statusOnly(surfaceStatus.analytics ?? 401);
+      if (args[1] === '/internal/cron/scheduling') return statusOnly(surfaceStatus.maintenance ?? 401);
       if (args[1] === '/oauth-client-metadata.json') return JSON.stringify({ client_id: 'https://candidate.vercel.app/oauth-client-metadata.json', redirect_uris: ['https://candidate.vercel.app/callback'] });
-      if (args[1] === '/login') return loginHTML;
-      if (args[1] === brandingAsset) return '200 image/png';
+      if (args[1] === '/login') return login();
+      if (args[1] === brandingAsset) return branding();
       return 'ready';
     }
     assert.equal(args[0], 'api'); const path = args[1];
-    if (path.startsWith('/v13/deployments/dpl_accepted?')) return JSON.stringify({ id: 'dpl_accepted', projectId: artifactProject, url: 'accepted.vercel.app', target: null, readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sourceCommit, integrationsImageSourceCommit: sourceCommit, integrationsAtcrDigest: wrongArtifactMetadata ? `sha256:${'f'.repeat(64)}` : artifactDigest, integrationsVcrDigest: artifactDigest }, ...developmentOverride });
+    if (path.startsWith('/v13/deployments/dpl_accepted?')) return JSON.stringify({ id: 'dpl_accepted', projectId: artifactProject, url: 'accepted.vercel.app', target: null, readyState: 'READY', meta: { gitCommitRef: 'dev', gitCommitSha: sourceCommit, appviewImageSourceCommit: sourceCommit, appviewAtcrDigest: wrongArtifactMetadata ? `sha256:${'f'.repeat(64)}` : artifactDigest, appviewVcrDigest: artifactDigest }, ...developmentOverride });
     if (path.startsWith('/v13/deployments/')) return JSON.stringify({ id: 'dpl_candidate', projectId: artifactProject, readyState: 'READY', target: branch === 'main' ? 'production' : null, meta: { gitCommitRef: branch, gitCommitSha: releaseCommit }, env: artifactRuntimeEnv });
-    if (path.includes('/domains/')) return JSON.stringify({ name: new URL(path, 'https://api.vercel.com').pathname.split('/domains/')[1], projectId: artifactProject, verified: true, gitBranch: 'chore/remove-editorial-feeds' });
+    if (path.includes('/domains/')) return JSON.stringify({ name: new URL(path, 'https://api.vercel.com').pathname.split('/domains/')[1], projectId: artifactProject, verified: true, gitBranch: 'chore/remove-editorial-feeds', ...domainOverride });
     if (path.includes('/domains?')) return JSON.stringify({ domains: [{ name: 'thesocialwire.app', projectId: artifactProject, verified: true, gitBranch: null }] });
     if (path.includes(`/promote/dpl_candidate`)) { promoted = true; return '{}'; }
     if (path.includes('/promote/aliases?')) return JSON.stringify({ aliases: [{ alias: 'thesocialwire.app', status: 'completed' }] });
@@ -653,20 +607,21 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
     if (path.includes('/aliases?')) return '{}';
     assert.fail(`Unexpected API ${path}`);
   };
-  const verifyImport = (accepted, image, options) => { calls.push({ tool: 'verify-import', args: [] }); assert.equal(accepted.commit, sourceCommit); assert.equal(image, artifactPlatformImage); assert.equal(options.releaseSource.releaseCommit, releaseCommit); return { platformImage: artifactPlatformImage, platformDigest: artifactDigest, platformImportVerified: true, applicationRebuilt: false }; };
+  const verifyImport = (accepted, images, options) => { calls.push({ tool: 'verify-import', args: [] }); assert.equal(accepted.commit, sourceCommit); assert.equal(accepted.service, 'appview'); assert.deepEqual(images, artifactPlatformImages); assert.equal(options.releaseSource.releaseCommit, releaseCommit); return { platformImages: { ...artifactPlatformImages }, platformImportVerified: true, applicationRebuilt: false }; };
   const pushEvidence = { complete: true, trigger: { $type: 'org.tangled.event.push', repo: manifest.repository, ref: `refs/heads/${branch}`, oldSha: sourceCommit, newSha: releaseCommit } };
   return { cwd, env, calls, manifest, sourceCommit, releaseCommit, execute, verifyImport, pushEvidence, cleanup: () => rmSync(cwd, { recursive: true, force: true }) };
 }
 
-test('reviewed artifact dispatch prebuilds the same integrations digest for both release environments and preserves activation gates', async () => {
+test('reviewed artifact dispatch prebuilds every surface from the same digest for both release environments and preserves activation gates', async () => {
   for (const branch of ['dev', 'main']) {
     const fixture = artifactReleaseFixture({ branch, artifactInput: branch === 'main' });
     try {
       const receipt = await deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport, wait: async () => { fixture.calls.push({ tool: 'checks', args: [] }); return fixture.pushEvidence; } });
-      assert.equal(receipt.integrationsArtifact.vcr.image, artifactImage);
-      assert.equal(receipt.deployments[0].platformImport.platformImage, artifactPlatformImage);
-      assert.equal(receipt.integrationsArtifact.source.sourceCommit, fixture.sourceCommit);
-      assert.equal(receipt.integrationsArtifact.source.releaseCommit, fixture.releaseCommit);
+      assert.equal(receipt.containerArtifact.vcr.image, artifactImage);
+      assert.deepEqual(receipt.deployments[0].platformImport.platformImages, artifactPlatformImages);
+      assert.deepEqual(Object.keys(receipt.deployments[0].containerOutput), artifactSurfaces);
+      assert.equal(receipt.containerArtifact.source.sourceCommit, fixture.sourceCommit);
+      assert.equal(receipt.containerArtifact.source.releaseCommit, fixture.releaseCommit);
       const pull = fixture.calls.find(call => call.args[0] === 'pull');
       assert.ok(pull.args.includes(branch === 'dev' ? 'preview' : 'production'));
       assert.equal(pull.args.includes('--git-branch'), branch === 'dev');
@@ -674,9 +629,11 @@ test('reviewed artifact dispatch prebuilds the same integrations digest for both
       assert.ok(deployed.args.includes('--archive=tgz'));
       assert.ok(deployed.args.includes('--prebuilt')); assert.ok(deployed.args.includes('PORT=8081'));
       assert.equal(deployed.args.includes('--skip-domain'), branch === 'main');
-      assert.ok(deployed.args.includes(`integrationsImageSourceCommit=${fixture.sourceCommit}`));
-      const owned = fixture.calls.filter(call => call.args[0] === 'curl' && call.args[1] === '/v1/semble/collections');
-      assert.equal(owned.length, 2, 'Previous Development and new candidate must both answer their owned routes.');
+      assert.ok(deployed.args.includes(`appviewImageSourceCommit=${fixture.sourceCommit}`));
+      for (const path of ['/v1/semble/collections', '/xrpc/app.thesocialwire.articleDraft.list', '/v1/analytics/summary', '/internal/cron/scheduling']) {
+        const owned = fixture.calls.filter(call => call.args[0] === 'curl' && call.args[1] === path);
+        assert.equal(owned.length, 2, `Previous Development and new candidate must both answer ${path}.`);
+      }
       assert.ok(fixture.calls.findIndex(call => call.tool === 'checks') < fixture.calls.findIndex(call => call.args[0] === 'pull'));
       if (branch === 'main') assert.equal(fixture.calls.find(call => call.tool === process.execPath)?.args[2], fixture.sourceCommit);
     } finally { fixture.cleanup(); }
@@ -782,9 +739,9 @@ test('suppresses default attestations only for the verified Vercel wrapper build
       }
       assert.equal(importedEnvironment, fixture.env);
       assert.equal(importedEnvironment.BUILDX_NO_DEFAULT_ATTESTATIONS, '0');
-      assert.equal(receipt.integrationsArtifact.atcr.digest, artifactDigest);
-      assert.equal(receipt.integrationsArtifact.vcr.image, artifactImage);
-      assert.equal(receipt.integrationsArtifact.source.sourceCommit, fixture.sourceCommit);
+      assert.equal(receipt.containerArtifact.atcr.digest, artifactDigest);
+      assert.equal(receipt.containerArtifact.vcr.image, artifactImage);
+      assert.equal(receipt.containerArtifact.source.sourceCommit, fixture.sourceCommit);
       assert.equal(receipt.deployments[0].platformImport.platformImportVerified, true);
       assert.equal(receipt.deployments[0].platformImport.applicationRebuilt, false);
     } finally { fixture.cleanup(); }
@@ -793,7 +750,7 @@ test('suppresses default attestations only for the verified Vercel wrapper build
 
 test('failed Development source/readiness or non-application auth responses stop artifact release before any build or deployment', async () => {
   for (const options of [{ developmentOverride: { readyState: 'ERROR' } }, { developmentOverride: { meta: { gitCommitRef: 'main', gitCommitSha: sha } } },
-    { wrongArtifactMetadata: true }, { xrpcResponse: appUnauthorized }, { routeResponse: '<html>Deployment protection</html>\n401 text/html' }, { routeResponse: '{"error":"Unauthorized"}\n401 application/json' }]) {
+    { wrongArtifactMetadata: true }, { xrpcResponse: appUnauthorized }, { surfaceStatus: { publishing: 502 } }, { surfaceStatus: { analytics: 404 } }, { surfaceStatus: { maintenance: 503 } }, { routeResponse: '<html>Deployment protection</html>\n401 text/html' }, { routeResponse: '{"error":"Unauthorized"}\n401 application/json' }]) {
     const fixture = artifactReleaseFixture(options);
     try {
       await assert.rejects(deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport, wait: async () => {} }));
@@ -802,17 +759,23 @@ test('failed Development source/readiness or non-application auth responses stop
   }
 });
 
-test('absent reviewed artifact retains native source deployment without prebuild or prior-Development artifact reads', async () => {
-  const fixture = artifactReleaseFixture({ withArtifact: false });
-  try {
-    const receipt = await deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport, wait: async () => {} });
-    assert.equal(receipt.integrationsArtifact, undefined);
-    assert.ok(!fixture.calls.some(call => ['pull', 'build'].includes(call.args[0])));
-    assert.ok(!fixture.calls.find(call => call.args[0] === 'deploy').args.includes('--prebuilt'));
-    assert.ok(!fixture.calls.some(call => call.args[1]?.startsWith('/v13/deployments/dpl_accepted')));
-  } finally { fixture.cleanup(); }
+test('a missing or outdated container pin skips Development and refuses Production before any verification or Vercel request', async () => {
+  for (const options of [{ withArtifact: false }, { staleImageInputs: true }]) {
+    for (const branch of ['dev', 'main']) {
+      const fixture = artifactReleaseFixture({ ...options, branch });
+      try {
+        const run = () => deploy({ cwd: fixture.cwd, environment: fixture.env, execute: fixture.execute, verifyImport: fixture.verifyImport,
+          inspect: async () => assert.fail('no verification'), wait: async () => assert.fail('no verification') });
+        if (branch === 'dev') {
+          const receipt = await run();
+          assert.equal(receipt.skipped, true);
+          assert.match(receipt.reason, /container pilot/);
+        } else await assert.rejects(run(), /Production requires a container pin/);
+        assert.ok(fixture.calls.every(call => call.tool === 'git'));
+      } finally { fixture.cleanup(); }
+    }
+  }
 });
-
 
 test('command failures expose only fixed safe classifications from bounded diagnostics', () => {
   for (const [expected, diagnostic] of [
