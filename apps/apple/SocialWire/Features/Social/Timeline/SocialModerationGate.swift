@@ -38,13 +38,11 @@ struct SocialModerationGate<Content: View>: View {
                 content()
             case .warn:
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Content Warning", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
+                    SocialContentWarningDisclosure(isRevealed: revealedKey == revealKey) {
+                        revealedKey = revealedKey == revealKey ? nil : revealKey
+                    }
                     if revealedKey == revealKey {
                         content()
-                        Button("Hide Content") { revealedKey = nil }
-                    } else {
-                        Button("Show Content") { revealedKey = revealKey }
                     }
                 }
             case .hide:
