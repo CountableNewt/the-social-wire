@@ -151,11 +151,23 @@ func (s *Service) Cached(ctx context.Context, viewer string) (*Sidebar, error) {
 		}
 		return nil, errors.New("personal Space configuration authorization required")
 	}
-	// Older snapshots persisted historical private RSS feeds. Rebuild their
-	// public baseline before serving it to any current reader.
+	// Older snapshots persisted historical private RSS feeds or mixed the
+	// viewer's own publications into Subscribed. Rebuild before serving.
 	for _, row := range sidebar.AllRows {
 		if row.AuthorDID == atproto.RSSAuthorDID && strings.HasPrefix(row.SubscriptionPublicationID, "at:space/") {
 			return nil, nil
+		}
+	}
+	for _, row := range sidebar.UnfolderedRows {
+		if viewerOwnsRow(row, viewer) {
+			return nil, nil
+		}
+	}
+	for _, section := range sidebar.FolderSections {
+		for _, row := range section.Publications {
+			if viewerOwnsRow(row, viewer) {
+				return nil, nil
+			}
 		}
 	}
 	return withSkyreader(ctx, sidebar)
@@ -325,11 +337,11 @@ func assembleSidebar(sidebar *Sidebar, rows map[string]Row, subscriptions map[st
 			sidebar.EnrollAuthorDIDs = append(sidebar.EnrollAuthorDIDs, row.AuthorDID)
 			enrolled[row.AuthorDID] = true
 		}
-		own := row.AuthorDID == sidebar.ViewerDID
-		if own {
+		if viewerOwnsRow(row, sidebar.ViewerDID) {
 			sidebar.OwnRows = append(sidebar.OwnRows, row)
+			continue
 		}
-		if !own && !subscriptions[row.PublicationID] {
+		if !subscriptions[row.PublicationID] {
 			sidebar.FollowingRows = append(sidebar.FollowingRows, row)
 			continue
 		}
@@ -343,6 +355,16 @@ func assembleSidebar(sidebar *Sidebar, rows map[string]Row, subscriptions map[st
 			sidebar.UnfolderedRows = append(sidebar.UnfolderedRows, row)
 		}
 	}
+}
+
+func viewerOwnsRow(row Row, viewer string) bool {
+	if row.AuthorDID == "" || viewer == "" {
+		return false
+	}
+	if row.AuthorDID == viewer {
+		return true
+	}
+	return strings.HasPrefix(strings.ToLower(viewer), "did:plc:") && strings.EqualFold(row.AuthorDID, viewer)
 }
 
 func str(values map[string]any, key string) string {

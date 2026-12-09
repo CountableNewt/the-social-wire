@@ -889,6 +889,7 @@ export class PDSClient {
 
   async listPublicationPrefs(): Promise<RepoRecord<PublicationPrefsRecord>[]> {
     const all: RepoRecord<PublicationPrefsRecord>[] = [];
+    const cursors = new Set<string>();
     let cursor: string | undefined;
     do {
       const response = await this.records.listRecords({
@@ -901,6 +902,8 @@ export class PDSClient {
         ...(response.data.records as unknown as RepoRecord<PublicationPrefsRecord>[])
       );
       cursor = response.data.cursor ?? undefined;
+      if (cursor && cursors.has(cursor)) throw new Error("Publication preferences pagination repeated.");
+      if (cursor) cursors.add(cursor);
     } while (cursor);
     return all;
   }
@@ -909,6 +912,7 @@ export class PDSClient {
     RepoRecord<PublicationSubscriptionRecord>[]
   > {
     const all: RepoRecord<PublicationSubscriptionRecord>[] = [];
+    const cursors = new Set<string>();
     let cursor: string | undefined;
     do {
       const response = await this.records.listRecords({
@@ -921,6 +925,8 @@ export class PDSClient {
         ...(response.data.records as unknown as RepoRecord<PublicationSubscriptionRecord>[])
       );
       cursor = response.data.cursor ?? undefined;
+      if (cursor && cursors.has(cursor)) throw new Error("Publication subscriptions pagination repeated.");
+      if (cursor) cursors.add(cursor);
     } while (cursor);
     return all;
   }

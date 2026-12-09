@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
@@ -107,6 +108,26 @@ func (s *Sidebar) SkyreaderRows(id string) ([]Row, bool) {
 		}
 	}
 	return nil, false
+}
+
+// PrivateRSSRows converts private Skyreader subscription records into deduplicated
+// RSS publication rows without loading or rediscovering the full sidebar.
+func PrivateRSSRows(records []atproto.RepoRecord) []Row {
+	if len(records) == 0 {
+		return nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	rows := map[string]Row{}
+	for _, record := range records {
+		if row, ok := rssRow(record, now); ok {
+			rows[row.PublicationID] = mergeRSSRow(rows[row.PublicationID], row)
+		}
+	}
+	out := make([]Row, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row)
+	}
+	return out
 }
 
 // Overlay external private records only after reading or persisting the base

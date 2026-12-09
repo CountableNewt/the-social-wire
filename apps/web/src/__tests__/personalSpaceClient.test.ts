@@ -73,11 +73,16 @@ describe("personal Space preferences", () => {
     expect(await client.getDelegationToken()).toBe("delegation-token");
     expect(calls[1]!.url).toContain("com.atproto.space.getDelegationToken?space=");
   });
-  it("coalesces simultaneous delegation requests without retaining the token after completion", async () => {
-    const { client, calls } = harness([policy(), ok({ token: "first" }), ok({ token: "next" })]);
-    expect(await Promise.all([client.getDelegationToken(), client.getDelegationToken()])).toEqual(["first", "first"]);
+  it("issues distinct single-use delegation tokens for simultaneous requests", async () => {
+    const { client, calls } = harness([policy(), ok({ token: "first" }), ok({ token: "second" }), ok({ token: "next" })]);
+    expect(await Promise.all([client.getDelegationToken(), client.getDelegationToken()])).toEqual(["first", "second"]);
     expect(await client.getDelegationToken()).toBe("next");
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
+  });
+  it("accepts an empty 200 response from com.atproto.space.deleteRecord", async () => {
+    const { client, calls } = harness([policy(), new Response(null, { status: 200 })]);
+    await expect(client.deleteRecord("site.standard.graph.subscription", "sub1")).resolves.toBeUndefined();
+    expect(calls[1]?.url).toContain("com.atproto.space.deleteRecord");
   });
   it("lists private records without inventing a public URI", async () => {
     const { client } = harness([policy(), ok({ records: [{ collection, rkey: "self", cid: "bafy-record", value }], cursor: "next" })]);
