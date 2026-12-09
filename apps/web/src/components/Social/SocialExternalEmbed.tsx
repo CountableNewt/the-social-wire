@@ -3,7 +3,9 @@
 import { memo, useContext, useEffect, useRef, useState } from "react";
 import type { AppBskyEmbedExternal } from "@atproto/api";
 import { socialHttpsUrl } from "./socialUrls";
+import { atmoRsvpEventReference } from "@/lib/atmoRsvpEmbedClient";
 import { SocialStandardSiteEmbed } from "./SocialStandardSiteEmbed";
+import { SocialAtmoRsvpEmbed } from "./SocialAtmoRsvpEmbed";
 import { SocialFeedViewportContext } from "./SocialFeedViewportContext";
 import { SocialFeedViewportBoundary } from "./SocialFeedViewportBoundary";
 
@@ -32,7 +34,10 @@ export const SocialExternalEmbed = memo(function SocialExternalEmbed({ external,
       <p className="text-xs text-muted-foreground">{new URL(href).hostname}</p>
     </div>
   </a>;
-  const content = <div ref={container}>{visible ? <SocialStandardSiteEmbed key={href} external={external} href={href} fallback={fallback} /> : fallback}</div>;
+  const enhanced = atmoRsvpEventReference(href)
+    ? <SocialAtmoRsvpEmbed key={href} external={external} href={href} fallback={fallback} />
+    : <SocialStandardSiteEmbed key={href} external={external} href={href} fallback={fallback} />;
+  const content = <div ref={container}>{visible ? enhanced : fallback}</div>;
   // The near-viewport switch can immediately reveal already-cached metadata.
   return viewport ? <SocialFeedViewportBoundary {...viewport}>{content}</SocialFeedViewportBoundary> : content;
 });
