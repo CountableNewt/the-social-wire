@@ -163,10 +163,11 @@ it("rechecks no-receipt capability after a bounded interval and normalizes relat
 });
 
 
-it("shares only in-flight Space lookups across publication reads and preserves each request's headers", async () => {
+it("gives every publication read its own single-use Space delegations and preserves each request's headers", async () => {
   const { oauth } = session();
   const did = "did:plc:ewvi7nxzyoun6zhxrhs64oiz";
   const lookups: string[] = [];
+  const tokens: string[] = [];
   const gate = deferred<void>();
   Object.assign(oauth, {
     did,
@@ -179,7 +180,7 @@ it("shares only in-flight Space lookups across publication reads and preserves e
       await gate.promise;
       if (url.pathname.endsWith(".getSpace")) return Response.json({ space, policy: { $type: "com.atproto.personalspace.policy" } });
       expect(url.pathname).toBe("/xrpc/com.atproto.space.getDelegationToken");
-      return Response.json({ token: space });
+      return Response.json({ token: `${space}#${lookups.length}` });
     },
   });
   const dispatched: string[] = [];
@@ -189,8 +190,10 @@ it("shares only in-flight Space lookups across publication reads and preserves e
     const publication = url.searchParams.get("id")!;
     const headers = new Headers(init?.headers);
     expect(headers.get("X-Request-Id")).toBe(publication);
-    expect(headers.get("X-ATProto-Space-Delegation")).toBe(`at:space/${did}/${SubscriptionSpace.HISTORICAL_SUBSCRIPTION_SPACE}/self`);
-    expect(headers.get("X-ATProto-Skyreader-Space-Delegation")).toBe(`at:space/${did}/${SKYREADER_SPACE_TYPE}/self`);
+    const historical = headers.get("X-ATProto-Space-Delegation")!, skyreader = headers.get("X-ATProto-Skyreader-Space-Delegation")!;
+    expect(historical.startsWith(`at:space/${did}/${SubscriptionSpace.HISTORICAL_SUBSCRIPTION_SPACE}/self#`)).toBe(true);
+    expect(skyreader.startsWith(`at:space/${did}/${SKYREADER_SPACE_TYPE}/self#`)).toBe(true);
+    tokens.push(historical, skyreader);
     dispatched.push(publication);
     return ok();
   }) as unknown as typeof fetch;
@@ -199,7 +202,7 @@ it("shares only in-flight Space lookups across publication reads and preserves e
   await until(() => lookups.length === 1);
   gate.resolve();
   await pair;
-  expect(lookups).toHaveLength(4);
+  expect(lookups).toHaveLength(8);
   expect(dispatched.sort()).toEqual(["one", "two"]);
 
   const controller = new AbortController();
@@ -208,11 +211,12 @@ it("shares only in-flight Space lookups across publication reads and preserves e
   controller.abort();
   expect((await canceled).name).toBe("AbortError");
   await later;
-  expect(lookups).toHaveLength(8);
+  expect(lookups).toHaveLength(12);
   expect(dispatched).toEqual(["one", "two", "later"]);
+  expect(new Set(tokens).size).toBe(tokens.length);
 });
 
-it("isolates overlapping credential lookups by OAuth session and retries after a shared failure", async () => {
+it("isolates credential lookups by OAuth session and retries after a failure", async () => {
   const first = session().oauth;
   const second = session().oauth;
   const started = deferred<void>();
@@ -247,7 +251,7 @@ it("isolates overlapping credential lookups by OAuth session and retries after a
   expect(await left).toBe(failure);
   expect(await joined).toBe(failure);
   expect((await separate).ok).toBe(true);
-  expect(lookup).toHaveBeenCalledTimes(3);
+  expect(lookup).toHaveBeenCalledTimes(4);
   failing = false;
   expect((await gatewayFetch(first, firstPath)).ok).toBe(true);
   expect(completed).toEqual(["second", "first"]);

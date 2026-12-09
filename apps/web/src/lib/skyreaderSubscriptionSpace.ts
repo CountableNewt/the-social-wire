@@ -181,18 +181,10 @@ export class SkyreaderSubscriptionSpace {
   }
 }
 
-const pendingDelegations = {
-  [SKYREADER_SPACE_TYPE]: new WeakMap<Session, Promise<string | undefined>>(),
-  [HISTORICAL_SUBSCRIPTION_SPACE]: new WeakMap<Session, Promise<string | undefined>>(),
-};
+// Never share a token between requests: each delegation authorizes one sync.
 export function skyreaderSubscriptionDelegation(session: Session, spaceType: SubscriptionSpaceType = SKYREADER_SPACE_TYPE) {
-  const cache = pendingDelegations[spaceType];
-  const pending = cache.get(session);
-  if (pending) return pending;
-  const request = new SkyreaderSubscriptionSpace(session, spaceType).delegation().catch((error: unknown) => {
+  return new SkyreaderSubscriptionSpace(session, spaceType).delegation().catch((error: unknown) => {
     if (spaceType === HISTORICAL_SUBSCRIPTION_SPACE && unavailableHistoricalAccess(error)) return undefined;
     throw error;
-  }).finally(() => cache.delete(session));
-  cache.set(session, request);
-  return request;
+  });
 }
