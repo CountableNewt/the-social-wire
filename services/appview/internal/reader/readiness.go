@@ -100,6 +100,7 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 			} else {
 				var failure *personalspace.RequestError
 				if !errors.As(err, &failure) || (failure.Code != "SpaceNotFound" && failure.Code != "SpaceDeleted" && failure.Code != "XRPCNotSupported") {
+					logSpaceAuthorizationFailure(r, "skyreader", err)
 					return httpx.Errorf(http.StatusBadGateway, "Skyreader subscription authorization failed")
 				}
 			}
@@ -111,6 +112,7 @@ func (s *service) requireReadState(next httpx.Handler) httpx.Handler {
 			setFeedPhase(r.Context(), "personal_auth")
 			reader, err := personalspace.NewReader(r.Context(), s.publications.Repository().Resolver(), auth.DID, token)
 			if err != nil {
+				logSpaceAuthorizationFailure(r, "personal", err)
 				return httpx.Errorf(http.StatusBadGateway, "Personal configuration authorization failed")
 			}
 			r = r.WithContext(personalspace.WithReader(r.Context(), auth.DID, reader))
@@ -250,4 +252,18 @@ func (s *service) reconcileForRequest(ctx context.Context, viewer string, status
 	if err := enqueueRecovery(ctx, s.db, viewer, time.Now()); err != nil {
 		slog.Default().Warn("Read-state recovery enqueue deferred")
 	}
+}
+
+// The client sees one generic 502; keep the bounded upstream status and code
+// so hosted logs distinguish throttling, expired grants and transport faults.
+func logSpaceAuthorizationFailure(r *http.Request, space string, err error) {
+	status, code := 0, "Transport"
+	var failure *personalspace.RequestError
+	if errors.As(err, &failure) {
+		status, code = failure.Status, failure.Code
+	} else if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		code = "Timeout"
+	}
+	slog.WarnContext(r.Context(), "Space authorization failed", "space", space,
+		"upstream_status", status, "upstream_code", code)
 }
