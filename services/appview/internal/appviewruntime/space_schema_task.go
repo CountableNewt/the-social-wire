@@ -18,10 +18,12 @@ import (
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/config"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/drafts"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/market"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reader"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 )
 
+const articleFenceSchema = "appview-spaces-v2-article-fence"
 const spaceSchemaTaskPath = "/_internal/space-schema-initialize"
 
 type spaceSchemaTask struct {
@@ -62,6 +64,10 @@ func newSpaceSchemaTask(env config.Env, now func() time.Time, run func(context.C
 	sum := sha256.Sum256([]byte(endpoint))
 	token := env.String("TURSO_AUTH_TOKEN")
 	t.enabled = (env.String("SPACE_SCHEMA_TARGET") == "preview" || env.String("SPACE_SCHEMA_TARGET") == "production") && ok && env.String("SPACE_SCHEMA_TASK") == "true" && env.String("APP_ENV") == app && env.String("VERCEL_ENV") == target && env.String("VERCEL_GIT_COMMIT_REF") == branch && env.String("RUNTIME_MODE") == "serverless" && env.String("DATABASE_BACKEND") == "turso" && env.String("JOBS_RUNNER_MODE") == "external" && schemaTaskHex(env.String("SPACE_SCHEMA_REVISION"), 40) && schemaTaskHex(env.String("SPACE_SCHEMA_CHALLENGE_HASH"), 64) && env.String("SPACE_SCHEMA_DATABASE_HASH") == hex.EncodeToString(sum[:]) && token != "" && strings.TrimSpace(token) == token && t.expires.After(now()) && t.expires.Before(now().Add(21*time.Minute))
+	schema := env.StringOr("APPVIEW_ADDITIVE_SCHEMA", articleFenceSchema)
+	if schema != articleFenceSchema && schema != market.SchemaID {
+		t.enabled = false
+	}
 	if target == "production" && !schemaTaskHex(env.String("SPACE_SCHEMA_DEVELOPMENT_REVISION"), 40) {
 		t.enabled = false
 	}
@@ -86,6 +92,12 @@ func SpaceSchemaTaskHandler(env config.Env) http.Handler {
 		}
 		if !initialize {
 			return nil
+		}
+		if env.String("APPVIEW_ADDITIVE_SCHEMA") == market.SchemaID {
+			if err := market.Migrate(ctx, db); err != nil {
+				return err
+			}
+			return market.VerifySchema(ctx, db)
 		}
 		if err = reader.MigrateSpaces(ctx, db); err != nil {
 			return err
@@ -144,7 +156,7 @@ func (t *spaceSchemaTask) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"environment": t.env.String("APP_ENV"), "revision": input.Revision, "schema": "appview-spaces-v2-article-fence", "initialized": input.Action == "initialize", "ready": true})
+	_ = json.NewEncoder(w).Encode(map[string]any{"environment": t.env.String("APP_ENV"), "revision": input.Revision, "schema": t.env.StringOr("APPVIEW_ADDITIVE_SCHEMA", articleFenceSchema), "initialized": input.Action == "initialize", "ready": true})
 }
 func SpaceSchemaTaskMain() {
 	env := config.Env{}

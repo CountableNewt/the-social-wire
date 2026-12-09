@@ -243,3 +243,26 @@ func TestSessionExpiry(t *testing.T) {
 		t.Fatalf("open-market expiry = %v", got)
 	}
 }
+
+func TestVerifySchemaRequiresUsableCache(t *testing.T) {
+	db, err := sqlitedb.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := VerifySchema(t.Context(), db); err == nil {
+		t.Fatal("uninitialized cache verified")
+	}
+	if err := Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifySchema(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer().ExecContext(t.Context(), "ALTER TABLE market_symbols RENAME COLUMN known TO incorrect"); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifySchema(t.Context(), db); err == nil {
+		t.Fatal("schema with incompatible columns verified")
+	}
+}

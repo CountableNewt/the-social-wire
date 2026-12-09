@@ -8,11 +8,13 @@ import { verifyCheckout } from './tangled-verify.mjs';
 
 export const schema = 'appview-spaces-v2-article-fence';
 export const workflow = 'initialize-space-schema.yml';
+export const marketWorkflow = 'initialize-market-schema.yml';
+const marketSchema = 'market-data-cache-v1';
 export const team = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 export const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 export const repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
 // Bind the complete Go implementation/dependency tree and every transitive CI helper.
-export const sourceFiles = ['services/appview', 'scripts/ci', `.tangled/workflows/${workflow}`];
+export const sourceFiles = ['services/appview', 'scripts/ci'];
 const sha = /^[a-f0-9]{40}$/;
 const digest = value => createHash('sha256').update(value).digest('hex');
 const parse = raw => JSON.parse(raw);
@@ -95,12 +97,13 @@ function safeTaskFailure(error) {
 
 export function schemaContext(env) {
   const value = deploymentContext(env);
-  if (env.CI !== 'true' || env.TANGLED_SCHEMA_TASK_WORKFLOW !== workflow || value.repo !== repo || value.topology !== 'consolidated' || env.VERCEL_ORG_ID !== team || env.VERCEL_WEB_PROJECT_ID !== project || !env.VERCEL_WEB_TOKEN || !sha.test(value.sha) || !/^[a-f0-9]{64}$/.test(env.TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256 ?? '')) throw new Error('Canonical manual schema workflow and retained database fingerprint are required.');
+  if (env.CI !== 'true' || ![workflow, marketWorkflow].includes(env.TANGLED_SCHEMA_TASK_WORKFLOW) || value.repo !== repo || value.topology !== 'consolidated' || env.VERCEL_ORG_ID !== team || env.VERCEL_WEB_PROJECT_ID !== project || !env.VERCEL_WEB_TOKEN || !sha.test(value.sha) || !/^[a-f0-9]{64}$/.test(env.TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256 ?? '')) throw new Error('Canonical manual schema workflow and retained database fingerprint are required.');
   if (value.branch === 'main' && !/^[A-Za-z0-9._~-]{1,128}$/.test(env.TANGLED_INPUT_DEVELOPMENT_SCHEMA_PIPELINE_ID ?? '')) throw new Error('Production requires a successful Development schema workflow.');
-  return { ...value, developmentPipeline: env.TANGLED_INPUT_DEVELOPMENT_SCHEMA_PIPELINE_ID };
+  return { ...value, workflow: env.TANGLED_SCHEMA_TASK_WORKFLOW, schema: env.TANGLED_SCHEMA_TASK_WORKFLOW === marketWorkflow ? marketSchema : schema, developmentPipeline: env.TANGLED_INPUT_DEVELOPMENT_SCHEMA_PIPELINE_ID };
 }
 export function verifyWorkflow(pipeline, context, status, branch = context.branch, commit = context.sha) {
   const id = branch === context.branch && status === 'running' ? context.pipeline : pipeline?.id;
+  const workflow = context.workflow;
   const matches = pipeline?.workflows?.filter(item => item.id === workflow) ?? [];
   const item = matches[0], source = item?.definition?.source;
   if (!pipeline || pipeline.id !== id || pipeline.repo !== repo || pipeline.commit !== commit || pipeline.trigger?.$type !== 'org.tangled.ci.trigger.manual' || pipeline.trigger.repo !== repo || pipeline.trigger.ref !== `refs/heads/${branch}` || pipeline.trigger.commit !== commit || matches.length !== 1 || item.status !== status || item.definition.id !== workflow || source?.$type !== 'org.tangled.ci.defs#fileSource' || source.repo !== repo || source.commit !== commit || source.path !== `.tangled/workflows/${workflow}`) throw new Error('Schema workflow identity/provenance did not verify.');
@@ -115,7 +118,7 @@ export function verifyDevelopmentReceipt(pipeline, context, readGit) {
     readGit(['fetch', '--no-tags', 'origin', pipeline.commit]);
     readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]);
   }
-  for (const path of sourceFiles) {
+  for (const path of [...sourceFiles, `.tangled/workflows/${context.workflow}`]) {
     const development = readGit(['rev-parse', '--verify', `${pipeline.commit}:${path}`]).trim();
     const production = readGit(['rev-parse', '--verify', `${context.sha}:${path}`]).trim();
     if (!sha.test(development) || !sha.test(production) || development !== production) throw new Error('Production schema implementation differs from the successful Development task.');
@@ -126,7 +129,7 @@ export function taskConfiguration(context, databaseHash, challengeHash, expiresA
   if (!/^[a-f0-9]{64}$/.test(databaseHash) || !/^[a-f0-9]{64}$/.test(challengeHash) || !Number.isFinite(Date.parse(expiresAt)) || context.branch === 'main' && !sha.test(developmentRevision)) throw new Error('Invalid schema task binding.');
   return { $schema: 'https://openapi.vercel.sh/vercel.json', regions: ['sfo1'], env: {
     APP_ENV: context.appEnv, VERCEL_GIT_COMMIT_REF: context.branch, DATABASE_BACKEND: 'turso', RUNTIME_MODE: 'serverless', JOBS_RUNNER_MODE: 'external', DEPLOY_SCHEMA_INITIALIZATION: 'false',
-    SPACE_SCHEMA_TASK: 'true', SPACE_SCHEMA_TARGET: context.target, SPACE_SCHEMA_REVISION: context.sha, SPACE_SCHEMA_DATABASE_HASH: databaseHash, SPACE_SCHEMA_CHALLENGE_HASH: challengeHash, SPACE_SCHEMA_EXPIRES_AT: expiresAt, SPACE_SCHEMA_DEVELOPMENT_REVISION: developmentRevision,
+    SPACE_SCHEMA_TASK: 'true', APPVIEW_ADDITIVE_SCHEMA: context.schema, SPACE_SCHEMA_TARGET: context.target, SPACE_SCHEMA_REVISION: context.sha, SPACE_SCHEMA_DATABASE_HASH: databaseHash, SPACE_SCHEMA_CHALLENGE_HASH: challengeHash, SPACE_SCHEMA_EXPIRES_AT: expiresAt, SPACE_SCHEMA_DEVELOPMENT_REVISION: developmentRevision,
   }, schedules: { maintenance: { schedule: context.branch === 'main' ? '*/15 * * * *' : '0 * * * *', path: '/internal/schedules/maintenance', requestMethod: 'GET', timezone: 'UTC', jitter: 15 } }, services: { 'space-schema-initializer': { root: 'services/appview', framework: 'go', entrypoint: 'cmd/space-schema-initialize/main.go', buildCommand: 'go build -trimpath -ldflags="-s -w" -o "$VERCEL_OUTPUT_FILE" ./cmd/space-schema-initialize', functions: { 'cmd/space-schema-initialize/main.go': { maxDuration: 300, regions: ['sfo1'] } } } }, rewrites: [{ source: '/(.*)', destination: { service: 'space-schema-initializer' } }] };
 }
 export function verifySchedule(raw, context, inactive = false) {
@@ -147,7 +150,8 @@ function sourceArchive(path, config) {
 function deploymentURL(raw) { const value = new URL(raw); if (value.protocol !== 'https:' || value.username || value.password || value.pathname !== '/' || value.search || value.hash || !/^the-social-wire(?:-web)?-[a-z0-9]{6,64}-sam-clemente-s-team\.vercel\.app$/.test(value.hostname)) throw new Error('Invalid unique task deployment origin.'); return value.origin; }
 export async function initializeSpaceSchema({ cwd = process.cwd(), environment = process.env, execute = command, request = fetch, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now, report = receipt => console.log(`SPACE_SCHEMA_RECOVERY_RECEIPT ${JSON.stringify(receipt)}`) } = {}) {
   const context = schemaContext(environment), end = now() + 28 * 60_000;
-  const recovery = { environment: context.appEnv, revision: context.sha, pipeline: context.pipeline, phase: 'verification', mutationAttempted: false, mutationConfirmed: false, restorationAttempted: false, restored: false };
+  const schema = context.schema;
+  const recovery = { environment: context.appEnv, schema, revision: context.sha, pipeline: context.pipeline, phase: 'verification', mutationAttempted: false, mutationConfirmed: false, restorationAttempted: false, restored: false };
   const clean = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'SSH_AUTH_SOCK'].filter(key => environment[key]).map(key => [key, environment[key]]));
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   verifyCheckout(context.sha, { cwd, readGit });

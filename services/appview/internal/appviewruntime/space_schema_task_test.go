@@ -68,3 +68,16 @@ func TestSpaceSchemaTaskRejectsUnboundTargetAndMissingDevelopmentReceipt(t *test
 		t.Fatal("production without dev receipt")
 	}
 }
+
+func TestAdditiveSchemaTaskRejectsUnrecognizedSchema(t *testing.T) {
+	now := time.Now()
+	env := spaceTaskEnvironment(now)
+	env["APPVIEW_ADDITIVE_SCHEMA"] = "unknown-schema"
+	handler := newSpaceSchemaTask(env, func() time.Time { return now }, func(context.Context, bool) error {
+		t.Fatal("unknown schema triggered a database operation")
+		return nil
+	})
+	if w := taskPost(handler, "initialize"); w.Code != http.StatusNotFound {
+		t.Fatalf("unexpected response %d", w.Code)
+	}
+}

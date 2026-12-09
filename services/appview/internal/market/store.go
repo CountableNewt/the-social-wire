@@ -9,12 +9,14 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 )
 
+const SchemaID = "market-data-cache-v1"
+
 var marketTables = []string{"market_symbols", "market_quotes", "market_histories", "market_provider_budget", "market_symbol_months"}
 
 // Migrate adds the shared provider cache. Every table is additive and owned by
 // this package; dropping them only discards cached public market data.
 func Migrate(ctx context.Context, db *sqlitedb.DB) error {
-	return db.Migrate(ctx, []sqlitedb.Migration{{ID: "market-data-cache-v1", Apply: func(tx *sql.Tx) error {
+	return db.Migrate(ctx, []sqlitedb.Migration{{ID: SchemaID, Apply: func(tx *sql.Tx) error {
 		return sqlitedb.ExecAll(tx,
 			`CREATE TABLE IF NOT EXISTS market_symbols (
 				ticker TEXT PRIMARY KEY, known INTEGER NOT NULL CHECK(known IN (0,1)),
@@ -30,6 +32,24 @@ func Migrate(ctx context.Context, db *sqlitedb.DB) error {
 				month TEXT NOT NULL, ticker TEXT NOT NULL, PRIMARY KEY(month, ticker))`,
 		)
 	}}})
+}
+
+// VerifySchema checks the actual columns after an explicit hosted initialization.
+// A recorded migration alone cannot prove the cache is usable.
+func VerifySchema(ctx context.Context, db *sqlitedb.DB) error {
+	rows, err := db.Reader().QueryContext(ctx, `SELECT
+		s.ticker, s.known, s.name, s.exchange, s.expires_at_us,
+		q.ticker, q.price, q.previous_close, q.as_of_us, q.expires_at_us,
+		h.ticker, h.bars, h.expires_at_us, b.window_key, b.requests, b.expires_at_us,
+		m.month, m.ticker
+		FROM market_symbols s, market_quotes q, market_histories h,
+			market_provider_budget b, market_symbol_months m LIMIT 0`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	rows.Next()
+	return rows.Err()
 }
 
 type store struct{ db *sqlitedb.DB }

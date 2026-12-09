@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { schemaContext, taskConfiguration, verifyDevelopmentReceipt, verifyWorkflow, verifySchedule, withMaintenanceRestoration, workflow, sourceFiles, repo, team, project } from './initialize-space-schema.mjs';
+import { schemaContext, taskConfiguration, verifyDevelopmentReceipt, verifyWorkflow, verifySchedule, withMaintenanceRestoration, workflow, marketWorkflow, sourceFiles, repo, team, project } from './initialize-space-schema.mjs';
 const revision = 'a'.repeat(40), dev = 'b'.repeat(40);
 const environment = branch => ({ CI: 'true', TANGLED_REF_NAME: branch, TANGLED_REF: `refs/heads/${branch}`, TANGLED_SHA: revision, TANGLED_REPO_REPO_DID: repo, TANGLED_PIPELINE_ID: 'task', TANGLED_PIPELINE_KIND: 'manual', TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'verify', TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'consolidated', TANGLED_SCHEMA_TASK_WORKFLOW: workflow, VERCEL_ORG_ID: team, VERCEL_WEB_PROJECT_ID: project, VERCEL_WEB_TOKEN: 'opaque', TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256: 'c'.repeat(64), ...(branch === 'main' ? { TANGLED_INPUT_DEVELOPMENT_SCHEMA_PIPELINE_ID: 'dev-task' } : {}) });
-const pipeline = (id, branch, commit, status) => ({ id, repo, commit, trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: `refs/heads/${branch}`, commit }, workflows: [{ id: workflow, status, definition: { id: workflow, source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit, path: `.tangled/workflows/${workflow}` } } }] });
+const pipeline = (id, branch, commit, status, workflowID = workflow) => ({ id, repo, commit, trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: `refs/heads/${branch}`, commit }, workflows: [{ id: workflowID, status, definition: { id: workflowID, source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit, path: `.tangled/workflows/${workflowID}` } } }] });
 test('only canonical protected manual targets and explicit retained DB hash pass', () => { for (const branch of ['dev', 'main']) assert.equal(schemaContext(environment(branch)).branch, branch); for (const key of ['CI', 'TANGLED_SCHEMA_TASK_WORKFLOW', 'VERCEL_ORG_ID', 'VERCEL_WEB_PROJECT_ID', 'TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256']) assert.throws(() => schemaContext({ ...environment('main'), [key]: 'wrong' })); assert.throws(() => schemaContext({ ...environment('main'), TANGLED_INPUT_DEVELOPMENT_SCHEMA_PIPELINE_ID: '' })); });
 test('Production requires successful Development provenance plus identical initializer files', () => { const context = schemaContext(environment('main')), receipt = pipeline('dev-task', 'dev', dev, 'success'); assert.equal(verifyDevelopmentReceipt(receipt, context, () => 'e'.repeat(40)), dev); assert.throws(() => verifyDevelopmentReceipt({ ...receipt, id: 'substitution' }, context, () => 'e'.repeat(40))); assert.throws(() => verifyDevelopmentReceipt(pipeline('dev-task', 'dev', dev, 'failed'), context, () => 'e'.repeat(40))); assert.throws(() => verifyDevelopmentReceipt(receipt, context, args => args.at(-1).startsWith(dev) ? 'c'.repeat(40) : 'd'.repeat(40))); assert.ok(sourceFiles.includes('services/appview') && sourceFiles.includes('scripts/ci')); });
 test('task construction targets exactly one bounded initializer and attaches no raw DB secrets', () => { const context = schemaContext(environment('main')); assert.throws(() => taskConfiguration(context, 'c'.repeat(64), 'd'.repeat(64), new Date().toISOString())); const config = taskConfiguration(context, 'c'.repeat(64), 'd'.repeat(64), new Date().toISOString(), dev); assert.deepEqual(Object.keys(config.services), ['space-schema-initializer']); assert.equal(config.env.APP_ENV, 'prod'); assert.equal(config.env.SPACE_SCHEMA_DEVELOPMENT_REVISION, dev); assert.equal(config.env.TURSO_AUTH_TOKEN, undefined); assert.equal(config.env.SCHEDULING_TURSO_AUTH_TOKEN, undefined); assert.equal(config.env.DEPLOY_SCHEMA_INITIALIZATION, 'false'); assert.equal(config.services['space-schema-initializer'].functions['cmd/space-schema-initialize/main.go'].maxDuration, 300); });
@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { initializeSpaceSchema, requestSchemaSchedule, SchemaScheduleError } from './initialize-space-schema.mjs';
 
 function fullFlow(branch = 'dev', options = {}) {
-  const env = { ...environment(branch), PATH: process.env.PATH, HOME: process.env.HOME };
+  const env = { ...environment(branch), TANGLED_SCHEMA_TASK_WORKFLOW: options.workflow ?? workflow, PATH: process.env.PATH, HOME: process.env.HOME };
   const context = schemaContext(env), acceptedCommit = 'd'.repeat(40);
   const reports = [], calls = [], directories = [], oldURL = 'the-social-wire-web-accepted12-sam-clemente-s-team.vercel.app';
   const taskURL = 'the-social-wire-web-task12345-sam-clemente-s-team.vercel.app';
@@ -63,7 +63,7 @@ function fullFlow(branch = 'dev', options = {}) {
       if (path === '/v2/deployments/dpl_restored/aliases') return stringify({ aliases: options.restoredAliases ? ['unexpected.example'] : [] });
       if (path === '/v13/deployments/dpl_accepted') return stringify(runtime('dpl_accepted', oldURL));
       if (path === `/v13/deployments/${restoredURL}`) return stringify(runtime('dpl_restored', restoredURL));
-      if (path === `/v13/deployments/${taskURL}` || path === '/v13/deployments/dpl_task' && method === 'GET') return stringify({ id: 'dpl_task', url: taskURL, projectId: project, teamId: team, readyState: 'READY', target: context.target === 'production' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: revision }, meta: { tangledCommitSha: revision, tangledPipelineId: context.pipeline, tangledVerificationPipelineId: context.verificationPipeline, spaceSchemaTask: 'appview-spaces-v2-article-fence', spaceSchemaChallengeHash: config.env.SPACE_SCHEMA_CHALLENGE_HASH }, services: [config.services['space-schema-initializer']].map(service => ({ ...service, name: 'space-schema-initializer' })), env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'], ...(path === '/v13/deployments/dpl_task' ? options.cleanupIdentity ?? {} : {}) });
+      if (path === `/v13/deployments/${taskURL}` || path === '/v13/deployments/dpl_task' && method === 'GET') return stringify({ id: 'dpl_task', url: taskURL, projectId: project, teamId: team, readyState: 'READY', target: context.target === 'production' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: revision }, meta: { tangledCommitSha: revision, tangledPipelineId: context.pipeline, tangledVerificationPipelineId: context.verificationPipeline, spaceSchemaTask: config.env.APPVIEW_ADDITIVE_SCHEMA, spaceSchemaChallengeHash: config.env.SPACE_SCHEMA_CHALLENGE_HASH }, services: [config.services['space-schema-initializer']].map(service => ({ ...service, name: 'space-schema-initializer' })), env: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'], ...(path === '/v13/deployments/dpl_task' ? options.cleanupIdentity ?? {} : {}) });
       if (path === '/v2/deployments/dpl_task/aliases') return stringify({ aliases: options.cleanupAliases && mutated ? ['unexpected.example'] : [] });
       if (path === '/v13/deployments/dpl_task' && method === 'DELETE') { if (options.failDelete) throw new Error('opaque deletion failure'); taskDeleted = true; if (options.deleteRemovesSchedule) present = false; return options.emptyDelete ? '' : stringify(options.deleteReceipt ?? { uid: 'dpl_task', state: 'DELETED' }); }
       throw new Error(`Unexpected API ${path}`);
@@ -83,7 +83,7 @@ function fullFlow(branch = 'dev', options = {}) {
       const file = args[args.indexOf('--data-binary') + 1].slice(1), body = JSON.parse(readFileSync(file, 'utf8'));
       if (body.action === 'initialize') { mutated++; if (options.failSQL) throw new Error('SQL result uncertain'); }
       assert.equal(state, 'inactive'); assert.equal(clock >= Date.UTC(2026, 11, 5) + 300_000, true, 'drain precedes SQL');
-      return stringify({ environment: context.appEnv, revision, schema: 'appview-spaces-v2-article-fence', initialized: body.action === 'initialize', ready: true });
+      return stringify({ environment: context.appEnv, revision, schema: config.env.APPVIEW_ADDITIVE_SCHEMA, initialized: body.action === 'initialize', ready: true });
     }
     throw new Error(`Unexpected CLI ${args[0]}`);
   };
@@ -98,9 +98,9 @@ function fullFlow(branch = 'dev', options = {}) {
     }
     if (url.pathname === '/_internal/space-schema-initialize') return new Response(null, { status: 403 });
     const id = url.searchParams.get('pipeline');
-    if (id === context.verificationPipeline) return Response.json({ id, repo, commit: revision, trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: `refs/heads/${branch}`, commit: revision }, workflows: ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml'].map(id => ({ id, status: 'success', definition: { id, source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: revision, path: `.tangled/workflows/${id}` } } })) });
-    if (id === 'dev-task') return Response.json(pipeline(id, 'dev', dev, 'success'));
-    return Response.json(pipeline(context.pipeline, branch, revision, 'running'));
+    if (id === context.verificationPipeline) return Response.json({ id, repo, commit: revision, trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: `refs/heads/${branch}`, commit: revision }, workflows: (options.workflow === marketWorkflow ? ['ci.yml'] : ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml']).map(id => ({ id, status: 'success', definition: { id, source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: revision, path: `.tangled/workflows/${id}` } } })) });
+    if (id === 'dev-task') return Response.json(pipeline(id, 'dev', dev, 'success', options.developmentWorkflow ?? context.workflow));
+    return Response.json(pipeline(context.pipeline, branch, revision, 'running', context.workflow));
   };
   return { run: () => initializeSpaceSchema({ environment: env, execute, request, sleep: async ms => { clock += ms; }, now: () => clock, report: value => reports.push(value) }), calls, reports,
     state: () => ({ state, present, taskDeleted, mutated, directories, config }) };
@@ -245,4 +245,18 @@ test('present Development proof objects need no fetch', () => {
   const calls = [];
   verifyDevelopmentReceipt(pipeline('dev-task', 'dev', dev, 'success'), schemaContext(environment('main')), args => { calls.push(args); return 'e'.repeat(40); });
   assert.equal(calls.some(args => args[0] === 'fetch'), false);
+});
+
+for (const branch of ['dev', 'main']) test(`market initializer verifies its own ${branch} receipt`, async () => {
+  const runner = fullFlow(branch, { workflow: marketWorkflow });
+  const receipt = await runner.run();
+  assert.equal(receipt.schema, 'market-data-cache-v1');
+  assert.equal(runner.state().mutated, 1);
+  assert.equal(runner.state().config.env.APPVIEW_ADDITIVE_SCHEMA, receipt.schema);
+});
+
+test('a Development Spaces workflow cannot authorize a Production market migration', async () => {
+  const runner = fullFlow('main', { workflow: marketWorkflow, developmentWorkflow: workflow });
+  await assert.rejects(runner.run(), /provenance/);
+  assert.equal(runner.state().mutated, 0);
 });
