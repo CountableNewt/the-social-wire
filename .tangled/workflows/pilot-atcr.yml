@@ -1,13 +1,18 @@
-# Publication is a manual experiment from reviewed Development source only.
-# Input STAGE_CONTAINER=true additionally creates a Development candidate using a
-# verified VCR staging copy and prebuilt output. This never changes live aliases.
+# Every Development push checks whether the pinned AppView container image still
+# matches its image inputs. When it does not, this builds one image for all six Go
+# Functions, publishes it to ATCR, stages a health-checked Development candidate
+# from the verified VCR copy and pushes a pin commit to dev; that commit deploys.
+# A manual run publishes only, or also stages and pins with STAGE_CONTAINER=true.
+# Staging never changes live aliases. Pinning needs the RELEASE_GIT_SSH_KEY secret.
 when:
+  - event: push
+    branch: [dev]
   - event: manual
     branch: [dev]
 
 engine: microvm
 image: nixos
-dependencies: [nodejs_24, bun, git, docker, docker-buildx]
+dependencies: [nodejs_24, bun, git, openssh, docker, docker-buildx]
 virtualisation:
   docker: true
 
@@ -19,9 +24,9 @@ environment:
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
 
 steps:
-  - name: Install the pinned Vercel CLI for optional Development staging
+  - name: Install the pinned Vercel CLI for Development staging
     command: |
-      env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY npm install --global --prefix "$HOME/.local" vercel@65.16.0
+      env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY npm install --global --prefix "$HOME/.local" vercel@65.16.0
       mkdir -p "$HOME/.local/share/social-wire-vercel/bin"
       cat > "$HOME/.local/share/social-wire-vercel/bin/vercel" <<'SH'
       #!/bin/sh
@@ -31,6 +36,6 @@ steps:
   - name: Check container tooling before any registry authentication
     command: docker buildx version
   - name: Test pilot provenance, isolation and packaging guards without credentials
-    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY node --test scripts/ci/atcr-pilot.test.mjs scripts/ci/atcr-pilot-workflow.test.mjs scripts/ci/prepare-atcr-vercel-pilot.test.mjs scripts/ci/verify-integrations-image.test.mjs scripts/ci/stage-atcr-vcr.test.mjs scripts/ci/stage-atcr-vercel-pilot.test.mjs
-  - name: Require exact-commit verification, publish to ATCR and verify source-free staging
+    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY node --test scripts/ci/atcr-pilot.test.mjs scripts/ci/atcr-pilot-workflow.test.mjs scripts/ci/prepare-atcr-vercel-pilot.test.mjs scripts/ci/verify-container-image.test.mjs scripts/ci/container-artifact.test.mjs scripts/ci/pin-container-artifact.test.mjs scripts/ci/stage-atcr-vcr.test.mjs scripts/ci/stage-atcr-vercel-pilot.test.mjs
+  - name: Require exact-commit verification, then publish, stage and pin a new image when inputs changed
     command: PATH="$HOME/.local/share/social-wire-vercel/bin:$PATH" node scripts/ci/atcr-pilot-workflow.mjs

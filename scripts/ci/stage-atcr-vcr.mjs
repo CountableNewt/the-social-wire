@@ -4,8 +4,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { imageIdentity } from './prepare-atcr-vercel-pilot.mjs';
-import { pilotEnvironment } from './atcr-pilot.mjs';
+import { assertSurfaceIdentity, imageIdentity } from './prepare-atcr-vercel-pilot.mjs';
+import { developmentPilotRun, pilotEnvironment } from './atcr-pilot.mjs';
+import { containerSurfaces, platformImagePattern } from './container-artifact.mjs';
 
 const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 const team = 'team_bkhdFggoSZpUiLHe0aLuShOR';
@@ -14,7 +15,6 @@ const projectName = 'the-social-wire-web';
 const repository = 'social-wire-appview';
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const mirrorPattern = /^vcr\.vercel\.com\/sam-clemente-s-team\/the-social-wire-web\/social-wire-appview@(sha256:[a-f0-9]{64})$/;
-export const platformImagePattern = /^vcr\.vercel\.com\/sam-clemente-s-team\/the-social-wire-web\/integrations@(sha256:[a-f0-9]{64})$/;
 
 function errorCategory(error) {
   const output = `${error.stderr ?? ''}\n${error.stdout ?? ''}`;
@@ -87,13 +87,12 @@ function verifiedRegistryDigest(run, image) {
 
 // VCR is a platform staging copy. ATCR remains the canonical accepted artifact.
 export function stageRegistry(receipt, { cwd = process.cwd(), environment = process.env, execute = registryCommand } = {}) {
-  if (receipt?.version !== 1 || receipt.environment !== 'development' || receipt.service !== 'integrations' ||
+  if (receipt?.version !== 2 || receipt.environment !== 'development' || receipt.service !== 'appview' ||
     receipt.repository !== 'did:plc:akmh2xiv3o33rhjl6v3iyn6n' ||
     !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || receipt.commit !== environment.TANGLED_SHA ||
     !/^atcr\.io\/samclemente\.me\/social-wire-appview@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') ||
     receipt.image.split('@')[1] !== receipt.digest || !digestPattern.test(receipt.imageID ?? '') || receipt.deployment !== 'not-deployed') throw new Error('Accepted exact-commit ATCR receipt required for VCR staging.');
-  if (environment.TANGLED_PIPELINE_KIND !== 'manual' || environment.TANGLED_REF_NAME !== 'dev' || environment.TANGLED_REF !== 'refs/heads/dev' ||
-    environment.VERCEL_ORG_ID !== team || environment.VERCEL_WEB_PROJECT_ID !== project || !environment.VERCEL_WEB_TOKEN) throw new Error('Verified manual Development project credentials required.');
+  if (!developmentPilotRun(environment) || environment.VERCEL_ORG_ID !== team || environment.VERCEL_WEB_PROJECT_ID !== project || !environment.VERCEL_WEB_TOKEN) throw new Error('Verified Development pilot project credentials required.');
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-vcr-'));
   const { run, api, authenticate } = registrySession(cwd, environment, directory, execute);
   try {
@@ -125,14 +124,15 @@ export function stageRegistry(receipt, { cwd = process.cwd(), environment = proc
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }
 
-// A FROM-only Services build may repackage the accepted image. Verify its real
-// registry artifact before deploying the corresponding prebuilt output.
-export function verifyPlatformImport(receipt, platformImage, { cwd = process.cwd(), environment = process.env,
+// Each Services wrapper adds only its surface selection to the accepted image.
+// Verify every real registry artifact before deploying the prebuilt output.
+export function verifyPlatformImport(receipt, platformImages, { cwd = process.cwd(), environment = process.env,
   execute = registryCommand, releaseSource,
 } = {}) {
   const mirror = mirrorPattern.exec(receipt?.vcrImage ?? '');
-  const platform = platformImagePattern.exec(platformImage ?? '');
-  if (!mirror || !platform || receipt.version !== 1 || receipt.environment !== 'development' || receipt.vcrDigest !== mirror[1] || receipt.vcrRuntimeVerified !== true || receipt.service !== 'integrations' ||
+  const platforms = containerSurfaces.map(surface => [surface, platformImagePattern(surface).exec(platformImages?.[surface] ?? '')]);
+  if (!mirror || platforms.some(([, match]) => !match) || Object.keys(platformImages).length !== containerSurfaces.length ||
+    receipt.version !== 2 || receipt.environment !== 'development' || receipt.vcrDigest !== mirror[1] || receipt.vcrRuntimeVerified !== true || receipt.service !== 'appview' ||
     receipt.repository !== 'did:plc:akmh2xiv3o33rhjl6v3iyn6n' || !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || !/^[a-f0-9]{40}$/.test(receipt.tree ?? '') ||
     !/^atcr\.io\/samclemente\.me\/social-wire-appview@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') || receipt.image.split('@')[1] !== receipt.digest) throw new Error('Verified ATCR and VCR artifact references are required for platform import.');
   const branch = environment.TANGLED_REF_NAME;
@@ -141,21 +141,23 @@ export function verifyPlatformImport(receipt, platformImage, { cwd = process.cwd
   const manual = environment.TANGLED_PIPELINE_KIND === 'manual';
   const protectedPush = environment.TANGLED_PIPELINE_KIND === 'push' && environment.TANGLED_REPO_REPO_DID === receipt.repository &&
     (!environment.TANGLED_PIPELINE_SOURCE || environment.TANGLED_PIPELINE_SOURCE === receipt.repository);
-  const manualPilot = manual && branch === 'dev' && receipt.commit === environment.TANGLED_SHA;
+  const pilot = developmentPilotRun(environment) && receipt.commit === environment.TANGLED_SHA;
   if ((!manual && !protectedPush) || !['dev', 'main'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}` ||
-    (!matchesRelease && !manualPilot) || environment.VERCEL_ORG_ID !== team ||
+    (!matchesRelease && !pilot) || environment.VERCEL_ORG_ID !== team ||
     environment.VERCEL_WEB_PROJECT_ID !== project || !environment.VERCEL_WEB_TOKEN) throw new Error('Platform import requires the verified protected release source and existing project credentials.');
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-platform-import-'));
   const { run, authenticate } = registrySession(cwd, environment, directory, execute);
   try {
     authenticate();
-    for (const image of [receipt.vcrImage, platformImage]) {
+    verifiedRegistryDigest(run, receipt.vcrImage);
+    run('docker', ['pull', '--platform', 'linux/amd64', receipt.vcrImage]);
+    const accepted = imageIdentity(run('docker', ['image', 'inspect', receipt.vcrImage]));
+    for (const surface of containerSurfaces) {
+      const image = platformImages[surface];
       verifiedRegistryDigest(run, image);
       run('docker', ['pull', '--platform', 'linux/amd64', image]);
+      assertSurfaceIdentity(accepted, imageIdentity(run('docker', ['image', 'inspect', image])), surface);
     }
-    const accepted = imageIdentity(run('docker', ['image', 'inspect', receipt.vcrImage]));
-    const imported = imageIdentity(run('docker', ['image', 'inspect', platformImage]));
-    if (!isDeepStrictEqual(accepted, imported)) throw new Error('Platform import changed accepted integrations runtime contents.');
-    return { platformImage, platformDigest: platform[1], platformImportVerified: true, applicationRebuilt: false };
+    return { platformImages: { ...platformImages }, platformImportVerified: true, applicationRebuilt: false };
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }

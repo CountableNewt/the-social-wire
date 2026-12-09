@@ -12,8 +12,13 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const canonical = 'https://tangled.org/samclemente.me/the-social-wire';
 
+// Development pilots run from a protected dev push or an explicit manual run.
+export function developmentPilotRun(environment) {
+  return ['push', 'manual'].includes(environment.TANGLED_PIPELINE_KIND) && environment.TANGLED_REF_NAME === 'dev' && environment.TANGLED_REF === 'refs/heads/dev';
+}
+
 export function pilotContext(environment) {
-  if (environment.TANGLED_PIPELINE_KIND !== 'manual' || environment.TANGLED_REF_NAME !== 'dev' || environment.TANGLED_REF !== 'refs/heads/dev') throw new Error('ATCR publication requires an explicit manual Development run.');
+  if (!developmentPilotRun(environment)) throw new Error('ATCR publication requires a protected Development push or manual run.');
   if (!shaPattern.test(environment.TANGLED_SHA ?? '')) throw new Error('A full immutable commit is required.');
   if (environment.TANGLED_REPO_REPO_DID !== 'did:plc:akmh2xiv3o33rhjl6v3iyn6n' ||
     (environment.TANGLED_PIPELINE_SOURCE && environment.TANGLED_PIPELINE_SOURCE !== environment.TANGLED_REPO_REPO_DID)) throw new Error('A non-fork repository identity is required.');
@@ -55,13 +60,13 @@ export async function runPilot({ cwd = process.cwd(), environment = process.env,
   const registry = pilotEnvironment(environment, join(directory, 'registry'));
   const run = (args, options = {}) => execute('docker', args, { cwd, environment: clean, ...options });
   try {
-    run(['buildx', 'build', '--load', '--provenance=false', '--platform', 'linux/amd64', '--file', 'services/appview/Dockerfile.integrations', '--tag', context.image,
+    run(['buildx', 'build', '--load', '--provenance=false', '--platform', 'linux/amd64', '--file', 'services/appview/Dockerfile.container', '--tag', context.image,
       '--label', `org.opencontainers.image.revision=${context.sha}`, '--label', `org.opencontainers.image.source=${canonical}`, '.']);
     const builtInspection = run(['image', 'inspect', context.image], { capture: true });
     const acceptedLocalImageID = JSON.parse(builtInspection)[0]?.Id;
     const acceptedIdentity = imageIdentity(builtInspection);
     if (!digestPattern.test(acceptedLocalImageID ?? '')) throw new Error('Built image identity is invalid.');
-    execute(process.execPath, ['scripts/ci/verify-integrations-image.mjs', acceptedLocalImageID], { cwd, environment: clean });
+    execute(process.execPath, ['scripts/ci/verify-container-image.mjs', acceptedLocalImageID], { cwd, environment: clean });
     const tested = checkout(context.sha);
     if (tested.tree !== before.tree || tested.commit !== before.commit) throw new Error('Source changed during image acceptance.');
     run(['login', 'atcr.io', '--username', context.handle, '--password-stdin'], { environment: registry, input: `${environment[context.credentialName]}\n`, capture: true });
@@ -79,7 +84,7 @@ export async function runPilot({ cwd = process.cwd(), environment = process.env,
     const pulledInspection = run(['image', 'inspect', reference], { capture: true });
     const imageID = JSON.parse(pulledInspection)[0]?.Id;
     if (!digestPattern.test(imageID ?? '') || !isDeepStrictEqual(imageIdentity(pulledInspection), acceptedIdentity)) throw new Error('Pulled image differs from the accepted image.');
-    execute(process.execPath, ['scripts/ci/verify-integrations-image.mjs', reference], { cwd, environment: clean });
+    execute(process.execPath, ['scripts/ci/verify-container-image.mjs', reference], { cwd, environment: clean });
     const after = checkout(context.sha);
     if (after.tree !== before.tree || after.commit !== before.commit) throw new Error('Source changed during publication.');
     const tip = execute('git', ['ls-remote', '--exit-code', 'origin', 'refs/heads/dev'], { cwd, environment: clean, capture: true }).trim();
@@ -89,7 +94,7 @@ export async function runPilot({ cwd = process.cwd(), environment = process.env,
     run(['push', latestTag], { environment: registry, capture: true });
     const latest = JSON.parse(run(['buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', latestTag], { environment: registry, capture: true }));
     if (latest.digest !== digest) throw new Error('Latest tag differs from the accepted manifest.');
-    return { version: 1, service: 'integrations', environment: 'development', repository: context.repository,
+    return { version: 2, service: 'appview', environment: 'development', repository: context.repository,
       pipeline: context.pipeline, commit: context.sha, tree: after.tree, image: reference, digest, imageID, acceptedLocalImageID,
       latestTag, latestDigest: digest,
       deployment: 'not-deployed' };
