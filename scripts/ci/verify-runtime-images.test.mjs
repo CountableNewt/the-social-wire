@@ -206,7 +206,7 @@ function fakeWebRuntime({ statuses = ['503', '200'], running = true } = {}) {
   const calls = [];
   return { calls, execute(command, args, options) {
     assert.equal(command, 'docker');
-    assert.equal(options.timeout, 10000);
+    assert.equal(options.timeout, 30000);
     calls.push(args);
     if (args[0] === 'exec') return statuses.shift() ?? '503';
     if (args[0] === 'inspect') return String(running);

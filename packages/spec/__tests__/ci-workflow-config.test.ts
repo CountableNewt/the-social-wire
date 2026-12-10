@@ -88,7 +88,7 @@ describe("standalone reader CI", () => {
     expect(verifier).not.toContain("backend-tests");
     expect(verifier).toContain("await runtimeVolumeGuardSmoke(image)");
     expect(verifier).toContain("await runtimeSmoke(image)");
-    expect(verifier).toContain("await webRuntimeSmoke(buildImage(kind))");
+    expect(verifier).toContain("await webRuntimeSmoke(buildImage('web'))");
     expect(parsed.jobs.appview_go.steps.find((step: any) => step.name === "Verify AppView sources").run)
       .toContain("go test -vet=all -count=1 ./...");
     expect(backendImage).toContain("FROM golang:");
