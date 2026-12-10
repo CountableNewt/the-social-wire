@@ -497,7 +497,11 @@ test('sectionCommands maps each section cleanly and retryOperation handles trans
   assert.equal(sectionCommands('ci', process.cwd()).length, 1);
   assert.equal(sectionCommands('docs', process.cwd()).length, 2);
   assert.equal(sectionCommands('go', process.cwd())[0][0], 'docker');
-  assert.deepEqual(sectionCommands('web', process.cwd()), [['bash', ['scripts/ci/verify-runtime-images.sh', 'web-tests']]]);
+  const webFresh = sectionCommands('web', process.cwd(), { hasNodeModules: false });
+  assert.deepEqual(webFresh[0], ['bun', ['install', '--frozen-lockfile']]);
+  assert.equal(webFresh[1][0], 'env');
+  assert.equal(webFresh[1][1][0], 'NEXT_PUBLIC_APP_ENV=test');
+  assert.equal(sectionCommands('web', process.cwd(), { hasNodeModules: true }).length, 1);
   assert.deepEqual(sectionCommands('webImage', process.cwd()), [['bash', ['scripts/ci/verify-runtime-images.sh', 'web-image']]]);
   assert.throws(() => sectionCommands('unknown', process.cwd()));
 
