@@ -65,11 +65,11 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
       ) : (
         <div className="flex min-w-0 items-center gap-2">
           <SocialAttributionAvatar author={quote.author} moderation={moderation} size={28} />
-          <div className="min-w-0">
-            <SocialProfileLink actor={quote.author.did} className="block truncate text-sm font-medium hover:underline">
+          <div className="flex min-w-0 flex-col items-start">
+            <SocialProfileLink actor={quote.author.did} className="block max-w-full truncate text-sm font-medium hover:underline">
               <ProfileDisplayName name={quote.author.displayName || quote.author.handle} pronouns={quote.author.pronouns} subject={quote.author} />
             </SocialProfileLink>
-            <SocialProfileLink actor={quote.author.did} className="block truncate text-xs text-muted-foreground hover:underline">
+            <SocialProfileLink actor={quote.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
               @{quote.author.handle}
             </SocialProfileLink>
           </div>

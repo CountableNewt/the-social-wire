@@ -115,33 +115,35 @@ export function SocialPostCard({
         <SocialQuoteAttribution quote={quotedPost.value} moderation={moderation} onOpenPost={onOpenPost} />
       ) : null}
       <div data-social-feed-section="author" className="flex items-center gap-3">
-        <SocialProfileLink actor={post.author.did} aria-label={`Open Profile: ${name}`} className="inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring">{image ? (
-          <CachedImage
-            src={image}
-            alt=""
-            width={40}
-            height={40}
-            loading="lazy"
-            className="size-10 shrink-0 rounded-full object-cover"
-          />
-        ) : (
-          <span
-            className="size-10 shrink-0 rounded-full bg-muted"
-            aria-hidden="true"
-          />
-        )}</SocialProfileLink>
-        <div className="min-w-0 flex-1">
-          <SocialProfileLink
-            actor={post.author.did}
-            className="block truncate text-sm font-semibold hover:underline"
-          >
-            <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
-          </SocialProfileLink>
-          {!identity.blur && !identity.filter && !identity.noOverride ? (
-            <SocialProfileLink actor={post.author.did} className="block truncate text-xs text-muted-foreground hover:underline">
-              @{post.author.handle}
+        <div className="flex min-w-0 items-center gap-3">
+          <SocialProfileLink actor={post.author.did} aria-label={`Open Profile: ${name}`} className="inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring">{image ? (
+            <CachedImage
+              src={image}
+              alt=""
+              width={40}
+              height={40}
+              loading="lazy"
+              className="size-10 shrink-0 rounded-full object-cover"
+            />
+          ) : (
+            <span
+              className="size-10 shrink-0 rounded-full bg-muted"
+              aria-hidden="true"
+            />
+          )}</SocialProfileLink>
+          <div className="flex min-w-0 flex-col items-start">
+            <SocialProfileLink
+              actor={post.author.did}
+              className="block max-w-full truncate text-sm font-semibold hover:underline"
+            >
+              <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
             </SocialProfileLink>
-          ) : null}
+            {!identity.blur && !identity.filter && !identity.noOverride ? (
+              <SocialProfileLink actor={post.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
+                @{post.author.handle}
+              </SocialProfileLink>
+            ) : null}
+          </div>
         </div>
         {!detailedTimestamp ? <SocialPostTimestamp timestamp={timestamp} /> : null}
       </div>
