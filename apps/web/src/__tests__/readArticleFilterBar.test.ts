@@ -34,6 +34,8 @@ beforeEach(() => {
   const spies = [
     spyOn(Auth, "useAuth").mockReturnValue({ session: null } as ReturnType<typeof Auth.useAuth>),
     spyOn(ReadAge, "useFeedReadAgeActions").mockReturnValue({ loadOptions: mock(async () => []), markBefore: mock(async () => undefined) }),
+    spyOn(Navigation, "useRouter").mockReturnValue({ push: mock(() => {}) } as unknown as ReturnType<typeof Navigation.useRouter>),
+    spyOn(Bootstrap, "useSidebarProjection").mockReturnValue({ allPublicationRows: [] } as unknown as ReturnType<typeof Bootstrap.useSidebarProjection>),
     spyOn(Navigation, "usePathname").mockReturnValue("/read"),
     spyOn(Navigation, "useSearchParams").mockImplementation(() => new URLSearchParams({ feed }) as unknown as ReturnType<typeof Navigation.useSearchParams>),
     spyOn(ReadRoute, "useReadRoute").mockReturnValue({ articleListFilter: "all" } as unknown as ReturnType<typeof ReadRoute.useReadRoute>),

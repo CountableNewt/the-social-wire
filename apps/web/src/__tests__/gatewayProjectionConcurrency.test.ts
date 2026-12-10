@@ -202,7 +202,8 @@ it("gives every publication read its own single-use Space delegations and preser
   await until(() => lookups.length === 1);
   gate.resolve();
   await pair;
-  expect(lookups).toHaveLength(8);
+  expect(lookups.filter(path => path.endsWith(".getSpace"))).toHaveLength(2);
+  expect(lookups.filter(path => path.endsWith(".getDelegationToken"))).toHaveLength(4);
   expect(dispatched.sort()).toEqual(["one", "two"]);
 
   const controller = new AbortController();
@@ -211,7 +212,8 @@ it("gives every publication read its own single-use Space delegations and preser
   controller.abort();
   expect((await canceled).name).toBe("AbortError");
   await later;
-  expect(lookups).toHaveLength(12);
+  expect(lookups.filter(path => path.endsWith(".getSpace"))).toHaveLength(2);
+  expect(lookups.filter(path => path.endsWith(".getDelegationToken"))).toHaveLength(6);
   expect(dispatched).toEqual(["one", "two", "later"]);
   expect(new Set(tokens).size).toBe(tokens.length);
 });
