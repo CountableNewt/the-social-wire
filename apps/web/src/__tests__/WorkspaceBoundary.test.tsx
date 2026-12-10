@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import * as Navigation from "next/navigation";
 import { useEffect, type ReactNode } from "react";
+import * as Shortcuts from "@/contexts/KeyboardShortcutsContext";
 import * as Auth from "@/hooks/useAuth";
 import * as Publications from "@/contexts/PublicationSidebarContext";
 import * as Reader from "@/contexts/ReadRouteContext";
@@ -20,6 +21,7 @@ test("signed-in navigation retains sidebar bootstrap and read sync, isolated by 
     };
   }
   const spies = [
+    spyOn(Shortcuts, "KeyboardShortcutsProvider").mockImplementation(({ children }) => <>{children}</>),
     spyOn(Navigation, "usePathname").mockImplementation(() => pathname),
     spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did }, isLoading: false, getOAuthSession: () => null }) as ReturnType<typeof Auth.useAuth>),
     spyOn(Publications, "PublicationSidebarProvider").mockImplementation(instrument("sidebar")),
