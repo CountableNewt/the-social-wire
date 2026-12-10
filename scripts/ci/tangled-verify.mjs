@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const targets = new Set(['go', 'appview-image', 'web']);
+const targets = new Set(['go', 'appview-image', 'web', 'web-tests', 'web-image']);
 const commitPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 
 function git(cwd, args) {
@@ -28,8 +28,8 @@ export function verificationEnvironment(environment) {
 }
 
 export function verificationCommands(target, cwd) {
-  if (!targets.has(target)) throw new Error('Verification target must be go, appview-image or web.');
-  if (target !== 'go') return [['bash', ['scripts/ci/verify-runtime-images.sh', target === 'appview-image' ? 'appview' : 'web']]];
+  if (!targets.has(target)) throw new Error('Verification target must be go, appview-image, web, web-tests or web-image.');
+  if (target !== 'go') return [['bash', ['scripts/ci/verify-runtime-images.sh', target === 'appview-image' ? 'appview' : target]]];
   return [['docker', ['run', '--rm', '--init', '--platform', 'linux/amd64',
     '--mount', `type=bind,src=${cwd},dst=/workspace,readonly`,
     '--workdir', '/workspace/services/appview', '--env', 'GOFLAGS=-mod=readonly',
@@ -87,7 +87,7 @@ export function runVerification(target, {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv.length !== 3) throw new Error('Usage: tangled-verify.mjs <go|appview-image|web>');
+    if (process.argv.length !== 3) throw new Error('Usage: tangled-verify.mjs <go|appview-image|web|web-tests|web-image>');
     console.log(`CI_VERIFICATION_RECEIPT ${JSON.stringify(runVerification(process.argv[2]))}`);
   } catch (error) {
     console.error(`Verification failed: ${error.message}`);

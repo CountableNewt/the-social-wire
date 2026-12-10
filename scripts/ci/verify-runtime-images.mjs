@@ -56,7 +56,7 @@ export function build(context, kind, target, { execute = run, environment = proc
   const exportCache = cacheRoot && !target;
   const args = [...(cacheRoot ? ['buildx', 'build', '--load', '--progress', 'plain'] : ['build']), '--platform', 'linux/amd64', '--file', kind === 'appview' ? 'services/appview/Dockerfile.standalone' : 'apps/web/Dockerfile', '--tag', target ? `${reference}-verify` : reference,
     '--label', `org.opencontainers.image.revision=${context.sha}`, '--label', `org.opencontainers.image.source=${canonical}`];
-  if (kind === 'web') args.push(...webBuildArguments(context.appEnvironment));
+  if (kind === 'web' && target !== 'deps') args.push(...webBuildArguments(context.appEnvironment));
   if (target) args.push('--target', target);
   if (cacheRoot) {
     mkdirSync(cacheRoot, { recursive: true });
@@ -192,7 +192,11 @@ export async function webRuntimeSmoke(image, {
   }
 }
 
-export function webVerificationCommand() {
+export function webStaticVerificationCommand() {
+  return 'bunx turbo typecheck --filter=web && bunx turbo lint --filter=web';
+}
+
+export function webTestsCommand() {
   // Bun's text coverage reporter cannot reliably write directly to Docker's log pipe.
   const coverage = [
     '(cd apps/web',
@@ -205,30 +209,39 @@ export function webVerificationCommand() {
     'if [ "$coverage_status" -ne 0 ]; then exit "$coverage_status"; fi',
     'exit "$report_status")',
   ].join('; ');
-  return `bunx turbo typecheck --filter=web && bunx turbo lint --filter=web && bun --cwd packages/read-state typecheck && bun --cwd packages/read-state test && ${coverage} && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)`;
+  return `bun --cwd packages/read-state typecheck && bun --cwd packages/read-state run build && bun --cwd packages/read-state test && ${coverage} && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)`;
+}
+
+export function webVerificationCommand() {
+  return `${webStaticVerificationCommand()} && ${webTestsCommand()}`;
 }
 
 async function verify(context, selection = 'all', environment = process.env) {
   const buildImage = (kind, target) => build(context, kind, target, { environment });
-  if (!['all', 'web', 'appview'].includes(selection)) throw new Error('Verification target must be all, web or appview.');
+  if (!['all', 'web', 'web-tests', 'web-image', 'appview'].includes(selection)) throw new Error('Verification target must be all, web, web-tests, web-image or appview.');
   run('node', ['--test', 'scripts/ci/verify-runtime-images.test.mjs', 'scripts/ci/build-metrics.test.mjs', 'scripts/ci/development-parity.test.mjs']);
-  for (const kind of ['appview', 'web']) {
-    if (selection !== 'all' && selection !== kind) continue;
-    if (kind === 'appview') {
-      // Go sources are vetted and tested natively in the AppView (Go) job.
-      const image = buildImage(kind);
-      await runtimeVolumeGuardSmoke(image);
-      await runtimeSmoke(image);
-      continue;
-    }
-    const image = buildImage(kind, 'builder');
+  if (selection === 'all' || selection === 'appview') {
+    // Go sources are vetted and tested natively in the AppView (Go) job.
+    const image = buildImage('appview');
+    await runtimeVolumeGuardSmoke(image);
+    await runtimeSmoke(image);
+  }
+  if (selection === 'web-tests') {
+    const image = buildImage('web', 'deps');
+    run('docker', ['run', '--rm', '--init', '--platform', 'linux/amd64', '--entrypoint', 'bash', '--env', 'NEXT_PUBLIC_APP_ENV=test', image, '-euc', webTestsCommand()]);
+  } else if (selection === 'web-image') {
+    const image = buildImage('web', 'builder');
+    run('docker', ['run', '--rm', '--init', '--platform', 'linux/amd64', '--entrypoint', 'bash', '--env', 'NEXT_PUBLIC_APP_ENV=test', image, '-euc', webStaticVerificationCommand()]);
+    await webRuntimeSmoke(buildImage('web'));
+  } else if (selection === 'all' || selection === 'web') {
+    const image = buildImage('web', 'builder');
     run('docker', ['run', '--rm', '--init', '--platform', 'linux/amd64', '--entrypoint', 'bash', '--env', 'NEXT_PUBLIC_APP_ENV=test', image, '-euc', webVerificationCommand()]);
-    await webRuntimeSmoke(buildImage(kind));
+    await webRuntimeSmoke(buildImage('web'));
   }
 }
 
 export async function main(args, environment = process.env) {
-  if (args.length > 1 || (args[0] && !['all', 'web', 'appview'].includes(args[0]))) throw new Error('Usage: verify-runtime-images.mjs [all|web|appview]');
+  if (args.length > 1 || (args[0] && !['all', 'web', 'web-tests', 'web-image', 'appview'].includes(args[0]))) throw new Error('Usage: verify-runtime-images.mjs [all|web|web-tests|web-image|appview]');
   const context = verificationContext(environment, git(['rev-parse', 'HEAD']));
   await verify(context, args[0] ?? 'all', environment);
 }

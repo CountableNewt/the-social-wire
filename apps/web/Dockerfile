@@ -1,4 +1,4 @@
-FROM oven/bun:1.3.14 AS builder
+FROM oven/bun:1.3.14 AS deps
 RUN apt-get update \
   && apt-get install -y --no-install-recommends git ca-certificates python3 procps \
   && rm -rf /var/lib/apt/lists/*
@@ -12,6 +12,8 @@ COPY packages/spec/package.json packages/spec/package.json
 COPY packages/vendor packages/vendor
 RUN bun install --frozen-lockfile
 COPY . .
+
+FROM deps AS builder
 ARG NEXT_PUBLIC_APP_ENV=dev
 ARG NEXT_PUBLIC_SITE_URL=https://testing.thesocialwire.app
 ARG NEXT_PUBLIC_SOCIALWIRE_API_URL=https://api.testing.thesocialwire.app

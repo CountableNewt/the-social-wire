@@ -14,6 +14,7 @@ export const verificationShards = new Map([
   ['ci-go.yml', ['go']],
   ['ci-appview-image.yml', ['appviewImage']],
   ['ci-web.yml', ['web']],
+  ['ci-web-image.yml', ['webImage']],
 ]);
 export const releaseWorkflow = 'ci-release.yml';
 export const requiredWorkflows = ['verify-go.yml', 'verify-appview-image.yml', 'verify-web.yml'];

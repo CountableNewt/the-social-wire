@@ -265,7 +265,9 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
     case 'appviewImage':
       return verificationCommands('appview-image', cwd);
     case 'web':
-      return verificationCommands('web', cwd);
+      return verificationCommands('web-tests', cwd);
+    case 'webImage':
+      return verificationCommands('web-image', cwd);
     default:
       throw new Error(`Unknown verification section: ${section}`);
   }
