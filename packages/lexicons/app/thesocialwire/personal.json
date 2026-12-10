@@ -6,7 +6,7 @@
       "type": "space",
       "key": "literal:self",
       "title": "The Social Wire Personal Data",
-      "description": "Account-only portable configuration, read history, article drafts and schedules.",
+      "description": "Account-only portable configuration, read history, article drafts, schedules and podcast listening.",
       "collections": [
         "app.thesocialwire.preferences",
         "com.thesocialwire.preferences",
@@ -26,7 +26,10 @@
         "app.thesocialwire.articleDraftChunk",
         "at.skej.schedule",
         "community.lexicon.calendar.event",
-        "app.thesocialwire.scheduleRevision"
+        "app.thesocialwire.scheduleRevision",
+        "app.thesocialwire.podcast.subscription",
+        "app.thesocialwire.podcast.progress",
+        "app.thesocialwire.podcast.settings"
       ]
     }
   }

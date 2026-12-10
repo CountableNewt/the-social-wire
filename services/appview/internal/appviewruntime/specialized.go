@@ -173,6 +173,9 @@ func openSpecializedServices(ctx context.Context, surface Surface, core config.C
 		services.enroll = enrollment(services.db, ingestion, discovery)
 		services.readerOptions = reader.Options{DurableRecovery: true, Bootstrap: bootstrapDiscovery(ctx, discovery, logger), VerifyEntry: ingest.NewEntryVerifier(services.db, core.PLCURL, retention).Verify, PrepareRefresh: ingestion.PrepareRSSRefresh, RefreshScope: refreshScope(ingestion, discovery)}
 	}
+	if surface == Reader || surface == Maintenance {
+		services.podcasts = podcastService(ctx, env, services.db, services.repo, logger)
+	}
 	if surface == Analytics || surface == Maintenance {
 		services.analytics = analytics.NewStore(services.db, core.GatewayAppViewInternalSecret)
 	}
@@ -182,7 +185,7 @@ func openSpecializedServices(ctx context.Context, surface Surface, core config.C
 			err = e
 			return
 		}
-		services.maintenance, err = newMaintenanceRunner(services.db, env.String("JOBS_SECRET"), services.scheduling, services.drafts, discovery, maintenanceOptions{ingestion: ingestion, analytics: services.analytics, environment: environment, env: env, recovery: reader.NewRecoveryWorker(services.db, services.repo).RunOnce})
+		services.maintenance, err = newMaintenanceRunner(services.db, env.String("JOBS_SECRET"), services.scheduling, services.drafts, discovery, maintenanceOptions{ingestion: ingestion, analytics: services.analytics, podcasts: services.podcasts, environment: environment, env: env, recovery: reader.NewRecoveryWorker(services.db, services.repo).RunOnce})
 	}
 	return
 }

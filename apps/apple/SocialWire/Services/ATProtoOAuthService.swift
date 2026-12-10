@@ -131,7 +131,10 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "blob:image/*",
         "blob:video/mp4",
         "rpc:com.atproto.repo.uploadBlob?aud=*",
-        "rpc:app.bsky.video.getUploadLimits?aud=*"
+        "rpc:app.bsky.video.getUploadLimits?aud=*",
+        "space:app.thesocialwire.personal?collection=app.thesocialwire.podcast.subscription&collection=app.thesocialwire.podcast.progress&collection=app.thesocialwire.podcast.settings",
+        "repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete",
+        "blob:audio/*"
     ].joined(separator: " ")
 
     // Ask for the complete supported catalog once, at initial sign-in.

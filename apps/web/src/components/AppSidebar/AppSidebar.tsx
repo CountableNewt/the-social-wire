@@ -47,6 +47,8 @@ import { completeUnreadTotalForPublications, unreadCountedAtLookup } from "@/lib
 import { PublicationTabs } from "./PublicationTabs";
 import { SidebarSocialSection } from "./SidebarSocialSection";
 import { SidebarToolsSection } from "./SidebarToolsSection";
+import { SidebarPodcastsSection } from "./SidebarPodcastsSection";
+import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { ReadLaterSidebarBadge } from "./ReadLaterSidebarBadge";
 import { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
 import { defaultSidebarExpandedKeys } from "@/lib/sidebarExpandedKeysStorage";
@@ -659,6 +661,11 @@ export function AppSidebar({
             onHome={openSocialHome}
             onHomeIntent={() => { if (pathname !== "/social") router.prefetch("/social"); }}
           /> : null}
+          <SidebarPodcastsSection
+            visible={displayPreferences.showPodcasts}
+            active={pathname === "/podcasts" || pathname.startsWith("/podcasts/")}
+            onNavigate={() => { setOpenMobile(false); router.push("/podcasts"); }}
+          />
           <PublicationTabs
             visibleFeeds={visible}
             activeTab={
@@ -786,6 +793,8 @@ export function AppSidebar({
       listsActive={!!selectedListUri}
       onOpenStreams={() => router.push("/media/streams")}
       streamsActive={pathname === "/media/streams"}
+      onOpenPodcasts={podcastsEnabled() && displayPreferences.showPodcasts ? () => router.push("/podcasts") : undefined}
+      podcastsActive={pathname === "/podcasts" || pathname.startsWith("/podcasts/")}
       onOpenLists={() => setOpenMobile(true)}
       visibleFeeds={visible}
       onSelect={selectTopLevelFeed}

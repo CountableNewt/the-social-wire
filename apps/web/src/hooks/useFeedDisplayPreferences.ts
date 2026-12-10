@@ -87,6 +87,7 @@ export function useFeedDisplayPreferences() {
         input.toolUpdate ?? {
           visibleFeeds: next.visibleFeeds,
           showSocial: next.showSocial,
+          showPodcasts: next.showPodcasts,
           feedsWithUnreadCounts: next.feedsWithUnreadCounts,
           rssArticleOpenMode: next.rssArticleOpenMode,
           automaticallyMarkAsRead: next.automaticallyMarkAsRead,
@@ -192,10 +193,10 @@ export function useFeedDisplayPreferences() {
   );
 
   const setDiscoveryFeedVisible = useCallback(
-    (_feed: "social", visible: boolean) => {
+    (feed: "social" | "podcasts", visible: boolean) => {
       mutatePreferences({
         ...preferences,
-        showSocial: visible,
+        ...(feed === "podcasts" ? { showPodcasts: visible } : { showSocial: visible }),
       });
     },
     [mutatePreferences, preferences],

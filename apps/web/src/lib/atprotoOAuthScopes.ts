@@ -172,6 +172,14 @@ export const BLUESKY_VIDEO_SCOPES = [
   "rpc:app.bsky.video.getUploadLimits?aud=*",
 ] as const;
 
+/** Podcast listener state lives in the personal Space; published clips are public records with an audio blob. */
+export const PODCAST_SPACE_COLLECTIONS = ["app.thesocialwire.podcast.subscription", "app.thesocialwire.podcast.progress", "app.thesocialwire.podcast.settings"] as const;
+export const PODCAST_OAUTH_SCOPES = [
+  `space:app.thesocialwire.personal?${PODCAST_SPACE_COLLECTIONS.map(collection => "collection=" + collection).join("&")}`,
+  "repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete",
+  "blob:audio/*",
+] as const;
+
 export const AT_PROTO_OAUTH_SCOPES = [
   ...PDS_READ_STATE_REPO_SCOPES,
   PERSONAL_SPACE_SCOPE,
@@ -200,6 +208,7 @@ export const AT_PROTO_OAUTH_SCOPES = [
   USER_INPUT_UPVOTE_OAUTH_SCOPE,
   USER_INPUT_BLOB_OAUTH_SCOPE,
   ...BLUESKY_VIDEO_SCOPES,
+  ...PODCAST_OAUTH_SCOPES,
 ].join(" ");
 
 // Exact pre-Spaces literals remain declared when an existing grant is upgraded.

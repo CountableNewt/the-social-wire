@@ -84,7 +84,7 @@ components:
       additionalProperties: false
       required: [job, claimed, completed]
       properties:
-        job: {type: string, enum: [scheduling, drafts-cleanup, discovery, ttl-cleanup, rss-poll, analytics-cleanup, author-history, read-state-recovery]}
+        job: {type: string, enum: [scheduling, drafts-cleanup, discovery, ttl-cleanup, rss-poll, analytics-cleanup, author-history, read-state-recovery, podcast-poll]}
         claimed: {type: boolean, description: False when another instance holds this job's lease.}
         completed: {type: boolean, description: True only after this invocation's bounded action finishes.}
     ArticleDraftLocalAsset: {"type": "object", "required": ["id", "alt", "width", "height", "mimeType", "name"], "properties": {"id": {"type": "string", "minLength": 36, "maxLength": 36, "description": "Canonical lowercase UUID. This private identifier is not a PDS record.", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}, "alt": {"type": "string"}, "width": {"type": "integer", "minimum": 1, "maximum": 100000}, "height": {"type": "integer", "minimum": 1, "maximum": 100000}, "mimeType": {"type": "string", "enum": ["image/jpeg", "image/png", "image/gif", "image/webp"]}, "name": {"type": "string", "minLength": 1, "maxLength": 1024}}, "description": "Original image metadata. Byte length is bounded to 1000000 by the service, with a ready owner-private photo binding required for every asset.", "additionalProperties": false}
@@ -517,6 +517,108 @@ components:
       pattern: '^-?[0-9]+(\.[0-9]+)?$'
       maxLength: 32
       description: Base-10 decimal string; Lexicon has no floating-point type.
+    PodcastPerson:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, maxLength: 128}
+        role: {type: string}
+        imageUrl: {type: string, format: uri}
+        url: {type: string, format: uri}
+    PodcastShow:
+      type: object
+      required: [id, title, sourceKind, hosts]
+      properties:
+        id: {type: string, description: "Catalog ID (podcast:…, at://… or viewer-bound private-podcast:show:…)"}
+        title: {type: string}
+        description: {type: string}
+        artworkUrl: {type: string, format: uri}
+        feedUrl: {type: string, format: uri, description: Public feeds only; private shows never echo their source.}
+        sourceKind: {type: string, enum: [rss, atproto, private-rss]}
+        sourceUri: {type: string}
+        guid: {type: string}
+        episodeCollection: {type: string}
+        visibility: {type: string, enum: [private]}
+        hosts: {type: array, items: {$ref: '#/components/schemas/PodcastPerson'}}
+    PodcastChapter:
+      type: object
+      required: [startSeconds, title]
+      properties:
+        startSeconds: {type: number, minimum: 0}
+        title: {type: string, maxLength: 512}
+        artworkUrl: {type: string, format: uri}
+        url: {type: string, format: uri}
+    PodcastTranscriptCue:
+      type: object
+      required: [startSeconds, text]
+      properties:
+        startSeconds: {type: number}
+        endSeconds: {type: number}
+        text: {type: string}
+    PodcastEpisode:
+      type: object
+      required: [id, showId, title, publishedAt, audioUrl, transcripts, chapters]
+      properties:
+        id: {type: string}
+        showId: {type: string}
+        title: {type: string}
+        description: {type: string}
+        publishedAt: {type: string}
+        audioUrl: {type: string, format: uri, description: The publisher enclosure; clients play it directly.}
+        audioMimeType: {type: string}
+        durationSeconds: {type: number}
+        artworkUrl: {type: string, format: uri}
+        showArtworkUrl: {type: string, format: uri}
+        guid: {type: string}
+        sourceUri: {type: string}
+        visibility: {type: string, enum: [private]}
+        chapterSourceUrl: {type: string, format: uri, description: Load on demand with getChapters.}
+        chapters: {type: array, items: {$ref: '#/components/schemas/PodcastChapter'}}
+        transcripts:
+          type: array
+          items:
+            type: object
+            required: [url, type]
+            properties:
+              url: {type: string, format: uri}
+              type: {type: string}
+              language: {type: string}
+    PodcastResolveResponse:
+      type: object
+      required: [show, episodes]
+      properties:
+        show: {$ref: '#/components/schemas/PodcastShow'}
+        episodes: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/PodcastEpisode'}}
+        shows: {type: array, description: Other protocol shows owned by the resolved account., items: {$ref: '#/components/schemas/PodcastShow'}}
+        cursor: {type: string}
+    PodcastDirectoryCandidate:
+      type: object
+      required: [provider, id, title, feedUrl]
+      properties:
+        provider: {type: string, enum: [podcastindex]}
+        id: {type: string}
+        title: {type: string}
+        description: {type: string}
+        artworkUrl: {type: string, format: uri}
+        feedUrl: {type: string, format: uri, description: Public HTTPS RSS candidate; resolve before subscribing.}
+    PodcastPublicClip:
+      type: object
+      required: [uri, authorDid, title, showTitle, episodeTitle, audioUrl, audioMimeType, startMs, endMs, createdAt, transcript]
+      properties:
+        uri: {type: string}
+        authorDid: {type: string}
+        title: {type: string, maxLength: 300}
+        text: {type: string}
+        showTitle: {type: string}
+        episodeTitle: {type: string}
+        artworkUrl: {type: string, format: uri}
+        audioUrl: {type: string, format: uri, description: com.atproto.sync.getBlob URL on the author's PDS.}
+        audioMimeType: {type: string}
+        startMs: {type: number}
+        endMs: {type: number}
+        postUri: {type: string, description: The author's Bluesky video post, when published there.}
+        createdAt: {type: string, format: date-time}
+        transcript: {type: array, maxItems: 200, items: {type: string}}
     MarketQuote:
       type: object
       description: Cached public price summary; change fields compare price with the previous regular-session close.
@@ -1143,6 +1245,22 @@ paths:
         '405': {description: Unsupported method; HEAD never invokes maintenance.}
         '503': {description: Job or secret unavailable, or bounded execution failed.}
 
+  /internal/jobs/podcast-poll:
+    post:
+      summary: Refresh Podcast Feeds
+      description: Bounded leased maintenance action that re-reads at most 24 enrolled public podcast feeds per run, oldest first, with failure backoff, and forgets enrollments unreported for 90 days. Registered only when PODCASTS_ENABLED=true and the catalog schema exists. Cron GET requires its separate secret and HEAD never executes work.
+      security:
+        - MaintenanceJobsBearer: []
+      responses:
+        '200':
+          description: Job completed or another instance owns its lease.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaintenanceJobResult'}
+        '401': {description: Dedicated bearer secret is missing or invalid.}
+        '405': {description: Unsupported method; HEAD never invokes maintenance.}
+        '503': {description: Job or secret unavailable, or bounded execution failed.}
+
   /internal/schedules/maintenance:
     get:
       summary: Run Consolidated Maintenance
@@ -1281,6 +1399,22 @@ paths:
     get:
       summary: Recover PDS Read State
       description: Bounded leased maintenance action shared by internal runners and authenticated HTTP triggers. A busy lease returns claimed=false. Serverless mode starts no background timers. Cron GET requires its separate secret and HEAD never executes work.
+      security:
+        - MaintenanceCronBearer: []
+      responses:
+        '200':
+          description: Job completed or another instance owns its lease.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MaintenanceJobResult'}
+        '401': {description: Dedicated bearer secret is missing or invalid.}
+        '405': {description: Unsupported method; HEAD never invokes maintenance.}
+        '503': {description: Job or secret unavailable, or bounded execution failed.}
+
+  /internal/cron/podcast-poll:
+    get:
+      summary: Refresh Podcast Feeds
+      description: Bounded leased maintenance action that re-reads at most 24 enrolled public podcast feeds per run, oldest first, with failure backoff, and forgets enrollments unreported for 90 days. Registered only when PODCASTS_ENABLED=true and the catalog schema exists. Cron GET requires its separate secret and HEAD never executes work.
       security:
         - MaintenanceCronBearer: []
       responses:
@@ -1574,6 +1708,262 @@ paths:
         '401': {description: Authentication Required}
         '404': {description: No Link Metadata Found}
         '502': {description: Temporary Source Failure}
+  /xrpc/app.thesocialwire.podcast.resolveShow:
+    post:
+      operationId: podcastResolveShow
+      summary: Resolve A Public Podcast
+      description: |
+        Fetches a public HTTPS feed (only feed/format query parameters), an ATProto podcast record or a podcast-owning
+        account and merges it into the shared public catalog. Feeds that may carry credentials fail with the PrivateFeed
+        error so clients use resolvePrivateShow. Returns the newest 50 episodes and a cursor for getEpisodes.
+      tags: [Podcasts]
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/resolveShow.json"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [url], properties: {url: {type: string, maxLength: 4096}}}
+            example: {url: "https://example.com/podcast.xml"}
+      responses:
+        '200':
+          description: Resolved show and newest episodes.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PodcastResolveResponse'}
+        '400': {description: Invalid, Private (PrivateFeed) Or Episode-Less Feed}
+        '401': {description: Authentication Required}
+        '502': {description: Feed Or Repository Unavailable}
+  /xrpc/app.thesocialwire.podcast.resolvePrivateShow:
+    post:
+      operationId: podcastResolvePrivateShow
+      summary: Read A Private Podcast Feed
+      description: |
+        Fetches a viewer-owned (often tokenized) HTTPS feed for this request only. The URL comes from the viewer's
+        personal Space and is never stored, logged or enrolled. Show and episode IDs are bound to the viewer, and the show
+        omits feedUrl and sourceUri. Pages use an opaque offset cursor.
+      tags: [Podcasts]
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/resolvePrivateShow.json"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feedUrl]
+              properties:
+                feedUrl: {type: string, maxLength: 4096}
+                cursor: {type: string}
+                limit: {type: integer, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: Private show and one episode page.
+          headers:
+            Cache-Control: {schema: {type: string, const: 'private, no-store'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PodcastResolveResponse'}
+        '400': {description: Invalid Feed, Cursor Or Episode-Less Feed}
+        '401': {description: Authentication Required}
+        '502': {description: Feed Unavailable}
+  /xrpc/app.thesocialwire.podcast.putSubscriptions:
+    post:
+      operationId: podcastPutSubscriptions
+      summary: Keep Subscribed Podcasts Fresh
+      description: |
+        Replaces the public shows this viewer wants refreshed by the podcast-poll maintenance action and returns their
+        catalog rows. Subscriptions themselves stay in the viewer's personal Space. Unknown IDs are returned in missing so
+        the client can resolve them from its stored feed URL. Private shows are rejected.
+      tags: [Podcasts]
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/putSubscriptions.json"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subscriptions]
+              properties:
+                subscriptions:
+                  type: array
+                  maxItems: 500
+                  items: {type: object, required: [showId], properties: {showId: {type: string, maxLength: 2048}, feedUrl: {type: string}}}
+      responses:
+        '200':
+          description: Known shows and unknown IDs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shows, missing]
+                properties:
+                  shows: {type: array, items: {$ref: '#/components/schemas/PodcastShow'}}
+                  missing: {type: array, items: {type: string}}
+        '400': {description: Invalid Or Too Many Subscriptions}
+        '401': {description: Authentication Required}
+  /xrpc/app.thesocialwire.podcast.findPodcasts:
+    post:
+      operationId: podcastFindPodcasts
+      summary: Search Podcasts
+      description: |
+        scope=library matches the viewer's enrolled public shows and their newest 2,000 episodes, ignoring case and
+        diacritics. scope=directory searches Podcast Index names and topics only, rejecting URL or credential-shaped input,
+        with an eight-second deadline, five-minute cache and a per-process request budget. POST keeps search text out of URLs.
+      tags: [Podcasts]
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/findPodcasts.json"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: {type: string, minLength: 2, maxLength: 200}
+                scope: {type: string, enum: [library, directory]}
+                kind: {type: string, enum: [all, shows, episodes]}
+                showId: {type: string}
+                limit: {type: integer, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: Matches or directory candidates.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shows, episodes, candidates]
+                properties:
+                  shows: {type: array, items: {$ref: '#/components/schemas/PodcastShow'}}
+                  episodes: {type: array, items: {$ref: '#/components/schemas/PodcastEpisode'}}
+                  candidates: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/PodcastDirectoryCandidate'}}
+        '400': {description: Invalid Search Or Directory URL/Credential Input}
+        '401': {description: Authentication Required}
+        '502': {description: Podcast Index Unavailable}
+        '503': {description: Directory Request Budget Busy}
+  /xrpc/app.thesocialwire.podcast.getEpisodes:
+    get:
+      operationId: podcastGetEpisodes
+      summary: Read Podcast Episodes
+      description: Pages one public show newest first, or returns up to 100 public episodes by ID in request order (missing IDs are omitted).
+      tags: [Podcasts]
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/getEpisodes.json"
+      parameters:
+        - {in: query, name: showId, schema: {type: string, maxLength: 2048}}
+        - {in: query, name: episodeIds, style: form, explode: true, schema: {type: array, maxItems: 100, items: {type: string}}}
+        - {in: query, name: cursor, schema: {type: string}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: Episode page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [episodes]
+                properties:
+                  episodes: {type: array, items: {$ref: '#/components/schemas/PodcastEpisode'}}
+                  cursor: {type: string}
+        '400': {description: Missing Show Or Too Many Episodes}
+        '401': {description: Authentication Required}
+        '404': {description: Unknown Show}
+  /xrpc/app.thesocialwire.podcast.getChapters:
+    get:
+      operationId: podcastGetChapters
+      summary: Read Podcast Chapters
+      description: Loads a Podcasting 2.0 chapters document (at most 2 MiB) when an episode is opened.
+      tags: [Podcasts]
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/getChapters.json"
+      parameters:
+        - {in: query, name: url, required: true, schema: {type: string, format: uri}}
+        - {in: query, name: durationSeconds, schema: {type: number}}
+      responses:
+        '200':
+          description: Sorted chapters.
+          content:
+            application/json:
+              schema: {type: object, required: [chapters], properties: {chapters: {type: array, items: {$ref: '#/components/schemas/PodcastChapter'}}}}
+        '400': {description: Invalid URL Or Duration}
+        '401': {description: Authentication Required}
+        '502': {description: Chapters Unavailable}
+  /xrpc/app.thesocialwire.podcast.getTranscript:
+    get:
+      operationId: podcastGetTranscript
+      summary: Read Podcast Transcript
+      description: Loads and parses a published JSON, WebVTT, SRT, HTML or plain-text transcript (at most 8 MiB).
+      tags: [Podcasts]
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/getTranscript.json"
+      parameters:
+        - {in: query, name: url, required: true, schema: {type: string, format: uri}}
+        - {in: query, name: type, schema: {type: string, default: text/plain}}
+      responses:
+        '200':
+          description: Transcript text and timed cues.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [text, cues]
+                properties:
+                  text: {type: string}
+                  cues: {type: array, items: {$ref: '#/components/schemas/PodcastTranscriptCue'}}
+        '400': {description: Invalid URL}
+        '401': {description: Authentication Required}
+        '502': {description: Transcript Unavailable}
+  /xrpc/app.thesocialwire.podcast.getClipSource:
+    get:
+      operationId: podcastGetClipSource
+      summary: Read Audio For A Browser Clip
+      description: |
+        Returns at most 16 MiB of an MP3 episode covering a clip of at most ten minutes plus three seconds of padding, so a
+        browser can render a clip when the publisher blocks cross-origin reads. Size comes from a one-byte range probe; the
+        whole episode is never transferred. X-Clip-Source-Start-Seconds reports the approximate slice start.
+      tags: [Podcasts]
+      security: [{ATProtoOAuthDPoP: []}]
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/getClipSource.json"
+      parameters:
+        - {in: query, name: url, required: true, schema: {type: string, format: uri}}
+        - {in: query, name: startSeconds, required: true, schema: {type: number, minimum: 0}}
+        - {in: query, name: endSeconds, required: true, schema: {type: number}}
+        - {in: query, name: durationSeconds, required: true, schema: {type: number, exclusiveMinimum: 0}}
+      responses:
+        '200':
+          description: MP3 bytes for the clip window.
+          headers:
+            X-Clip-Source-Start-Seconds: {schema: {type: number}}
+            Cache-Control: {schema: {type: string, const: 'private, no-store'}}
+          content:
+            audio/mpeg: {schema: {type: string, format: binary}}
+        '400': {description: Invalid Clip Range}
+        '401': {description: Authentication Required}
+        '413': {description: Clip Window Exceeds 16 MiB}
+        '415': {description: Not A Ranged MP3; Use The iOS App}
+        '502': {description: Episode Audio Unavailable}
+  /xrpc/app.thesocialwire.podcast.getPublicClip:
+    get:
+      operationId: podcastGetPublicClip
+      summary: Read A Published Podcast Clip
+      description: Public, unauthenticated read of an app.thesocialwire.podcast.clip record for share pages and embeds. Audio is served by the author's PDS.
+      tags: [Podcasts]
+      security: []
+      x-lexicon: "../lexicons/app/thesocialwire/podcast/getPublicClip.json"
+      parameters:
+        - {in: query, name: uri, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Published clip.
+          headers:
+            Cache-Control: {schema: {type: string, const: 'public, max-age=300'}}
+          content:
+            application/json:
+              schema: {type: object, required: [clip], properties: {clip: {$ref: '#/components/schemas/PodcastPublicClip'}}}
+        '404': {description: Clip Not Found Or Invalid}
+        '502': {description: Author Repository Unavailable}
   /xrpc/app.thesocialwire.market.getQuotes:
     get:
       operationId: marketGetQuotes
@@ -4101,6 +4491,8 @@ tags:
     description: Authenticated, viewer-owned Semble read-later projections with public-PDS link enrichment
   - name: Market
     description: Cached public US equity quotes and daily charts for cashtags (Tiingo; TIINGO_API_TOKEN server credential)
+  - name: Podcasts
+    description: Public podcast catalog, private per-request feeds and published clips (PODCASTS_ENABLED); listener state lives in the viewer's personal Space
 
   - name: Analytics
     description: Creator engagement snapshots and scoped Social Wire observations

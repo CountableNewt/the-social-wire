@@ -1,0 +1,16 @@
+meta {
+  name: Get Podcast Chapters
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.podcast.getChapters?url={{podcastChaptersUrl}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+}

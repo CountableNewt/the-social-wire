@@ -1,0 +1,119 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.clip",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A published podcast clip. Timestamps are milliseconds in the original episode, unaffected by speed or silence skipping. The audio blob holds only the clip.",
+      "record": {
+        "type": "object",
+        "required": [
+          "show",
+          "episode",
+          "startMs",
+          "endMs",
+          "title",
+          "audio",
+          "createdAt"
+        ],
+        "properties": {
+          "show": {
+            "type": "object",
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "Public catalog ID; omitted for private shows."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "feedUrl": {
+                "type": "string",
+                "maxLength": 4096,
+                "description": "Public feeds only."
+              },
+              "artworkUrl": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          },
+          "episode": {
+            "type": "object",
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 2048,
+                "description": "Public catalog ID; omitted for private shows."
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "guid": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "publishedAt": {
+                "type": "string"
+              }
+            }
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 3000,
+            "maxGraphemes": 300
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 30000,
+            "maxGraphemes": 3000
+          },
+          "transcript": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "maxLength": 200
+          },
+          "audio": {
+            "type": "blob",
+            "accept": [
+              "audio/mp4",
+              "audio/mpeg",
+              "audio/aac"
+            ],
+            "maxSize": 20000000
+          },
+          "postUri": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The author's Bluesky video post, when shared there."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.resolvePrivateShow",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Read a viewer-owned feed for this request only. The feed URL is never stored; identifiers are bound to the viewer.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "feedUrl"
+          ],
+          "properties": {
+            "feedUrl": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "cursor": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "show",
+            "episodes"
+          ],
+          "properties": {
+            "show": {
+              "type": "ref",
+              "ref": "app.thesocialwire.podcast.defs#show"
+            },
+            "episodes": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#episode"
+              },
+              "maxLength": 100
+            },
+            "cursor": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

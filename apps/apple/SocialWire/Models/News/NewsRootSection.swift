@@ -10,6 +10,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .lists: "Lists"
         case .social: "Social"
         case .messages: "DMs"
+        case .podcasts: "Podcasts"
         }
     }
 
@@ -20,12 +21,14 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
     case social
     /// Bluesky direct messages.
     case messages
+    /// Podcast listening, available on iOS where enabled.
+    case podcasts
 
     /// Reader sections own feed slots; Social and DMs keep their own navigation.
     var isReaderSection: Bool {
         switch self {
         case .readLater, .feeds, .lists: true
-        case .social, .messages: false
+        case .social, .messages, .podcasts: false
         }
     }
 
@@ -36,6 +39,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .lists: "list.bullet"
         case .social: "at"
         case .messages: "bubble.left.and.text.bubble.right"
+        case .podcasts: "headphones"
         }
     }
 
@@ -43,7 +47,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         switch self {
         case .readLater: .readLater
         case .feeds: .subscribed
-        case .lists, .social, .messages: .standardList("")
+        case .lists, .social, .messages, .podcasts: .standardList("")
         }
     }
 
@@ -54,6 +58,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .lists: "No Lists"
         case .social: "No Posts"
         case .messages: "No Conversations"
+        case .podcasts: "No Podcasts"
         }
     }
 
@@ -64,6 +69,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .lists: "Your reader lists will appear here."
         case .social: "Posts from people you follow will appear here."
         case .messages: "Your direct messages will appear here."
+        case .podcasts: "Podcasts you subscribe to will appear here."
         }
     }
 }

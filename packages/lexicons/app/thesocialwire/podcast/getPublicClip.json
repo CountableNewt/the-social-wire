@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.getPublicClip",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Public read of a published clip for share pages and embeds.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "uri"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string",
+            "format": "at-uri"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "clip"
+          ],
+          "properties": {
+            "clip": {
+              "type": "ref",
+              "ref": "app.thesocialwire.podcast.defs#publicClipView"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -18,6 +18,7 @@ import (
 	jobrunner "github.com/CountableNewt/the-social-wire/services/appview/internal/jobs"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/market"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/operations"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/podcasts"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reader"
 	scheduler "github.com/CountableNewt/the-social-wire/services/appview/internal/scheduling/backend"
@@ -38,6 +39,7 @@ type runtimeServices struct {
 	analytics     *analytics.Store
 	scheduling    *scheduler.Service
 	maintenance   *jobrunner.Runner
+	podcasts      *podcasts.Service
 	context       context.Context
 	logger        *slog.Logger
 	serverless    bool
@@ -85,6 +87,9 @@ func buildRouter(core config.Core, env config.Env, services runtimeServices) (ht
 		readState := reader.Register(protected, services.db, publicationsService, services.enroll, services.readerOptions)
 		publications.Register(protected.Use(readState), publicationsService)
 		market.Register(protected, market.New(services.db, env, services.repo.HTTPClient()))
+		if services.podcasts != nil {
+			services.podcasts.Register(protected, router)
+		}
 	}
 	if services.surface.includes(Analytics) && services.analytics != nil {
 		analytics.Register(protected, services.analytics, services.repo)

@@ -1,0 +1,67 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.putSubscriptions",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Replace the public shows this viewer wants refreshed and return their catalog rows. Subscriptions themselves live in the viewer's personal Space.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "subscriptions"
+          ],
+          "properties": {
+            "subscriptions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "showId"
+                ],
+                "properties": {
+                  "showId": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "feedUrl": {
+                    "type": "string",
+                    "maxLength": 4096
+                  }
+                }
+              },
+              "maxLength": 500
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "shows",
+            "missing"
+          ],
+          "properties": {
+            "shows": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#show"
+              }
+            },
+            "missing": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,339 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.defs",
+  "defs": {
+    "person": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "imageUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    },
+    "show": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "sourceKind",
+        "hosts"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "description": {
+          "type": "string"
+        },
+        "artworkUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "feedUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "sourceKind": {
+          "type": "string",
+          "knownValues": [
+            "rss",
+            "atproto",
+            "private-rss"
+          ]
+        },
+        "sourceUri": {
+          "type": "string"
+        },
+        "guid": {
+          "type": "string"
+        },
+        "episodeCollection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "visibility": {
+          "type": "string",
+          "knownValues": [
+            "private"
+          ]
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "app.thesocialwire.podcast.defs#person"
+          },
+          "maxLength": 100
+        }
+      }
+    },
+    "chapter": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "artworkUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "description": "A chapter marker. Also carries startSeconds, a decimal JSON number (lexicons have no float type)."
+    },
+    "transcriptRef": {
+      "type": "object",
+      "required": [
+        "url",
+        "type"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "transcriptCue": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "description": "A timed transcript line. Also carries startSeconds and optional endSeconds as decimal JSON numbers."
+    },
+    "episode": {
+      "type": "object",
+      "required": [
+        "id",
+        "showId",
+        "title",
+        "publishedAt",
+        "audioUrl",
+        "transcripts",
+        "chapters"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "showId": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "publishedAt": {
+          "type": "string"
+        },
+        "audioUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Publisher enclosure; clients play it directly."
+        },
+        "audioMimeType": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "artworkUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "showArtworkUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "guid": {
+          "type": "string"
+        },
+        "sourceUri": {
+          "type": "string"
+        },
+        "visibility": {
+          "type": "string",
+          "knownValues": [
+            "private"
+          ]
+        },
+        "chapterSourceUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "chapters": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "app.thesocialwire.podcast.defs#chapter"
+          },
+          "maxLength": 1000
+        },
+        "transcripts": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "app.thesocialwire.podcast.defs#transcriptRef"
+          },
+          "maxLength": 20
+        }
+      },
+      "description": "A catalog episode. Optional durationSeconds is a decimal JSON number."
+    },
+    "directoryCandidate": {
+      "type": "object",
+      "required": [
+        "provider",
+        "id",
+        "title",
+        "feedUrl"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "knownValues": [
+            "podcastindex"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "artworkUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "feedUrl": {
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    },
+    "publicClipView": {
+      "type": "object",
+      "required": [
+        "uri",
+        "authorDid",
+        "title",
+        "showTitle",
+        "episodeTitle",
+        "audioUrl",
+        "audioMimeType",
+        "startMs",
+        "endMs",
+        "createdAt",
+        "transcript"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "authorDid": {
+          "type": "string",
+          "format": "did"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "showTitle": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "episodeTitle": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "artworkUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "audioUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "audioMimeType": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "startMs": {
+          "type": "integer"
+        },
+        "endMs": {
+          "type": "integer"
+        },
+        "postUri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "transcript": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "maxLength": 200
+        }
+      }
+    }
+  }
+}

@@ -23,6 +23,7 @@ import (
 	jobrunner "github.com/CountableNewt/the-social-wire/services/appview/internal/jobs"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/market"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/operations"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/podcasts"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reader"
 	scheduler "github.com/CountableNewt/the-social-wire/services/appview/internal/scheduling/backend"
@@ -149,7 +150,8 @@ func runAll(ctx context.Context, args []string, env config.Env, logger *slog.Log
 		discovery = ingest.NewMicrocosm(client, contentStore, db)
 	}
 	analyticsStore := analytics.NewStore(db, core.GatewayAppViewInternalSecret)
-	maintenance, err := newMaintenanceRunner(db, env.String("JOBS_SECRET"), schedulingService, draftService, discovery, maintenanceOptions{ingestion: ingestion, analytics: analyticsStore, environment: environment, env: env, recovery: reader.NewRecoveryWorker(db, repo).RunOnce})
+	podcastCatalog := podcastService(ctx, env, db, repo, logger)
+	maintenance, err := newMaintenanceRunner(db, env.String("JOBS_SECRET"), schedulingService, draftService, discovery, maintenanceOptions{ingestion: ingestion, analytics: analyticsStore, podcasts: podcastCatalog, environment: environment, env: env, recovery: reader.NewRecoveryWorker(db, repo).RunOnce})
 	if err != nil {
 		return err
 	}
@@ -164,7 +166,7 @@ func runAll(ctx context.Context, args []string, env config.Env, logger *slog.Log
 		enroll:        enrollment(db, ingestion, discovery),
 		readerOptions: reader.Options{DurableRecovery: serverless, Bootstrap: bootstrapDiscovery(background, discovery, logger), VerifyEntry: entryVerifier.Verify, PrepareRefresh: ingestion.PrepareRSSRefresh, RefreshScope: refreshScope(ingestion, discovery)},
 		drafts:        draftService, analytics: analyticsStore, scheduling: schedulingService,
-		context: background, logger: logger, maintenance: maintenance, serverless: serverless,
+		context: background, logger: logger, maintenance: maintenance, serverless: serverless, podcasts: podcastCatalog,
 	})
 	if err != nil {
 		return err
@@ -195,6 +197,9 @@ func runAll(ctx context.Context, args []string, env config.Env, logger *slog.Log
 		}
 		if ingestion.AuthorPDS != nil {
 			jobs.Go(func() { runMaintenance(background, maintenance, "author-history", time.Second, true, logger) })
+		}
+		if podcastCatalog != nil {
+			jobs.Go(func() { runMaintenance(background, maintenance, "podcast-poll", 30*time.Minute, false, logger) })
 		}
 	}
 	if telemetry != nil && !serverless {
@@ -244,6 +249,9 @@ func initialize(ctx context.Context, db *sqlitedb.DB, draftsEnabled bool) error 
 	}
 	if err := market.Migrate(ctx, db); err != nil {
 		return fmt.Errorf("initialize market data cache: %w", err)
+	}
+	if err := podcasts.Migrate(ctx, db); err != nil {
+		return fmt.Errorf("initialize podcast catalog: %w", err)
 	}
 	if draftsEnabled {
 		if err := drafts.Migrate(ctx, db); err != nil {

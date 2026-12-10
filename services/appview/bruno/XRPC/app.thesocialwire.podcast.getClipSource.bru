@@ -1,0 +1,16 @@
+meta {
+  name: Get Browser Clip Audio
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.podcast.getClipSource?url={{podcastAudioUrl}}&startSeconds=60&endSeconds=90&durationSeconds=3600
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+}

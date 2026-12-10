@@ -125,7 +125,10 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"blob:image/* " +
 	"blob:video/mp4 " +
 	"rpc:com.atproto.repo.uploadBlob?aud=* " +
-	"rpc:app.bsky.video.getUploadLimits?aud=*"
+	"rpc:app.bsky.video.getUploadLimits?aud=* " +
+	"space:app.thesocialwire.personal?collection=app.thesocialwire.podcast.subscription&collection=app.thesocialwire.podcast.progress&collection=app.thesocialwire.podcast.settings " +
+	"repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete " +
+	"blob:audio/*"
 
 // Exact pre-Spaces reader literals must remain declared for existing-grant unions.
 const legacyReaderScopes = "repo:app.thesocialwire.readState?action=create&action=update " +

@@ -1,0 +1,85 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.findPodcasts",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Search enrolled public shows (scope library) or Podcast Index names and topics (scope directory).",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "query"
+          ],
+          "properties": {
+            "query": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 200
+            },
+            "scope": {
+              "type": "string",
+              "knownValues": [
+                "library",
+                "directory"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "knownValues": [
+                "all",
+                "shows",
+                "episodes"
+              ]
+            },
+            "showId": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "shows",
+            "episodes",
+            "candidates"
+          ],
+          "properties": {
+            "shows": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#show"
+              }
+            },
+            "episodes": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#episode"
+              }
+            },
+            "candidates": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#directoryCandidate"
+              },
+              "maxLength": 50
+            }
+          }
+        }
+      }
+    }
+  }
+}

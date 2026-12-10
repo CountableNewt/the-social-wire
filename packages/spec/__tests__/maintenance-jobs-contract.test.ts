@@ -8,7 +8,7 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 test("maintenance jobs use dedicated authentication and matching operational requests", () => {
   const document = Bun.YAML.parse(read("packages/spec/openapi.yaml")) as any;
   const manifest = JSON.parse(read("packages/spec/endpoint-manifest.json")) as { entries: { path: string; method: string; classification: string }[] };
-  for (const name of ["scheduling", "drafts-cleanup", "discovery", "ttl-cleanup", "rss-poll", "analytics-cleanup", "author-history", "read-state-recovery"]) {
+  for (const name of ["scheduling", "drafts-cleanup", "discovery", "ttl-cleanup", "rss-poll", "analytics-cleanup", "author-history", "read-state-recovery", "podcast-poll"]) {
     for (const [surface, method, scheme, file, secret] of [["jobs", "POST", "MaintenanceJobsBearer", "Run", "jobsSecret"], ["cron", "GET", "MaintenanceCronBearer", "Cron", "cronSecret"]]) {
       const path = `/internal/${surface}/${name}`;
       const operation = document.paths[path][method.toLowerCase()];

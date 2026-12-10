@@ -23,6 +23,7 @@ var maintenanceCadences = []struct {
 	{"author-history", 0},
 	{"read-state-recovery", 0},
 	{"rss-poll", 30 * time.Minute},
+	{"podcast-poll", 30 * time.Minute},
 	{"ttl-cleanup", time.Hour},
 	{"analytics-cleanup", 24 * time.Hour},
 }

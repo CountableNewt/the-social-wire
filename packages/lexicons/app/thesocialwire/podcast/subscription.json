@@ -1,0 +1,51 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.subscription",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A podcast subscription in the viewer's personal Space. Public shows key by catalog ID hash; private feeds keep their tokenized URL here and nowhere else.",
+      "record": {
+        "type": "object",
+        "required": [
+          "kind",
+          "feedUrl",
+          "title",
+          "createdAt"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "knownValues": [
+              "public",
+              "private"
+            ]
+          },
+          "showId": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Catalog ID for public shows."
+          },
+          "feedUrl": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Feed URL, AT-URI or account identifier the show was resolved from."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "artworkUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+meta {
+  name: Get Published Podcast Clip
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.podcast.getPublicClip?uri={{podcastClipUri}}
+  body: none
+  auth: none
+}
+
+docs {
+  Public and unauthenticated; audio is served by the author's PDS.
+}

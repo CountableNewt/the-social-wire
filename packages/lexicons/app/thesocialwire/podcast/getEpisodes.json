@@ -1,0 +1,58 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.getEpisodes",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Page one public show newest first, or read up to 100 public episodes by ID.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "showId": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "episodeIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "maxLength": 100
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "episodes"
+          ],
+          "properties": {
+            "episodes": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#episode"
+              },
+              "maxLength": 100
+            },
+            "cursor": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

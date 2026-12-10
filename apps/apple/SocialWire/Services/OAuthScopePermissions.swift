@@ -24,7 +24,7 @@ enum OAuthScopePermissions {
         let tokens = Set((raw ?? "").split(whereSeparator: \.isWhitespace).map(String.init))
         return required.allSatisfy { wanted in
             if tokens.contains(wanted) { return true }
-            if [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope, PersonalSpaceClient.migrationScope].contains(wanted) {
+            if [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope, PersonalSpaceClient.migrationScope, PersonalSpaceClient.podcastScope].contains(wanted) {
                 return coversPersonalSpace(tokens, required: wanted, actorDID: actorDID)
             }
             // These published include bundles authorize the corresponding record families.
@@ -61,7 +61,8 @@ enum OAuthScopePermissions {
         switch required {
         case PersonalSpaceClient.schedulingScope: needed = PersonalSpaceClient.schedulingCollections
         case PersonalSpaceClient.migrationScope: needed = PersonalSpaceClient.migrationCollectionsExplicit
-        default: needed = PersonalSpaceClient.declaredCollections.subtracting(PersonalSpaceClient.schedulingCollections.union(PersonalSpaceClient.migrationCollectionsExplicit))
+        case PersonalSpaceClient.podcastScope: needed = PersonalSpaceClient.podcastCollections
+        default: needed = PersonalSpaceClient.declaredCollections.subtracting(PersonalSpaceClient.schedulingCollections.union(PersonalSpaceClient.migrationCollectionsExplicit).union(PersonalSpaceClient.podcastCollections))
         }
         let actions: Set<String> = ["read", "create", "update", "delete"]
         var covered: [String: Set<String>] = [:]

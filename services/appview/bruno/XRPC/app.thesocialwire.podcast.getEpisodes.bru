@@ -1,0 +1,16 @@
+meta {
+  name: Get Podcast Episodes
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.podcast.getEpisodes?showId={{podcastShowId}}&limit=50
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+}

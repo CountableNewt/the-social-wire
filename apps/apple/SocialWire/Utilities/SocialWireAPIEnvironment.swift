@@ -40,6 +40,15 @@ enum SocialWireAPIEnvironment {
     /// Enable deliberately when the native release is ready; no runtime preference can bypass this gate.
     static let toolsFeaturesReleased = false
 
+    /// Podcasts ship to Development first: testing builds show them; Release builds wait for this flag.
+    static var podcastsEnabled: Bool {
+        #if DEBUG || SOCIALWIRE_TESTING_API
+        true
+        #else
+        false
+        #endif
+    }
+
     /// Native delegated-account management is available from Profile Settings.
     static let brandAccountsEnabled = true
 
