@@ -1,0 +1,646 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>
+  Social Wire video viewer mockup</title
+><style>
+  :root {
+    color-scheme: light dark;
+    --foreground: CanvasText;
+    --card: Canvas;
+    --border: color-mix(in srgb, CanvasText 20%, Canvas);
+    --secondary: color-mix(in srgb, CanvasText 9%, Canvas);
+    --muted-foreground: color-mix(in srgb, CanvasText 70%, Canvas);
+    --primary: #3977eb;
+    --radius: 10px;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    font: 14px system-ui;
+    color: var(--foreground);
+  }
+  main {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--card);
+  }
+  header,
+  nav,
+  footer,
+  .bar,
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  header,
+  footer {
+    padding: 14px 16px;
+    justify-content: space-between;
+  }
+  header {
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    font: 600 19px Georgia;
+  }
+  .seg {
+    background: var(--secondary);
+    padding: 3px;
+    border-radius: 8px;
+  }
+  button,
+  select {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    padding: 6px 9px;
+    border-radius: 5px;
+  }
+  button:hover,
+  button.on,
+  select {
+    background: var(--secondary);
+  }
+  .seg .on {
+    background: var(--card);
+    box-shadow: 0 1px 4px #0002;
+  }
+  h2 {
+    font: 500 25px Georgia;
+    margin: 0 0 4px;
+  }
+  small {
+    color: var(--muted-foreground);
+  }
+  .intro {
+    padding: 16px;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.8fr) minmax(185px, 1fr);
+  }
+  .split.closed {
+    grid-template-columns: 1fr;
+  }
+  .stage {
+    background: #111814;
+    position: relative;
+    text-align: center;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+  }
+  .stage img {
+    height: 318px;
+    max-width: 100%;
+    object-fit: contain;
+  }
+  .feed .stage img {
+    height: 215px;
+  }
+  .cap {
+    position: absolute;
+    bottom: 12px;
+    background: #101510e0;
+    color: #fff;
+    padding: 4px 9px;
+    border-radius: 4px;
+    font-size: 12px;
+    max-width: 94%;
+  }
+  aside {
+    padding: 12px;
+    background: var(--card);
+    border-top: 1px solid var(--border);
+  }
+  .bar {
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .cue {
+    display: block;
+    text-align: left;
+    width: 100%;
+    padding: 8px;
+    font-size: 13px;
+  }
+  .cue b {
+    display: block;
+    font: 11px monospace;
+    margin-bottom: 4px;
+    color: var(--muted-foreground);
+  }
+  .cue.on {
+    position: relative;
+    border-radius: 0;
+  }
+  .cue.on::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 2px;
+    border-radius: 999px;
+    background: var(--primary);
+  }
+  .deck {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  input[type="range"] {
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  #seek {
+    width: 100%;
+    margin: 0;
+  }
+  .tools {
+    margin-top: 6px;
+    gap: 3px;
+  }
+  .tools button {
+    font-weight: 600;
+  }
+  .time {
+    font: 12px monospace;
+    margin-right: auto;
+  }
+  .volume {
+    width: 46px;
+  }
+  footer {
+    justify-content: flex-start;
+  }
+  footer button {
+    border: 1px solid var(--border);
+  }
+  [hidden] {
+    display: none !important;
+  }
+  @media (max-width: 500px) {
+    .split {
+      grid-template-columns: 1fr;
+    }
+    .stage img {
+      height: 220px;
+    }
+    aside {
+      max-height: 150px;
+      overflow: auto;
+    }
+    .tools {
+      row-gap: 6px;
+    }
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    z-index: 100;
+    background: #111814;
+    color: #fff;
+    border: 0;
+    border-radius: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) header {
+    display: none;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) .intro {
+    padding: 16px 20px;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) .intro small {
+    color: #c4cbc7;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) .split {
+    min-height: 0;
+    overflow: hidden;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) .stage {
+    min-height: 0;
+    overflow: hidden;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) .stage img {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    inset: 0;
+    object-fit: contain;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) aside {
+    overflow: auto;
+    color: var(--foreground);
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) footer {
+    display: none;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) .deck {
+    background: var(--card);
+    color: var(--foreground);
+    border: 0;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  #fsTranscript {
+    display: none;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) #fsTranscript {
+    display: inline-block;
+  }
+  @media (max-width: 500px) {
+    #viewer:is(:fullscreen, .fullscreen-preview) .split:not(.closed) {
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+  }
+  .views {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .views button,
+  #back,
+  #next {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+  .tools svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+  }
+  .tools #back svg,
+  .tools #next svg {
+    width: 22px;
+    height: 22px;
+  }
+  #viewer:is(:fullscreen, .fullscreen-preview) #railTheater {
+    display: none;
+  }
+</style>
+<main id="viewer" tabindex="0" aria-label="Video player">
+  <header>
+    <span class="brand">The Social Wire</span>
+    <nav class="seg">
+      <button id="feed">In-feed</button
+      ><button id="theater" class="on">Theater</button>
+    </nav>
+  </header>
+  <div class="intro">
+    <h2>At the forest edge</h2>
+    <small>Field Journal · Wildlife film</small>
+  </div>
+  <div class="split" id="split">
+    <div class="stage">
+      <img src="forest.jpg" alt="Deer in a forest clearing" /><span
+        id="cap"
+        class="cap"
+      ></span>
+    </div>
+    <aside id="side">
+      <div class="bar">
+        <strong>Transcript</strong
+        ><button aria-label="Close transcript" id="close">×</button>
+      </div>
+      <div id="rows"></div>
+    </aside>
+  </div>
+  <div class="deck">
+    <input
+      id="seek"
+      type="range"
+      min="0"
+      max="75"
+      value="24"
+      aria-label="Seek video"
+    />
+    <div class="tools">
+      <button id="play" aria-label="Play">▶</button
+      ><button id="back" title="Back 10 seconds">
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M4 9a8.5 8.5 0 1 1-.3 6M4 4v5h5" />
+          <text
+            x="12"
+            y="16"
+            text-anchor="middle"
+            fill="currentColor"
+            stroke="none"
+            font-family="system-ui"
+            font-size="8"
+            font-weight="700"
+          >
+            10
+          </text>
+        </svg></button
+      ><button id="next" title="Forward 10 seconds">
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <g transform="translate(24 0) scale(-1 1)">
+            <path d="M4 9a8.5 8.5 0 1 1-.3 6M4 4v5h5" />
+          </g>
+          <text
+            x="12"
+            y="16"
+            text-anchor="middle"
+            fill="currentColor"
+            stroke="none"
+            font-family="system-ui"
+            font-size="8"
+            font-weight="700"
+          >
+            10
+          </text>
+        </svg></button
+      ><span class="time"><span id="now"></span> / 1:15</span
+      ><button id="mute" title="Mute">Sound</button
+      ><input
+        class="volume"
+        id="vol"
+        type="range"
+        value="70"
+        aria-label="Volume"
+      /><button id="cc" class="on" title="Closed captions">CC</button
+      ><select id="speed" aria-label="Playback speed">
+        <option>0.5×</option>
+        <option selected>1×</option>
+        <option>1.25×</option>
+        <option>1.5×</option>
+        <option>2×</option></select
+      ><span class="views"
+        ><button
+          id="pip"
+          title="Picture-in-picture"
+          aria-label="Picture-in-picture"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <rect x="12" y="12" width="6" height="4" fill="currentColor" />
+          </svg></button
+        ><button
+          id="railTheater"
+          title="Toggle theater mode"
+          aria-label="Toggle theater mode"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <rect x="2" y="5" width="20" height="14" rx="2" />
+            <path d="M3 15h18" />
+          </svg></button
+        ><button id="full" title="Fullscreen" aria-label="Fullscreen">
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
+          </svg></button></span
+      ><button id="fsTranscript">Transcript</button>
+    </div>
+  </div>
+  <footer>
+    <button id="trans" class="on">☷　Transcript</button
+    ><button id="alt">Alt text</button><small id="info"></small>
+  </footer>
+</main>
+<script>
+  const g = (id) => document.getElementById(id),
+    cues = [
+      [0, "Morning light reaches the valley."],
+      [6, "We reach the tree line just after sunrise."],
+      [24, "For a moment, the clearing goes quiet."],
+      [41, "Then one of the deer looks up."],
+      [58, "The herd moves into the trees."],
+    ];
+  let t = 24,
+    run = false,
+    lastVol = 70;
+  const fmt = (v) =>
+    Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0");
+  function draw() {
+    const active = cues.filter((c) => c[0] <= t).at(-1);
+    g("now").textContent = fmt(t);
+    g("seek").value = t;
+    g("cap").textContent = active[1];
+    [...g("rows").children].forEach((b, i) =>
+      b.classList.toggle("on", cues[i] === active),
+    );
+    g("play").textContent = run ? "Ⅱ" : "▶";
+    g("play").ariaLabel = run ? "Pause" : "Play";
+    if ("mediaSession" in navigator)
+      navigator.mediaSession.playbackState = run ? "playing" : "paused";
+  }
+  for (const [s, line] of cues) {
+    const b = document.createElement("button");
+    b.className = "cue";
+    b.innerHTML = "<b>" + fmt(s) + "</b>" + line;
+    b.onclick = () => {
+      t = s;
+      draw();
+    };
+    g("rows").append(b);
+  }
+  function panel(show) {
+    g("side").hidden = !show;
+    g("split").classList.toggle("closed", !show);
+    g("trans").classList.toggle("on", show);
+  }
+  function mode(feed) {
+    g("viewer").classList.toggle("feed", feed);
+    g("feed").classList.toggle("on", feed);
+    g("theater").classList.toggle("on", !feed);
+    panel(!feed);
+  }
+  g("railTheater").onclick = () =>
+    mode(!g("viewer").classList.contains("feed"));
+  g("feed").onclick = () => mode(true);
+  g("theater").onclick = () => mode(false);
+  g("trans").onclick = () => panel(g("side").hidden);
+  g("close").onclick = () => panel(false);
+  g("seek").oninput = (e) => {
+    t = +e.target.value;
+    draw();
+  };
+  g("play").onclick = () => {
+    if (t >= 75) t = 0;
+    run = !run;
+    draw();
+  };
+  setInterval(() => {
+    if (run) {
+      t = Math.min(75, t + parseFloat(g("speed").value) * 0.25);
+      if (t >= 75) run = false;
+      draw();
+    }
+  }, 250);
+  g("back").onclick = () => {
+    t = Math.max(0, t - 10);
+    draw();
+  };
+  g("next").onclick = () => {
+    t = Math.min(75, t + 10);
+    draw();
+  };
+  g("cc").onclick = () => {
+    g("cap").hidden = !g("cap").hidden;
+    g("cc").classList.toggle("on", !g("cap").hidden);
+  };
+  g("vol").oninput = () =>
+    (g("mute").textContent = +g("vol").value ? "Sound" : "Muted");
+  g("mute").onclick = () => {
+    if (+g("vol").value) {
+      lastVol = g("vol").value;
+      g("vol").value = 0;
+    } else g("vol").value = lastVol;
+    g("vol").oninput();
+  };
+  g("pip").onclick = () =>
+    (g("info").textContent =
+      "Picture-in-picture opens a floating video window in the live player.");
+  g("fsTranscript").onclick = () => panel(g("side").hidden);
+  const viewer = g("viewer");
+  function syncFull() {
+    const active =
+      !!document.fullscreenElement ||
+      viewer.classList.contains("fullscreen-preview");
+    g("full").title = g("full").ariaLabel = active
+      ? "Exit fullscreen"
+      : "Fullscreen";
+    g("full").setAttribute("aria-pressed", String(active));
+  }
+  g("full").onclick = async () => {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else if (viewer.classList.contains("fullscreen-preview"))
+      viewer.classList.remove("fullscreen-preview");
+    else {
+      try {
+        await viewer.requestFullscreen();
+      } catch {
+        viewer.classList.add("fullscreen-preview");
+      }
+    }
+    syncFull();
+  };
+  document.addEventListener("fullscreenchange", syncFull);
+  function seekBy(seconds) {
+    t = Math.max(0, Math.min(75, t + seconds));
+    draw();
+  }
+  function setPlaying(value) {
+    if (run !== value) g("play").click();
+  }
+  function exitFull() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    viewer.classList.remove("fullscreen-preview");
+    syncFull();
+  }
+  const shortcuts = {
+    " ": "play",
+    c: "cc",
+    m: "mute",
+    f: "full",
+    t: "trans",
+    MediaPlayPause: "play",
+  };
+  function handleKey(e) {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === "Escape") {
+      exitFull();
+      return;
+    }
+    if (
+      e.target.closest?.(
+        "textarea,select,[contenteditable=true],input:not([type=range])",
+      )
+    )
+      return;
+    if (key.startsWith("Arrow") && e.target.matches?.("input[type=range]"))
+      return;
+    if (key === " " && e.target.closest?.("button")) return;
+    const toggle = shortcuts[key];
+    const delta = {
+      ArrowLeft: -5,
+      ArrowRight: 5,
+      MediaRewind: -10,
+      MediaFastForward: 10,
+    }[key];
+    if (!toggle && !delta && !["MediaPlay", "MediaPause"].includes(key)) return;
+    e.preventDefault();
+    if (delta) seekBy(delta);
+    else if (!e.repeat) {
+      if (toggle) g(toggle).click();
+      else setPlaying(key === "MediaPlay");
+    }
+  }
+  document.addEventListener("keydown", handleKey);
+  if ("mediaSession" in navigator) {
+    const actions = {
+      play: () => setPlaying(true),
+      pause: () => setPlaying(false),
+      seekbackward: (d) => seekBy(-(d.seekOffset || 10)),
+      seekforward: (d) => seekBy(d.seekOffset || 10),
+      seekto: (d) => {
+        if (Number.isFinite(d.seekTime)) {
+          t = Math.min(75, Math.max(0, d.seekTime));
+          draw();
+        }
+      },
+    };
+    for (const [action, fn] of Object.entries(actions)) {
+      try {
+        navigator.mediaSession.setActionHandler(action, fn);
+      } catch {}
+    }
+  }
+  g("alt").onclick = () =>
+    (g("info").textContent = g("info").textContent
+      ? ""
+      : "Deer standing in a forest clearing.");
+  draw();
+</script>
