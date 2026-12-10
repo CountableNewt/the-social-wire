@@ -6,10 +6,27 @@ const fullVerificationFiles = new Set([
   '.tangled/workflows/ci-appview-image.yml',
   '.tangled/workflows/ci-release.yml',
   '.tangled/workflows/ci-web.yml',
+  '.tangled/workflows/ci-web-image.yml',
   'scripts/ci/tangled-ci.mjs',
   'scripts/ci/tangled-changes.mjs',
   'scripts/ci/tangled-verify.mjs',
 ]);
+
+const webMatchers = [
+  /^apps\/web\//,
+  /^packages\/read-state\//,
+  /^packages\/vendor\//,
+  /^packages\/lexicons\//,
+  /^services\/appview\/internal\/edge\/legacy_ios_scopes\.txt$/,
+  /^scripts\/check-bun-coverage-inventory\.ts$/,
+  /^scripts\/generate-native-oauth-metadata\.ts$/,
+  /^scripts\/ci\/verify-runtime-images/,
+  /^scripts\/ci\/emit-log\.py$/,
+  /^package\.json$/,
+  /^bun\.lock$/,
+  /^turbo\.json$/,
+  /^\.dockerignore$/,
+];
 
 const sectionMatchers = {
   ci: [
@@ -39,21 +56,8 @@ const sectionMatchers = {
     /^turbo\.json$/,
     /^\.github\/workflows\/ci\.yml$/,
   ],
-  web: [
-    /^apps\/web\//,
-    /^packages\/read-state\//,
-    /^packages\/vendor\//,
-    /^packages\/lexicons\//,
-    /^services\/appview\/internal\/edge\/legacy_ios_scopes\.txt$/,
-    /^scripts\/check-bun-coverage-inventory\.ts$/,
-    /^scripts\/generate-native-oauth-metadata\.ts$/,
-    /^scripts\/ci\/verify-runtime-images/,
-    /^scripts\/ci\/emit-log\.py$/,
-    /^package\.json$/,
-    /^bun\.lock$/,
-    /^turbo\.json$/,
-    /^\.dockerignore$/,
-  ],
+  web: webMatchers,
+  webImage: webMatchers,
   go: [
     /^services\/appview\/go\.(?:mod|sum)$/,
     /^services\/appview\/cmd\//,
@@ -92,7 +96,7 @@ const sectionMatchers = {
   ],
 };
 
-export const sectionOrder = Object.freeze(['ci', 'docs', 'contracts', 'go', 'appviewImage', 'web']);
+export const sectionOrder = Object.freeze(['ci', 'docs', 'contracts', 'go', 'appviewImage', 'web', 'webImage']);
 
 function matchesAny(file, patterns) {
   return patterns.some(pattern => pattern.test(file));
@@ -108,6 +112,7 @@ export function classifyChangedPaths(rawPaths, { matchAll = false } = {}) {
     docs: forceAll,
     contracts: forceAll,
     web: forceAll,
+    webImage: forceAll,
     go: forceAll,
     appviewImage: forceAll,
     deployable: forceAll,

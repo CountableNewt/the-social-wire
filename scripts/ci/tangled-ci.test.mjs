@@ -95,7 +95,7 @@ test('detect classifies web-only, Apple-only, docs-only and pin-only pushes accu
     rmSync(fixture.tmp, { recursive: true, force: true });
     try {
       const cases = [
-        { files: { 'apps/web/src/App.tsx': 'export const App = 1;\n' }, steps: ['web'], deployable: true },
+        { files: { 'apps/web/src/App.tsx': 'export const App = 1;\n' }, steps: ['web', 'webImage'], deployable: true },
         { files: { 'apps/apple/SocialWire/App.swift': 'struct App {}\n' }, steps: ['contracts'], deployable: false },
         { files: { 'docs/wiki/Intro.md': '# Intro\n' }, steps: ['docs'], deployable: false },
         { files: { 'config/appview-container-artifact.json': '{}\n' }, steps: ['ci'], deployable: true },
@@ -156,7 +156,7 @@ test('detect fails closed on zero oldSha and marks deployable when dev container
       retryOptions: { attempts: 1, baseDelayMS: 0 },
     });
     assert.equal(zeroPlan.matchAll, true);
-    assert.deepEqual(zeroPlan.verificationSteps, ['ci', 'docs', 'go', 'appviewImage', 'web']);
+    assert.deepEqual(zeroPlan.verificationSteps, ['ci', 'docs', 'go', 'appviewImage', 'web', 'webImage']);
   } finally {
     rmSync(externalTmp, { recursive: true, force: true });
     fixture.cleanup();
@@ -184,7 +184,7 @@ test('detect enforces main push oldSha and Development parity', async () => {
       retryOptions: { attempts: 1, baseDelayMS: 0 },
     });
     assert.deepEqual(parityCalls, [fixture.base]);
-    assert.deepEqual(plan.verificationSteps, ['web']);
+    assert.deepEqual(plan.verificationSteps, ['web', 'webImage']);
 
     await assert.rejects(detect({
       cwd: fixture.cwd,
@@ -421,7 +421,7 @@ test('detect on pull_request uses merge-base and runs parity for main targets wi
     });
     assert.deepEqual(parityCalled, ['main']);
     assert.equal(plan.base, fixture.base);
-    assert.deepEqual(plan.verificationSteps, ['web']);
+    assert.deepEqual(plan.verificationSteps, ['web', 'webImage']);
     assert.equal(plan.sections.deployable, true);
   } finally {
     rmSync(externalTmp, { recursive: true, force: true });
@@ -497,6 +497,8 @@ test('sectionCommands maps each section cleanly and retryOperation handles trans
   assert.equal(sectionCommands('ci', process.cwd()).length, 1);
   assert.equal(sectionCommands('docs', process.cwd()).length, 2);
   assert.equal(sectionCommands('go', process.cwd())[0][0], 'docker');
+  assert.deepEqual(sectionCommands('web', process.cwd()), [['bash', ['scripts/ci/verify-runtime-images.sh', 'web-tests']]]);
+  assert.deepEqual(sectionCommands('webImage', process.cwd()), [['bash', ['scripts/ci/verify-runtime-images.sh', 'web-image']]]);
   assert.throws(() => sectionCommands('unknown', process.cwd()));
 
   let tries = 0;

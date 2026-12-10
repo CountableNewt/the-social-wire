@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, copyFileSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { cleanEnvironment, verificationContext, webBuildArguments, imageReference, runtimeSmoke, runtimeVolumeGuardSmoke, webVerificationCommand, webRuntimeSmoke, run, main, build } from './verify-runtime-images.mjs';
+import { cleanEnvironment, verificationContext, webBuildArguments, imageReference, runtimeSmoke, runtimeVolumeGuardSmoke, webStaticVerificationCommand, webTestsCommand, webVerificationCommand, webRuntimeSmoke, run, main, build } from './verify-runtime-images.mjs';
 
 const sha = 'a'.repeat(40);
 
@@ -260,6 +260,14 @@ test('default local builds preserve Docker behavior without cache or Buildx requ
   assert.ok(invocation.args.includes('org.opencontainers.image.source=https://tangled.org/samclemente.me/the-social-wire'));
   assert.ok(!invocation.args.some(value => value.startsWith('--cache-') || value === '--load'));
   assert.ok(invocation.args.includes('NEXT_PUBLIC_APP_ENV=dev'));
+  let depsInvocation;
+  const depsImage = build({ sha, appEnvironment: 'dev' }, 'web', 'deps', {
+    environment: {}, execute: (command, args) => { depsInvocation = { command, args }; },
+  });
+  assert.equal(depsImage, `social-wire-ci-web:${sha}-verify`);
+  assert.ok(depsInvocation.args.includes('deps'));
+  assert.ok(!depsInvocation.args.includes('--build-arg'));
+  assert.equal(webVerificationCommand(), `${webStaticVerificationCommand()} && ${webTestsCommand()}`);
 });
 
 test('cached backend builds import prior layers and rotate one complete max-mode export', () => {

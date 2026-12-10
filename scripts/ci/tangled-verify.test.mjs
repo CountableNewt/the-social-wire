@@ -59,6 +59,8 @@ test('retains pinned Go tooling, readonly module graph, formatting, vet and test
   assert.match(args.at(-1), /gofmt -l cmd internal/);
   assert.match(args.at(-1), /go test -vet=all -count=1 \.\/\.\.\./);
   assert.deepEqual(verificationCommands('web', '/repo'), [['bash', ['scripts/ci/verify-runtime-images.sh', 'web']]]);
+  assert.deepEqual(verificationCommands('web-tests', '/repo'), [['bash', ['scripts/ci/verify-runtime-images.sh', 'web-tests']]]);
+  assert.deepEqual(verificationCommands('web-image', '/repo'), [['bash', ['scripts/ci/verify-runtime-images.sh', 'web-image']]]);
   assert.deepEqual(verificationCommands('appview-image', '/repo'), [['bash', ['scripts/ci/verify-runtime-images.sh', 'appview']]]);
   assert.throws(() => verificationCommands('arbitrary-shell', '/repo'));
 });
