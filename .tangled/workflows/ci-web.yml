@@ -7,9 +7,7 @@ when:
 
 engine: microvm
 image: nixos
-dependencies: [nodejs_24, git, docker, docker-buildx, python3]
-virtualisation:
-  docker: true
+dependencies: [nodejs_24, bun, git, python3]
 
 environment:
   TANGLED_SPINDLE_URL: https://spindle.tangled.network
@@ -18,5 +16,5 @@ environment:
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
 
 steps:
-  - name: Verify web tests, coverage and contracts
+  - name: Verify web typecheck, lint, tests, coverage and contracts
     command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY node scripts/ci/tangled-ci.mjs shard ci-web.yml

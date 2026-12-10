@@ -209,7 +209,7 @@ export function webTestsCommand() {
     'if [ "$coverage_status" -ne 0 ]; then exit "$coverage_status"; fi',
     'exit "$report_status")',
   ].join('; ');
-  return `bun --cwd packages/read-state typecheck && bun --cwd packages/read-state run build && bun --cwd packages/read-state test && ${coverage} && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)`;
+  return `bun --cwd packages/read-state typecheck && bun --cwd packages/read-state build && bun --cwd packages/read-state test && ${coverage} && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)`;
 }
 
 export function webVerificationCommand() {
@@ -230,8 +230,6 @@ async function verify(context, selection = 'all', environment = process.env) {
     const image = buildImage('web', 'deps');
     run('docker', ['run', '--rm', '--init', '--platform', 'linux/amd64', '--entrypoint', 'bash', '--env', 'NEXT_PUBLIC_APP_ENV=test', image, '-euc', webTestsCommand()]);
   } else if (selection === 'web-image') {
-    const image = buildImage('web', 'builder');
-    run('docker', ['run', '--rm', '--init', '--platform', 'linux/amd64', '--entrypoint', 'bash', '--env', 'NEXT_PUBLIC_APP_ENV=test', image, '-euc', webStaticVerificationCommand()]);
     await webRuntimeSmoke(buildImage('web'));
   } else if (selection === 'all' || selection === 'web') {
     const image = buildImage('web', 'builder');

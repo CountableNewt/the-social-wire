@@ -19,6 +19,7 @@ import {
 import { containerInputChanges, readContainerArtifact } from './container-artifact.mjs';
 import { pilotWorkflow } from './atcr-pilot-workflow.mjs';
 import { stagePilot } from './stage-atcr-vercel-pilot.mjs';
+import { webVerificationCommand } from './verify-runtime-images.mjs';
 
 const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const pipelineIdPattern = /^[A-Za-z0-9._~-]{1,128}$/;
@@ -265,7 +266,10 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
     case 'appviewImage':
       return verificationCommands('appview-image', cwd);
     case 'web':
-      return verificationCommands('web-tests', cwd);
+      return [
+        ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
+        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', webVerificationCommand()]],
+      ];
     case 'webImage':
       return verificationCommands('web-image', cwd);
     default:
