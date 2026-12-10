@@ -4,6 +4,7 @@ import { CircleDot, GitBranch, GitCommitHorizontal, GitFork, GitPullRequest, Sta
 import type { ForgeRepoEmbed } from "@/lib/forgeEmbed/forgeEmbedTypes";
 import { ForgeFolioShell } from "./ForgeFolioShell";
 import { ForgeCopyButton, ForgeProviderMark, formatRelativeDate, providerDisplayName } from "./ForgeIcons";
+import { ForgeLanguageBar } from "./ForgeLanguageBar";
 
 export function ForgeRepoBody({ data }: { data: ForgeRepoEmbed }) {
   const providerName = providerDisplayName(data.provider);
@@ -112,6 +113,8 @@ export function ForgeRepoBody({ data }: { data: ForgeRepoEmbed }) {
           ))}
         </div>
       ) : null}
+
+      {data.languages.length > 0 ? <ForgeLanguageBar languages={data.languages} /> : null}
 
       {data.latestCommit &&
       (data.openIssues !== undefined || data.openPulls !== undefined || data.forks !== undefined) ? (

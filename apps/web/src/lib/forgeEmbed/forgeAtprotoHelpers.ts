@@ -1,10 +1,13 @@
 import { Agent } from "@atproto/api";
 import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
 
+import type { ForgeLanguageShare } from "./forgeEmbedTypes";
+
 const PLC_DIRECTORY_ORIGIN = "https://plc.directory";
 const PUBLIC_BSKY_API = "https://public.api.bsky.app";
 const DID_PATTERN = /^did:(?:plc|web):[a-zA-Z0-9._:%-]+$/;
 const CID_PATTERN = /^[a-zA-Z0-9]+$/;
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 export function isDid(value: string): boolean {
   return DID_PATTERN.test(value);
@@ -29,6 +32,64 @@ export function safeString(value: unknown): string | undefined {
 
 export function safeNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+export function safeHexColor(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return HEX_COLOR_PATTERN.test(trimmed) ? trimmed : undefined;
+}
+
+type RawLanguageEntry = {
+  name?: unknown;
+  size?: unknown;
+  percentage?: unknown;
+  color?: unknown;
+};
+
+/** Normalizes repo language byte sizes or percentages into sorted share entries. */
+export function normalizeLanguageShares(
+  raw: unknown,
+  totalSizeHint?: unknown,
+): ForgeLanguageShare[] {
+  if (!Array.isArray(raw)) return [];
+  const parsed: { name: string; size?: number; percentage?: number; color?: string }[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as RawLanguageEntry;
+    const name = safeString(entry.name);
+    if (!name) continue;
+    const size = safeNumber(entry.size);
+    const percentage = safeNumber(entry.percentage);
+    const color = name.toLowerCase() === "other" ? undefined : safeHexColor(entry.color);
+    parsed.push({ name, size, percentage, ...(color ? { color } : {}) });
+  }
+  if (parsed.length === 0) return [];
+
+  const measuredSum = parsed.reduce((sum, item) => sum + (item.size ?? 0), 0);
+  const hintedTotal = safeNumber(totalSizeHint);
+  const denominator = measuredSum > 0 ? Math.max(measuredSum, hintedTotal ?? 0) : 0;
+
+  const shares: ForgeLanguageShare[] = [];
+  for (const item of parsed) {
+    const pct =
+      denominator > 0 && item.size !== undefined ? (item.size / denominator) * 100 : item.percentage;
+    if (pct === undefined || pct <= 0) continue;
+    const rounded = Math.round(pct * 100) / 100;
+    if (rounded <= 0) continue;
+    shares.push({
+      name: item.name,
+      percentage: rounded,
+      ...(item.color ? { color: item.color } : {}),
+    });
+  }
+
+  return shares.sort((a, b) => {
+    const aOther = a.name.toLowerCase() === "other";
+    const bOther = b.name.toLowerCase() === "other";
+    if (aOther !== bOther) return aOther ? 1 : -1;
+    return b.percentage - a.percentage;
+  });
 }
 
 export function avatarFromBlob(did: string, blob: unknown): string | undefined {

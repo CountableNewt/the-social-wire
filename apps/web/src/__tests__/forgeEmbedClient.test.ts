@@ -162,6 +162,21 @@ test("fetches Tangled repo metadata without credentials via Bobbin XRPC", async 
       if (url.pathname.endsWith("org.tangled.feed.listStars")) return Response.json({ total: 18, items: [] });
       if (url.pathname.endsWith("org.tangled.repo.listIssues")) return Response.json({ total: 14, items: [] });
       if (url.pathname.endsWith("org.tangled.repo.listPulls")) return Response.json({ total: 3, items: [] });
+      if (url.hostname === "knot1.tangled.sh" && url.pathname.endsWith("org.tangled.git.listLanguages")) {
+        expect(init?.credentials).toBe("omit");
+        expect(url.searchParams.get("repo")).toBe(REPO_DID);
+        expect(url.searchParams.get("ref")).toBe("main");
+        return Response.json({
+          ref: "main",
+          totalSize: 1000,
+          languages: [
+            { name: "TypeScript", size: 591, percentage: 59 },
+            { name: "Swift", size: 213, percentage: 21 },
+            { name: "Go", size: 191, percentage: 19 },
+            { name: "CSS", size: 5, percentage: 0 },
+          ],
+        });
+      }
       if (url.pathname.endsWith("app.bsky.actor.getProfile")) {
         return Response.json({ did: OWNER_DID, handle: "samclemente.me", displayName: "Sam" });
       }
@@ -185,6 +200,12 @@ test("fetches Tangled repo metadata without credentials via Bobbin XRPC", async 
     knot: "knot1.tangled.sh",
     spindle: "spindle.tangled.network",
     topics: ["atprotocol", "bluesky"],
+    languages: [
+      { name: "TypeScript", percentage: 59.1 },
+      { name: "Swift", percentage: 21.3 },
+      { name: "Go", percentage: 19.1 },
+      { name: "CSS", percentage: 0.5 },
+    ],
     stars: 18,
     openIssues: 14,
     openPulls: 3,
@@ -331,6 +352,15 @@ test("fetches Knotless repo and commit metadata via knotless.dev XRPC", async ()
           ],
         });
       }
+      if (url.pathname.endsWith("dev.knotless.getTree")) {
+        return Response.json({
+          ref: "main",
+          languages: [
+            { name: "TypeScript", color: "#3178c6", bytes: 985, permille: 985 },
+            { name: "Other", color: "#ededed", bytes: 15, permille: 15 },
+          ],
+        });
+      }
       if (url.pathname.endsWith("dev.knotless.getCommit")) {
         return Response.json({
           commit: {
@@ -368,6 +398,10 @@ test("fetches Knotless repo and commit metadata via knotless.dev XRPC", async ()
     forks: 3,
     openIssues: 5,
     openPulls: 2,
+    languages: [
+      { name: "TypeScript", percentage: 98.5, color: "#3178c6" },
+      { name: "Other", percentage: 1.5 },
+    ],
     cloneUrl: "knotless://johnandersen777.bsky.social/webauthn-pds",
     latestCommit: {
       sha: "1327fe22dce8de8da09443e2d308e2a9cbd4c41a",

@@ -14,6 +14,7 @@ import {
   fetchPublicJson,
   isDid,
   listPdsRecords,
+  normalizeLanguageShares,
   resolveActorDid,
   resolveDidDocument,
   safeHttpsUrl,
@@ -58,11 +59,21 @@ async function fetchKnotlessRepo(
 ): Promise<ForgeRepoEmbed> {
   const ownerDid = await resolveActorDid(ref.actor, signal);
   const repoUri = `at://${ownerDid}/dev.knotless.repo/${ref.repo}`;
-  const [repo, commitsRes] = await Promise.all([
+  const [repo, commitsRes, treeRes] = await Promise.all([
     knotless("dev.knotless.getRepo", { repo: repoUri }, signal) as Promise<KnotlessRepoResponse>,
     knotless("dev.knotless.listCommits", { repo: repoUri, limit: "1" }, signal).catch(
       () => undefined,
     ) as Promise<{ commits?: { sha?: unknown; message?: unknown; committedAt?: unknown }[] } | undefined>,
+    knotless(
+      "dev.knotless.getTree",
+      { repo: repoUri, ...(ref.branch ? { ref: ref.branch } : {}) },
+      signal,
+    ).catch(() => undefined) as Promise<
+      | {
+          languages?: { name?: unknown; color?: unknown; bytes?: unknown; permille?: unknown }[];
+        }
+      | undefined
+    >,
   ]);
 
   const name = safeString(repo.name);
@@ -72,6 +83,19 @@ async function fetchKnotlessRepo(
   const topCommit = Array.isArray(commitsRes?.commits) ? commitsRes.commits[0] : undefined;
   const commitSha = safeString(topCommit?.sha);
   const commitFirstLine = safeString(topCommit?.message)?.split(/\r?\n/, 1)[0]?.trim();
+  const languages = normalizeLanguageShares(
+    Array.isArray(treeRes?.languages)
+      ? treeRes.languages.map(lang => {
+          const permille = safeNumber(lang?.permille);
+          return {
+            name: lang?.name,
+            size: lang?.bytes,
+            percentage: permille !== undefined ? permille / 10 : undefined,
+            color: lang?.color,
+          };
+        })
+      : [],
+  );
 
   return {
     provider: "knotless",
@@ -85,7 +109,7 @@ async function fetchKnotlessRepo(
     description: safeString(repo.description),
     defaultBranch: ref.branch ?? safeString(repo.defaultBranch) ?? "main",
     topics: [],
-    languages: [],
+    languages,
     stars: safeNumber(repo.starCount),
     forks: safeNumber(repo.forkCount),
     openIssues: safeNumber(repo.openIssues),
