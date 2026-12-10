@@ -137,6 +137,12 @@
     {
       "surface": "openapi",
       "method": "GET",
+      "path": "/schemaz",
+      "classification": "operational"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
       "path": "/readyz",
       "classification": "operational"
     },

@@ -28,11 +28,42 @@ const developmentSchemaTaskPath = "/_internal/schema-initialize"
 const developmentSchemaTaskVersion = "scheduling-turso-v2-calendar-mirrors"
 const developmentAppViewDatabase = "https://tsw-dev-appview-libsql-countablenewt.aws-us-west-2.turso.io"
 const developmentSchedulingDatabase = "https://tsw-dev-scheduling-libsql-countablenewt.aws-us-west-2.turso.io"
+const productionAppViewDatabase = "https://tsw-prod-appview-libsql-countablenewt.aws-us-west-2.turso.io"
+const productionSchedulingDatabase = "https://tsw-prod-scheduling-libsql-countablenewt.aws-us-west-2.turso.io"
+
+// schemaTaskProfile binds a task deployment to exactly one environment's
+// retained databases, branch and public origin.
+type schemaTaskProfile struct {
+	flag, appEnv, vercelEnv, branch, origin, appview, scheduling string
+}
+
+var schemaTaskProfiles = []schemaTaskProfile{
+	{"DEVELOPMENT_SCHEMA_TASK", "dev", "preview", "dev", "https://api.testing.thesocialwire.app", developmentAppViewDatabase, developmentSchedulingDatabase},
+	{"PRODUCTION_SCHEMA_TASK", "prod", "production", "main", "https://api.thesocialwire.app", productionAppViewDatabase, productionSchedulingDatabase},
+}
+
+// selectedSchemaTaskProfile requires exactly one environment flag.
+func selectedSchemaTaskProfile(env config.Env) (schemaTaskProfile, bool) {
+	var selected []schemaTaskProfile
+	for _, profile := range schemaTaskProfiles {
+		if env.String(profile.flag) == "true" {
+			selected = append(selected, profile)
+		} else if env.String(profile.flag) != "" {
+			return schemaTaskProfile{}, false
+		}
+	}
+	if len(selected) != 1 {
+		return schemaTaskProfile{}, false
+	}
+	return selected[0], true
+}
 
 type developmentSchemaTask struct {
 	env           config.Env
 	now           func() time.Time
 	initialize    func(context.Context) error
+	applied       func(context.Context) (string, error)
+	appEnv        string
 	revision      string
 	expires       time.Time
 	challengeHash []byte
@@ -42,18 +73,35 @@ type developmentSchemaTask struct {
 	completed     bool
 }
 
-// DevelopmentSchemaTaskHandler belongs only to a separate, manually deployed
-// one-off service. Construction and preflight never open databases. Normal API
-// surfaces do not register this handler or enable schema initialization.
+// DevelopmentSchemaTaskHandler belongs only to a separate one-off task
+// deployment, started manually or by the verified release pipeline. Construction
+// and preflight never open hosted databases. Normal API surfaces do not
+// register this handler or enable schema initialization.
 func DevelopmentSchemaTaskHandler(env config.Env) http.Handler {
 	snapshot := maps.Clone(env)
-	return newDevelopmentSchemaTask(snapshot, time.Now, func(ctx context.Context) error {
+	task := newDevelopmentSchemaTask(snapshot, time.Now, func(ctx context.Context) error {
 		// SQL/PDS/token diagnostics must never enter invocation logs or responses.
 		return runAll(ctx, []string{"--initialize-only"}, snapshot, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	})
+	task.applied = func(ctx context.Context) (string, error) {
+		core, err := config.LoadCore(snapshot)
+		if err != nil {
+			return "", err
+		}
+		db, err := openDatabase(ctx, core)
+		if err != nil {
+			return "", err
+		}
+		defer db.Close()
+		return AppliedSchemaDigest(ctx, db.Reader())
+	}
+	return task
 }
 func newDevelopmentSchemaTask(env config.Env, now func() time.Time, initialize func(context.Context) error) *developmentSchemaTask {
 	task := &developmentSchemaTask{env: maps.Clone(env), now: now, initialize: initialize, revision: env.String("SCHEMA_TASK_REVISION")}
+	if profile, ok := selectedSchemaTaskProfile(env); ok {
+		task.appEnv = profile.appEnv
+	}
 	task.challengeHash, _ = hex.DecodeString(env.String("SCHEMA_TASK_CHALLENGE_HASH"))
 	task.expires, _ = time.Parse(time.RFC3339Nano, env.String("SCHEMA_TASK_EXPIRES_AT"))
 	task.enabled = validSchemaTaskEnvironment(task.env) && hexString(task.revision, 40) && hexString(env.String("SCHEMA_TASK_CHALLENGE_HASH"), 64) && task.expires.After(now()) && !task.expires.After(now().Add(20*time.Minute))
@@ -67,13 +115,17 @@ func hexString(value string, length int) bool {
 	return err == nil
 }
 func validSchemaTaskEnvironment(env config.Env) bool {
-	for key, want := range map[string]string{"DEVELOPMENT_SCHEMA_TASK": "true", "APP_ENV": "dev", "VERCEL_ENV": "preview", "VERCEL_GIT_COMMIT_REF": "dev", "DATABASE_BACKEND": "turso", "RUNTIME_MODE": "serverless", "JOBS_RUNNER_MODE": "external", "SCHEDULING_PUBLIC_ORIGIN": "https://api.testing.thesocialwire.app"} {
+	profile, ok := selectedSchemaTaskProfile(env)
+	if !ok {
+		return false
+	}
+	for key, want := range map[string]string{"APP_ENV": profile.appEnv, "VERCEL_ENV": profile.vercelEnv, "VERCEL_GIT_COMMIT_REF": profile.branch, "DATABASE_BACKEND": "turso", "RUNTIME_MODE": "serverless", "JOBS_RUNNER_MODE": "external", "SCHEDULING_PUBLIC_ORIGIN": profile.origin} {
 		if env.String(key) != want {
 			return false
 		}
 	}
 	core, err := config.LoadCore(env)
-	if err != nil || core.TursoDatabaseURL != developmentAppViewDatabase || core.SchedulingTursoDatabaseURL != developmentSchedulingDatabase {
+	if err != nil || core.TursoDatabaseURL != profile.appview || core.SchedulingTursoDatabaseURL != profile.scheduling {
 		return false
 	}
 	if _, err := serverlessRuntime(env, core, jobrunner.External); err != nil {
@@ -135,9 +187,18 @@ func (task *developmentSchemaTask) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		_ = json.NewEncoder(w).Encode(value)
 	}
 	success := func(initialized bool) {
-		result := map[string]any{"environment": "dev", "revision": task.revision, "schema": developmentSchemaTaskVersion}
+		result := map[string]any{"environment": task.appEnv, "revision": task.revision, "schema": developmentSchemaTaskVersion}
+		// The fingerprint comes from throwaway local databases, never the hosted store.
+		if digest, err := ExpectedSchemaDigest(r.Context()); err == nil {
+			result["digest"] = digest
+		}
 		if initialized {
 			result["initialized"] = true
+			if task.applied != nil {
+				if applied, err := task.applied(r.Context()); err == nil && applied != "" {
+					result["appliedDigest"] = applied
+				}
+			}
 		} else {
 			result["ready"] = true
 		}

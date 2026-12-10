@@ -108,6 +108,7 @@ type readinessChecks struct {
 func registerHealth(router *httpx.Router, core config.Core, db *sqlitedb.DB, logger *slog.Logger, checks readinessChecks) {
 	router.Get("/health", healthStatus("ok"))
 	router.Get("/livez", healthStatus("live"))
+	router.Get("/schemaz", schemaDigestHandler(db))
 	router.Get("/readyz", func(w http.ResponseWriter, r *http.Request) error {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()

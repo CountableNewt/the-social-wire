@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/config"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/drafts"
@@ -41,12 +42,23 @@ func invalidateRuntimeSchema(ctx context.Context, db *sqlitedb.DB) error {
 }
 
 func markRuntimeSchema(ctx context.Context, db *sqlitedb.DB, draftsEnabled bool) error {
+	digest, err := ExpectedSchemaDigest(ctx)
+	if err != nil {
+		return fmt.Errorf("compute schema fingerprint: %w", err)
+	}
 	return db.Write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS appview_schema_readiness(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version TEXT NOT NULL,drafts_enabled INTEGER NOT NULL CHECK(drafts_enabled IN (0,1)))"); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO appview_schema_readiness(singleton,version,drafts_enabled) VALUES(1,?,?)", runtimeSchemaVersion, draftsEnabled)
-		return err
+		if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO appview_schema_readiness(singleton,version,drafts_enabled) VALUES(1,?,?)", runtimeSchemaVersion, draftsEnabled); err != nil {
+			return err
+		}
+		// Drafts-disabled initialization leaves draft tables absent, so it never
+		// certifies the full fingerprint and the next release migrates again.
+		if !draftsEnabled {
+			return nil
+		}
+		return recordSchemaDigest(ctx, tx, digest, time.Now())
 	})
 }
 

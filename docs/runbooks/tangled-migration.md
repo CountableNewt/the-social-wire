@@ -26,6 +26,10 @@ Turso databases, Blob stores, domains and encryption keys must be preserved. The
 
 ## Verification
 
+### Automatic release schema migration
+
+Every protected push to `dev` or `main` checks its schema before the new release serves. After all verification shards pass, the release builds the revision's schema fingerprint (`services/appview/cmd/schema-digest`, run in a read-only `golang` container) and reads the environment's applied fingerprint from public `GET /schemaz`. Equal fingerprints skip migration with no Vercel or schedule calls. Otherwise `scripts/ci/release-schema.mjs` snapshots the stable aliases and maintenance dispatcher, pauses and drains maintenance for 300 seconds, deploys the alias-free protected `cmd/schema-initialize` task bound to that environment's retained databases, sends one preflight and one initialize request, verifies that the recorded fingerprint matches, deletes the task and restores the dispatcher's prior state in `finally`. Production first requires `https://api.testing.thesocialwire.app/schemaz` to report the identical fingerprint, so a schema always reaches Development first. Any failed guard stops the release and leaves the previous release serving; inspect `RELEASE_SCHEMA_RECOVERY_RECEIPT`. An uncertain initialize result is never retried automatically. The manual workflows below remain for recovery.
+
 ### One-off Development schema initialization
 
 `initialize-development-schema.yml` is a manual, Development-only exception for an explicitly authorized schema upgrade. Supply `VERIFICATION_PIPELINE_ID` for the current `dev` revision's completed protected-branch checks. Runtime Secrets remain in the existing branch-scoped Vercel environment; the workflow does not export them. Ordinary builds and deployments keep initialization disabled.

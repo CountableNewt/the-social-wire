@@ -2620,6 +2620,31 @@ paths:
       responses:
         "200": { description: Process is live. }
 
+  /schemaz:
+    get:
+      operationId: schemaFingerprint
+      summary: Applied schema fingerprint
+      description: |
+        Returns the SHA-256 fingerprint recorded by the last successful schema initialization, or null for a database that
+        predates fingerprints. Release CI compares it with the fingerprint of the revision being deployed and runs the guarded
+        schema task only when they differ. It reveals no table names or data.
+      security: []
+      tags: [Health]
+      responses:
+        "200":
+          description: Applied fingerprint.
+          headers:
+            Cache-Control: {schema: {type: string, const: no-store}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [service, digest]
+                properties:
+                  service: {type: string, const: appview}
+                  digest: {type: [string, "null"], pattern: "^[a-f0-9]{64}$"}
+        "503": { description: Database unavailable. }
+
   /readyz:
     get:
       operationId: readinessCheck

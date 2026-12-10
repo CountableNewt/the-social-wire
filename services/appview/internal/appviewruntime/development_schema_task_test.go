@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,7 +50,7 @@ func TestDevelopmentSchemaTaskPreflightHasNoDatabaseSideEffectsAndSuccessIsIdemp
 	if err := json.Unmarshal(preflight.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result["ready"] != true || result["environment"] != "dev" || result["revision"] != schemaRevision || result["schema"] != developmentSchemaTaskVersion || len(result) != 4 {
+	if result["ready"] != true || result["environment"] != "dev" || result["revision"] != schemaRevision || result["schema"] != developmentSchemaTaskVersion || len(result) != 5 {
 		t.Fatalf("unexpected preflight response %+v", result)
 	}
 	for range 2 {
@@ -60,6 +61,9 @@ func TestDevelopmentSchemaTaskPreflightHasNoDatabaseSideEffectsAndSuccessIsIdemp
 	}
 	if calls != 1 {
 		t.Fatalf("success replay initialized %d times", calls)
+	}
+	if expected, err := ExpectedSchemaDigest(t.Context()); err != nil || result["digest"] != expected {
+		t.Fatalf("preflight must report this binary's schema fingerprint: %v %v", result["digest"], err)
 	}
 	now = now.Add(16 * time.Minute)
 	if w := schemaTaskRequest(t, handler, "initialize"); w.Code != 404 || calls != 1 {
@@ -189,5 +193,27 @@ func TestDevelopmentSchemaTaskEnvironmentIsSnapshotAndOverlongLifetimeStaysDisab
 	now = now.Add(45 * time.Minute)
 	if w := schemaTaskRequest(t, disabled, "preflight"); w.Code != 404 {
 		t.Fatal("overlong initial authorization became usable later")
+	}
+}
+
+func TestSchemaTaskProductionProfileBindsOnlyProductionStores(t *testing.T) {
+	now := time.Now()
+	env := schemaTaskFixture(now)
+	delete(env, "DEVELOPMENT_SCHEMA_TASK")
+	for key, value := range map[string]string{"PRODUCTION_SCHEMA_TASK": "true", "APP_ENV": "prod", "VERCEL_ENV": "production", "VERCEL_GIT_COMMIT_REF": "main",
+		"SCHEDULING_PUBLIC_ORIGIN": "https://api.thesocialwire.app", "TURSO_DATABASE_URL": productionAppViewDatabase, "SCHEDULING_TURSO_DATABASE_URL": productionSchedulingDatabase} {
+		env[key] = value
+	}
+	handler := newDevelopmentSchemaTask(env, func() time.Time { return now }, func(context.Context) error { return nil })
+	preflight := schemaTaskRequest(t, handler, "preflight")
+	if preflight.Code != 200 || !strings.Contains(preflight.Body.String(), `"environment":"prod"`) {
+		t.Fatalf("production profile rejected: %d %s", preflight.Code, preflight.Body)
+	}
+	for _, change := range []struct{ key, value string }{{"TURSO_DATABASE_URL", developmentAppViewDatabase}, {"APP_ENV", "dev"}, {"DEVELOPMENT_SCHEMA_TASK", "true"}, {"PRODUCTION_SCHEMA_TASK", "yes"}} {
+		mutated := maps.Clone(env)
+		mutated[change.key] = change.value
+		if newDevelopmentSchemaTask(mutated, func() time.Time { return now }, func(context.Context) error { return nil }).enabled {
+			t.Errorf("%s=%s must disable the production task", change.key, change.value)
+		}
 	}
 }

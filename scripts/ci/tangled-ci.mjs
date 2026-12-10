@@ -19,6 +19,7 @@ import {
 import { containerInputChanges, readContainerArtifact } from './container-artifact.mjs';
 import { pilotWorkflow } from './atcr-pilot-workflow.mjs';
 import { stagePilot } from './stage-atcr-vercel-pilot.mjs';
+import { migrateReleaseSchema } from './release-schema.mjs';
 
 const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const pipelineIdPattern = /^[A-Za-z0-9._~-]{1,128}$/;
@@ -354,6 +355,8 @@ export async function runDeployment({
   stageContainerPilot = stagePilot,
   readArtifact = readContainerArtifact,
   retryOptions = { attempts: 3, baseDelayMS: 1000 },
+  migrateSchema = migrateReleaseSchema,
+  waitVerified = waitForVerification,
 } = {}) {
   if (environment.TANGLED_PIPELINE_KIND === 'pull_request') {
     return { version: 1, skipped: true, reason: 'Pull request checks passed; skipping Vercel deployment.' };
@@ -406,6 +409,15 @@ export async function runDeployment({
     ...environment,
     PATH: `${vercelBinDir}${delimiter}${environment.PATH ?? ''}`,
   };
+
+  // Protected pushes migrate their environment before the new release serves,
+  // and only after every verification shard passed for this exact revision.
+  // The task compares schema fingerprints and returns immediately when unchanged.
+  if (hostedShards && context.kind === 'push' && context.topology === 'consolidated') {
+    await waitVerified(context);
+    const schemaReceipt = await migrateSchema({ context, cwd, environment: withVercelPath });
+    console.log(`CI_SCHEMA_RECEIPT ${JSON.stringify(schemaReceipt)}`);
+  }
 
   if (needsContainerPilot) {
     const pilotEnv = context.kind === 'manual'

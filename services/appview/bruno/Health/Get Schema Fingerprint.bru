@@ -1,0 +1,16 @@
+meta {
+  name: Get Schema Fingerprint
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/schemaz
+  body: none
+  auth: none
+}
+
+docs {
+  Public. Returns the fingerprint recorded by the last successful schema initialization (null before the first one).
+  Release CI compares it with the revision being deployed to decide whether to run the guarded schema task.
+}
