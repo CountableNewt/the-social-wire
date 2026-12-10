@@ -5,6 +5,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectChangedSections } from './tangled-changes.mjs';
 import { verificationCommands, verificationEnvironment, verifyCheckout, verifyProductionParity } from './tangled-verify.mjs';
+import { webVerificationCommand } from './verify-runtime-images.mjs';
 import {
   assertCurrentBranch,
   deploy as runDeploy,
@@ -19,7 +20,6 @@ import {
 import { containerInputChanges, readContainerArtifact } from './container-artifact.mjs';
 import { pilotWorkflow } from './atcr-pilot-workflow.mjs';
 import { stagePilot } from './stage-atcr-vercel-pilot.mjs';
-import { webVerificationCommand } from './verify-runtime-images.mjs';
 
 const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const pipelineIdPattern = /^[A-Za-z0-9._~-]{1,128}$/;
