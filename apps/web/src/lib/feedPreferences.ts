@@ -21,6 +21,8 @@ export const TOP_LEVEL_FEED_LABELS: Record<TopLevelFeed, string> = {
 
 export type FeedDisplayPreferences = {
   showSocial: boolean;
+  showToolsSection: boolean;
+  hiddenTools: string[];
   visibleFeeds: TopLevelFeed[];
   feedsWithUnreadCounts: TopLevelFeed[];
   rssArticleOpenMode: RssArticleOpenMode;
@@ -29,6 +31,8 @@ export type FeedDisplayPreferences = {
 
 export const DEFAULT_FEED_DISPLAY_PREFERENCES: FeedDisplayPreferences = {
   showSocial: true,
+  showToolsSection: true,
+  hiddenTools: [],
   visibleFeeds: [...TOP_LEVEL_FEEDS],
   feedsWithUnreadCounts: [...TOP_LEVEL_FEEDS],
   rssArticleOpenMode: "original",
@@ -56,6 +60,8 @@ export function normalizeFeedDisplayPreferences(
         PreferencesRecord,
         | "visibleFeeds"
         | "showSocial"
+        | "showToolsSection"
+        | "hiddenTools"
         | "showTopLevelFeedUnreadCounts"
         | "feedsWithUnreadCounts"
         | "rssArticleOpenMode"
@@ -79,6 +85,8 @@ export function normalizeFeedDisplayPreferences(
       : [];
   const requestedCountFeedSet = new Set(requestedCountFeeds);
   return {
+    showToolsSection: value?.showToolsSection !== false,
+    hiddenTools: Array.isArray(value?.hiddenTools) ? Array.from(new Set(value.hiddenTools.filter(id => typeof id === "string"))) : [],
     showSocial: value?.showSocial !== false,
     visibleFeeds,
     feedsWithUnreadCounts: TOP_LEVEL_FEEDS.filter(

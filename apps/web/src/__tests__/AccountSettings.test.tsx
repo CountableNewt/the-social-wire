@@ -9,6 +9,7 @@ import * as Auth from "@/hooks/useAuth";
 import * as Suggestions from "@/hooks/useLoginHandleSuggestions";
 import * as Profile from "@/hooks/useViewerProfile";
 import * as FeedSettings from "@/components/Account/FeedSettingsSection";
+import * as HistorySettings from "@/components/Account/PDSReadStateSettingsSection";
 import * as ImportSettings from "@/components/Account/OpmlImportSection";
 import * as Navigation from "next/navigation";
 import { AccountSettingsContent } from "@/components/Account/AccountSettingsContent";
@@ -39,6 +40,7 @@ beforeEach(() => {
   spyOn(Auth, "useAuth").mockReturnValue({ session: { did: "did:plc:settings-viewer" }, signOut, isLoading: false, oauthSessionReloadSeq: 0, applyOAuthSession() {}, getOAuthSession: () => null, getAuthFetch: () => null, reconcileOAuthSession: async () => false, signIn: async () => {} });
   spyOn(Profile, "useViewerProfile").mockReturnValue({ data: { handle: "reader.test" } } as ReturnType<typeof Profile.useViewerProfile>);
   spyOn(FeedSettings, "FeedSettingsSection").mockImplementation(() => <section aria-label="Existing Feed Settings">Existing Preference Controls</section>);
+  spyOn(HistorySettings, "PDSReadStateSettingsSection").mockImplementation(() => <section id="read-history">History Controls</section>);
   spyOn(ImportSettings, "OpmlImportSection").mockImplementation(() => <section aria-label="Existing OPML Import">Existing Import Controls</section>);
   spyOn(Navigation, "usePathname").mockReturnValue("/me");
 });
@@ -53,11 +55,26 @@ afterEach(() => {
 
 test("settings route renders the existing preferences, import, and account controls", () => {
   render(<SettingsPage />);
-  expect(screen.getByText("@reader.test")).toBeTruthy();
   expect(screen.getByRole("region", { name: "Existing Feed Settings" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Existing OPML Import" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Import & Storage" }));
   expect(screen.getByRole("region", { name: "Existing OPML Import" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Account" }));
+  expect(screen.getByText("@reader.test")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Podcasts" })).toBeNull();
   expect(screen.getByRole("button", { name: "Edit Profile" })).toBeTruthy();
+});
+
+test("direct links select the target category and respond to subsequent hash navigation", async () => {
+  window.history.replaceState(null, "", "/me/settings#opml-import");
+  render(<SettingsPage />);
+  await screen.findByRole("region", { name: "Existing OPML Import" });
+  expect(screen.getByRole("button", { name: "Import & Storage" }).getAttribute("aria-pressed")).toBe("true");
+
+  window.history.replaceState(null, "", "/me/settings#settings");
+  act(() => { window.dispatchEvent(new window.HashChangeEvent("hashchange")); });
+  expect(screen.getByRole("region", { name: "Existing Feed Settings" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Existing OPML Import" })).toBeNull();
 });
 
 test("profile cog opens accessible settings and Done closes it", async () => {
@@ -65,7 +82,13 @@ test("profile cog opens accessible settings and Done closes it", async () => {
   expect(screen.queryByText("Existing Preference Controls")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
-  expect(within(dialog).getByText("Existing Import Controls")).toBeTruthy();
+  const category = within(dialog).getByRole("button", { name: "Import & Storage" });
+  expect(category.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(category);
+  expect(category.getAttribute("aria-expanded")).toBe("true");
+  expect(within(dialog).getByRole("region", { name: "Existing OPML Import" })).toBeTruthy();
+  fireEvent.click(category);
+  expect(within(dialog).queryByRole("region", { name: "Existing OPML Import" })).toBeNull();
   fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
 });
@@ -110,6 +133,7 @@ test("read-history and import legacy hash changes open settings on the profile",
     window.history.replaceState(null, "", `/me#${hash}`);
     act(() => { window.dispatchEvent(new window.HashChangeEvent("hashchange")); });
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Import & Storage" }).getAttribute("aria-expanded")).toBe("true"));
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull());
   }
@@ -117,6 +141,7 @@ test("read-history and import legacy hash changes open settings on the profile",
 
 test("logout requires confirmation and Cancel keeps the account signed in", async () => {
   render(<AccountSettingsContent />);
+  fireEvent.click(screen.getByRole("button", { name: "Account" }));
   expect(screen.getByRole("button", { name: "Log Out" }).className).toContain("text-destructive");
   fireEvent.click(screen.getByRole("button", { name: "Log Out" }));
   const confirmation = await screen.findByRole("dialog", { name: "Log Out of The Social Wire?" });
@@ -135,6 +160,7 @@ test("logout confirmation works inside the settings modal without closing the pa
   render(<AccountSettingsDialog />);
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
   const settings = await screen.findByRole("dialog", { name: "Settings" });
+  fireEvent.click(within(settings).getByRole("button", { name: "Account" }));
   fireEvent.click(within(settings).getByRole("button", { name: "Log Out" }));
   const confirmation = await screen.findByRole("dialog", { name: "Log Out of The Social Wire?" });
   fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
@@ -146,6 +172,7 @@ test("logout confirmation works inside the settings modal without closing the pa
 test("logout failure remains visible and permits retry", async () => {
   signOut.mockImplementationOnce(async () => { throw new Error("Session revocation failed."); });
   render(<AccountSettingsContent />);
+  fireEvent.click(screen.getByRole("button", { name: "Account" }));
   expect(screen.getByRole("button", { name: "Log Out" }).className).toContain("text-destructive");
   fireEvent.click(screen.getByRole("button", { name: "Log Out" }));
   const confirmation = await screen.findByRole("dialog", { name: "Log Out of The Social Wire?" });
@@ -162,6 +189,7 @@ test("Edit Profile opens inside Settings and Cancel returns to the settings dial
   render(<AccountSettingsDialog />);
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
   const settings = await screen.findByRole("dialog", { name: "Settings" });
+  fireEvent.click(within(settings).getByRole("button", { name: "Account" }));
   fireEvent.click(within(settings).getByRole("button", { name: "Edit Profile" }));
   const editor = await screen.findByRole("dialog", { name: "Edit Profile" });
   await within(editor).findByRole("textbox", { name: "Display Name" });

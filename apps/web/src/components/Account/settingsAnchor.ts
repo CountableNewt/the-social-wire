@@ -1,0 +1,13 @@
+const settingsAnchors = {
+  "#settings": "reading",
+  "#read-history": "storage",
+  "#private-content": "storage",
+  "#opml-import": "storage",
+  "#social-moderation": "moderation",
+} as const;
+
+export function settingsCategoryForHash(hash: string) {
+  return Object.hasOwn(settingsAnchors, hash)
+    ? settingsAnchors[hash as keyof typeof settingsAnchors]
+    : undefined;
+}

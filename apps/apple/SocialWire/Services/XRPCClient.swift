@@ -513,7 +513,13 @@ final class XRPCClient {
             let personal = try await personalSpaceClient()
             if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
             _ = try await personal.migrateCollection(collection: collection)
-            let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(record))
+            var value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(record))
+            if collection == PDSRecordService.preferences, rkey == "self", var fields = value.object,
+               let current = try await personal.getMigratedRecord(collection: collection, rkey: rkey).record?.value.object {
+                fields["showToolsSection"] = current["showToolsSection"]
+                fields["hiddenTools"] = current["hiddenTools"]
+                value = .object(fields)
+            }
             if try await personal.putRecord(collection: collection, rkey: rkey, record: value) { return }
         }
         try requirePutRecordPermission(collection: collection)

@@ -10,3 +10,11 @@ test("automatic read preference is an optional boolean for compatible existing r
   for (const automaticallyMarkAsRead of [true, false]) expect(() => lexicons.assertValidRecord(record.$type, { ...record, automaticallyMarkAsRead })).not.toThrow();
   expect(() => lexicons.assertValidRecord(record.$type, { ...record, automaticallyMarkAsRead: "false" })).toThrow();
 });
+
+test("tool visibility accepts independent section and per-tool choices", () => {
+  const validate = (fields: Record<string, unknown>) => lexicons.assertValidRecord(record.$type, { ...record, ...fields });
+  expect(() => validate({ showToolsSection: false, hiddenTools: ["livePost", "analytics"] })).not.toThrow();
+  expect(() => validate({ hiddenTools: [] })).not.toThrow();
+  expect(() => validate({ showToolsSection: "true" })).toThrow();
+  expect(() => validate({ hiddenTools: [false] })).toThrow();
+});

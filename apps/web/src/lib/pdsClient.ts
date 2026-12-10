@@ -199,6 +199,8 @@ export interface PreferencesRecord {
   showPodcasts?: boolean;
   hideSportsScores?: boolean;
   hideFinancePerformance?: boolean;
+  showToolsSection?: boolean;
+  hiddenTools?: string[];
   hideFinanceCrypto?: boolean;
   showTopLevelFeedUnreadCounts?: boolean;
   feedsWithUnreadCounts?: Array<
@@ -227,6 +229,8 @@ export type PreferencesUpdates = Partial<
     | "showPodcasts"
     | "hideSportsScores"
     | "hideFinancePerformance"
+    | "showToolsSection"
+    | "hiddenTools"
     | "hideFinanceCrypto"
     | "showTopLevelFeedUnreadCounts"
     | "feedsWithUnreadCounts"
@@ -259,6 +263,8 @@ export function mergePreferencesRecord(
     ...(previous?.showSocial !== undefined ? { showSocial: previous.showSocial } : {}),
     ...(previous?.showPodcasts !== undefined ? { showPodcasts: previous.showPodcasts } : {}),
     ...(previous?.showSports !== undefined ? { showSports: previous.showSports } : {}),
+    ...(previous?.showToolsSection !== undefined ? { showToolsSection: previous.showToolsSection } : {}),
+    ...(previous?.hiddenTools ? { hiddenTools: previous.hiddenTools } : {}),
     ...(previous?.hideSportsScores !== undefined ? { hideSportsScores: previous.hideSportsScores } : {}),
     ...(previous?.showFinance !== undefined ? { showFinance: previous.showFinance } : {}),
     ...(previous?.hideFinancePerformance !== undefined ? { hideFinancePerformance: previous.hideFinancePerformance } : {}),

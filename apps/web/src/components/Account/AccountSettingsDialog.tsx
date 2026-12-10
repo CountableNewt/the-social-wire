@@ -7,31 +7,24 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AccountSettingsContent } from "./AccountSettingsContent";
 
+import { settingsCategoryForHash } from "./settingsAnchor";
+
 export function AccountSettingsDialog() {
   const { session } = useAuth();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     const openFromHash = () => {
-      if (["#settings", "#read-history", "#opml-import"].includes(window.location.hash)) setOpen(true);
+      if (settingsCategoryForHash(window.location.hash)) setOpen(true);
     };
     queueMicrotask(openFromHash);
     window.addEventListener("hashchange", openFromHash);
     return () => window.removeEventListener("hashchange", openFromHash);
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => {
-      const id = window.location.hash.slice(1);
-      if (["settings", "read-history", "opml-import"].includes(id)) document.getElementById(id)?.scrollIntoView?.({ block: "start" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
-
   return <Dialog open={open} onOpenChange={(nextOpen) => {
     setOpen(nextOpen);
-    if (!nextOpen && ["#settings", "#read-history", "#opml-import"].includes(window.location.hash)) {
+    if (!nextOpen && settingsCategoryForHash(window.location.hash)) {
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
     }
   }}>
@@ -46,7 +39,7 @@ export function AccountSettingsDialog() {
         </div>
         <DialogClose render={<Button variant="ghost" />}>Done</DialogClose>
       </DialogHeader>
-      <div className="min-h-0 overflow-y-auto overscroll-contain"><AccountSettingsContent key={session?.did ?? "signed-out"} /></div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain"><AccountSettingsContent compact key={session?.did ?? "signed-out"} /></div>
     </DialogContent>
   </Dialog>;
 }

@@ -46,6 +46,14 @@ describe("rkeyFromURI", () => {
 });
 
 describe("mergePreferencesRecord", () => {
+  it("preserves hidden tools across section toggles and unrelated preference updates", () => {
+    const hidden = mergePreferencesRecord({ hiddenTools: ["livePost", "analytics"], showToolsSection: false }, null);
+    const edited = mergePreferencesRecord({ showSocial: false }, hidden);
+    expect(edited.showToolsSection).toBe(false);
+    expect(mergePreferencesRecord({ showToolsSection: true }, edited).hiddenTools).toEqual(["livePost", "analytics"]);
+    expect(mergePreferencesRecord({ hiddenTools: [] }, edited).hiddenTools).toEqual([]);
+  });
+
   it("preserves independent Apple and Web appearance during unrelated preference edits", () => {
     const previous = mergePreferencesRecord({
       appleAppearance: { theme: "dark", font: "rounded", accentColor: "purple", boldText: true },

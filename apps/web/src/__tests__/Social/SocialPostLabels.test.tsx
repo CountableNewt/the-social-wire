@@ -127,7 +127,7 @@ describe("Social Post Labels Dialog", () => {
     expect(within(dialog).getByText(description, { exact: true, normalizer: value => value }).textContent).toBe(description);
     expect(dialog.querySelector("script, img")).toBeNull();
     expect(within(dialog).getAllByText("Unknown Labeler")).toHaveLength(4);
-    expect(within(dialog).getByRole("link", { name: "Manage Labelers" }).getAttribute("href")).toBe("/me/settings");
+    expect(within(dialog).getByRole("link", { name: "Manage Labelers" }).getAttribute("href")).toBe("/me/settings#social-moderation");
   });
 
   it("opens a localized description directly from a visible badge", async () => {

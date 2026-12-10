@@ -247,6 +247,31 @@ describe("feed display preference persistence", () => {
   });
 
 
+  it("shares tool choices across observers and keeps them when toggling the entire section", async () => {
+    let saved = initial;
+    upsertPreferences.mockImplementation(async patch => {
+      saved = { ...saved, value: { ...saved.value, ...patch } };
+      return saved;
+    });
+    fetchPreferences.mockImplementation(async () => saved);
+    const { result } = renderHook(useSettingsAndSidebar, { wrapper });
+    act(() => result.current.settings.setToolVisible("analytics", false));
+    await waitFor(() => expect(result.current.sidebar.preferences.hiddenTools).toEqual(["analytics"]));
+    await waitFor(() => expect(result.current.settings.isPending).toBe(false));
+    act(() => result.current.settings.setToolsSectionVisible(false));
+    await waitFor(() => expect(result.current.sidebar.preferences.showToolsSection).toBe(false));
+    await waitFor(() => expect(result.current.settings.isPending).toBe(false));
+    act(() => result.current.settings.setToolVisible("articles", false));
+    expect(upsertPreferences.mock.calls.map(([patch]) => patch)).toEqual([{ hiddenTools: ["analytics"] }, { showToolsSection: false }]);
+    act(() => result.current.settings.setToolsSectionVisible(true));
+    await waitFor(() => expect(result.current.sidebar.preferences.showToolsSection).toBe(true));
+    await waitFor(() => expect(result.current.settings.isPending).toBe(false));
+    expect(result.current.sidebar.preferences.hiddenTools).toEqual(["analytics"]);
+    expect(loadCachedFeedDisplayPreferences(window.localStorage, did)?.hiddenTools).toEqual(["analytics"]);
+    act(() => result.current.settings.setToolVisible("analytics", true));
+    await waitFor(() => expect(result.current.sidebar.preferences.hiddenTools).toEqual([]));
+  });
+
   for (const feed of ["social"] as const) {
     const field = ({ social: "showSocial" } as const)[feed];
 

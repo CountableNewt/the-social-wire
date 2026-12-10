@@ -3729,6 +3729,8 @@ final class SocialWireAppModel {
             hideFinanceCrypto: previous?.hideFinanceCrypto,
             showSports: previous?.showSports,
             hideSportsScores: previous?.hideSportsScores,
+            showToolsSection: previous?.showToolsSection,
+            hiddenTools: previous?.hiddenTools,
             showSocial: previous?.showSocial,
             showPodcasts: previous?.showPodcasts,
                 showTopLevelFeedUnreadCounts: previous?.showTopLevelFeedUnreadCounts,

@@ -12,6 +12,8 @@ struct PreferencesRecord: Codable, Equatable, Sendable {
     var hideFinanceCrypto: Bool? = nil
     var showSports: Bool? = nil
     var hideSportsScores: Bool? = nil
+    var showToolsSection: Bool? = nil
+    var hiddenTools: [String]? = nil
     var showSocial: Bool? = nil
     var showPodcasts: Bool? = nil
     var showTopLevelFeedUnreadCounts: Bool?
@@ -36,6 +38,8 @@ struct PreferencesRecord: Codable, Equatable, Sendable {
         case hideFinanceCrypto
         case showSports
         case hideSportsScores
+        case showToolsSection
+        case hiddenTools
         case showSocial
         case showPodcasts
         case showTopLevelFeedUnreadCounts

@@ -17,6 +17,7 @@ describe("feed display preferences", () => {
     } as Parameters<typeof normalizeFeedDisplayPreferences>[0];
     const preferences = normalizeFeedDisplayPreferences(stale);
     expect(preferences).toEqual({
+      ...DEFAULT_FEED_DISPLAY_PREFERENCES,
       visibleFeeds: ["following"],
       feedsWithUnreadCounts: [],
       rssArticleOpenMode: "original",
@@ -46,6 +47,7 @@ describe("feed display preferences", () => {
         showTopLevelFeedUnreadCounts: false,
       }),
     ).toEqual({
+      ...DEFAULT_FEED_DISPLAY_PREFERENCES,
       visibleFeeds: [],
       feedsWithUnreadCounts: [],
           showSocial: true,
@@ -61,6 +63,7 @@ describe("feed display preferences", () => {
         showTopLevelFeedUnreadCounts: true,
       }),
     ).toEqual({
+      ...DEFAULT_FEED_DISPLAY_PREFERENCES,
       visibleFeeds: ["following", "readLater"],
       feedsWithUnreadCounts: ["readLater", "following"],
           showSocial: true,

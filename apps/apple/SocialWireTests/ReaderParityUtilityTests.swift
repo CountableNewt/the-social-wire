@@ -4,6 +4,19 @@ import Testing
 
 @Suite("Unified feed selection")
 struct UnifiedFeedSelectionTests {
+    @Test("Apple preference writes retain the web sidebar tool selection")
+    func sidebarToolVisibilityRoundTrip() throws {
+        let data = Data(#"""
+        {"$type":"app.thesocialwire.preferences","showToolsSection":false,
+         "hiddenTools":["analytics","future-tool"],"createdAt":"2026-11-10T00:00:00Z","updatedAt":"2026-11-10T00:00:00Z"}
+        """#.utf8)
+        var record = try JSONDecoder().decode(PreferencesRecord.self, from: data)
+        record.rssArticleOpenMode = "reader"
+        let updated = try JSONDecoder().decode(PreferencesRecord.self, from: JSONEncoder().encode(record))
+        #expect(updated.showToolsSection == false)
+        #expect(updated.hiddenTools == ["analytics", "future-tool"])
+    }
+
     @Test("automatic read preference survives PDS round trips", arguments: [true, false])
     func automaticReadPreferenceRoundTrip(enabled: Bool) throws {
         let data = Data("""

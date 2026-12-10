@@ -1,9 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { FeedSettingsSection } from "@/components/Account/FeedSettingsSection";
-import * as Appearance from "@/components/Account/AppearanceSettingsSection";
 import * as ReadLater from "@/components/Account/ReadLaterSettingsSection";
-import * as PDSReadState from "@/components/Account/PDSReadStateSettingsSection";
 import * as FeedPreferences from "@/hooks/useFeedDisplayPreferences";
 import * as ReadLaterPreferences from "@/hooks/useReadLaterPreferences";
 import { DEFAULT_FEED_DISPLAY_PREFERENCES } from "@/lib/feedPreferences";
@@ -25,9 +23,7 @@ beforeEach(() => {
   setAutomaticallyMarkAsRead.mockClear();
   setFeedVisible.mockClear();
   setFeedUnreadCountVisible.mockClear();
-  spyOn(Appearance, "AppearanceSettingsSection").mockImplementation(() => <></>);
   spyOn(ReadLater, "ReadLaterSettingsSection").mockImplementation(() => <></>);
-  spyOn(PDSReadState, "PDSReadStateSettingsSection").mockImplementation(() => <></>);
   spyOn(ReadLaterPreferences, "useConfiguredReadLaterService").mockReturnValue({
     isLoading: false, data: null, serviceId: "latr-link",
     service: findReadLaterService("latr-link"), sembleConnection: null,
@@ -39,6 +35,7 @@ beforeEach(() => {
       visibleFeeds: ["readLater", "archive"],
     },
     setFeedVisible, setFeedUnreadCountVisible,
+    setToolsSectionVisible: () => undefined, setToolVisible: () => undefined,
     setDiscoveryFeedVisible: () => undefined,
     setRssArticleOpenInReader,
     setAutomaticallyMarkAsRead,

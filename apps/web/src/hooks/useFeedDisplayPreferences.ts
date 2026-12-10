@@ -11,6 +11,7 @@ import { usePDSClient } from "@/hooks/usePDSClient";
 import { useAuth } from "@/hooks/useAuth";
 import type { PDSClient, PreferencesRecord, RepoRecord } from "@/lib/pdsClient";
 import { ownsPreferenceRecord } from "@/lib/personalSpaceClient";
+import type { SidebarToolID } from "@/lib/sidebarTools";
 import { fetchSyncPreferences } from "@/lib/syncPreferencesClient";
 import {
   DEFAULT_FEED_DISPLAY_PREFERENCES,
@@ -22,7 +23,10 @@ import {
   type TopLevelFeed,
 } from "@/lib/feedPreferences";
 
+type ToolPreferenceUpdate = Pick<PreferencesRecord, "showToolsSection" | "hiddenTools">;
+
 type PreferenceMutation = {
+  toolUpdate?: ToolPreferenceUpdate;
   next: FeedDisplayPreferences;
   viewerDid?: string;
   oauth: ReturnType<ReturnType<typeof useAuth>["getOAuthSession"]>;
@@ -80,7 +84,7 @@ export function useFeedDisplayPreferences() {
       if (!actorClient || !actorDid || !oauth || oauth.did !== actorDid) throw new Error("PDS session required");
       const existing = queryClient.getQueryData<RepoRecord<PreferencesRecord> | null>(accountPreferencesQueryKey(actorDid)) ?? null;
       const saved = await actorClient.upsertPreferences(
-        {
+        input.toolUpdate ?? {
           visibleFeeds: next.visibleFeeds,
           showSocial: next.showSocial,
           feedsWithUnreadCounts: next.feedsWithUnreadCounts,
@@ -144,7 +148,7 @@ export function useFeedDisplayPreferences() {
       void queryClient.invalidateQueries({ queryKey: accountPreferencesQueryKey(input.viewerDid) });
     },
   });
-  const mutatePreferences = useCallback((next: FeedDisplayPreferences) => mutation.mutate({ next, viewerDid, oauth: getOAuthSession(), client, previousPreferences: preferences, policyReady: automaticReadReady }), [mutation, viewerDid, getOAuthSession, client, preferences, automaticReadReady]);
+  const mutatePreferences = useCallback((next: FeedDisplayPreferences, toolUpdate?: ToolPreferenceUpdate) => mutation.mutate({ next, toolUpdate, viewerDid, oauth: getOAuthSession(), client, previousPreferences: preferences, policyReady: automaticReadReady }), [mutation, viewerDid, getOAuthSession, client, preferences, automaticReadReady]);
 
   const setFeedVisible = useCallback(
     (feed: TopLevelFeed, visible: boolean) => {
@@ -212,6 +216,12 @@ export function useFeedDisplayPreferences() {
     automaticReadReady,
     setFeedVisible,
     setDiscoveryFeedVisible,
+    setToolsSectionVisible: (showToolsSection: boolean) => mutatePreferences({ ...preferences, showToolsSection }, { showToolsSection }),
+    setToolVisible: (id: SidebarToolID, visible: boolean) => {
+      if (!preferences.showToolsSection || visible === !preferences.hiddenTools.includes(id)) return;
+      const hiddenTools = visible ? preferences.hiddenTools.filter(tool => tool !== id) : [...preferences.hiddenTools, id];
+      mutatePreferences({ ...preferences, hiddenTools }, { hiddenTools });
+    },
     setFeedUnreadCountVisible,
     setRssArticleOpenInReader,
     setAutomaticallyMarkAsRead: (enabled: boolean) => mutatePreferences({ ...preferences, automaticallyMarkAsRead: enabled }),
