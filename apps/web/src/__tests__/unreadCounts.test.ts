@@ -387,4 +387,44 @@ describe("sidebarPublicationUnreadCounts", () => {
     reads.mockRestore();
     client.clear();
   });
+
+  it("zeros publications covered by a pending bulk read boundary while preserving newer pending unread overrides", () => {
+    const client = new QueryClient();
+    const viewerDid = "did:plc:viewer";
+    const pubA = "at://did:plc:alice/site.standard.publication/a";
+    const pubB = "at://did:plc:bob/site.standard.publication/b";
+    client.setQueryData([...ENTRIES_QUERY_KEY(viewerDid, pubA), "all"], {
+      pages: [{ entries: [{ ...makeEntry("e1"), publicationId: pubA, isRead: true }] }],
+      pageParams: [undefined],
+    });
+    const serverCounts = new Map([
+      [pubA, 25],
+      [pubB, 14],
+    ]);
+    const cleared = sidebarPublicationUnreadCounts(
+      client,
+      [{ publicationId: pubA }, { publicationId: pubB }],
+      serverCounts,
+      viewerDid,
+      () => false,
+      { pendingReadPublications: new Set([pubA, pubB]) }
+    );
+    expect(cleared.get(pubA)).toBe(0);
+    expect(cleared.get(pubB)).toBe(0);
+
+    const withExplicitUnread = sidebarPublicationUnreadCounts(
+      client,
+      [{ publicationId: pubA }, { publicationId: pubB }],
+      serverCounts,
+      viewerDid,
+      () => false,
+      {
+        pendingReadPublications: new Set([pubA, pubB]),
+        pendingEntryReadState: (entryId) => (entryId === "e1" ? false : undefined),
+      }
+    );
+    expect(withExplicitUnread.get(pubA)).toBe(1);
+    expect(withExplicitUnread.get(pubB)).toBe(0);
+    client.clear();
+  });
 });

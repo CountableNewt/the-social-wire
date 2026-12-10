@@ -79,6 +79,8 @@ export type EffectivePublicationUnreadCountOptions = {
    */
   capRaiseToServerCount?: boolean;
   pendingEntryReadState?: (entryId: string) => boolean | undefined;
+  /** Normalized publication IDs with a pending bulk mark-all-read boundary. */
+  pendingReadPublications?: ReadonlySet<string>;
   /** When the server baseline was counted; local reads at or before it are already included. */
   countedAt?: string;
   /** Local first-read timestamp, compared against {@link countedAt}. */
@@ -120,7 +122,7 @@ export function sidebarPublicationUnreadCounts(
   serverCounts: Map<string, number> | undefined,
   viewerDid?: string,
   isEntryRead?: (entryId: string) => boolean,
-  options?: Pick<EffectivePublicationUnreadCountOptions, "pendingEntryReadState" | "entryReadAt"> & {
+  options?: Pick<EffectivePublicationUnreadCountOptions, "pendingEntryReadState" | "pendingReadPublications" | "entryReadAt"> & {
     unreadCountedAt?: (publicationId: string) => string | undefined;
   }
 ): Map<string, number> {
@@ -135,27 +137,46 @@ export function sidebarPublicationUnreadCounts(
     result.set(publicationId, count);
     if (!cached.has(key)) cached.set(key, []);
   }
-  if (!viewerDid || !isEntryRead || !cached.size) return result;
+  const hasPendingBoundaries = Boolean(options?.pendingReadPublications?.size);
+  if ((!viewerDid || !isEntryRead || !cached.size) && !hasPendingBoundaries) return result;
 
-  // Preserve single-publication lookup precedence: publication-specific pages
-  // precede aggregate pages when a cached row has contradictory read flags.
-  for (const [key, data] of queryClient.getQueriesData<InfiniteData<EntriesPage>>({ queryKey: ["entries", viewerDid] })) {
-    const rows = typeof key[2] === "string" ? cached.get(key[2]) : undefined;
-    if (!rows) continue;
-    for (const page of data?.pages ?? []) {
-      for (const entry of page.entries) rows.push(entry);
+  if (viewerDid && cached.size) {
+    // Preserve single-publication lookup precedence: publication-specific pages
+    // precede aggregate pages when a cached row has contradictory read flags.
+    for (const [key, data] of queryClient.getQueriesData<InfiniteData<EntriesPage>>({ queryKey: ["entries", viewerDid] })) {
+      const rows = typeof key[2] === "string" ? cached.get(key[2]) : undefined;
+      if (!rows) continue;
+      for (const page of data?.pages ?? []) {
+        for (const entry of page.entries) rows.push(entry);
+      }
     }
-  }
-  for (const [, data] of queryClient.getQueriesData<InfiniteData<EntriesPage>>({ queryKey: ["aggregateEntries", viewerDid] })) {
-    for (const page of data?.pages ?? []) {
-      for (const entry of page.entries) {
-        if (entry.publicationId) cached.get(normalizeAtRepoParam(entry.publicationId))?.push(entry);
+    for (const [, data] of queryClient.getQueriesData<InfiniteData<EntriesPage>>({ queryKey: ["aggregateEntries", viewerDid] })) {
+      for (const page of data?.pages ?? []) {
+        for (const entry of page.entries) {
+          if (entry.publicationId) cached.get(normalizeAtRepoParam(entry.publicationId))?.push(entry);
+        }
       }
     }
   }
   for (const [id, count] of result) {
-    const rows = cached.get(normalizeAtRepoParam(id));
-    if (!rows?.length) continue;
+    const normalizedId = normalizeAtRepoParam(id);
+    const rows = cached.get(normalizedId);
+    if (options?.pendingReadPublications?.has(normalizedId)) {
+      // A pending mark-all-read boundary clears the publication immediately while
+      // preserving any newer explicit pending unread overrides on cached rows.
+      let explicitUnread = 0;
+      if (rows?.length && options.pendingEntryReadState) {
+        const seen = new Set<string>();
+        for (const entry of rows) {
+          if (seen.has(entry.entryId)) continue;
+          seen.add(entry.entryId);
+          if (options.pendingEntryReadState(entry.entryId) === false) explicitUnread += 1;
+        }
+      }
+      result.set(id, explicitUnread);
+      continue;
+    }
+    if (!isEntryRead || !rows?.length) continue;
     result.set(id, reconcileCachedUnreadCount(count, rows, isEntryRead, {
       capRaiseToServerCount: true,
       pendingEntryReadState: options?.pendingEntryReadState,

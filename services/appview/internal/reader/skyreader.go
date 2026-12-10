@@ -69,9 +69,15 @@ func (s *service) skyreaderRows(ctx context.Context, viewer string, selector thi
 		return nil, true, httpx.ErrNotFound
 	}
 	setFeedPhase(ctx, "sidebar")
-	sidebar, err := s.publications.Load(ctx, &reqctx.Auth{DID: viewer}, false)
+	sidebar, err := s.publications.Cached(ctx, viewer)
 	if err != nil {
 		return nil, true, err
+	}
+	if sidebar == nil {
+		sidebar, err = s.publications.Load(ctx, &reqctx.Auth{DID: viewer}, false)
+		if err != nil {
+			return nil, true, err
+		}
 	}
 	if list {
 		rows, ok := sidebar.SkyreaderRows(selector.ID)

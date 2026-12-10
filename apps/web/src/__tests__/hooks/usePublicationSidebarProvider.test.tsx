@@ -131,6 +131,39 @@ it("joins pending and running focus refreshes and rejects a result superseded by
   expect(projection?.allPublicationRows[0]?.unreadCount).not.toBe(99);
 });
 
+it("refreshes authoritative unread counts from AppView immediately when PDS read-state confirmation fires", async () => {
+  const { PDS_READ_STATE_SYNC_EVENT } = await import("@/lib/pdsReadStateRuntime");
+  const mounted = mountProvider({ streamedUnread: { counts: { "did:plc:source": 12 }, replacePublicationIds: ["did:plc:source"] } });
+  await waitFor(() => expect(mounted.result.current.bootstrapStreamComplete).toBe(true));
+  const row = { ...sourceRow("did:plc:source"), unreadCount: 12 };
+  mounted.queryClient.setQueryData(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(mounted.did), {
+    ...mounted.projection,
+    viewerDid: mounted.did,
+    allPublicationRows: [row],
+    subscribedUnfoldered: [row],
+    unreadCountsByPublicationId: { "did:plc:source": 12 },
+    unreadCountsAccuracy: "exact",
+  });
+  const counts = spyOn(appview, "fetchAppViewUnreadCounts").mockResolvedValue({
+    counts: { "did:plc:source": 0 },
+    accuracy: "exact",
+    countedAt: "2026-12-09T20:00:00Z",
+  });
+  act(() => {
+    window.dispatchEvent(new window.CustomEvent(PDS_READ_STATE_SYNC_EVENT, {
+      detail: { viewerDid: mounted.did, kind: "confirmed" },
+    }));
+  });
+  await waitFor(() => expect(counts).toHaveBeenCalledTimes(1));
+  await waitFor(() => {
+    const updated = mounted.queryClient.getQueryData<projectionClient.PublicationSidebarProjection>(
+      PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(mounted.did)
+    );
+    expect(updated?.unreadCountsByPublicationId?.["did:plc:source"]).toBe(0);
+    expect(updated?.subscribedUnfoldered[0]?.unreadCount).toBe(0);
+  });
+});
+
 describe("PublicationSidebarProvider", () => {
   for (const isRead of [true, false]) {
     it(`keeps a ${isRead ? "read" : "unread"} choice made during the real manual feed refresh`, async () => {

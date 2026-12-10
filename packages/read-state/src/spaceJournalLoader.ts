@@ -20,14 +20,13 @@ export async function loadSpaceReadStateJournal(repository: SpaceReadStateReposi
   validateSpaceJournalScope(repository);
   const records: RepositoryRecord[] = [], seen = new Set<string>(), cursors = new Set<string>();
   let cursor: string | undefined, pageCount = 0, recordCount = 0, recordBytes = 0;
-  const started = performance.now();
   const bound = (record: RepositoryRecord) => {
     recordCount++; recordBytes += jsonBytes(record.value);
-    if (recordCount > SPACE_JOURNAL_MAX_RECORDS || recordBytes > SPACE_JOURNAL_MAX_BYTES || performance.now() - started > 30_000)
+    if (recordCount > SPACE_JOURNAL_MAX_RECORDS || recordBytes > SPACE_JOURNAL_MAX_BYTES)
       throw new ReadStateError("size_limit");
   };
   do {
-    if (++pageCount > SPACE_JOURNAL_MAX_RECORDS || performance.now() - started > 30_000) throw new ReadStateError("size_limit");
+    if (++pageCount > SPACE_JOURNAL_MAX_RECORDS) throw new ReadStateError("size_limit");
     const page = await repository.listRecords(SPACE_JOURNAL_COLLECTION, cursor);
     journalRequire(page && Array.isArray(page.records) && (page.cursor === undefined || (typeof page.cursor === "string" && page.cursor.length > 0 && page.cursor.length <= 4096)));
     for (const record of page.records) {
@@ -44,6 +43,39 @@ export async function loadSpaceReadStateJournal(repository: SpaceReadStateReposi
     if (cursor !== undefined && cursors.has(cursor)) throw new ReadStateError("invalid_reference");
     if (cursor !== undefined) cursors.add(cursor);
   } while (cursor !== undefined);
+  // List the referenced shards in one paginated pass rather than issuing one
+  // sequential getRecord round trip per shard.
+  const wanted = new Set<string>();
+  for (const record of records) {
+    const commit = record.value as SpaceJournalCommit, ownerKey = record.uri.slice(record.uri.lastIndexOf("/") + 1);
+    for (const [index, reference] of commit.shards.entries()) {
+      const rkey = `${ownerKey}-${index}`;
+      const uri = journalRecordUri(repository, SPACE_JOURNAL_SHARD_COLLECTION, rkey);
+      if (reference.uri !== uri) throw new ReadStateError("invalid_reference");
+      wanted.add(uri);
+      if (wanted.size > SPACE_JOURNAL_MAX_RECORDS - recordCount) throw new ReadStateError("size_limit");
+    }
+  }
+  const shards = new Map<string, RepositoryRecord>();
+  cursor = undefined; cursors.clear(); pageCount = 0;
+  while (shards.size < wanted.size) {
+    if (++pageCount > SPACE_JOURNAL_MAX_RECORDS) throw new ReadStateError("size_limit");
+    const page = await repository.listRecords(SPACE_JOURNAL_SHARD_COLLECTION, cursor);
+    journalRequire(page && Array.isArray(page.records) && (page.cursor === undefined || (typeof page.cursor === "string" && page.cursor.length > 0 && page.cursor.length <= 4096)));
+    for (const record of page.records) {
+      if (!record || typeof record.uri !== "string" || !wanted.has(record.uri)) continue;
+      if (shards.has(record.uri)) throw new ReadStateError("invalid_reference");
+      bound(record);
+      shards.set(record.uri, record);
+    }
+    cursor = page.cursor;
+    if (cursor === undefined) {
+      if (shards.size < wanted.size) throw new ReadStateError("incomplete_generation");
+      break;
+    }
+    if (cursors.has(cursor)) throw new ReadStateError("invalid_reference");
+    cursors.add(cursor);
+  }
   const actions: SpaceJournalAction[] = [];
   let baseline: SpaceJournalBaseline | null = null;
   for (const record of records) {
@@ -51,10 +83,8 @@ export async function loadSpaceReadStateJournal(repository: SpaceReadStateReposi
     const parts: Intent[] = [], operations: Operation[] = [];
     for (const [index, reference] of commit.shards.entries()) {
       const rkey = `${ownerKey}-${index}`;
-      if (reference.uri !== journalRecordUri(repository, SPACE_JOURNAL_SHARD_COLLECTION, rkey)) throw new ReadStateError("invalid_reference");
-      const shard = await repository.getRecord(SPACE_JOURNAL_SHARD_COLLECTION, rkey);
+      const shard = shards.get(reference.uri);
       if (!shard) throw new ReadStateError("incomplete_generation");
-      bound(shard);
       await verifySpaceJournalRecord(shard, repository, SPACE_JOURNAL_SHARD_COLLECTION, rkey, reference.cid);
       validateSpaceJournalShard(shard.value, repository);
       journalRequire(shard.value.ownerKey === ownerKey && shard.value.index === index && shard.value.kind === commit.kind);

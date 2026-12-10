@@ -7,7 +7,7 @@ import * as Auth from "@/hooks/useAuth";
 import * as Runtime from "@/lib/pdsReadStateRuntime";
 import * as Sync from "@/lib/pdsReadStateSync";
 import { usePendingPDSReadState } from "@/hooks/usePendingPDSReadState";
-import { effectiveEntryReadState, pendingReadStateOverlay, invalidateConfirmedReadStateQueries } from "@/lib/pendingReadStateOverlay";
+import { effectiveEntryReadState, pendingReadBoundaryPublications, pendingReadStateOverlay, invalidateConfirmedReadStateQueries } from "@/lib/pendingReadStateOverlay";
 import { getFeedRefreshRevision } from "@/lib/feedRefreshCoordinator";
 const restores: (() => void)[] = [];
 afterEach(() => { cleanup(); restores.splice(0).forEach(restore => restore()); });
@@ -61,6 +61,8 @@ test("boundary previews use only server-validated IDs, with later exact actions 
   expect(overlay.get("confirmed-scope")).toBe(true);
   expect(overlay.has("later-arrival")).toBe(false);
   expect(pendingReadStateOverlay(pending, bob.did).size).toBe(0);
+  expect([...pendingReadBoundaryPublications(pending, alice.did)]).toEqual(["publication"]);
+  expect(pendingReadBoundaryPublications(pending, bob.did).size).toBe(0);
 });
 
 test("confirmation discards stale inactive unread feeds without touching another viewer", async () => {

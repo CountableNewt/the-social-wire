@@ -36,6 +36,9 @@ import {
   markSubscribedRowsRendered,
 } from "@/lib/subscribedFeedPerf";
 import { useSidebarProjection } from "@/contexts/PublicationSidebarContext";
+import { useReadSidebarScopeOptional } from "@/contexts/ReadSidebarScopeContext";
+import { useReadStateOptional } from "@/contexts/ReadStateContext";
+import { normalizeAtRepoParam } from "@/lib/atprotoClient";
 import { CursorSingleFlight } from "@/lib/cursorSingleFlight";
 
 export type { ArticleListFilter };
@@ -138,6 +141,24 @@ export function EntryList({
     ? aggregateQuery.isFetchNextPageError
     : isFetchNextPageError;
   const { allPublicationRows } = useSidebarProjection();
+  const pendingReadPublications = useReadStateOptional()?.pendingReadPublications;
+  const activeFeedScope = useReadSidebarScopeOptional()?.activeFeedScope;
+
+  // Suppress auto-pagination into pre-confirmation pages while a pending bulk
+  // mark-all-read boundary covers this feed; confirmation refetches the feed.
+  const pendingBulkReadCoversFeed = useMemo(() => {
+    if (effectiveFilter !== "unread" || !pendingReadPublications?.size) return false;
+    if (pubId) return pendingReadPublications.has(normalizeAtRepoParam(pubId));
+    if (!aggregateFeed || !activeFeedScope?.publications.length) return false;
+    const scopeMatchesFeed =
+      (aggregateFeed.kind === "subscribed" && activeFeedScope.gatewayScope?.kind === "subscribed") ||
+      (aggregateFeed.kind === "following" && activeFeedScope.gatewayScope?.kind === "following") ||
+      (aggregateFeed.kind === "folder" && activeFeedScope.gatewayScope?.kind === "folder" && activeFeedScope.gatewayScope.folderRkey === aggregateFeed.id);
+    if (!scopeMatchesFeed) return false;
+    return activeFeedScope.publications.every((pub) =>
+      pendingReadPublications.has(normalizeAtRepoParam(pub.publicationId))
+    );
+  }, [activeFeedScope, aggregateFeed, effectiveFilter, pendingReadPublications, pubId]);
 
   const publicationById = useMemo(() => {
     const map = new Map<
@@ -256,7 +277,8 @@ export function EntryList({
       visibleEntries.length === 0 &&
       activeHasNextPage &&
       !activeIsFetching &&
-      !activeIsError
+      !activeIsError &&
+      !pendingBulkReadCoversFeed
     ) {
       void fetchNextPageOnce();
     }
@@ -266,6 +288,7 @@ export function EntryList({
     activeHasNextPage,
     activeIsFetching,
     activeIsError,
+    pendingBulkReadCoversFeed,
     fetchNextPageOnce,
   ]);
 
@@ -304,7 +327,7 @@ export function EntryList({
     );
   }
 
-  if (visibleEntries.length === 0 && (activeHasNextPage || activeIsFetching)) {
+  if (visibleEntries.length === 0 && !pendingBulkReadCoversFeed && (activeHasNextPage || activeIsFetching)) {
     return (
       <div role="status" className="flex h-full items-center justify-center p-8 text-center text-sm text-muted-foreground">
         {effectiveFilter === "unread" ? "Checking for unread stories…" : "Loading stories…"}
@@ -323,6 +346,7 @@ export function EntryList({
   }
 
   if (
+    pendingBulkReadCoversFeed && visibleEntries.length === 0 ||
     shouldShowNoUnreadEntriesState({
       effectiveFilter,
       visibleEntryCount: visibleEntries.length,

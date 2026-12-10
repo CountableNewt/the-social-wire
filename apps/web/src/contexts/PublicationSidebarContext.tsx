@@ -36,9 +36,11 @@ import { prefetchCachedImages } from "@/lib/imageBlobCache";
 import { normalizeAtRepoParam } from "@/lib/atprotoClient";
 import {
   refreshPublicationSidebar,
+  sidebarPublicationRows,
   unreadCountsMapFromProjection,
   type PublicationSidebarProjection,
 } from "@/lib/publicationProjectionClient";
+import { PDS_READ_STATE_SYNC_EVENT } from "@/lib/pdsReadStateRuntime";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
 import {
   projectionToSidebarState,
@@ -67,7 +69,7 @@ export type SidebarBootstrapState = {
   projectionError: Error | null;
   refreshMessage: string;
   refresh: ReturnType<typeof useMutation<void, Error, void>>;
-  refreshUnreadCountsFromAppView: () => Promise<void>;
+  refreshUnreadCountsFromAppView: (options?: { force?: boolean }) => Promise<void>;
   viewerDid: string | undefined;
 };
 
@@ -130,7 +132,7 @@ function PublicationSidebarProviderInner({
   const manualRefreshRef = useRef<{ controller: AbortController; task: Promise<void> } | null>(null);
   useEffect(() => () => manualRefreshRef.current?.controller.abort(), [did, oauthSessionReloadSeq]);
 
-  const unreadRefreshRef = useRef<{ oauth: OAuthSession; revision: number; controller: AbortController;
+  const unreadRefreshRef = useRef<{ oauth: OAuthSession; revision: number; force: boolean; controller: AbortController;
     task: Promise<void>; timer: ReturnType<typeof setTimeout> | null; start: () => void } | null>(null);
 
   const cachedProjection = useQuery({
@@ -607,11 +609,12 @@ function PublicationSidebarProviderInner({
   // Explicit refresh owns its count requests; do not compete for its auth lane.
   useRecoverMissingUnreadCounts(mergedProjection, !refresh.isPending && (bootstrapStreamComplete || projectionError != null));
 
-  const refreshUnreadCountsFromAppViewImpl = useCallback(async (oauth: OAuthSession, signal: AbortSignal, revision: number) => {
+  const refreshUnreadCountsFromAppViewImpl = useCallback(async (oauth: OAuthSession, signal: AbortSignal, revision: number, force = false) => {
     if (getOAuthSession() !== oauth || oauth.did !== did || signal.aborted) return;
 
     const completed = bootstrapCompletedAtRef.current;
     if (
+      !force &&
       completed?.did === did &&
       Date.now() - completed.completedAt < 5000
     ) {
@@ -624,7 +627,7 @@ function PublicationSidebarProviderInner({
     if (!projection) return;
 
     const publicationIds = [
-      ...new Set(projection.allPublicationRows.map((row) => row.publicationId)),
+      ...new Set(sidebarPublicationRows(projection).map((row) => row.publicationId)),
     ];
     if (publicationIds.length === 0) return;
 
@@ -648,15 +651,18 @@ function PublicationSidebarProviderInner({
     }
   }, [did, getOAuthSession, qc]);
 
-  const refreshUnreadCountsFromAppView = useCallback(() => {
+  const refreshUnreadCountsFromAppView = useCallback((options?: { force?: boolean }) => {
     const oauth = getOAuthSession();
     if (!oauth || oauth.did !== did) return Promise.resolve();
+    const force = options?.force === true;
+    const delayMs = force ? 50 : 300;
     const revision = readFeedRefreshRevision(qc, oauth);
     const existing = unreadRefreshRef.current;
-    if (existing?.oauth === oauth && existing.revision === revision) {
+    if (existing?.oauth === oauth && existing.revision === revision && (!force || existing.timer != null)) {
       if (existing.timer != null) {
+        existing.force = existing.force || force;
         clearTimeout(existing.timer);
-        existing.timer = setTimeout(existing.start, 300);
+        existing.timer = setTimeout(existing.start, delayMs);
       }
       return existing.task;
     }
@@ -664,7 +670,7 @@ function PublicationSidebarProviderInner({
     const controller = new AbortController();
     let resolve!: () => void;
     const task = new Promise<void>(done => { resolve = done; });
-    const pending = { oauth, revision, controller, task, timer: null as ReturnType<typeof setTimeout> | null, start: () => {} };
+    const pending = { oauth, revision, force, controller, task, timer: null as ReturnType<typeof setTimeout> | null, start: () => {} };
     let settled = false;
     const settle = () => {
       if (settled) return;
@@ -676,14 +682,30 @@ function PublicationSidebarProviderInner({
     };
     pending.start = () => {
       pending.timer = null;
+      const startRevision = pending.force ? readFeedRefreshRevision(qc, oauth) : pending.revision;
+      pending.revision = startRevision;
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
-      void refreshUnreadCountsFromAppViewImpl(oauth, signal, revision).finally(settle);
+      void refreshUnreadCountsFromAppViewImpl(oauth, signal, startRevision, pending.force).finally(settle);
     };
     unreadRefreshRef.current = pending;
     controller.signal.addEventListener("abort", settle, { once: true });
-    pending.timer = setTimeout(pending.start, 300);
+    pending.timer = setTimeout(pending.start, delayMs);
     return task;
   }, [did, getOAuthSession, qc, refreshUnreadCountsFromAppViewImpl]);
+
+  // Confirmed PDS/Space read-state syncs update AppView's materialized read marks
+  // asynchronously; fetch fresh unread counts because invalidating the cached
+  // sidebar projection query alone only returns the local snapshot.
+  useEffect(() => {
+    if (!did) return;
+    const onConfirmed = (event: Event) => {
+      const detail = (event as CustomEvent<{ viewerDid?: string; kind?: string }>).detail;
+      if (detail?.viewerDid !== did || detail.kind !== "confirmed") return;
+      void refreshUnreadCountsFromAppView({ force: true });
+    };
+    window.addEventListener(PDS_READ_STATE_SYNC_EVENT, onConfirmed);
+    return () => window.removeEventListener(PDS_READ_STATE_SYNC_EVENT, onConfirmed);
+  }, [did, refreshUnreadCountsFromAppView]);
 
   useEffect(() => {
     return () => {

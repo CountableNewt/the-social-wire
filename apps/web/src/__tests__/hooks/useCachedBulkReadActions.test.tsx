@@ -431,10 +431,11 @@ describe("useCachedBulkReadActions", () => {
     const queryKey = [...ENTRIES_QUERY_KEY(viewerDid, pub.publicationId), "all"];
     const entry = { entryId: "at://did:plc:alice/site.standard.document/cached", title: "Cached", publishedAt: "2026-01-01T00:00:00Z", isRead: false };
     queryClient.setQueryData(queryKey, { pages: [{ entries: [entry] }], pageParams: [undefined] });
+    queryClient.setQueryData(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(viewerDid), sidebarProjection(12));
     const enabled = spyOn(PDSState, "pdsReadStateEnabled").mockReturnValue(true);
     const oauth = { did: viewerDid } as unknown as NonNullable<ReturnType<ReturnType<typeof AuthHook.useAuth>["getOAuthSession"]>>;
     const auth = spyOn(AuthHook, "useAuth").mockReturnValue({ session: { did: viewerDid }, getOAuthSession: () => oauth } as ReturnType<typeof AuthHook.useAuth>);
-    const gateway = spyOn(PublicationProjectionClient, "markAllReadOnGateway").mockResolvedValue({ marked: 0, confirmedAt: "2026-01-02T00:00:00Z", pendingSync: true, boundaries: [], unreadCounts: {} });
+    const gateway = spyOn(PublicationProjectionClient, "markAllReadOnGateway").mockResolvedValue({ marked: 0, confirmedAt: "2026-01-02T00:00:00Z", pendingSync: true, boundaries: [{ publicationId: pub.publicationId, createdAt: "2026-01-02T00:00:00Z" }], unreadCounts: {} });
     try {
       const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
       const hook = renderHook(() => useCachedBulkReadActions([pub], { gatewayScopes: [{ kind: "subscribed" }] }), { wrapper });
@@ -442,6 +443,9 @@ describe("useCachedBulkReadActions", () => {
       await waitFor(() => expect(gateway).toHaveBeenCalledWith(oauth, { kind: "subscribed" }, [entry.entryId]));
       expect(markEntriesRead).not.toHaveBeenCalled();
       expect(queryClient.getQueryData<unknown>(queryKey)).toEqual({ pages: [{ entries: [entry] }], pageParams: [undefined] });
+      const projection = queryClient.getQueryData<PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(viewerDid));
+      expect(projection?.unreadCountsByPublicationId?.[pub.publicationId]).toBe(0);
+      expect(projection?.subscribedUnfoldered[0]?.unreadCount).toBe(0);
     } finally { enabled.mockRestore(); auth.mockRestore(); gateway.mockRestore(); }
   });
 

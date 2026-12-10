@@ -43,9 +43,15 @@ func validateBulkScope(scope bulkScope) error {
 }
 
 func (s *service) bulkSources(ctx context.Context, auth *reqctx.Auth, scope bulkScope) ([]thinstore.PublicationScope, []privateArticle, error) {
-	sidebar, err := s.publications.Load(ctx, auth, false)
+	sidebar, err := s.publications.Cached(ctx, auth.DID)
 	if err != nil {
 		return nil, nil, err
+	}
+	if sidebar == nil {
+		sidebar, err = s.publications.Load(ctx, auth, false)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	rows := sidebar.ScopeFor(scope.Kind, scope.PublicationID, scope.FolderRKey)
 	privateRows := slices.DeleteFunc(slices.Clone(rows), func(r publications.Row) bool { return !isSkyreaderPrivate(r) })
@@ -53,7 +59,7 @@ func (s *service) bulkSources(ctx context.Context, auth *reqctx.Auth, scope bulk
 	if len(privateRows) > 500 {
 		return nil, nil, httpx.Errorf(http.StatusRequestEntityTooLarge, "Select a smaller read scope")
 	}
-	articles, err := s.privateArticles(ctx, privateRows, false, true)
+	articles, err := s.privateArticles(ctx, privateRows, false, len(privateRows) == len(rows))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -290,6 +296,16 @@ func unreadCandidates(ctx context.Context, db rowsQueryer, viewer string, reques
 		// Resolve the publication floor once before walking its content. A
 		// single-site scope seeks the author/site index instead of filtering
 		// every feed belonging to a shared RSS author through json_each.
+		if migrated {
+			branches = append(branches, `SELECT ci.uri,ci.created_at,
+				CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at,
+				0 AS is_read FROM `+readerScopeRows+`
+				CROSS JOIN content_items ci `+index+` ON ci.author_did=scopes.author AND `+predicate+`
+				LEFT JOIN read_marks rm ON rm.viewer_did=? AND rm.subject_uri=ci.uri
+				WHERE ci.expires_at>? AND rm.subject_uri IS NULL`)
+			args = append(args, string(scopeJSON), viewer, now)
+			return nil
+		}
 		branches = append(branches, `SELECT ci.uri,ci.created_at,
 			CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at, `+
 			readExpression+` AS is_read FROM `+readerScopeRows+`
