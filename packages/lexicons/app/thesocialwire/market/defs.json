@@ -101,6 +101,37 @@
           "minimum": 0
         }
       }
+    },
+    "symbolMatch": {
+      "type": "object",
+      "description": "A ticker match from the local US equities and ETF catalog, optionally enriched with an already-cached quote.",
+      "required": [
+        "ticker",
+        "name"
+      ],
+      "properties": {
+        "ticker": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "Provider symbol; share classes use a hyphen (BRK-B)."
+        },
+        "name": {
+          "type": "string",
+          "maxGraphemes": 300
+        },
+        "exchange": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "assetType": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "quote": {
+          "type": "ref",
+          "ref": "app.thesocialwire.market.defs#quote"
+        }
+      }
     }
   }
 }

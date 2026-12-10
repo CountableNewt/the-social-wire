@@ -114,7 +114,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
     : compose && moderation && connection.session
       ? <BrandPostComposer ownerDid={ownerDid} session={connection.session} moderation={moderation} profile={profile}
           pending={mutation.isPending} assertCurrentActor={connection.assertCurrentActor}
-          publish={(text, linkPreview) => mutation.mutateAsync({ kind: "post", text, linkPreview })} close={closeComposer} />
+          publish={(text, linkPreview, media) => mutation.mutateAsync({ kind: "post", text, linkPreview, media })} close={closeComposer} />
       : null;
 
   // Each keyed viewer keeps its own session and actions. The list owns row order.

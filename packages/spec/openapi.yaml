@@ -543,6 +543,16 @@ components:
         low: {$ref: "#/components/schemas/MarketDecimal"}
         close: {$ref: "#/components/schemas/MarketDecimal"}
         volume: {type: integer, minimum: 0}
+    MarketSymbolMatch:
+      type: object
+      description: Ticker match from the local US equities and ETF catalog, optionally enriched with an already-cached quote.
+      required: [ticker, name]
+      properties:
+        ticker: {type: string, maxLength: 8}
+        name: {type: string, maxLength: 1200}
+        exchange: {type: string, maxLength: 32}
+        assetType: {type: string, maxLength: 32}
+        quote: {$ref: "#/components/schemas/MarketQuote"}
     ArticleEmbedTheme:
       type: object
       description: Normalized hex colors from site.standard.theme.basic and optional font names from supported publication themes.
@@ -1638,6 +1648,35 @@ paths:
         '401': {description: Authentication Required}
         '404': {description: Unknown Symbol}
         '503': {description: Market Data Not Configured, Initialized or Reachable}
+  /xrpc/app.thesocialwire.market.searchSymbols:
+    get:
+      operationId: marketSearchSymbols
+      summary: Search Cashtag Symbols
+      description: |
+        Searches active US stock and ETF ticker symbols from the local AppView catalog for cashtag typeahead without
+        spending upstream provider quota. Opportunistically attaches already-cached quotes when warm.
+      tags: [Market]
+      security: [{ATProtoOAuthDPoP: []}]
+      parameters:
+        - {in: query, name: q, required: false, schema: {type: string, maxLength: 64}}
+        - {in: query, name: limit, required: false, schema: {type: integer, minimum: 1, maximum: 15, default: 8}}
+      responses:
+        '200':
+          description: Ranked cashtag symbol matches.
+          headers:
+            Cache-Control: {schema: {type: string, const: 'private, max-age=300'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [symbols]
+                properties:
+                  symbols:
+                    type: array
+                    maxItems: 15
+                    items: {$ref: "#/components/schemas/MarketSymbolMatch"}
+        '400': {description: Invalid Search Query or Limit}
+        '401': {description: Authentication Required}
   /xrpc/app.thesocialwire.socialDraft.getGifFile:
     get:
       operationId: socialDraftGetGifFile

@@ -63,3 +63,27 @@ it("blocks direct brand publishing while disabled without invoking actor or netw
   await expect(publishBrandPost({ session: sessionFor(() => { calls++; return {}; }), text: "Brand post", assertCurrentActor: () => { calls++; } })).rejects.toThrow("Delegated Accounts Are Not Available");
   expect(calls).toBe(0);
 });
+
+it("uploads a photo and writes its description through the delegated session for a photo-only post", async () => {
+  const photo = new Blob(["photo bytes"], { type: "image/jpeg" });
+  const paths: string[] = [];
+  const session = {
+    did,
+    fetchHandler: async (path: string, init: RequestInit) => {
+      paths.push(path);
+      if (path.endsWith("uploadBlob")) {
+        expect(await new Response(init.body).text()).toBe("photo bytes");
+        return Response.json({ blob: { $type: "blob", ref: { $link: cid }, mimeType: photo.type, size: photo.size } });
+      }
+      const body = await new Response(init.body).json();
+      expect(body).toMatchObject({ repo: did, record: { text: "", embed: { $type: "app.bsky.embed.images", images: [
+        { alt: "A heron", image: { ref: { $link: cid } }, aspectRatio: { width: 80, height: 60 } },
+      ] } } });
+      return Response.json({ uri: `at://${did}/app.bsky.feed.post/new`, cid });
+    },
+  } as unknown as OAuthSession;
+  await publishBrandPost({ session, text: "", assertCurrentActor: () => {}, media: { kind: "photos", photos: [
+    { id: "photo", name: "heron.jpg", original: photo, blob: photo, alt: "A heron", status: "ready", width: 80, height: 60 },
+  ] } });
+  expect(paths).toEqual(["/xrpc/com.atproto.repo.uploadBlob", "/xrpc/com.atproto.repo.createRecord"]);
+});

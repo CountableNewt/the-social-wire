@@ -136,3 +136,48 @@ it("guards account identity before resolving or writing a thread", async () => {
   await expect(publishBlueskyThread({ session, publication: { ...publication, did: "did:plc:other" }, assertCurrentAccount: () => {} })).rejects.toThrow();
   expect(calls).toBe(0);
 });
+
+it("reconciles a delegated write on its own PDS and preserves cross-account reply references", async () => {
+  const brand = "did:plc:brand";
+  const writes: string[] = [];
+  const reads: string[] = [];
+  const results: { uri: string; cid: string }[] = [];
+  const replies: (AppBskyFeedPost.ReplyRef | undefined)[] = [];
+  const stored = new Map<string, { uri: string; cid: string; value: unknown }>();
+  function repository(actorDid: string) {
+    const session = pds(async (method, body, query) => {
+      if (method.endsWith("getRecord")) {
+        expect(query.get("repo")).toBe(actorDid);
+        reads.push(actorDid);
+        return stored.get(query.get("rkey")!);
+      }
+      expect(body!.repo).toBe(actorDid);
+      const record = body!.record as AppBskyFeedPost.Record;
+      writes.push(actorDid);
+      replies.push(record.reply);
+      const rkey = String(body!.rkey);
+      const result = { ...(await reference(rkey, record)), uri: `at://${actorDid}/app.bsky.feed.post/${rkey}` };
+      stored.set(rkey, { ...result, value: record });
+      results.push(result);
+      if (actorDid === brand) throw new Error("Response Lost");
+      return result;
+    });
+    return Object.assign(session, { did: actorDid });
+  }
+  const publication = newThreadPublication(did, draft().map((segment, index) => ({ ...segment, actorDid: index === 1 ? brand : did })));
+  const brandSession = repository(brand);
+  const args = { session: repository(did), publication, assertCurrentAccount: () => {}, resolveActor: async () => ({ session: brandSession, assertCurrentAccount: () => {} }) };
+  await expect(publishBlueskyThread(args)).rejects.toThrow();
+  expect(await publishBlueskyThread(args)).toEqual(results);
+  expect(writes).toEqual([did, brand, did]);
+  expect(reads).toEqual([brand]);
+  expect(replies).toEqual([undefined, { root: results[0], parent: results[0] }, { root: results[0], parent: results[1] }]);
+});
+
+it("requires every selected identity before writing the first post", async () => {
+  let writes = 0;
+  const session = pds(() => { writes++; });
+  const publication = newThreadPublication(did, draft().map((segment, i) => i ? { ...segment, actorDid: "did:plc:unlinked" } : segment));
+  await expect(publishBlueskyThread({ session, publication, assertCurrentAccount: () => {} })).rejects.toThrow("Unavailable");
+  expect(writes).toBe(0);
+});

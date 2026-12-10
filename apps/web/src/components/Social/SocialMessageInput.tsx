@@ -16,7 +16,7 @@ export function SocialMessageInput({ id, label, text, onChange, pending, valid, 
   }, [text]);
   return <div className={cn(floatingGlassClasses, "flex items-end gap-1 rounded-3xl px-2 py-1 focus-within:ring-2 focus-within:ring-ring")}>
     <label htmlFor={id} className="sr-only">{label}</label>
-    <SocialPeopleTextField ref={input} id={id} disabled={pending} value={text} onValueChange={onChange} rows={1} placeholder="Message…" onKeyDown={event => {
+    <SocialPeopleTextField ref={input} id={id} disabled={pending} value={text} onValueChange={onChange} enableCashtags={false} suggestionPlacement="above" rows={1} placeholder="Message…" onKeyDown={event => {
       if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         if (valid && !pending) onSend();

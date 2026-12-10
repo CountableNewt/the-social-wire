@@ -3,7 +3,7 @@
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { SquarePen } from "lucide-react";
+import { Plus, SquarePen, XIcon } from "lucide-react";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { isPostSchedulingEnabled } from "@/lib/postScheduling";
@@ -15,18 +15,20 @@ import { useBrandAccounts } from "@/hooks/useBrandAccounts";
 import { getStoredOAuthDid } from "@/lib/auth";
 import { SocialComposeAccountPicker } from "./SocialComposeAccountPicker";
 import { SocialBrandComposeContent } from "./SocialBrandComposeContent";
-import { SocialThreadSegment } from "./SocialThreadSegment";
+import { SocialThreadActorSegment } from "./SocialThreadActorSegment";
+import { createThreadActorResolver } from "@/lib/threadActorResolver";
 import { newThreadPublication, publishBlueskyThread, validThreadText, type ThreadPublication, type ThreadSegment } from "@/lib/blueskyThreadClient";
 import type { ComposeLinkPreview } from "@/lib/blueskyExternalEmbed";
 import { useSocialComposerDraft } from "@/hooks/useSocialComposerDraft";
-import { removeUnavailableDraftMedia, replaceSocialDraftMedia } from "@/lib/socialDraftConversion";
-import { missingMediaAlt } from "@/lib/composerMedia";
+import { removeUnavailableDraftMedia, replaceSocialDraftMedia, socialDraftHasContent } from "@/lib/socialDraftConversion";
+import { missingMediaAlt, type ComposerMedia } from "@/lib/composerMedia";
 import { useAuth } from "@/hooks/useAuth";
 import { createBlueskyPost } from "@/lib/blueskyComposeClient";
 import { composerErrorMessage } from "@/lib/composerErrorMessage";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { COMPOSER_DIALOG_CONTENT_CLASS, SocialComposerFolio } from "./Composer/SocialComposerFolio";
 import { handlePostComposerShortcut } from "@/lib/postComposerShortcut";
 
 type SocialComposeButtonProps = {
@@ -48,6 +50,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
   const cache = useQueryClient();
   const accounts = useBrandAccounts(session?.did ?? "");
   const [selectedActor, setSelectedActor] = useState<string>();
+  const [actorMedia, setActorMedia] = useState<Record<string, ComposerMedia | undefined>>({});
   const [actorDrafts, setActorDrafts] = useState<Record<string, string>>({});
   const actorDid = brandsAvailable && selectedActor && accounts.includes(selectedActor) ? selectedActor : session?.did;
   const [open, setOpen] = useState(autoOpen);
@@ -82,6 +85,10 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
       onDraftChanged?.();
     },
   });
+  function clearDelegatedDraft(did: string) {
+    setActorDrafts(previous => ({ ...previous, [did]: "" }));
+    setActorMedia(previous => ({ ...previous, [did]: undefined }));
+  }
   function resetDraft() { setAltWarning(false); setRemovedPreviews({}); setLocked(false); setDiscardRequested(false); setMode("now"); setScheduledAt(""); setSegments([{ id: "first", text: "" }]); publication.current = undefined; publishedRef.current = false; setPublished(false); setCompleted(0); }
   function moveSegment(index: number, direction: -1 | 1) {
     setSegments(previous => { const next = [...previous]; [next[index], next[index + direction]] = [next[index + direction], next[index]]; return next; });
@@ -107,7 +114,9 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
     return () => { currentDid.current = undefined; };
   }, [session?.did]);
   const unsupportedDraftSettings = draft.unsupportedPublishSettings;
-  const valid = !draft.completed && !published && !draft.hasUnavailableMedia && !unsupportedDraftSettings && segments.every(segment => validThreadText(segment.text, segment.media));
+  const threadEditor = segments.length > 1 || !!segments[0]?.actorDid;
+  const delegatedSingle = !threadEditor && actorDid !== session?.did;
+  const valid = segments.every(segment => !segment.actorDid || segment.actorDid === session?.did || (brandsAvailable && accounts.includes(segment.actorDid))) && !draft.completed && !published && !draft.hasUnavailableMedia && !unsupportedDraftSettings && segments.every(segment => validThreadText(segment.text, segment.media));
 
   async function changeOpen(value: boolean) {
     if (busy.current || closing.current) return;
@@ -176,7 +185,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
       const oauth = getOAuthSession();
       if (!oauth) throw new Error(SCOPE_RECOVERY_MESSAGE);
       const assertCurrentAccount = () => {
-        if (currentDid.current !== did || getStoredOAuthDid() !== did || getOAuthSession()?.did !== did || oauth.did !== did) throw new Error("Your account changed. Please reopen the composer.");
+        if (currentDid.current !== did || getStoredOAuthDid() !== did || getOAuthSession() !== oauth || oauth.did !== did) throw new Error("Your account changed. Please reopen the composer.");
       };
       assertCurrentAccount();
       const snapshot = await draft.beginPublication();
@@ -195,10 +204,10 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
         if (!instant || !scheduler.readiness.data?.connected) throw new Error("Scheduling Is Not Ready.");
         await scheduler.schedule(snapshot[0].text, instant, linkPreview);
         assertCurrentAccount();
-      } else if (segments.length > 1) {
+      } else if (segments.length > 1 || snapshot[0].actorDid && snapshot[0].actorDid !== did) {
         publication.current ??= newThreadPublication(did, snapshot.map((segment, index) => ({ ...segment, linkPreview: previews[index] })));
         setLocked(true);
-        await publishBlueskyThread({ session: oauth, publication: publication.current, assertCurrentAccount, onProgress: setCompleted, onMediaProgress: setMediaProgress, checkpoint: draft.checkpoint });
+        await publishBlueskyThread({ session: oauth, publication: publication.current, resolveActor: createThreadActorResolver(did, getOAuthSession, assertCurrentAccount), assertCurrentAccount, onProgress: setCompleted, onMediaProgress: setMediaProgress, checkpoint: draft.checkpoint });
       } else {
         publication.current ??= newThreadPublication(did, [{ ...snapshot[0], linkPreview }]);
         setLocked(true);
@@ -206,6 +215,9 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
       }
       if (currentDid.current !== did) return;
       publishedRef.current = true; setPublished(true);
+      for (const actor of new Set(snapshot.map(segment => segment.actorDid))) {
+        if (actor && actor !== did) void cache.invalidateQueries({ queryKey: ["brandAccounts", did, actor] });
+      }
       await draft.complete();
       setOpen(false);
       resetDraft();
@@ -229,9 +241,18 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
     {posted ? <p role="status" className={`${sharingNeedsAttention ? "" : "animate-out fade-out-0 duration-300 [animation-delay:3s] [animation-fill-mode:forwards] motion-reduce:animate-none"} rounded-xl border bg-popover/95 px-3 py-2 text-sm shadow-sm`}>{sharingNeedsAttention ? <>Post Scheduled; Calendar Sharing Needs Attention. <Link href="/content-calendar" className="underline">Open Content Calendar to Retry Sharing</Link></> : scheduled ? "Post Scheduled" : "Post Published"}</p> : null}
     <Dialog open={open} onOpenChange={value => { void changeOpen(value); }}>
       {!hideTrigger ? <DialogTrigger data-social-compose-trigger="" aria-label="Compose Post" className="inline-flex size-14 items-center justify-center rounded-full border border-primary/30 bg-primary text-primary-foreground shadow-lg transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><SquarePen aria-hidden="true" className="size-6" /></DialogTrigger> : null}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid-cols-[minmax(0,1fr)] sm:max-w-lg" showCloseButton={!pending}>
-        <DialogTitle>{initialDraft ? segments.length > 1 ? "Edit Thread Draft" : "Edit Post Draft" : segments.length > 1 ? "New Thread" : "New Post"}</DialogTitle>
-        <DialogDescription>{actorDid === session.did ? "Posts and Threads Autosave Privately Across Your Devices." : "Share a Post on Bluesky"}</DialogDescription>
+      <DialogContent className={COMPOSER_DIALOG_CONTENT_CLASS} showCloseButton={false}>
+        <SocialComposerFolio
+          header={
+            <>
+              <div className="min-w-0">
+                <DialogTitle className="text-sm font-semibold">{initialDraft ? segments.length > 1 ? "Edit Thread Draft" : "Edit Post Draft" : segments.length > 1 ? "New Thread" : "New Post"}</DialogTitle>
+                <DialogDescription className="text-xs">{!delegatedSingle ? "Posts and Threads Autosave Privately Across Your Devices." : "Share a Post on Bluesky"}</DialogDescription>
+              </div>
+              {!pending ? <DialogClose aria-label="Close" className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"><XIcon className="size-4" /></DialogClose> : null}
+            </>
+          }
+        >
         {closingDraft || closeSaveFailed ? <div role="alert" className="rounded-xl border p-3 text-sm">
           <p>{closingDraft ? "The Draft Is Still Saving." : "The Draft Could Not Be Saved."} Close Without Saving? Your Latest Edits May Be Lost.</p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -239,14 +260,37 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
             {!closingDraft ? <Button type="button" variant="outline" onClick={() => setCloseSaveFailed(false)}>Keep Editing</Button> : null}
           </div>
         </div> : null}
-        {brandsAvailable ? <SocialComposeAccountPicker ownerDid={session.did} accounts={accounts} actorDid={actorDid!} disabled={pending || closingDraft || locked} onChange={did => { setSelectedActor(did); setError(undefined); }} /> : null}
-        {actorDid !== session.did ? <SocialBrandComposeContent key={`${session.did}:${actorDid}`} ownerDid={session.did} actorDid={actorDid!} draft={{ text: actorDrafts[actorDid!] ?? "", setText: text => setActorDrafts(previous => ({ ...previous, [actorDid!]: text })) }} onPendingChange={value => { busy.current = value; setPending(value); }} close={() => { void changeOpen(false); }} onPublished={(wasScheduled, attention) => { setActorDrafts(previous => ({ ...previous, [actorDid!]: "" })); setOpen(false); setScheduled(wasScheduled); setSharingNeedsAttention(!!attention); setPosted(true); }} /> : <form key={session.did} className="flex min-w-0 flex-col gap-3" onKeyDown={event => handlePostComposerShortcut(event, { onAddSegment: !(pending || closingDraft || locked || !draft.loaded || mode === "schedule") ? () => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "" }]) : undefined })} onSubmit={event => { event.preventDefault(); void publish(); }}>
-          {segments.map((segment, index) => <SocialThreadSegment key={segment.id} savedPreview={segment.linkPreview} text={segment.text} index={index} total={segments.length} disabled={pending || closingDraft || locked || !draft.loaded} mediaDisabled={mode === "schedule"} media={segment.media} updateMedia={change => setSegments(previous => previous.map(item => item.id === segment.id ? replaceSocialDraftMedia(item, change(item.media)) : item))} session={getOAuthSession()} open={open} onChange={value => setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, text: value } : item))} onMove={direction => moveSegment(index, direction)} onDelete={() => setSegments(previous => previous.filter(item => item.id !== segment.id))} removedUrl={removedPreviews[segment.id] ?? segment.removedLinkUrl} rememberRemovedUrl={url => { setRemovedPreviews(previous => ({ ...previous, [segment.id]: url })); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, removedLinkUrl: url } : item)); }} registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} />)}
-          <Button type="button" variant="outline" disabled={pending || closingDraft || locked || !draft.loaded || mode === "schedule"} onClick={() => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "" }])}>Add Post</Button>
+        {brandsAvailable && !threadEditor ? <SocialComposeAccountPicker ownerDid={session.did} accounts={accounts} actorDid={actorDid!} disabled={pending || closingDraft || locked} onChange={did => { setSelectedActor(did); setError(undefined); }} /> : null}
+        {delegatedSingle ? <SocialBrandComposeContent key={`${session.did}:${actorDid}`} ownerDid={session.did} actorDid={actorDid!}
+          draft={{
+            media: actorMedia[actorDid!],
+            updateMedia: change => setActorMedia(previous => ({ ...previous, [actorDid!]: change(previous[actorDid!]) })),
+            text: actorDrafts[actorDid!] ?? "",
+            setText: text => setActorDrafts(previous => ({ ...previous, [actorDid!]: text })),
+          }}
+          onPendingChange={value => { busy.current = value; setPending(value); }}
+          close={() => { void changeOpen(false); }}
+          onPublished={(wasScheduled, attention) => {
+            clearDelegatedDraft(actorDid!);
+            setOpen(false); setScheduled(wasScheduled); setSharingNeedsAttention(!!attention); setPosted(true);
+          }}
+          onAddPost={() => {
+          const first = { id: crypto.randomUUID(), text: actorDrafts[actorDid!] ?? "", media: actorMedia[actorDid!], actorDid };
+          const hasPersonalDraft = socialDraftHasContent(segments);
+          setSegments(previous => hasPersonalDraft ? [...previous, first] : [first, { id: crypto.randomUUID(), text: "", actorDid }]);
+          clearDelegatedDraft(actorDid!);
+          setSelectedActor(session.did);
+          setMode("now");
+        }} addPostDisabled={!draft.loaded || draft.completed || !!unsupportedDraftSettings || pending || closingDraft || locked} addPostLabel={socialDraftHasContent(segments) ? "Add to Personal Draft as Thread" : "Add Post"} /> : <form key={session.did} className="flex min-w-0 flex-col gap-3" onKeyDown={event => handlePostComposerShortcut(event, { onAddSegment: !(pending || closingDraft || locked || !draft.loaded || mode === "schedule") ? () => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous.at(-1)?.actorDid ?? session.did }]) : undefined })} onSubmit={event => { event.preventDefault(); void publish(); }}>
+          {segments.map((segment, index) => <SocialThreadActorSegment key={segment.id} ownerDid={session.did} actorDid={segment.actorDid ?? session.did}
+            accountPicker={brandsAvailable && threadEditor ? <SocialComposeAccountPicker ownerDid={session.did} accounts={accounts}
+              actorDid={segment.actorDid ?? session.did} label={`Post ${index + 1} As`} disabled={pending || closingDraft || locked || !draft.loaded}
+              onChange={did => { setMode("now"); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, actorDid: did } : item)); setError(undefined); }} /> : undefined} savedPreview={segment.linkPreview} text={segment.text} index={index} total={segments.length} disabled={pending || closingDraft || locked || !draft.loaded} mediaDisabled={mode === "schedule"} media={segment.media} updateMedia={change => setSegments(previous => previous.map(item => item.id === segment.id ? replaceSocialDraftMedia(item, change(item.media)) : item))} session={getOAuthSession()} open={open} onChange={value => setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, text: value } : item))} onMove={direction => moveSegment(index, direction)} onDelete={() => setSegments(previous => previous.filter(item => item.id !== segment.id))} removedUrl={removedPreviews[segment.id] ?? segment.removedLinkUrl} rememberRemovedUrl={url => { setRemovedPreviews(previous => ({ ...previous, [segment.id]: url })); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, removedLinkUrl: url } : item)); }} registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} />)}
+          <button type="button" disabled={pending || closingDraft || locked || !draft.loaded || mode === "schedule"} onClick={() => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous.at(-1)?.actorDid ?? session.did }])} className="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45"><Plus aria-hidden="true" className="size-3.5" />Add Post</button>
           {segments.length > 1 ? <p className="text-xs text-muted-foreground">Threads Publish in Order. Each Post Replies to the Previous Post.</p> : null}
           {locked ? <p role="status" className="text-sm text-muted-foreground">{completed} of {segments.length} Posts Published. Retry Continues This Thread.</p> : null}
           {locked && !pending ? discardRequested ? <div className="rounded-xl border p-3 text-sm"><p>Discard the Remaining Draft? Published Posts Will Stay on Bluesky. A Post With an Unconfirmed Result May Also Have Published.</p><div className="mt-2 flex gap-2"><Button type="button" variant="destructive" onClick={() => { void draft.clear().then(() => { resetDraft(); setError(undefined); }).catch(() => setError("Draft Could Not Be Cleared")); }}>Discard Remaining Draft</Button><Button type="button" variant="outline" onClick={() => setDiscardRequested(false)}>Keep Draft</Button></div></div> : <Button type="button" variant="outline" onClick={() => setDiscardRequested(true)}>{segments.length > 1 ? "Start a New Thread" : "Start A New Post"}</Button> : null}
-          {isPostSchedulingEnabled() && segments.length === 1 ? <ScheduleTimingControls mode={mode} value={scheduledAt} disabled={pending || closingDraft || locked || !draft.loaded} onModeChange={setMode} onChange={setScheduledAt} /> : null}
+          {isPostSchedulingEnabled() && segments.length === 1 && (!segments[0].actorDid || segments[0].actorDid === session.did) ? <ScheduleTimingControls mode={mode} value={scheduledAt} disabled={pending || closingDraft || locked || !draft.loaded} onModeChange={setMode} onChange={setScheduledAt} /> : null}
           {(isPostSchedulingEnabled() && mode === "schedule") ? <SchedulingReadiness connected={scheduler.readiness.data?.connected} pending={scheduler.readiness.isPending} failed={scheduler.readiness.isError} connectUrl={scheduler.connectUrl} retry={() => { void scheduler.readiness.refetch(); }} /> : null}
           {!draft.loaded ? <p role="status">Restoring Draft…</p> : <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{draft.saving ? "Saving Draft…" : draft.status}</p>}
           {draft.pendingCleanups ? <div role="status" className="text-sm text-muted-foreground">Post Published. Draft Cleanup Will Retry.<Button type="button" variant="outline" disabled={pending} onClick={() => { void draft.retryCleanups().catch(() => {}); }}>Retry Draft Cleanup</Button></div> : null}
@@ -260,8 +304,12 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
           {altWarning ? <div role="alert" className="rounded-xl border p-3 text-sm"><p>Some Attachments Have No Alt Text. Add Descriptions Before Posting.</p><Button type="button" variant="outline" onClick={() => setAltWarning(false)}>Add Descriptions</Button><Button type="button" onClick={() => void publish(true)}>Post Without Descriptions</Button></div> : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
-          <DialogFooter><DialogClose disabled={pending} className="rounded-xl border px-3 py-2">Cancel</DialogClose><Button type="submit" disabled={pending || closingDraft || !draft.loaded || !valid || (mode === "schedule") && (!scheduledInstant(scheduledAt) || !scheduler.readiness.data?.connected || segments.some(segment => segment.media))}>{pending ? (mode === "schedule") ? "Scheduling…" : segments.length > 1 ? `Publishing ${completed + 1} of ${segments.length}…` : "Publishing…" : (mode === "schedule") ? "Schedule Post" : segments.length > 1 ? locked ? "Retry Remaining Posts" : "Post Thread" : "Post"}</Button></DialogFooter>
+          <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-3">
+            <DialogClose disabled={pending} className="rounded-full border border-border/80 px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Cancel</DialogClose>
+            <Button type="submit" className="rounded-full px-4" disabled={pending || closingDraft || !draft.loaded || !valid || (mode === "schedule") && (!scheduledInstant(scheduledAt) || !scheduler.readiness.data?.connected || segments.some(segment => segment.media))}>{pending ? (mode === "schedule") ? "Scheduling…" : segments.length > 1 ? `Publishing ${completed + 1} of ${segments.length}…` : "Publishing…" : (mode === "schedule") ? "Schedule Post" : segments.length > 1 ? locked ? "Retry Remaining Posts" : "Post Thread" : "Post"}</Button>
+          </div>
         </form>}
+        </SocialComposerFolio>
       </DialogContent>
     </Dialog>
   </div>;

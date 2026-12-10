@@ -21,11 +21,11 @@ function EnabledAccountPicker({ ownerDid, accounts, actorDid, disabled, onChange
   const queries = useQueries({ queries: dids.map(did => ({ queryKey: ["brandPublicProfile", did, appView], queryFn: ({ signal }: { signal: AbortSignal }) => getBrandAccountPublicProfile(did, appView, signal), staleTime: 300_000, retry: false })) });
   const identities = dids.map((did, index) => { const query = queries[index]; return !query.isError && query.data?.did === did ? query.data : undefined; });
   const selected = identities[dids.indexOf(actorDid)];
-  return <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-    <label htmlFor={fieldId} className="col-start-2 row-start-1 ps-[calc(--spacing(3)+1px)] text-xs text-muted-foreground">{label}</label>
-    <Avatar src={selected?.avatar} alt="" size={36} className="col-start-1 row-start-2" />
-    <div className="relative col-start-2 row-start-2">
-      <select id={fieldId} value={actorDid} disabled={disabled} onChange={event => onChange(event.target.value)} className="block w-full min-w-0 appearance-none truncate rounded-xl border bg-background py-2 pl-3 pr-9 text-sm">
+  return <div className="flex min-w-0 items-center gap-2">
+    <Avatar src={selected?.avatar} alt="" size={28} className="shrink-0" />
+    <div className="relative min-w-0 flex-1">
+      <label htmlFor={fieldId} className="sr-only">{label}</label>
+      <select id={fieldId} value={actorDid} disabled={disabled} onChange={event => onChange(event.target.value)} className="block w-full min-w-0 appearance-none truncate rounded-full border border-border/75 bg-card py-1.5 pl-3 pr-9 text-xs font-medium shadow-2xs transition-colors hover:border-primary/35">
         {dids.map((did, index) => {
           const identity = identities[index];
           const optionLabel = identity
@@ -35,7 +35,7 @@ function EnabledAccountPicker({ ownerDid, accounts, actorDid, disabled, onChange
         })}
         {!dids.includes(actorDid) ? <option value={actorDid}>Unlinked Delegated Account</option> : null}
       </select>
-      <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2" />
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
     </div>
   </div>;
 }

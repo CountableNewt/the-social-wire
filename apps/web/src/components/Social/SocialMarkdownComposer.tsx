@@ -16,8 +16,7 @@ export function SocialMarkdownComposer({ value, onChange, disabled = false, labe
   const [mode, setMode] = useState<MarkdownBodyMode>("markdown");
   return <div className="min-w-0">
     <MarkdownBodyViews documentId={id} markdown={value} onChange={onChange} mode={mode} onModeChange={setMode} editorRef={ref} readOnly={disabled} busy={disabled} label={label} viewerLabel="Post Viewer" compact
-      sourceEditor={<><label htmlFor={id} className="sr-only">{label}</label><SocialPeopleTextField suggestionActor={suggestionActor} id={id} autoFocus={autoFocus} value={value} disabled={disabled} onValueChange={onChange} rows={rows} placeholder={placeholder} className="w-full resize-y rounded-xl border bg-background p-3 font-mono text-base leading-relaxed" /></>}
+      sourceEditor={<><label htmlFor={id} className="sr-only">{label}</label><SocialPeopleTextField suggestionActor={suggestionActor} id={id} autoFocus={autoFocus} value={value} disabled={disabled} onValueChange={onChange} rows={rows} placeholder={placeholder} className="w-full resize-y rounded-xl border border-border/60 bg-background/40 px-3 py-2.5 text-[15px] leading-relaxed outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring/30" /></>}
       viewer={<SocialComposePreview text={value} />} />
-    <p className="mt-2 text-xs text-muted-foreground">Markdown formatting is preserved. Clients without Markdown support show the syntax.</p>
   </div>;
 }

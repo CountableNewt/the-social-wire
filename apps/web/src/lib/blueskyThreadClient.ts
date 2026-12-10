@@ -11,9 +11,10 @@ import type { ComposerMedia } from "./composerMedia";
 import { mediaHasContent, mediaReady } from "./composerMedia";
 import { forgetBlueskyVideo } from "./blueskyVideoUpload";
 import type { AppBskyDraftDefs, AppBskyFeedDefs } from "@atproto/api";
+import type { ThreadActor } from "./threadActorResolver";
 
 type Reference = { uri: string; cid: string };
-export type ThreadSegment = { id: string; text: string; removedLinkUrl?: string; linkPreview?: ComposeLinkPreview; media?: ComposerMedia; replyTo?: AppBskyFeedDefs.PostView; quoteTo?: AppBskyFeedDefs.PostView; nativeDraftPost?: AppBskyDraftDefs.DraftPost; unavailableDraftMedia?: boolean };
+export type ThreadSegment = { id: string; text: string; actorDid?: string; removedLinkUrl?: string; linkPreview?: ComposeLinkPreview; media?: ComposerMedia; replyTo?: AppBskyFeedDefs.PostView; quoteTo?: AppBskyFeedDefs.PostView; nativeDraftPost?: AppBskyDraftDefs.DraftPost; unavailableDraftMedia?: boolean };
 export type ThreadPublication = { did: string; segments: { draft: ThreadSegment; rkey: string; record?: AppBskyFeedPost.Record; attempted?: boolean; result?: Reference }[] };
 
 export function validThreadText(text: string, media?: ComposerMedia) {
@@ -31,6 +32,7 @@ export async function publishBlueskyThread(args: {
   session: OAuthSession;
   publication: ThreadPublication;
   assertCurrentAccount: () => void;
+  resolveActor?: (did: string) => Promise<ThreadActor>;
   onProgress?: (completed: number) => void;
   onMediaProgress?: (message: string) => void;
   checkpoint?: () => Promise<void>;
@@ -38,16 +40,29 @@ export async function publishBlueskyThread(args: {
   const { publication, session, assertCurrentAccount } = args;
   if (publication.did !== session.did) throw new Error("Your Account Changed. Reopen the Composer.");
   assertCurrentAccount();
+  const actors = new Map<string, ThreadActor>([[session.did, { session, assertCurrentAccount }]]);
+  for (const { draft } of publication.segments) {
+    const did = draft.actorDid ?? publication.did;
+    if (actors.has(did)) continue;
+    const actor = await args.resolveActor?.(did);
+    if (actor?.session.did !== did) throw new Error("The Posting Account Is Unavailable.");
+    actors.set(did, { session: actor.session, assertCurrentAccount: () => { assertCurrentAccount(); actor.assertCurrentAccount(); } });
+  }
   // Resolve and validate each segment independently before creating any records.
   for (const [index, segment] of publication.segments.entries()) {
-    segment.record ??= await prepareBlueskyPost({ session, ...segment.draft, assertCurrentAccount, onMediaProgress: message => args.onMediaProgress?.(`Post ${index + 1}: ${message}`) });
+    const actor = actors.get(segment.draft.actorDid ?? publication.did)!;
+    actor.assertCurrentAccount();
+    segment.record ??= await prepareBlueskyPost({ ...segment.draft, ...actor, onMediaProgress: message => args.onMediaProgress?.(`Post ${index + 1}: ${message}`) });
     await args.checkpoint?.();
   }
-  const agent = createOAuthAgent(session);
+
   const first = publication.segments[0];
   for (let index = 0; index < publication.segments.length; index++) {
     const segment = publication.segments[index];
-    assertCurrentAccount();
+    const actor = actors.get(segment.draft.actorDid ?? publication.did)!;
+    const checkActor = actor.assertCurrentAccount;
+    checkActor();
+    const agent = createOAuthAgent(actor.session);
     if (!segment.result) {
       // Keep the original record for a retry after an ambiguous write.
       if (index > 0 && !segment.attempted) {
@@ -57,8 +72,8 @@ export async function publishBlueskyThread(args: {
       // and fail closed on errors other than confirmed absence.
       if (segment.attempted) {
         try {
-          const existing = await agent.com.atproto.repo.getRecord({ repo: session.did, collection: "app.bsky.feed.post", rkey: segment.rkey });
-          assertCurrentAccount();
+          const existing = await agent.com.atproto.repo.getRecord({ repo: actor.session.did, collection: "app.bsky.feed.post", rkey: segment.rkey });
+          checkActor();
           const expected = (await cidForLex(lexParse(JSON.stringify(segment.record), { strict: true }))).toString();
           if (existing.data.cid !== expected) throw new Error("A Thread Post Changed on Your PDS. Review It Before Retrying.");
           segment.result = { uri: existing.data.uri, cid: existing.data.cid };
@@ -67,17 +82,17 @@ export async function publishBlueskyThread(args: {
         }
       }
       if (!segment.result) {
-        assertCurrentAccount();
+        checkActor();
         segment.attempted = true;
         await args.checkpoint?.();
-        assertCurrentAccount();
-        const result = await agent.com.atproto.repo.createRecord({ repo: session.did, collection: "app.bsky.feed.post", rkey: segment.rkey, record: segment.record! });
+        checkActor();
+        const result = await agent.com.atproto.repo.createRecord({ repo: actor.session.did, collection: "app.bsky.feed.post", rkey: segment.rkey, record: segment.record! });
         segment.result = { uri: result.data.uri, cid: result.data.cid };
       }
     }
-    assertCurrentAccount();
+    checkActor();
     await args.checkpoint?.();
-    if (segment.draft.media?.kind === "video") forgetBlueskyVideo(session.did, segment.draft.media.id);
+    if (segment.draft.media?.kind === "video") forgetBlueskyVideo(actor.session.did, segment.draft.media.id);
     args.onProgress?.(index + 1);
   }
   return publication.segments.map(segment => segment.result!);

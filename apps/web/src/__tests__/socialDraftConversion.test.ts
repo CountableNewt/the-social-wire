@@ -11,6 +11,23 @@ const restores: (() => void)[] = [];
 afterEach(() => restores.splice(0).reverse().forEach(restore => restore()));
 const actor = { viewerDid: "did:plc:photo-owner", session: { did: "did:plc:photo-owner" } as unknown as OAuthSession };
 const device = "6d1d2e3f-1234-4567-8901-123456789012";
+it("restores posting accounts by remote post after a reorder and clears stale local authors", () => {
+  const local = [
+    { id: "one", actorDid: "did:plc:brand", text: "Brand" },
+    { id: "two", text: "Personal" },
+  ];
+  const native = segmentsToSocialDraft(local, device);
+  const remote = { ...native, posts: [...native.posts].reverse() };
+  const restored = socialDraftToSegments(remote, local);
+  expect(restored.map(post => post.actorDid)).toEqual([undefined, "did:plc:brand"]);
+  expect(segmentsToSocialDraft(restored, device)).toEqual(remote);
+  const cleared = segmentsToSocialDraft(restored.map(post => ({ ...post, actorDid: undefined })), device);
+  expect(cleared.posts).toEqual([{ text: "Personal" }, { text: "Brand" }]);
+});
+it("rejects an invalid stored posting account before it can be replaced by the personal account", () => {
+  const posts = [{ text: "Brand", "app.thesocialwire.socialDraft.actorDid": "unknown" }];
+  expect(() => socialDraftToSegments({ posts })).toThrow("Posting Account");
+});
 it("roundtrips raw markdown, native gates, labels, languages, records, and unknown media metadata", () => {
   const original = {
     deviceId: device, langs: ["fr"], threadgateAllow: [{ $type: "app.bsky.feed.threadgate#followingRule" as const }], postgateEmbeddingRules: [{ $type: "app.bsky.feed.postgate#disableRule" as const }], future: { nested: true },

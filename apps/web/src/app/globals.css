@@ -645,6 +645,44 @@ html.dark[data-accent="pink"] {
   .forge-btn-primary:hover {
     filter: brightness(1.06);
   }
+
+  /* Unified Whisper Tint Folio composer (concentric radii: 22px / 10px / 12px) */
+  .composer-folio {
+    background: color-mix(in oklch, var(--primary) 5.5%, var(--muted));
+    border: 1px solid color-mix(in oklch, var(--primary) 14%, var(--border));
+  }
+
+  .dark .composer-folio {
+    background: color-mix(in oklch, var(--primary) 6.5%, var(--card));
+    border-color: color-mix(in oklch, var(--primary) 16%, var(--border));
+  }
+
+  .composer-sheet {
+    background: var(--card);
+    border: 1px solid color-mix(in oklch, var(--border) 78%, transparent);
+    box-shadow: 0 1px 3px oklch(0 0 0 / 0.05);
+  }
+
+  .dark .composer-sheet {
+    box-shadow: 0 1px 3px oklch(0 0 0 / 0.24);
+  }
+
+  /* Straight vertical quote bar with rounded pill ends (never curved border-left) */
+  .composer-quote-bar {
+    position: relative;
+    padding-left: 1.25rem;
+  }
+
+  .composer-quote-bar::before {
+    content: "";
+    position: absolute;
+    left: 0.5rem;
+    top: 0.5rem;
+    bottom: 0.5rem;
+    width: 3px;
+    border-radius: 9999px;
+    background: color-mix(in oklch, var(--primary) 28%, var(--border));
+  }
 }
 
 

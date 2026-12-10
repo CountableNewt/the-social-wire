@@ -5,6 +5,7 @@ export const socialWireXrpc = {
   getLinkPreview: `${XRPC_PREFIX}app.thesocialwire.publication.getLinkPreview`,
   getMarketQuotes: `${XRPC_PREFIX}app.thesocialwire.market.getQuotes`,
   getMarketChart: `${XRPC_PREFIX}app.thesocialwire.market.getChart`,
+  searchMarketSymbols: `${XRPC_PREFIX}app.thesocialwire.market.searchSymbols`,
   getPreferences: `${XRPC_PREFIX}app.thesocialwire.sync.getPreferences`,
   getSidebar: `${XRPC_PREFIX}app.thesocialwire.publication.getSidebar`,
   refreshSidebar: `${XRPC_PREFIX}app.thesocialwire.publication.refreshSidebar`,

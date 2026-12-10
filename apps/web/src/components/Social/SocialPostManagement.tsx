@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Agent, RichText, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Trash2, XIcon } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
@@ -18,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SocialMarkdownComposer } from "./SocialMarkdownComposer";
+import { SocialComposerCharRing } from "./Composer/SocialComposerCharRing";
+import { COMPOSER_DIALOG_CONTENT_CLASS, SocialComposerFolio } from "./Composer/SocialComposerFolio";
 
 type EditablePost = Awaited<ReturnType<typeof getBlueskyPostForEdit>>;
 
@@ -123,21 +125,42 @@ export function SocialPostManagement({ post: source, moderation, className, chil
       </DropdownMenuContent>
     </DropdownMenu>
     <Dialog open={!!mode} onOpenChange={value => { if (!pending && !loading && !value) setMode(undefined); }}>
-      <DialogContent showCloseButton={!pending} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" onClick={event => event.stopPropagation()}>
-        <DialogTitle>{mode === "delete" ? "Delete Post?" : "Edit Post"}</DialogTitle>
-        <DialogDescription>{mode === "delete" ? "This permanently deletes your post. This cannot be undone." : "Edit the text once within five minutes. Photos, videos, alt text, and other attachments stay the same. Your original text remains visible in edit history."}</DialogDescription>
-        {mode === "edit" ? loading ? <p role="status">Loading Original Post…</p> : original ? <>
-          <SocialMarkdownComposer value={text} onChange={value => { setText(value); setConfirmedEdit(false); }} disabled={pending} />
-          <p className="text-xs text-muted-foreground">{rich.graphemeLength}/300 Characters</p>
-          <label className="flex items-start gap-2 rounded-xl border p-3 text-sm"><input type="checkbox" checked={confirmedEdit} disabled={pending} onChange={event => setConfirmedEdit(event.target.checked)} className="mt-1" /><span>I understand that editing recreates this post and resets its likes, reposts, and reply associations.</span></label>
-        </> : null : null}
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-
-        <DialogFooter>
-          <DialogClose disabled={pending || loading} className="rounded-xl border px-3 py-2">Cancel</DialogClose>
-          <Button variant={mode === "delete" ? "destructive" : "default"} disabled={pending || loading || !owner || (mode === "edit" && (!valid || !confirmedEdit))} onClick={() => { void save(); }}>{pending ? "Saving…" : mode === "delete" ? "Delete Post" : "Save Edit"}</Button>
-        </DialogFooter>
-      </DialogContent>
+      {mode === "edit" ? (
+        <DialogContent showCloseButton={false} className={COMPOSER_DIALOG_CONTENT_CLASS} onClick={event => event.stopPropagation()}>
+          <SocialComposerFolio
+            header={
+              <>
+                <div className="min-w-0">
+                  <DialogTitle className="text-sm font-semibold">Edit Post</DialogTitle>
+                  <DialogDescription className="text-xs">Edit the text once within five minutes. Photos, videos, alt text, and other attachments stay the same. Your original text remains visible in edit history.</DialogDescription>
+                </div>
+                {!pending ? <DialogClose aria-label="Close" className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"><XIcon className="size-4" /></DialogClose> : null}
+              </>
+            }
+          >
+            {loading ? <p role="status">Loading Original Post…</p> : original ? <>
+              <SocialMarkdownComposer value={text} onChange={value => { setText(value); setConfirmedEdit(false); }} disabled={pending} />
+              <div className="flex items-center justify-end"><SocialComposerCharRing count={rich.graphemeLength} suffix="Characters" /></div>
+              <label className="flex items-start gap-2 rounded-xl border border-border/75 bg-muted/35 p-3 text-sm"><input type="checkbox" checked={confirmedEdit} disabled={pending} onChange={event => setConfirmedEdit(event.target.checked)} className="mt-1 accent-primary" /><span>I understand that editing recreates this post and resets its likes, reposts, and reply associations.</span></label>
+            </> : null}
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+            <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-3">
+              <DialogClose disabled={pending || loading} className="rounded-full border border-border/80 px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Cancel</DialogClose>
+              <Button className="rounded-full px-4" disabled={pending || loading || !owner || !valid || !confirmedEdit} onClick={() => { void save(); }}>{pending ? "Saving…" : "Save Edit"}</Button>
+            </div>
+          </SocialComposerFolio>
+        </DialogContent>
+      ) : (
+        <DialogContent showCloseButton={!pending} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" onClick={event => event.stopPropagation()}>
+          <DialogTitle>Delete Post?</DialogTitle>
+          <DialogDescription>This permanently deletes your post. This cannot be undone.</DialogDescription>
+          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+          <DialogFooter>
+            <DialogClose disabled={pending || loading} className="rounded-xl border px-3 py-2">Cancel</DialogClose>
+            <Button variant="destructive" disabled={pending || loading || !owner} onClick={() => { void save(); }}>{pending ? "Saving…" : "Delete Post"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
     </Dialog>
   </>;
 }

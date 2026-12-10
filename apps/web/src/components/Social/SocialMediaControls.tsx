@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ImagePlus, Video } from "lucide-react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { PRIVATE_DRAFT_FILE_LIMIT } from "@/lib/socialDraftAttachmentClient";
 import { prepareComposerVideo } from "@/lib/prepareComposerVideo";
@@ -14,7 +15,7 @@ import { SocialComposerGifPreview } from "./SocialComposerGifPreview";
 import { SocialPhotoPreview } from "./SocialPhotoPreview";
 
 type Update = (change: (previous?: ComposerMedia) => ComposerMedia | undefined) => void;
-export function SocialMediaControls({ media, update, session, disabled, hasLink, removeLink, registerIntake }: { media?: ComposerMedia; update: Update; session?: OAuthSession | null; disabled: boolean; hasLink: boolean; removeLink: () => void; registerIntake?: React.RefObject<((files: File[]) => void) | undefined> }) {
+export function SocialMediaControls({ media, update, session, disabled, hasLink, removeLink, photosOnly = false, registerIntake }: { media?: ComposerMedia; photosOnly?: boolean; update: Update; session?: OAuthSession | null; disabled: boolean; hasLink: boolean; removeLink: () => void; registerIntake?: React.RefObject<((files: File[]) => void) | undefined> }) {
   const files = useRef<HTMLInputElement>(null);
   const videos = useRef<HTMLInputElement>(null);
   const [picker, setPicker] = useState(false);
@@ -77,6 +78,7 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
     if (disabled || !selected.length) return;
     const videoFiles = selected.filter(file => file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(file.name));
     if (videoFiles.length) {
+      if (photosOnly) return;
       if (selected.length !== 1) { setError("Choose One Video Or Up To Four Photos Per Post"); return; }
       intakeVideo(videoFiles[0]);
       return;
@@ -96,15 +98,21 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
   }
   function editAlt(id: string) { setAltID(id); setAlt(media?.kind === "photos" ? media.photos.find(photo => photo.id === id)?.alt ?? "" : media?.alt ?? ""); }
   return <div className="flex min-w-0 flex-col gap-3">
-    <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={disabled || (media?.kind === "photos" && media.photos.length === 4)} onClick={() => files.current?.click()}>Add Photos</Button><Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => videos.current?.click()}>Add Video</Button><Button type="button" variant="outline" size="sm" disabled={disabled || !session} onClick={() => setPicker(true)}>GIF</Button></div>
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button type="button" disabled={disabled || (media?.kind === "photos" && media.photos.length === 4)} onClick={() => files.current?.click()} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-45 ${media?.kind === "photos" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><ImagePlus aria-hidden="true" className="size-4" /><span>Add Photos{media?.kind === "photos" ? ` (${media.photos.length}/4)` : ""}</span></button>
+      {!photosOnly && <>
+        <button type="button" disabled={disabled} onClick={() => videos.current?.click()} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-45 ${media?.kind === "video" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Video aria-hidden="true" className="size-4" /><span>Add Video</span></button>
+        <button type="button" disabled={disabled || !session} onClick={() => setPicker(true)} className={`inline-flex items-center rounded-full px-2.5 py-1.5 text-xs font-semibold tracking-wide transition-colors disabled:opacity-45 ${media?.kind === "gif" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>GIF</button>
+      </>}
+    </div>
     <input ref={files} type="file" accept="image/jpeg,image/png" multiple hidden aria-label="Choose Photos" disabled={disabled} onChange={event => { intake(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-    <input ref={videos} type="file" accept="video/mp4,.mp4" hidden aria-label="Choose Video" disabled={disabled} onChange={event => { const file = event.target.files?.[0]; if (file && !disabled) intakeVideo(file); event.target.value = ""; }} />
+    {!photosOnly && <input ref={videos} type="file" accept="video/mp4,.mp4" hidden aria-label="Choose Video" disabled={disabled} onChange={event => { const file = event.target.files?.[0]; if (file && !disabled) intakeVideo(file); event.target.value = ""; }} />}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    {media?.kind === "photos" ? <div className="grid min-w-0 grid-cols-2 gap-3">{media.photos.map((photo, index) => <div key={photo.id} className="min-w-0 rounded-xl border p-2">
-      <SocialPhotoPreview photo={photo} /><p className="truncate text-xs">{photo.name}</p>
+    {media?.kind === "photos" ? <div className="grid min-w-0 grid-cols-2 gap-2.5">{media.photos.map((photo, index) => <div key={photo.id} className="min-w-0 rounded-xl border border-border/75 bg-muted/30 p-2">
+      <SocialPhotoPreview photo={photo} /><p className="mt-1 truncate text-xs text-muted-foreground">{photo.name}</p>
       {photo.status === "preparing" ? <p role="status" className="text-xs">Preparing Photo…</p> : null}
       {photo.error ? <p role="alert" className="text-xs text-destructive">{photo.error}</p> : null}
-      <div className="mt-2 flex flex-wrap gap-1"><Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => editAlt(photo.id)}>{photo.alt ? "Edit Alt Text" : "Add Alt Text"}</Button>
+      <div className="mt-2 flex flex-wrap items-center gap-1"><button type="button" disabled={disabled} onClick={() => editAlt(photo.id)} className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${photo.alt ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-amber-600 text-white hover:bg-amber-700"}`}>{photo.alt ? "Edit Alt Text" : "Add Alt Text"}</button>
         {photo.status === "failed" ? <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => { update(previous => previous?.kind === "photos" ? { ...previous, photos: previous.photos.map(item => item.id === photo.id ? { ...item, status: "preparing", error: undefined } : item) } : previous); void prepare(photo); }}>Retry</Button> : null}
         <Button type="button" size="sm" variant="ghost" disabled={disabled} aria-label={`Remove Photo ${index + 1}`} onClick={() => update(previous => previous?.kind === "photos" ? previous.photos.length === 1 ? undefined : { ...previous, photos: previous.photos.filter(item => item.id !== photo.id) } : previous)}>Remove</Button>
         {([-1, 1] as const).map(direction => <Button type="button" key={direction} size="sm" variant="ghost" aria-label={`Move Photo ${index + 1} ${direction < 0 ? "Left" : "Right"}`} disabled={disabled || index + direction < 0 || index + direction >= media.photos.length} onClick={() => update(previous => { if (previous?.kind !== "photos") return previous; const next = [...previous.photos]; [next[index], next[index + direction]] = [next[index + direction], next[index]]; return { ...previous, photos: next }; })}>{direction < 0 ? "←" : "→"}</Button>)}
