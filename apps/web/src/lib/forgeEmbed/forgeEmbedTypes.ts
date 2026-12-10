@@ -30,6 +30,7 @@ export type ForgeReference = TangledReference | KnotlessReference;
 export type ForgeLanguageShare = {
   name: string;
   percentage: number;
+  color?: string;
 };
 
 export type ForgeDiffLine = {

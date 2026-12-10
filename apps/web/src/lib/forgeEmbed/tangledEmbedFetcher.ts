@@ -1,6 +1,7 @@
 import type {
   ForgeCommitEmbed,
   ForgeEmbedMetadata,
+  ForgeLanguageShare,
   ForgePinnedRepo,
   ForgePipelineEmbed,
   ForgeReference,
@@ -17,6 +18,7 @@ import {
   inferLanguageFromFilename,
   isDid,
   listPdsRecords,
+  normalizeLanguageShares,
   resolveActorDid,
   resolveDidDocument,
   safeHttpsUrl,
@@ -152,6 +154,31 @@ async function resolveHandleLabel(actor: string, did: string, signal?: AbortSign
   return profile?.handle ?? actor;
 }
 
+async function fetchTangledRepoLanguages(
+  knotHost: string | undefined,
+  repoDid: string,
+  branch: string | undefined,
+  signal?: AbortSignal,
+): Promise<ForgeLanguageShare[]> {
+  if (!knotHost) return [];
+  const rawBase = knotHost.includes("://") ? knotHost : `https://${knotHost}`;
+  const base = safeHttpsUrl(rawBase);
+  if (!base) return [];
+  try {
+    const url = new URL("/xrpc/org.tangled.git.listLanguages", base);
+    const params: Record<string, string> = { repo: repoDid };
+    if (branch) params.ref = branch;
+    url.search = new URLSearchParams(params).toString();
+    const res = (await fetchPublicJson(url, signal)) as {
+      languages?: unknown;
+      totalSize?: unknown;
+    };
+    return normalizeLanguageShares(res?.languages, res?.totalSize);
+  } catch {
+    return [];
+  }
+}
+
 async function fetchTangledRepo(
   ref: Extract<ForgeReference, { provider: "tangled"; kind: "repo" }>,
   href: string,
@@ -163,10 +190,13 @@ async function fetchTangledRepo(
     fetchBskyPublicProfile(ownerDid, signal),
   ]);
   const ownerHandle = isDid(ref.actor) ? ownerProfile?.handle ?? ref.actor : ref.actor;
-  const [stars, openIssues, openPulls] = await Promise.all([
+  const knotHost = safeString(detail.knot);
+  const branchRef = ref.branch ?? safeString(detail.defaultBranch);
+  const [stars, openIssues, openPulls, languages] = await Promise.all([
     fetchRepoTotalCount("org.tangled.feed.listStars", repoDid, signal),
     fetchRepoTotalCount("org.tangled.repo.listIssues", repoDid, signal),
     fetchRepoTotalCount("org.tangled.repo.listPulls", repoDid, signal),
+    fetchTangledRepoLanguages(knotHost, repoDid, branchRef, signal),
   ]);
   const value = detail.value ?? {};
   const name = safeString(value.declaration?.name) ?? ref.repo;
@@ -180,12 +210,12 @@ async function fetchTangledRepo(
     ownerAvatarUrl: ownerProfile?.avatar,
     name,
     description: safeString(value.description),
-    defaultBranch: ref.branch ?? safeString(detail.defaultBranch) ?? "main",
-    knot: safeString(detail.knot),
+    defaultBranch: branchRef ?? "main",
+    knot: knotHost,
     spindle: normalizeSpindleLabel(value.spindle),
     website: safeHttpsUrl(value.website),
     topics: normalizeTopics(value.topics),
-    languages: [],
+    languages,
     stars,
     openIssues,
     openPulls,

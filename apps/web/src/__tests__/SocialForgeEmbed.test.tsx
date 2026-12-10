@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { summarizeLanguageSegments } from "@/components/Social/ForgeEmbed/ForgeLanguageBar";
 import { ForgeEmbedCard } from "@/components/Social/ForgeEmbed/SocialForgeEmbed";
 import type { ForgeEmbedMetadata } from "@/lib/forgeEmbed/forgeEmbedTypes";
 
@@ -17,13 +18,37 @@ const SAMPLES: { label: string; data: ForgeEmbedMetadata; expectedText: string[]
       defaultBranch: "main",
       knot: "knot1.tangled.sh",
       topics: ["atprotocol", "bluesky"],
-      languages: [],
+      languages: [
+        { name: "TypeScript", percentage: 59.11 },
+        { name: "Swift", percentage: 21.26 },
+        { name: "Go", percentage: 19.1 },
+        { name: "CSS", percentage: 0.2 },
+        { name: "Python", percentage: 0.19 },
+        { name: "Shell", percentage: 0.11 },
+        { name: "HTML", percentage: 0.02 },
+        { name: "Docker", percentage: 0.01 },
+      ],
       stars: 184,
       openIssues: 14,
       openPulls: 3,
       cloneUrl: "https://tangled.org/samclemente.me/the-social-wire.git",
     },
-    expectedText: ["Tangled Repository", "the-social-wire", "knot1.tangled.sh", "184", "Open Repository"],
+    expectedText: [
+      "Tangled Repository",
+      "the-social-wire",
+      "knot1.tangled.sh",
+      "184",
+      "Language breakdown",
+      "TypeScript",
+      "59.1%",
+      "Swift",
+      "21.3%",
+      "Go",
+      "19.1%",
+      "Other",
+      "0.5%",
+      "Open Repository",
+    ],
   },
   {
     label: "Knotless repo",
@@ -154,3 +179,38 @@ for (const sample of SAMPLES) {
     }
   });
 }
+
+test("omits language breakdown graph when repo has no language data", () => {
+  const html = renderToStaticMarkup(<ForgeEmbedCard data={SAMPLES[1].data} />);
+  expect(html).not.toContain("Language breakdown");
+});
+
+test("rolls tiny tail languages into Other while keeping small full breakdowns intact", () => {
+  const rolled = summarizeLanguageSegments([
+    { name: "TypeScript", percentage: 59.11 },
+    { name: "Swift", percentage: 21.26 },
+    { name: "Go", percentage: 19.1 },
+    { name: "CSS", percentage: 0.2 },
+    { name: "Python", percentage: 0.19 },
+    { name: "Shell", percentage: 0.11 },
+  ]);
+  expect(rolled.map(item => [item.name, item.label])).toEqual([
+    ["TypeScript", "59.1%"],
+    ["Swift", "21.3%"],
+    ["Go", "19.1%"],
+    ["Other", "0.5%"],
+  ]);
+
+  const compact = summarizeLanguageSegments([
+    { name: "TypeScript", percentage: 85 },
+    { name: "CSS", percentage: 12 },
+    { name: "HTML", percentage: 2.5 },
+    { name: "Shell", percentage: 0.5 },
+  ]);
+  expect(compact.map(item => [item.name, item.label])).toEqual([
+    ["TypeScript", "85%"],
+    ["CSS", "12%"],
+    ["HTML", "2.5%"],
+    ["Shell", "0.5%"],
+  ]);
+});
