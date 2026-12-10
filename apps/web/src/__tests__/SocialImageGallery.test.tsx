@@ -6,7 +6,6 @@ import {
   expect,
   it,
   mock,
-  spyOn,
 } from "bun:test";
 import {
   act,
@@ -82,11 +81,28 @@ function pointer(target: Element, type: string, x: number, y: number, id = 1) {
 }
 const secondImage = { ...image, thumb: "https://publisher.example/two.jpg", fullsize: "https://publisher.example/two-original.jpg", alt: "Second Photo" };
 
+const carouselImages = [
+  image,
+  secondImage,
+  ...[3, 4, 5].map(number => ({
+    ...image,
+    thumb: `https://publisher.example/${number}.jpg`,
+    fullsize: `https://publisher.example/${number}-original.jpg`,
+    alt: `Photo ${number}`,
+  })),
+];
+
+function wheel(target: Element, deltaX: number, deltaY = 0, ctrlKey = false) {
+  const event = new window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX, deltaY, ctrlKey });
+  fireEvent(target, event);
+  return event;
+}
+
 describe("Social Image Gallery", () => {
   it("defers offscreen slides and retains the loaded image until the next slide finishes", () => {
-    render(<SocialImageGallery images={[image, secondImage]} />);
+    render(<SocialImageGallery images={carouselImages} />);
     const slides = screen.getAllByRole("img", { hidden: true });
-    expect(slides.map(img => img.getAttribute("src"))).toEqual([image.thumb, secondImage.thumb]);
+    expect(slides.map(img => img.getAttribute("src"))).toEqual(carouselImages.map(item => item.thumb));
     expect(slides.every(img => img.getAttribute("loading") === "lazy")).toBe(true);
     fireEvent.load(slides[0]);
     fireEvent.click(screen.getByRole("button", { name: "Next Photo" }));
@@ -105,8 +121,7 @@ describe("Social Image Gallery", () => {
   });
 
   it("ignores late slide loads after navigating ahead and settles failed image loads", () => {
-    const third = { ...image, thumb: "https://publisher.example/three.jpg", alt: "Third Photo" };
-    render(<SocialImageGallery images={[image, secondImage, third]} />);
+    render(<SocialImageGallery images={carouselImages} />);
     const slides = screen.getAllByRole("img", { hidden: true });
     fireEvent.load(slides[0]);
     fireEvent.click(screen.getByRole("button", { name: "Show Photo 2" }));
@@ -149,7 +164,7 @@ describe("Social Image Gallery", () => {
   });
 
   it("reserves the same uncropped viewport across mixed image ratios and loading", () => {
-    render(<SocialImageGallery images={[image, { ...secondImage, aspectRatio: { width: 1200, height: 600 } }]} />);
+    render(<SocialImageGallery images={[image, { ...secondImage, aspectRatio: { width: 1200, height: 600 } }, ...carouselImages.slice(2)]} />);
     const viewport = screen.getByRole("button", { name: "Open Image 1: A portrait" });
     expect(viewport.style.aspectRatio).toBe("600 / 1200");
     fireEvent.click(screen.getByRole("button", { name: "Next Photo" }));
@@ -166,10 +181,10 @@ describe("Social Image Gallery", () => {
   });
 
   it("navigates one uncropped photo at a time using arrows, dots, and keyboard", () => {
-    render(<SocialImageGallery images={[image, secondImage]} />);
+    render(<SocialImageGallery images={carouselImages} />);
     screen.getAllByRole("img", { hidden: true }).forEach(img => fireEvent.load(img));
     expect(screen.getAllByRole("img")).toHaveLength(1);
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    expect(screen.getByText("1 / 5")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Previous Photo" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Next Photo" }));
     expect(screen.getByRole("img").getAttribute("src")).toBe(secondImage.thumb);
@@ -179,12 +194,12 @@ describe("Social Image Gallery", () => {
     expect(screen.getByRole("img").getAttribute("src")).toBe(image.thumb);
     fireEvent.click(screen.getByRole("button", { name: "Show Photo 2" }));
     fireEvent.keyDown(screen.getByRole("group", { name: "Post Images" }), { key: "Home" });
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    expect(screen.getByText("1 / 5")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("swipes horizontally without stealing vertical scroll or opening the viewer after dragging", () => {
-    render(<SocialImageGallery images={[image, secondImage]} />);
+    render(<SocialImageGallery images={carouselImages} />);
     const button = screen.getByRole("button", { name: "Open Image 1: A portrait" });
     const container = screen.getByRole("group", { name: "Post Images" });
     const capture = mock(() => {});
@@ -195,29 +210,29 @@ describe("Social Image Gallery", () => {
     pointer(container, "pointerup", 145, 120);
     expect(vertical.defaultPrevented).toBe(false);
     expect(capture).not.toHaveBeenCalled();
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    expect(screen.getByText("1 / 5")).toBeTruthy();
     pointer(button, "pointerdown", 150, 50);
     pointer(button, "pointerdown", 140, 60, 2);
     pointer(container, "pointermove", 60, 55, 2);
     pointer(container, "pointerup", 60, 55, 2);
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    expect(screen.getByText("1 / 5")).toBeTruthy();
     pointer(button, "pointerdown", 150, 50);
     const horizontal = pointer(container, "pointermove", 60, 55);
     pointer(container, "pointerup", 60, 55);
     expect(horizontal.defaultPrevented).toBe(true);
     expect(capture).toHaveBeenCalledWith(1);
-    expect(screen.getByText("2 / 2")).toBeTruthy();
+    expect(screen.getByText("2 / 5")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Image 2: Second Photo" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("swipes over the carousel controls row while leaving arrow and dot taps independent", () => {
-    render(<SocialImageGallery images={[image, secondImage]} />);
-    const counter = screen.getByText("1 / 2");
+    render(<SocialImageGallery images={carouselImages} />);
+    const counter = screen.getByText("1 / 5");
     pointer(counter, "pointerdown", 150, 50);
     pointer(counter, "pointermove", 60, 55);
     pointer(counter, "pointerup", 60, 55);
-    expect(screen.getByText("2 / 2")).toBeTruthy();
+    expect(screen.getByText("2 / 5")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Image 2: Second Photo" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     const previous = screen.getByRole("button", { name: "Previous Photo" });
@@ -225,52 +240,33 @@ describe("Social Image Gallery", () => {
     expect(pointer(previous, "pointermove", 60, 55).defaultPrevented).toBe(false);
     pointer(previous, "pointerup", 60, 55);
     fireEvent.click(previous);
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    expect(screen.getByText("1 / 5")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show Photo 2" }));
-    expect(screen.getByText("2 / 2")).toBeTruthy();
+    expect(screen.getByText("2 / 5")).toBeTruthy();
   });
 
-  it("accumulates horizontal trackpad movement once per burst and preserves vertical scrolling and pinch zoom", () => {
-    let now = 1000;
-    const clock = spyOn(Date, "now").mockImplementation(() => now);
-    try {
-      render(<SocialImageGallery images={[image, secondImage, { ...image, thumb: "https://publisher.example/three.jpg", alt: "Third Photo" }]} />);
-      const carousel = screen.getByRole("group", { name: "Post Images" });
-      const wheel = (deltaX: number, deltaY = 0, ctrlKey = false) => {
-        const event = new window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX, deltaY, ctrlKey });
-        fireEvent(carousel, event);
-        return event;
-      };
-      expect(wheel(5, 60).defaultPrevented).toBe(false);
-      expect(wheel(70, 0, true).defaultPrevented).toBe(false);
-      expect(screen.getByText("1 / 3")).toBeTruthy();
-      expect(wheel(20).defaultPrevented).toBe(true);
-      expect(screen.getByText("1 / 3")).toBeTruthy();
-      wheel(25);
-      wheel(100);
-      expect(screen.getByText("2 / 3")).toBeTruthy();
-      now += 200;
-      wheel(50);
-      expect(screen.getByText("3 / 3")).toBeTruthy();
-      now += 200;
-      wheel(50);
-      expect(screen.getByText("3 / 3")).toBeTruthy();
-      now += 200;
-      wheel(-20);
-      wheel(-25);
-      expect(screen.getByText("2 / 3")).toBeTruthy();
-      expect(screen.queryByRole("dialog")).toBeNull();
-    } finally { clock.mockRestore(); }
+  it("pages once for a trackpad burst on either axis and reverses without a pause", () => {
+    render(<SocialImageGallery images={carouselImages} />);
+    const carousel = screen.getByRole("group", { name: "Post Images" });
+    expect(wheel(carousel, 0, 100, true).defaultPrevented).toBe(false);
+    expect(screen.getByText("1 / 5")).toBeTruthy();
+    for (const delta of [100, 70, 40, 15, 4]) wheel(carousel, 0, delta);
+    expect(screen.getByText("2 / 5")).toBeTruthy();
+    wheel(carousel, -120);
+    expect(screen.getByText("1 / 5")).toBeTruthy();
+    wheel(carousel, 120);
+    expect(screen.getByText("2 / 5")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("moves backward immediately when a previously selected photo is removed", () => {
-    const thirdImage = { ...image, thumb: "https://publisher.example/three.jpg", alt: "Third Photo" };
-    const view = render(<SocialImageGallery images={[image, secondImage, thirdImage]} />);
-    fireEvent.click(screen.getByRole("button", { name: "Show Photo 3" }));
-    view.rerender(<SocialImageGallery images={[image, secondImage]} />);
-    expect(screen.getByText("2 / 2")).toBeTruthy();
-    fireEvent.wheel(screen.getByRole("group", { name: "Post Images" }), { deltaX: -50 });
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    const sixth = { ...image, thumb: "https://publisher.example/six.jpg", alt: "Sixth Photo" };
+    const view = render(<SocialImageGallery images={[...carouselImages, sixth]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show Photo 6" }));
+    view.rerender(<SocialImageGallery images={carouselImages} />);
+    expect(screen.getByText("5 / 5")).toBeTruthy();
+    wheel(screen.getByRole("group", { name: "Post Images" }), -100);
+    expect(screen.getByText("4 / 5")).toBeTruthy();
   });
 
   it("navigates the full-screen carousel at normal zoom and keeps arrow panning when zoomed", async () => {
@@ -295,10 +291,10 @@ describe("Social Image Gallery", () => {
     await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("img").getAttribute("src")).toBe(image.fullsize));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByText("1 / 2")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Open Image/ })).toHaveLength(2);
   });
 
-  it("fills a single column with uncropped independently rounded intrinsic-ratio images", () => {
+  it("renders a single portrait uncropped at its intrinsic aspect ratio", () => {
     const one = renderToStaticMarkup(<SocialImageGallery images={[image]} />);
     expect(one).toContain("Post Images");
     expect(one).not.toContain("Next Photo");
@@ -308,20 +304,50 @@ describe("Social Image Gallery", () => {
     expect(one).toContain("aspect-ratio:600 / 1200");
     expect(one).not.toContain("object-cover");
     expect(one).not.toContain("max-h-96");
-    const many = renderToStaticMarkup(
-      <SocialImageGallery
-        images={[
-          image,
-          { ...image, thumb: "https://publisher.example/two.jpg" },
-        ]}
-      />,
-    );
-    expect(many).toContain("carousel");
-    expect(many).toContain("Next Photo");
-    expect(many.match(/<img /g)?.length).toBe(2);
-    expect(many.match(/loading="lazy"/g)?.length).toBe(2);
-    expect(many).toContain("absolute inset-0");
   });
+
+  it.each([2, 3, 4])("shows all %i grid tiles with independent viewer targets", async count => {
+    imageFetch();
+    const items = carouselImages.slice(0, count);
+    render(<SocialImageGallery images={items} />);
+    expect(screen.getAllByRole("img")).toHaveLength(count);
+    expect(screen.queryByRole("button", { name: "Next Photo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Show Photo/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `Open Image ${count}: ${items[count - 1].alt}` }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("img").getAttribute("src")).toBe(items[count - 1].fullsize);
+    expect(within(dialog).getByRole("button", { name: `Show Photo ${count}` }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("switches layouts at five usable photos without treating a grid as a carousel", () => {
+    const invalid = { ...carouselImages[4], thumb: "javascript:void(0)" };
+    const view = render(<SocialImageGallery images={[...carouselImages.slice(0, 4), invalid]} />);
+    const gallery = () => screen.getByRole("group", { name: "Post Images" });
+    expect(screen.getAllByRole("button", { name: /^Open Image/ })).toHaveLength(4);
+    expect(wheel(gallery(), 0, 100).defaultPrevented).toBe(false);
+    view.rerender(<SocialImageGallery images={carouselImages} />);
+    expect(wheel(gallery(), 0, 100).defaultPrevented).toBe(true);
+    expect(screen.getByText("2 / 5")).toBeTruthy();
+    view.rerender(<SocialImageGallery images={carouselImages.slice(0, 4)} />);
+    expect(wheel(gallery(), 0, 100).defaultPrevented).toBe(false);
+  });
+
+  it("keeps wheel momentum from skipping photos across viewer slide changes", async () => {
+    imageFetch();
+    render(<SocialImageGallery images={carouselImages.slice(0, 4)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Image 2: Second Photo" }));
+    const dialog = await screen.findByRole("dialog");
+    const slide = () => within(dialog).getByRole("group", { name: "Image Viewer" });
+    for (const delta of [120, 84, 50, 20, 5]) wheel(slide(), 0, delta);
+    expect(within(dialog).getByRole("button", { name: "Show Photo 3" }).getAttribute("aria-pressed")).toBe("true");
+    wheel(slide(), -120);
+    expect(within(dialog).getByRole("img").getAttribute("src")).toBe(secondImage.fullsize);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Alt Text" }));
+    expect(within(dialog).getByText(secondImage.alt)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show Photo 4" }));
+    expect(within(dialog).getByRole("img").getAttribute("src")).toBe(carouselImages[3].fullsize);
+  });
+
   it("opens the full-size dialog, resets zoom on reopen and does not navigate the post", async () => {
     imageFetch();
     const postClick = mock(() => undefined);
