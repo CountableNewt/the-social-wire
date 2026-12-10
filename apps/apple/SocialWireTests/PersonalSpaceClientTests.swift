@@ -33,6 +33,65 @@ struct PersonalSpaceClientTests {
         PersonalSpaceClient(did: did) { method, query, body in try fixture.request(method, query: query, body: body) }
     }
 
+    @Test("Feed checkpoints isolate aggregate feeds, filters and accounts")
+    func feedCheckpointScopes() throws {
+        let viewer = "did:example:" + UUID().uuidString
+        let scopes = try [.subscribed, .following].flatMap { (source: ReaderListSource) in
+            try ReaderFilter.allCases.map { try #require(FeedPositionScope(viewer: viewer, selection: .topLevel(source), filter: $0)) }
+        }
+        #expect(Set(scopes.map(\.key)) == ["subscribedAll", "subscribedUnread", "followingAll", "followingUnread"])
+        #expect(FeedPositionScope(viewer: viewer, selection: .publication("pub"), filter: .all) == nil)
+        let scope = scopes[0]
+        defer { UserDefaults.standard.removeObject(forKey: scope.storageKey) }
+        let time = "2026-12-09T12:00:00Z"
+        let saved = FeedPosition(entryId: "story", publishedAt: time, updatedAt: time)
+        scope.store(saved)
+        scope.store(FeedPosition(entryId: "old", publishedAt: time, updatedAt: "2026-12-09T11:59:59.999Z"))
+        #expect(scope.load() == saved)
+        #expect(scopes[1].load() == nil)
+        #expect(FeedPositionScope(viewer: "other", selection: .topLevel(.subscribed), filter: .all)?.load() == nil)
+    }
+
+    @Test("Missing articles use the closest earlier publication time even when presentation order differs")
+    func feedCheckpointNearbyEntry() {
+        let time = "2026-12-09T12:00:00Z"
+        let anchor = FeedPosition(entryId: "missing", publishedAt: time, updatedAt: time)
+        func entry(_ id: String, _ published: String) -> EntryListItem {
+            EntryListItem(entryId: id, title: id, summary: nil, publishedAt: published,
+                          thumbnailUrl: nil, thumbnailFallbackUrl: nil)
+        }
+        let entries = [entry("new", "2026-12-09T13:00:00Z"), entry("old", "2026-12-08T22:00:00Z"),
+                       entry("near", "2026-12-09T11:00:00Z")]
+        #expect(anchor.nearbyEntry(in: entries)?.entryId == "near")
+        #expect(anchor.nearbyEntry(in: Array(entries.prefix(1))) == nil)
+    }
+
+    @Test("Private feed writes merge sibling positions and unknown preferences")
+    func feedCheckpointMerge() async throws {
+        let scope = try #require(FeedPositionScope(viewer: did, selection: .topLevel(.following), filter: .unread))
+        let stamp = "2026-12-09T12:00:00Z"
+        let anchor = FeedPosition(entryId: "story", publishedAt: stamp, updatedAt: stamp)
+        let prior = JSONValue.object(["$type": .string(collection), "future": .string("keep"),
+                                      "feedPositions": .object(["subscribedAll": anchor.value])])
+        let fixture = Fixture([("com.atproto.space.getSpace", 200, opened),
+                               ("com.atproto.space.getRecord", 200, envelope(value: prior)),
+                               ("com.atproto.space.putRecord", 200, envelope(value: prior))])
+        let personal = client(fixture)
+        personal.acceptLoginMigration()
+        try await personal.saveFeedPosition(anchor, for: scope)
+        let body = fixture.bodies.last?["record"]?.object
+        #expect(body?["future"] == .string("keep"))
+        #expect(body?["feedPositions"] == .object(["subscribedAll": anchor.value, "followingUnread": anchor.value]))
+
+        let publicBody = try XRPCClient.publicRecordBody(collection: collection, record: prior)
+        let publicFields = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(publicBody))
+        #expect(publicFields["feedPositions"] == nil)
+        #expect(publicFields["future"] == .string("keep"))
+        let fallback = Fixture([("com.atproto.space.getSpace", 501, ["error": .string("MethodNotImplemented")])])
+        try await client(fallback).saveFeedPosition(anchor, for: scope)
+        #expect(fallback.methods == ["com.atproto.space.getSpace"])
+    }
+
     @Test("Only an exact unsupported response enables public fallback")
     func unsupported() async throws {
         let fixture = Fixture([("com.atproto.space.getSpace", 501, ["error": .string("MethodNotImplemented")])])

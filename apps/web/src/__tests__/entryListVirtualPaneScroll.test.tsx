@@ -1,9 +1,11 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { EntryListVirtualPane } from "@/components/EntryList/EntryListVirtualPane";
+import * as feedSync from "@/lib/feedPositionSync";
+import { loadReaderFeedPosition, storeReaderFeedPosition } from "@/lib/readerFeedPosition";
 import { AuthProvider } from "@/hooks/useAuth";
 import type { EntryListItem } from "@/lib/atprotoClient";
 import { clearEntryListScrollOffsetsForTests } from "@/lib/entryListScrollState";
@@ -62,9 +64,11 @@ function makeEntry(index: number): EntryListItem {
   };
 }
 
-function renderPane(entries: EntryListItem[], scrollStateKey = "test-feed") {
+function renderPane(entries: EntryListItem[], scrollStateKey = "test-feed", viewerDid?: string) {
   return (
     <EntryListVirtualPane
+      viewerDid={viewerDid}
+      positionKey={viewerDid ? "followingAll" : undefined}
       visibleEntries={entries}
       selectedEntryId={null}
       onSelectEntry={() => {}}
@@ -96,6 +100,46 @@ function createWrapper() {
 }
 
 describe("EntryListVirtualPane scroll stability", () => {
+  it("starts at the top, jumps on request and flushes user scrolling on exit", async () => {
+    const did = "did:plc:pane-test";
+    const entries = Array.from({ length: 30 }, (_, index) => makeEntry(index));
+    const saved = { entryId: entries[10].entryId, publishedAt: entries[10].publishedAt, updatedAt: "2026-01-02T00:00:00Z" };
+    storeReaderFeedPosition(did, "followingAll", saved);
+    const read = spyOn(feedSync, "readRemoteFeedPositions").mockResolvedValue({ followingAll: saved });
+    const write = spyOn(feedSync, "writeRemoteFeedPosition").mockResolvedValue(undefined);
+    const originalRAF = window.requestAnimationFrame;
+    const originalCancel = window.cancelAnimationFrame;
+    window.requestAnimationFrame = callback => window.setTimeout(() => callback(performance.now()), 16);
+    window.cancelAnimationFrame = id => window.clearTimeout(id);
+    try {
+      const { container, getByRole, unmount } = render(renderPane(entries, "following:all", did), { wrapper: createWrapper() });
+      const root = container.querySelector("[data-entry-list-scroll]") as HTMLDivElement;
+      Object.defineProperty(root, "scrollHeight", { configurable: true, value: 4200 });
+      expect(root.scrollTop).toBe(0);
+      root.scrollTop = 160;
+      fireEvent.scroll(root);
+      expect(loadReaderFeedPosition(did, "followingAll")).toEqual(saved);
+      const jump = getByRole("button", { name: "Resume Where You Left Off" });
+      fireEvent.click(jump);
+      await waitFor(() => expect(jump.isConnected).toBe(false));
+      expect(root.scrollTop).toBeGreaterThan(800);
+      fireEvent.wheel(root);
+      root.scrollTop = 400;
+      fireEvent.scroll(root);
+      const local = loadReaderFeedPosition(did, "followingAll");
+      expect(local?.entryId).toBe(entries[2].entryId);
+      expect(write).toHaveBeenCalledTimes(0);
+      unmount();
+      expect(write).toHaveBeenCalledWith(did, "followingAll", local!);
+    } finally {
+      cleanup();
+      window.requestAnimationFrame = originalRAF;
+      window.cancelAnimationFrame = originalCancel;
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   for (const [name, update, expected] of [
     ["appends a page", (entries: EntryListItem[]) => [...entries, makeEntry(100)], 900],
     ["updates metadata", (entries: EntryListItem[]) => entries.map(entry => ({ ...entry, title: `${entry.title} refreshed` })), 900],

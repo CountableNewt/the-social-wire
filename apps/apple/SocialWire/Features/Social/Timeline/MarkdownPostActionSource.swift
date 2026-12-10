@@ -20,6 +20,36 @@ struct MarkdownPostActionSource: PostActionSource {
         }, blobUpload: blobUpload)
     }
 
+    /// QuillKit returns Void for a thread. Capture its createRecord receipt so the
+    /// next author can reply through a different authenticated source.
+    @MainActor
+    func publish(_ draft: PostThreadDraft, context: PostComposerModel.Context) async throws -> TimelinePost {
+        let receipt = PostReceipt()
+        let did = try await sessionDID()
+        let writer = MarkdownPostActionSource(sessionDID: { did }, procedure: { method, body in
+            let response = try await procedure(method, body)
+            if method == "com.atproto.repo.createRecord" {
+                try await receipt.capture(response)
+            }
+            return response
+        }, blobUpload: blobUpload)
+        var rootURI: String?
+        var rootCID: String?
+        switch context {
+        case .post:
+            try await writer.createThread([draft])
+        case .quote(let post):
+            try await writer.createQuoteThread([draft], quoting: post)
+        case .reply(let post):
+            try await writer.createReplyThread([draft], to: post)
+            rootURI = post.replyRootURI ?? post.uri
+            rootCID = post.replyRootCID ?? post.cid
+        }
+        guard let reference = await receipt.reference else { throw URLError(.badServerResponse) }
+        return TimelinePost(uri: reference.uri, cid: reference.cid, author: TimelineAuthor(did: did, handle: did),
+                            text: draft.text, createdAt: Date(), replyRootURI: rootURI, replyRootCID: rootCID)
+    }
+
     func like(_ post: TimelinePost) async throws -> String { try await base.like(post) }
     func unlike(recordURI: String) async throws { try await base.unlike(recordURI: recordURI) }
     func repost(_ post: TimelinePost) async throws -> String { try await base.repost(post) }
@@ -36,6 +66,14 @@ struct MarkdownPostActionSource: PostActionSource {
     func createThread(_ drafts: [PostThreadDraft]) async throws { try await source(drafts).createThread(drafts) }
     func createReplyThread(_ drafts: [PostThreadDraft], to post: TimelinePost) async throws { try await source(drafts).createReplyThread(drafts, to: post) }
     func createQuoteThread(_ drafts: [PostThreadDraft], quoting post: TimelinePost) async throws { try await source(drafts).createQuoteThread(drafts, quoting: post) }
+}
+
+private actor PostReceipt {
+    private(set) var reference: SocialPostReference?
+
+    func capture(_ response: Data) throws {
+        reference = try JSONDecoder().decode(SocialPostReference.self, from: response)
+    }
 }
 
 private actor MarkdownPostDraftQueue {

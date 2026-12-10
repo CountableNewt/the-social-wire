@@ -39,6 +39,7 @@ import { useSidebarProjection } from "@/contexts/PublicationSidebarContext";
 import { useReadSidebarScopeOptional } from "@/contexts/ReadSidebarScopeContext";
 import { useReadStateOptional } from "@/contexts/ReadStateContext";
 import { normalizeAtRepoParam } from "@/lib/atprotoClient";
+import { readerFeedPositionKey } from "@/lib/readerFeedPosition";
 import { CursorSingleFlight } from "@/lib/cursorSingleFlight";
 
 export type { ArticleListFilter };
@@ -83,6 +84,7 @@ export function EntryList({
     if (!readIndicatorsEnabled) return "all";
     return articleFilter;
   }, [readIndicatorsEnabled, articleFilter]);
+  const positionKey = readerFeedPositionKey(aggregateFeed?.kind, effectiveFilter);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isScrolling = useScrollActivity(scrollContainerRef);
   // Scroll anchoring keeps the visible article in place when rows land above it,
@@ -363,7 +365,10 @@ export function EntryList({
 
   return (
     <EntryListVirtualPane
-      key={virtualPaneKey}
+      key={positionKey ? `${aggregateQuery.viewerDid}:${virtualPaneKey}` : virtualPaneKey}
+      positionKey={positionKey}
+      viewerDid={aggregateQuery.viewerDid}
+      cursor={activeData?.pages.at(-1)?.cursor}
       visibleEntries={visibleEntries}
       selectedEntryId={selectedEntryId}
       resolvingEntryId={resolvingEntryId}

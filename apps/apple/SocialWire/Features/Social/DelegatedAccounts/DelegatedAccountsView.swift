@@ -36,7 +36,7 @@ struct DelegatedAccountsView: View {
                             }
                     }
                 } footer: {
-                    Text("Choose a delegated account from the composer’s keyboard bar.")
+                    Text("Choose a posting account for each post in the composer.")
                 }
             }
             if let message = model.errorMessage, !showsLink {

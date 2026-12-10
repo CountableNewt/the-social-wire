@@ -683,7 +683,7 @@ export function useAggregateFeedEntries(
       ? JSON.stringify([paintKey, oauthSessionReloadSeq]) : null,
     refreshInBackground,
   );
-  return { ...query, refetch: async (signal?: AbortSignal) => { await refetch(signal); } };
+  return { ...query, viewerDid, refetch: async (signal?: AbortSignal) => { await refetch(signal); } };
 }
 
 /**

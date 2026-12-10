@@ -11,6 +11,20 @@ test("automatic read preference is an optional boolean for compatible existing r
   expect(() => lexicons.assertValidRecord(record.$type, { ...record, automaticallyMarkAsRead: "false" })).toThrow();
 });
 
+test("each feed and filter accepts its own optional semantic position", () => {
+  const anchor = { entryId: "rss:opaque-item", publishedAt: record.createdAt, updatedAt: record.updatedAt };
+  for (const key of ["subscribedAll", "subscribedUnread", "followingAll", "followingUnread"]) {
+    const validate = (position: unknown) => lexicons.assertValidRecord(record.$type, {
+      ...record,
+      feedPositions: { [key]: position },
+    });
+    expect(() => validate(anchor)).not.toThrow();
+    expect(() => validate({ ...anchor, entryId: "" })).toThrow();
+    expect(() => validate({ ...anchor, publishedAt: "yesterday" })).toThrow();
+    expect(() => validate({ entryId: anchor.entryId, publishedAt: anchor.publishedAt })).toThrow();
+  }
+});
+
 test("tool visibility accepts independent section and per-tool choices", () => {
   const validate = (fields: Record<string, unknown>) => lexicons.assertValidRecord(record.$type, { ...record, ...fields });
   expect(() => validate({ showToolsSection: false, hiddenTools: ["livePost", "analytics"] })).not.toThrow();

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Keyboard-accessory switcher for who a post is published as: the personal account or a
-/// linked delegated account. Hidden when no delegated accounts are linked.
+/// Selects the author of one draft in the composer.
 struct ComposerAccountMenu: View {
     @Environment(DelegatedAccountsModel.self) private var delegatedAccounts
     @Binding var selectedDID: String?
@@ -11,7 +10,7 @@ struct ComposerAccountMenu: View {
     }
 
     var body: some View {
-        if DelegatedAccountsModel.isEnabled, !delegatedAccounts.accounts.isEmpty {
+        if DelegatedAccountsModel.isEnabled {
             Menu {
                 Picker("Post As", selection: $selectedDID) {
                     Label("Personal Account", systemImage: "person.crop.circle").tag(String?.none)
@@ -20,14 +19,16 @@ struct ComposerAccountMenu: View {
                     }
                 }
             } label: {
-                avatar
-                    .frame(width: 28, height: 28)
-                    .clipShape(.circle)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
+                HStack {
+                    avatar.frame(width: 28, height: 28).clipShape(.circle)
+                    Text(selected?.profile?.title ?? selectedDID ?? "Personal Account")
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
             }
             .accessibilityLabel("Post As")
-            .accessibilityValue(selected?.profile?.title ?? "Personal Account")
+            .accessibilityValue(selected?.profile?.title ?? selectedDID ?? "Personal Account")
             .sensoryFeedback(.selection, trigger: selectedDID)
         }
     }

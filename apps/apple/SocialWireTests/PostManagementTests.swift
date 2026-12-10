@@ -113,6 +113,46 @@ struct PostManagementTests {
         #expect(record["facets"]?.array?.isEmpty == false)
     }
 
+    @Test("A quoted thread resumes with the selected authors and keeps its first post as root")
+    func mixedAuthorQuoteThread() async throws {
+        let fixture = ThreadTransport()
+        let model = PostComposerModel(context: .quote(post()))
+        let brand = "did:plc:brand"
+        let personal = "did:plc:owner"
+        model.setPostingAccount(brand, for: model.activeDraftID)
+        model.addDraft()
+        #expect(model.drafts.last?.postingAccountDID == brand)
+        model.setPostingAccount(nil, for: model.activeDraftID)
+        model.updateText("Second", for: model.activeDraftID)
+        model.addDraft()
+        model.setPostingAccount(brand, for: model.activeDraftID)
+        model.updateText("Third", for: model.activeDraftID)
+        func source(_ did: String?) -> MarkdownPostActionSource {
+            let author = did ?? personal
+            return MarkdownPostActionSource(sessionDID: { author }, procedure: { _, body in
+                try await fixture.write(body)
+            }, blobUpload: nil)
+        }
+        await model.send(using: { did in
+            guard did != nil else { throw DelegatedAccountError.accountChanged }
+            return source(did)
+        })
+        #expect(await fixture.writes.isEmpty)
+        await model.send(using: source)
+        #expect(model.publishedCount == 1)
+        #expect(!model.didPost)
+        await model.send(using: source)
+        #expect(model.didPost)
+        let writes = await fixture.writes
+        #expect(writes.compactMap { $0["repo"]?.string } == [brand, personal, brand])
+        let records = writes.compactMap { $0["record"]?.object }
+        try #require(records.count == 3)
+        #expect(records[0]["embed"]?.object?["record"]?.object?["uri"]?.string == post().uri)
+        #expect(records[1]["reply"]?.object?["parent"]?.object?["uri"]?.string == "at://\(brand)/app.bsky.feed.post/1")
+        #expect(records[2]["reply"]?.object?["root"]?.object?["cid"]?.string == "cid1")
+        #expect(records[2]["reply"]?.object?["parent"]?.object?["uri"]?.string == "at://\(personal)/app.bsky.feed.post/2")
+    }
+
     @Test("Markdown link destinations and code do not create duplicate or unintended facets")
     func markdownFacetProtection() throws {
         let text = "[Link](https://new.example) `@code.test #ignored https://ignored.example` @person.test #tag"
@@ -211,6 +251,24 @@ private actor PostManagementTransport {
     func procedure(_ method: String, _ data: Data) throws -> Data {
         body = try JSONDecoder().decode([String: JSONValue].self, from: data)
         return Data(#"{"uri":"at://did:plc:owner/app.bsky.feed.post/new-key","cid":"new-cid"}"#.utf8)
+    }
+}
+
+private actor ThreadTransport {
+    var writes: [[String: JSONValue]] = []
+    private var failedOnce = false
+
+    func write(_ data: Data) throws -> Data {
+        if writes.count == 1 && !failedOnce {
+            failedOnce = true
+            throw URLError(.notConnectedToInternet)
+        }
+        let envelope = try JSONDecoder().decode([String: JSONValue].self, from: data)
+        let did = try #require(envelope["repo"]?.string)
+        writes.append(envelope)
+        return try JSONEncoder().encode(SocialPostReference(
+            uri: "at://\(did)/app.bsky.feed.post/\(writes.count)", cid: "cid\(writes.count)"
+        ))
     }
 }
 

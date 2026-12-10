@@ -9,6 +9,7 @@ import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext
 import { useSaveReadLaterEntryMutation } from "@/hooks/useLatrSaved";
 import { OUTBOUND_WINDOW_FEATURES } from "@/lib/outboundLinks";
 import { normalizeHttpUrlToHttps } from "@/lib/publicResourceUrl";
+import { FeedPositionControl } from "./FeedPositionControl";
 import { EntryRow } from "./EntryRow";
 import { EntryListScrollSnapshot } from "./EntryListScrollSnapshot";
 import type { EntryListVirtualPaneProps } from "./EntryListVirtualPane.types";
@@ -26,6 +27,9 @@ import {
  * TanStack Virtual measurements (avoids overlapping rows / stray borders).
  */
 export function EntryListVirtualPane({
+  positionKey,
+  viewerDid,
+  cursor,
   visibleEntries,
   selectedEntryId,
   resolvingEntryId = null,
@@ -47,7 +51,7 @@ export function EntryListVirtualPane({
   const parentRef = scrollContainerRef ?? localParentRef;
   const loaderNodeRef = useRef<HTMLDivElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
-  const scrollTopRef = useRef(loadEntryListScrollOffset(scrollStateKey));
+  const scrollTopRef = useRef(positionKey ? 0 : loadEntryListScrollOffset(scrollStateKey));
   const previousMeasurements = useRef<VirtualItem[]>([]);
   const previousEntries = useRef<EntryListVirtualPaneProps["visibleEntries"] | undefined>(undefined);
   const fetchNextPageRef = useRef(fetchNextPage);
@@ -180,7 +184,7 @@ export function EntryListVirtualPane({
     count: virtualCount,
     getItemKey,
     getScrollElement: () => parentRef.current,
-    initialOffset: () => loadEntryListScrollOffset(scrollStateKey),
+    initialOffset: () => positionKey ? 0 : loadEntryListScrollOffset(scrollStateKey),
     estimateSize: () => 130,
     initialRect: { width: 0, height: 800 },
     gap: 8,
@@ -298,81 +302,97 @@ export function EntryListVirtualPane({
   });
 
   return (
-    <div
-      ref={parentRef}
-      data-entry-list-scroll
-      style={{ overflowAnchor: "none" }}
-      className="h-full overflow-y-auto overscroll-y-contain pt-2"
-    >
+    <div className="flex h-full min-h-0 flex-col">
+      {positionKey && viewerDid && (
+        <FeedPositionControl
+          did={viewerDid}
+          positionKey={positionKey}
+          rootRef={parentRef}
+          entries={visibleEntries}
+          virtualizer={virtualizer}
+          hasNextPage={hasNextPage}
+          fetching={isFetchingNextPage}
+          failed={!!isFetchNextPageError}
+          cursor={cursor}
+          fetchNextPage={fetchNextPage}
+        />
+      )}
       <div
-        style={{ paddingTop, paddingBottom }}
-        className="flex w-full flex-col gap-2"
+        ref={parentRef}
+        data-entry-list-scroll
+        style={{ overflowAnchor: "none" }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain pt-2"
       >
-        <EntryListScrollSnapshot captureScrollTop={captureScrollTop}>
-        {items.map((virtualItem) => {
-          const isLoaderRow = virtualItem.index === visibleEntries.length;
+        <div
+          style={{ paddingTop, paddingBottom }}
+          className="flex w-full flex-col gap-2"
+        >
+          <EntryListScrollSnapshot captureScrollTop={captureScrollTop}>
+          {items.map((virtualItem) => {
+            const isLoaderRow = virtualItem.index === visibleEntries.length;
 
-          if (isLoaderRow) {
+            if (isLoaderRow) {
+              return (
+                <div
+                  key="loader"
+                  ref={loaderRef}
+                  data-entry-list-loader
+                  style={{
+                    height: virtualItem.size,
+                  }}
+                  className="flex w-full items-center justify-center px-2"
+                >
+                  {isFetchNextPageError ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void fetchNextPage()}
+                    >
+                      Could Not Load More — Retry
+                    </Button>
+                  ) : (
+                    <Skeleton className="h-10 w-full rounded-md" />
+                  )}
+                </div>
+              );
+            }
+
+            const entry = visibleEntries[virtualItem.index];
+            const isKeyboardFocused = focusedEntry?.entryId === entry.entryId;
             return (
               <div
-                key="loader"
-                ref={loaderRef}
-                data-entry-list-loader
-                style={{
-                  height: virtualItem.size,
-                }}
-                className="flex w-full items-center justify-center px-2"
+                key={entry.entryId}
+                ref={virtualizer.measureElement}
+                className={
+                  isKeyboardFocused
+                    ? "w-full rounded-2xl ring-2 ring-primary/60 ring-offset-2 ring-offset-background"
+                    : "w-full"
+                }
+                data-index={virtualItem.index}
+                data-entry-id={entry.entryId}
+                data-keyboard-focused={isKeyboardFocused ? "true" : undefined}
               >
-                {isFetchNextPageError ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void fetchNextPage()}
-                  >
-                    Could Not Load More — Retry
-                  </Button>
-                ) : (
-                  <Skeleton className="h-10 w-full rounded-md" />
-                )}
+                <EntryRow
+                  entry={entry}
+                  isSelected={selectedEntryId === entry.entryId}
+                  isResolving={resolvingEntryId === entry.entryId}
+                  onSelect={onSelectEntry}
+                  isRead={effectiveEntryReadState(entry.entryId, entry.isRead, isEntryRead, pendingEntryReadState)}
+                  readIndicatorsEnabled={readIndicatorsEnabled}
+                  onMarkEntryRead={markEntryRead}
+                  onMarkEntryUnread={markEntryUnread}
+                  publication={
+                    entry.publicationId
+                      ? publicationById.get(entry.publicationId)
+                      : undefined
+                  }
+                />
               </div>
             );
-          }
-
-          const entry = visibleEntries[virtualItem.index];
-          const isKeyboardFocused = focusedEntry?.entryId === entry.entryId;
-          return (
-            <div
-              key={entry.entryId}
-              ref={virtualizer.measureElement}
-              className={
-                isKeyboardFocused
-                  ? "w-full rounded-2xl ring-2 ring-primary/60 ring-offset-2 ring-offset-background"
-                  : "w-full"
-              }
-              data-index={virtualItem.index}
-              data-entry-id={entry.entryId}
-              data-keyboard-focused={isKeyboardFocused ? "true" : undefined}
-            >
-              <EntryRow
-                entry={entry}
-                isSelected={selectedEntryId === entry.entryId}
-                isResolving={resolvingEntryId === entry.entryId}
-                onSelect={onSelectEntry}
-                isRead={effectiveEntryReadState(entry.entryId, entry.isRead, isEntryRead, pendingEntryReadState)}
-                readIndicatorsEnabled={readIndicatorsEnabled}
-                onMarkEntryRead={markEntryRead}
-                onMarkEntryUnread={markEntryUnread}
-                publication={
-                  entry.publicationId
-                    ? publicationById.get(entry.publicationId)
-                    : undefined
-                }
-              />
-            </div>
-          );
-        })}
-        </EntryListScrollSnapshot>
+          })}
+          </EntryListScrollSnapshot>
+        </div>
       </div>
     </div>
   );

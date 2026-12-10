@@ -2,6 +2,9 @@ import type { EntryListItem } from "@/lib/atprotoClient";
 import type { RefObject } from "react";
 
 export type EntryListVirtualPaneProps = {
+  positionKey?: import("@/lib/readerFeedPosition").ReaderFeedPositionKey;
+  viewerDid?: string;
+  cursor?: string;
   visibleEntries: EntryListItem[];
   selectedEntryId: string | null;
   /** Entry whose destination is being resolved from the PDS after a click. */

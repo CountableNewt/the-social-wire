@@ -48,7 +48,7 @@ final class AppServices {
     let postManagement: PostManagementStore
     let postPDSRequest: AppViewRequest
     let postPDSProcedure: AppViewProcedure
-    let postActionSource: any PostActionSource
+    let postActionSource: MarkdownPostActionSource
     let currentProfile: CurrentProfileModel
     let accountBadgeProfiles: AccountBadgeProfileStore
     let remoteVerifications = RemoteVerificationStore()
@@ -75,7 +75,7 @@ final class AppServices {
         feedTimelineSource: @escaping FeedTimelineSourceFactory,
         pinnedFeedsSource: any PinnedFeedsSource,
         postThreadSource: any PostThreadSource,
-        postActionSource: any PostActionSource,
+        postActionSource: MarkdownPostActionSource,
         currentProfile: CurrentProfileModel,
         accountBadgeProfiles: AccountBadgeProfileStore,
         updateFollow: @escaping FollowUpdate,

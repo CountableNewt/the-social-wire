@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import { PersonalSpaceClient, PERSONAL_SPACE_TYPE, ownsPreferenceRecord } from "@/lib/personalSpaceClient";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { mergePrivateFeedPosition } from "@/lib/feedPositionSync";
 import { observeOAuthScopeErrors } from "@/lib/oauthScopeRecovery";
 const did = "did:plc:viewer", space = `at:space/${did}/${PERSONAL_SPACE_TYPE}/self`, collection = "app.thesocialwire.preferences";
 const value = { $type: collection, createdAt: "2026-12-04T00:00:00Z", updatedAt: "2026-12-04T00:00:00Z", visibleFeeds: [] };
@@ -19,6 +20,18 @@ function harness(responses: Response[], observed = false) {
   return { calls, inspect, client: new PersonalSpaceClient((observed ? observeOAuthScopeErrors(session as unknown as OAuthSession) : session) as unknown as ConstructorParameters<typeof PersonalSpaceClient>[0]) };
 }
 describe("personal Space preferences", () => {
+  it("writes a new reading position only to the viewer's private preferences", async () => {
+    const anchor = { entryId: "story", publishedAt: value.createdAt, updatedAt: value.updatedAt };
+    const { client, calls } = harness([policy(), fail("RecordNotFound"), ok(record())]);
+    await mergePrivateFeedPosition(client, "followingUnread", anchor, () => true);
+    expect(calls.map(call => call.url.split("?")[0])).toEqual([
+      "/xrpc/com.atproto.space.getSpace", "/xrpc/com.atproto.space.getRecord", "/xrpc/com.atproto.space.createRecord",
+    ]);
+    expect(calls[2].body).toMatchObject({
+      space, collection, repo: did, rkey: "self", record: { feedPositions: { followingUnread: anchor } },
+    });
+  });
+
   it("validates private scope and author identity without public URI aliases", () => {
     expect(ownsPreferenceRecord(record(), did)).toBe(true);
     expect(ownsPreferenceRecord(record(), "did:plc:other")).toBe(false);

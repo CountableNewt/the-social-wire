@@ -19,8 +19,6 @@ struct PostComposerView: View {
     @State private var imagePreparationCompleted = 0
     @State private var imagePreparationTotal = 0
     @FocusState private var focusedDraftID: UUID?
-    /// `nil` publishes as the personal account.
-    @State private var postingAccountDID: String?
     private let onPosted: () -> Void
 
     init(
@@ -44,8 +42,9 @@ struct PostComposerView: View {
                                 )
                             }
 
-                            ForEach(model.drafts) { draft in
+                            ForEach(Array(model.drafts.enumerated()), id: \.element.id) { index, draft in
                                 draftComposer(draft)
+                                    .disabled(model.isSending || index < model.publishedCount)
                                     .id(draft.id)
                             }
                         }
@@ -65,6 +64,7 @@ struct PostComposerView: View {
                 Spacer(minLength: 0)
 
                 attachmentBar
+                    .disabled(model.isSending)
                     .padding()
             }
             .roundedNavigationTitle(navigationTitle)
@@ -176,9 +176,13 @@ struct PostComposerView: View {
 
     /// A live update applies only to a new personal post; replies, quotes, and delegated
     /// accounts always publish normally.
+    private var allowsLiveEvent: Bool {
+        guard case .post = model.context else { return false }
+        return LivePostModel.isEnabled && model.drafts.count == 1 && model.drafts.first?.postingAccountDID == nil
+    }
+
     private var liveEvent: LiveEvent? {
-        guard LivePostModel.isEnabled, postingAccountDID == nil, case .post = model.context else { return nil }
-        return livePosts.selectedEvent
+        allowsLiveEvent ? livePosts.selectedEvent : nil
     }
 
     /// The first draft's attachments as a live update: up to four images, or one GIF.
@@ -203,15 +207,18 @@ struct PostComposerView: View {
     }
 
     /// Delegated accounts publish through their own session; the personal account is the default.
-    private var postingSource: any PostActionSource {
-        delegatedAccounts.accounts.first { $0.did == postingAccountDID && $0.isSignedIn }?.postActionSource
-            ?? services.postActionSource
+    private func postingSource(for did: String?) throws -> MarkdownPostActionSource {
+        guard let did else { return services.postActionSource }
+        guard let account = delegatedAccounts.accounts.first(where: { $0.did == did }),
+              account.isSignedIn, delegatedAccounts.isCurrent(account) else {
+            throw DelegatedAccountError.sessionUnavailable
+        }
+        return account.postActionSource
     }
 
     private var attachmentBar: some View {
         HStack(spacing: 18) {
-            ComposerAccountMenu(selectedDID: $postingAccountDID)
-            if postingAccountDID == nil, case .post = model.context {
+            if allowsLiveEvent {
                 ComposerLivePostMenu()
             }
             PhotosPicker(
@@ -279,6 +286,10 @@ struct PostComposerView: View {
     @ViewBuilder
     private func draftComposer(_ draft: PostComposerModel.Draft) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            ComposerAccountMenu(selectedDID: Binding(
+                get: { draft.postingAccountDID },
+                set: { model.setPostingAccount($0, for: draft.id) }
+            ))
             MentionComposerField(
                 prompt: draft.id == model.drafts.first?.id ? firstPrompt : "Add another post",
                 text: Binding(
