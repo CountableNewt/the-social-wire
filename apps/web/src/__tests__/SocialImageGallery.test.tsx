@@ -245,12 +245,14 @@ describe("Social Image Gallery", () => {
     expect(screen.getByText("2 / 5")).toBeTruthy();
   });
 
-  it("pages once for a trackpad burst on either axis and reverses without a pause", () => {
+  it("pages once for a horizontal trackpad burst, ignores vertical scrolling, and reverses without a pause", () => {
     render(<SocialImageGallery images={carouselImages} />);
     const carousel = screen.getByRole("group", { name: "Post Images" });
     expect(wheel(carousel, 0, 100, true).defaultPrevented).toBe(false);
+    expect(wheel(carousel, 0, 100).defaultPrevented).toBe(false);
+    expect(wheel(carousel, 0, -100).defaultPrevented).toBe(false);
     expect(screen.getByText("1 / 5")).toBeTruthy();
-    for (const delta of [100, 70, 40, 15, 4]) wheel(carousel, 0, delta);
+    for (const delta of [100, 70, 40, 15, 4]) wheel(carousel, delta, 0);
     expect(screen.getByText("2 / 5")).toBeTruthy();
     wheel(carousel, -120);
     expect(screen.getByText("1 / 5")).toBeTruthy();
@@ -324,21 +326,25 @@ describe("Social Image Gallery", () => {
     const view = render(<SocialImageGallery images={[...carouselImages.slice(0, 4), invalid]} />);
     const gallery = () => screen.getByRole("group", { name: "Post Images" });
     expect(screen.getAllByRole("button", { name: /^Open Image/ })).toHaveLength(4);
-    expect(wheel(gallery(), 0, 100).defaultPrevented).toBe(false);
+    expect(wheel(gallery(), 100, 0).defaultPrevented).toBe(false);
     view.rerender(<SocialImageGallery images={carouselImages} />);
-    expect(wheel(gallery(), 0, 100).defaultPrevented).toBe(true);
+    expect(wheel(gallery(), 0, 100).defaultPrevented).toBe(false);
+    expect(screen.getByText("1 / 5")).toBeTruthy();
+    expect(wheel(gallery(), 100, 0).defaultPrevented).toBe(true);
     expect(screen.getByText("2 / 5")).toBeTruthy();
     view.rerender(<SocialImageGallery images={carouselImages.slice(0, 4)} />);
-    expect(wheel(gallery(), 0, 100).defaultPrevented).toBe(false);
+    expect(wheel(gallery(), 100, 0).defaultPrevented).toBe(false);
   });
 
-  it("keeps wheel momentum from skipping photos across viewer slide changes", async () => {
+  it("keeps horizontal wheel momentum from skipping photos across viewer slide changes and does not page on vertical wheel", async () => {
     imageFetch();
     render(<SocialImageGallery images={carouselImages.slice(0, 4)} />);
     fireEvent.click(screen.getByRole("button", { name: "Open Image 2: Second Photo" }));
     const dialog = await screen.findByRole("dialog");
     const slide = () => within(dialog).getByRole("group", { name: "Image Viewer" });
-    for (const delta of [120, 84, 50, 20, 5]) wheel(slide(), 0, delta);
+    wheel(dialog, 0, 120);
+    expect(within(dialog).getByRole("button", { name: "Show Photo 2" }).getAttribute("aria-pressed")).toBe("true");
+    for (const delta of [120, 84, 50, 20, 5]) wheel(slide(), delta, 0);
     expect(within(dialog).getByRole("button", { name: "Show Photo 3" }).getAttribute("aria-pressed")).toBe("true");
     wheel(slide(), -120);
     expect(within(dialog).getByRole("img").getAttribute("src")).toBe(secondImage.fullsize);

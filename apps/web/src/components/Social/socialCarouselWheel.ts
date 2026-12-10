@@ -12,7 +12,10 @@ export function createCarouselWheelHandler(onStep: (direction: -1 | 1) => void) 
     // Browsers emit ctrl+wheel for trackpad pinch-to-zoom.
     if (event.ctrlKey) return;
 
-    const delta = Math.abs(event.deltaX) >= Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    // Ignore vertical scrolling so up/down scroll never hijacks page scrolling to page the carousel.
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+
+    const delta = event.deltaX;
     if (!delta) return;
     event.preventDefault();
 

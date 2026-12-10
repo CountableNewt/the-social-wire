@@ -83,7 +83,7 @@ describe("on-page post viewer", () => {
       const card = screen.getByText(text!).closest("article")!;
       expect(within(card).getByRole("button", { name: "Like (0)" })).toBeTruthy();
       expect(within(card).getByRole("button", { name: "Repost (0)" })).toBeTruthy();
-      expect(within(card).getByRole("button", { name: "Bookmark Post" })).toBeTruthy();
+      expect(within(card).getByRole("button", { name: "More Post Actions" })).toBeTruthy();
       fireEvent.click(within(card).getByRole("button", { name: "Reply (0)" }));
       expect(screen.getByText(`Replying To @${handle}`)).toBeTruthy();
       fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -174,7 +174,8 @@ describe("on-page post viewer", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Repost" }));
     await waitFor(() => expect(engage).toHaveBeenCalledTimes(2));
     expect(engage.mock.calls[1]![0]).toMatchObject({ kind: "repost", uri: reply.uri, cid: reply.cid });
-    fireEvent.click(replies.getByRole("button", { name: "Bookmark Post" }));
+    fireEvent.click(replies.getByRole("button", { name: "More Post Actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Bookmark Post" }));
     await waitFor(() => expect(bookmark).toHaveBeenCalledTimes(1));
     expect(bookmark.mock.calls[0]![0]).toMatchObject({ uri: reply.uri, cid: reply.cid, saved: true });
     fireEvent.click(replies.getByRole("button", { name: "Reply (3)" }));
