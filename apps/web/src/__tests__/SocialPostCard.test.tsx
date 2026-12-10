@@ -123,10 +123,10 @@ describe("Social Post Rendering", () => {
     value.reason = { $type: "app.bsky.feed.defs#reasonRepost", by: hidden, indexedAt: value.post.indexedAt };
     expect(card(value)).not.toContain("private-pronouns");
   });
-  it("shows a quoted author's pronouns beside the quoted name", () => {
+  it("shows a quoted author's avatar, pronouns beside the name, and handle", () => {
     const html = card(item({ embed: { $type: "app.bsky.embed.record#view", record: {
       $type: "app.bsky.embed.record#viewRecord", uri: "at://did:plc:quoted/app.bsky.feed.post/abc", cid: item().post.cid,
-      author: { did: "did:plc:quoted", handle: "quoted.test", displayName: "Quoted", pronouns: "he/him" },
+      author: { did: "did:plc:quoted", handle: "quoted.test", displayName: "Quoted", pronouns: "he/him", avatar: "https://example.com/quoted-avatar.png" },
       value: { $type: "app.bsky.feed.post", text: "Quoted post", createdAt: "2026-10-09T10:00:00.000Z" },
       indexedAt: "2026-10-09T10:00:00.000Z",
     } } }));
@@ -134,6 +134,32 @@ describe("Social Post Rendering", () => {
     element.innerHTML = html;
     const pronouns = Array.from(element.querySelectorAll("blockquote span")).find(node => node.textContent === "he/him")!;
     expect(pronouns.closest("a")!.textContent).toBe("Quoted he/him");
+    expect(element.querySelector('blockquote img[width="28"]')).not.toBeNull();
+    expect(element.querySelector("blockquote")?.textContent).toContain("@quoted.test");
+  });
+  it("shows the nested quoted author's identity and opens the directly selected quote", () => {
+    const post = item().post;
+    const makeQuote = (handle: string) => ({
+      $type: "app.bsky.embed.record#viewRecord" as const,
+      uri: `at://did:plc:${handle}/app.bsky.feed.post/quote`, cid: post.cid, indexedAt: post.indexedAt,
+      author: { did: `did:plc:${handle}`, handle: `${handle}.test`, displayName: handle, pronouns: "they/them", avatar: `https://example.com/${handle}.png` },
+      value: { $type: "app.bsky.feed.post", text: `A post by ${handle}`, createdAt: post.indexedAt },
+    });
+    const inner = makeQuote("jules");
+    const outer = { ...makeQuote("mara"), embeds: [{ $type: "app.bsky.embed.record#view" as const, record: inner }] };
+    const value = item({ embed: { $type: "app.bsky.embed.record#view", record: outer } });
+    const opened: string[] = [];
+    const view = render(<SocialPostCard item={value} moderation={moderation} onOpenPost={post => opened.push(post.uri)} />);
+    try {
+      const nested = view.container.querySelector("blockquote blockquote")!;
+      expect(nested.textContent).toContain("@jules.test");
+      expect(nested.textContent).toContain("they/them");
+      expect(nested.querySelector('img[width="28"]')).not.toBeNull();
+      fireEvent.click(screen.getByText("A post by jules"));
+      expect(opened).toEqual([inner.uri]);
+      fireEvent.click(screen.getByText("A post by mara"));
+      expect(opened).toEqual([inner.uri, outer.uri]);
+    } finally { cleanup(); }
   });
   it("names stable post sections so background embed growth can preserve the reading position", () => {
     const value = item({ embed: { $type: "app.bsky.embed.external#view", external: {
@@ -194,6 +220,25 @@ describe("Social Post Rendering", () => {
     expect(unavailable).toContain("Replying To an unavailable post");
     const withheld = card({ ...value, reply: { root: parent, parent: { ...parent, author: { ...author, viewer: { muted: true } } } } });
     expect(withheld).toBe("");
+  });
+  it("opens the attributed parent or quote from its chip without opening the enclosing post", () => {
+    const value = item();
+    const author = { did: "did:plc:jules", handle: "jules.test", avatar: "https://example.com/jules.jpg" };
+    const parent = { ...value.post, $type: "app.bsky.feed.defs#postView" as const, author, uri: `${value.post.uri}parent` };
+    const quote = { $type: "app.bsky.embed.record#viewRecord" as const, author, uri: `${value.post.uri}quote`,
+      cid: parent.cid, value: parent.record, indexedAt: parent.indexedAt };
+    value.reply = { parent, root: parent };
+    value.post.embed = { $type: "app.bsky.embed.record#view", record: quote };
+    const opened: string[] = [];
+    render(<SocialPostCard item={value} moderation={moderation} onOpen={() => opened.push(value.post.uri)} onOpenPost={post => opened.push(post.uri)} />);
+    try {
+      for (const label of ["Replying To", "Quoted Post"]) {
+        const chip = screen.getByRole("link", { name: label + " @jules.test" });
+        expect(chip.querySelector('img[width="18"]')).not.toBeNull();
+        fireEvent.click(chip);
+      }
+      expect(opened).toEqual([parent.uri, quote.uri]);
+    } finally { cleanup(); }
   });
   it("labels record-only replies when feed metadata is missing", () => {
     const value = item();
@@ -285,6 +330,7 @@ describe("Social Post Rendering", () => {
               did: "did:plc:quoted",
               handle: "quoted.test",
               pronouns: "quoted-private-pronouns",
+              avatar: "https://example.com/private-avatar.png",
               viewer: { muted: true },
             },
             value: {
@@ -312,6 +358,8 @@ describe("Social Post Rendering", () => {
     expect(html).not.toContain("Quoted secret");
     expect(html).not.toContain("quoted.jpg");
     expect(html).not.toContain("quoted-private-pronouns");
+    expect(html).not.toContain("private-avatar.png");
+    expect(html).not.toContain("@quoted.test");
   });
   it("uses UTF-8 facets and refuses unsafe link protocols", () => {
     const record = {

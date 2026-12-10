@@ -1,5 +1,6 @@
 import { Agent, ComAtprotoRepoStrongRef, type ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { hydrateSocialReplies } from "@/lib/hydrateSocialReplies";
 import { createAuthenticatedAppViewAgent } from "@/lib/blueskySocialClient";
 
 export type SocialEngagementKind = "like" | "repost";
@@ -21,6 +22,16 @@ export async function getBlueskyPostThread(args: { session: OAuthSession; uri: s
   agent.configureLabelers(args.moderation.prefs.labelers.map(labeler => labeler.did));
   const response = await agent.app.bsky.feed.getPostThread({ uri: args.uri, depth: args.depth ?? 6, parentHeight: args.parentHeight ?? 80 }, { signal: args.signal });
   return response.data;
+}
+
+export async function getBlueskyPostQuotes(args: { session: OAuthSession; uri: string; moderation: ModerationOpts; cursor?: string; signal?: AbortSignal }) {
+  assertViewer(args.session, args.moderation);
+  assertRecordUri(args.uri, "app.bsky.feed.post");
+  const agent = createAuthenticatedAppViewAgent(args.session);
+  agent.configureLabelers(args.moderation.prefs.labelers.map(labeler => labeler.did));
+  const { data } = await agent.app.bsky.feed.getQuotes({ uri: args.uri, cursor: args.cursor, limit: 25 }, { signal: args.signal });
+  const feed = await hydrateSocialReplies(agent, data.posts.map(post => ({ post })), args.signal);
+  return { feed, cursor: data.cursor };
 }
 
 /** Writes stay on the viewer's PDS; deletion requires that viewer's exact interaction URI. */

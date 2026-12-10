@@ -47,6 +47,17 @@ describe("deep thread navigation", () => {
       expect(document.activeElement).toBe(button);
     } finally { element.remove(); }
   });
+  it("restores the Quotes view after following a quoting post", () => {
+    params.set("view", "quotes");
+    const { result, rerender } = renderHook(useSocialThreadNavigation);
+    result.current.openThread(deep, container().element);
+    navigate(push.mock.calls[0]![0]); rerender();
+    expect(params.get("view")).toBeNull();
+    result.current.back();
+    navigate(replace.mock.calls[0]![0]);
+    expect(params.get("view")).toBe("quotes");
+    expect(params.get("uri")).toBe(uri);
+  });
   it("supports two drill-downs and returns one level at a time", () => {
     const { result, rerender } = renderHook(useSocialThreadNavigation);
     result.current.openThread(deep, container().element); navigate(push.mock.calls[0]![0] as string); rerender();

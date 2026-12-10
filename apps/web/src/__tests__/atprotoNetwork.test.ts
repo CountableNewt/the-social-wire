@@ -2,7 +2,7 @@ import migrationGrant from "../../../../packages/lexicons/app/thesocialwire/auth
 import { compactLoopbackClientId } from "@/lib/atprotoNetwork";
 import { afterEach, describe, expect, it } from "bun:test";
 import { atprotoLoopbackClientMetadata, buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
-import { isAtprotoOauthScope, RepoPermission, RpcPermission, ScopePermissions } from "@atproto/oauth-scopes";
+import { isAtprotoOauthScope, RepoPermission, RpcPermission, ScopePermissions, SpacePermission } from "@atproto/oauth-scopes";
 import { BRAND_ACCOUNT_OAUTH_SCOPES } from "@/lib/brandAccounts/brandAccountScopes";
 import { Agent } from "@atproto/api";
 import { resolveAtprotoNetwork, atprotoScopesForNetwork, localLoopbackOAuthScopes, authorizationScopesForClient } from "@/lib/atprotoNetwork";
@@ -119,7 +119,8 @@ describe("local ATProto network", () => {
           for (const lxm of methods) expect(after.allowsRpc({ aud, lxm })).toBe(before.allowsRpc({ aud, lxm }));
         }
         const other = (scope: string) => !scope.startsWith("repo") && !scope.startsWith("rpc");
-        expect(output.filter(other)).toEqual(input.filter(other));
+        const normalizeSpace = (scope: string) => SpacePermission.fromString(scope)?.toString() ?? scope;
+        expect(output.filter(other).map(normalizeSpace)).toEqual(input.filter(other).map(normalizeSpace));
       }
     }
   });
