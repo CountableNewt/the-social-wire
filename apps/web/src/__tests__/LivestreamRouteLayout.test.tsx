@@ -7,6 +7,7 @@ import * as Sidebar from "@/components/AppSidebar/AppSidebar";
 import LivestreamPage from "@/app/livestream/page";
 import * as Workspace from "@/components/Livestream/LivestreamWorkspace";
 import LivestreamLayout from "@/app/livestream/layout";
+import MediaLayout from "@/app/media/layout";
 
 const restores: (() => void)[] = [];
 let authState: ReturnType<typeof Auth.useAuth>;
@@ -55,4 +56,10 @@ test("Livestream route renders its workspace without publishing or generating a 
   render(<LivestreamPage />);
   expect(screen.getByRole("region", { name: "Livestream Workspace" }).textContent).toBe("Broadcast Setup");
   expect(workspace).toHaveBeenCalledTimes(1);
+});
+
+test("the Streams route requires a session before opening the public directory in the workspace", () => {
+  render(<MediaLayout><p>Streams directory</p></MediaLayout>);
+  expect(replace).toHaveBeenCalledWith("/login");
+  expect(screen.queryByText("Streams directory")).toBeNull();
 });

@@ -1,0 +1,138 @@
+.viewer {
+  position: fixed;
+  z-index: 45;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: min(94vw, 68rem);
+  height: min(78dvh, 40rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  box-shadow: 0 1rem 4rem #0005;
+}
+
+.viewer[data-theater="true"]:not(:fullscreen) {
+  width: min(98vw, 96rem);
+  height: 92dvh;
+}
+
+.viewer:fullscreen video {
+  object-fit: cover;
+}
+
+.viewer:fullscreen {
+  inset: 0;
+  transform: none;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.viewer[data-mini="true"] {
+  inset: auto 1rem calc(5.25rem + env(safe-area-inset-bottom)) auto;
+  transform: none;
+  width: min(80vw, 21rem);
+  aspect-ratio: 16 / 9;
+  height: auto;
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);
+  min-height: 0;
+  flex: 1;
+  transition:
+    grid-template-columns 220ms ease,
+    grid-template-rows 220ms ease;
+}
+
+.viewer[data-chat-open="true"] .stage {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.42fr);
+}
+
+.screen,
+.chat {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.screen {
+  background: var(--background);
+}
+.chat {
+  display: flex;
+  flex-direction: column;
+}
+.chat > * {
+  flex: 1;
+  min-height: 0;
+  padding: 0.75rem;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.overlayButton {
+  display: grid;
+  height: 2.25rem;
+  width: 2.25rem;
+  place-content: center;
+  border-radius: 999px;
+  background: #0009;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .viewer:hover .overlay {
+    opacity: 1;
+  }
+  .viewer:hover .overlayButton {
+    pointer-events: auto;
+  }
+}
+.viewer[data-touch-overlay="true"] .overlay,
+.viewer:has(:focus-visible) .overlay,
+.viewer:focus-visible .overlay {
+  opacity: 1;
+}
+.viewer[data-touch-overlay="true"] .overlayButton,
+.viewer:has(:focus-visible) .overlayButton,
+.viewer:focus-visible .overlayButton {
+  pointer-events: auto;
+}
+
+@media (min-width: 48rem) {
+  .viewer[data-mini="true"] {
+    bottom: 1.25rem;
+  }
+}
+
+@media (max-width: 42rem) and (orientation: portrait) {
+  .stage,
+  .viewer[data-chat-open="true"] .stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 0fr);
+  }
+  .viewer[data-chat-open="true"] .stage {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 0.85fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage,
+  .overlay {
+    transition: none;
+  }
+}

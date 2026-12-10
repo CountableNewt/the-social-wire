@@ -118,4 +118,16 @@ describe("MobileFeedNavigation", () => {
     expect(onOpenLists).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the selected Streams destination even when primary feeds are hidden", async () => {
+    const onOpenStreams = mock(() => undefined);
+    render(<MobileFeedNavigation currentFeed={null} visibleFeeds={new Set()} onSelect={() => undefined} onOpenStreams={onOpenStreams} streamsActive />);
+    const more = screen.getByRole("button", { name: "More Feeds" });
+    expect(more.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(more);
+    const streams = await screen.findByRole("menuitem", { name: "Streams" });
+    expect(streams.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(streams);
+    expect(onOpenStreams).toHaveBeenCalledTimes(1);
+  });
+
 });

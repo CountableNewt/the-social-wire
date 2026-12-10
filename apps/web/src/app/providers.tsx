@@ -1,5 +1,6 @@
 "use client";
 
+import { StreamPlayerProvider } from "@/components/media/StreamPlayerProvider";
 import { PostAuthMigrationGate } from "@/components/PostAuthMigrationGate";
 import { WorkspaceBoundary } from "@/components/WorkspaceBoundary";
 import { PortableAppearanceSync } from "@/components/PortableAppearanceSync";
@@ -84,13 +85,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
         }}
       >
         <AuthProvider>
-          <SocialViewerCacheCleanup />
-          <PostAuthMigrationGate publicContent={children}>
-            <AnalyticsTrafficObserver />
-            <Suspense fallback={null}><TabUsageObserver /></Suspense>
-            <PortableAppearanceSync />
-            <ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider>
-          </PostAuthMigrationGate>
+          <StreamPlayerProvider>
+            <SocialViewerCacheCleanup />
+            <PostAuthMigrationGate publicContent={children}>
+              <AnalyticsTrafficObserver />
+              <Suspense fallback={null}><TabUsageObserver /></Suspense>
+              <PortableAppearanceSync />
+              <ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider>
+            </PostAuthMigrationGate>
+          </StreamPlayerProvider>
         </AuthProvider>
       </PersistQueryClientProvider>
     </AppearanceProvider>

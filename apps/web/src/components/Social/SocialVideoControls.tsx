@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Maximize,
   Minimize,
+  MessagesSquare,
   PanelRight,
   Pause,
   PictureInPicture2,
@@ -18,29 +19,43 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export interface SocialVideoControlsProps {
+interface PlaybackControls {
   playing: boolean;
   muted: boolean;
-  theater: boolean;
+  volume: number;
   fullscreen: boolean;
+  onTogglePlay: () => void;
+  onToggleMute: () => void;
+  onToggleFullscreen?: () => void;
+  onTogglePiP?: () => void;
+  onVolume: (volume: number) => void;
+}
+
+interface RecordedControls extends PlaybackControls {
+  live?: false;
+  theater: boolean;
   captionsOn: boolean;
   transcriptOpen: boolean;
   currentTime: number;
   duration: number;
-  volume: number;
   playbackRate: number;
-  onTogglePlay: () => void;
-  onToggleMute: () => void;
   onToggleTheater: () => void;
-  onToggleFullscreen?: () => void;
-  onTogglePiP?: () => void;
   onToggleCaptions?: () => void;
   onToggleTranscript?: () => void;
   onSeek: (seconds: number) => void;
   onSkip: (deltaSeconds: number) => void;
-  onVolume: (volume: number) => void;
   onPlaybackRate: (rate: number) => void;
 }
+
+interface LiveControls extends PlaybackControls {
+  live: true;
+  theater: boolean;
+  onToggleTheater: () => void;
+  chatOpen: boolean;
+  onToggleChat: () => void;
+}
+
+export type SocialVideoControlsProps = RecordedControls | LiveControls;
 
 function videoTime(seconds: number) {
   const wholeSeconds = Math.max(0, Math.floor(seconds));
@@ -95,37 +110,41 @@ function SkipIcon({ forward = false }: { forward?: boolean }) {
 }
 
 export function SocialVideoControls(props: SocialVideoControlsProps) {
-  const canSeek = Number.isFinite(props.duration) && props.duration > 0;
+  const canSeek =
+    !props.live && Number.isFinite(props.duration) && props.duration > 0;
   const duration = canSeek ? props.duration : 0;
-  const elapsed = Number.isFinite(props.currentTime)
-    ? Math.max(0, props.currentTime)
-    : 0;
+  const elapsed =
+    !props.live && Number.isFinite(props.currentTime)
+      ? Math.max(0, props.currentTime)
+      : 0;
   const silent = props.muted || props.volume === 0;
   return (
     <div
       role="group"
       aria-label="Video Controls"
-      className="flex shrink-0 flex-col gap-1 border-t bg-card px-3 py-2 text-card-foreground"
+      className={`flex shrink-0 flex-col gap-1 border-t px-3 py-2 ${props.live ? "bg-background text-foreground" : "bg-card text-card-foreground"}`}
     >
-      <input
-        type="range"
-        aria-label="Seek"
-        min={0}
-        max={duration}
-        step="any"
-        disabled={!canSeek}
-        value={Math.min(elapsed, duration)}
-        aria-valuetext={videoTime(elapsed)}
-        className="h-5 w-full cursor-pointer accent-primary disabled:cursor-default"
-        onKeyDown={(event) => {
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-            event.preventDefault();
-            event.stopPropagation();
-            props.onSkip(event.key === "ArrowLeft" ? -5 : 5);
-          }
-        }}
-        onChange={(event) => props.onSeek(event.currentTarget.valueAsNumber)}
-      />
+      {!props.live && (
+        <input
+          type="range"
+          aria-label="Seek"
+          min={0}
+          max={duration}
+          step="any"
+          disabled={!canSeek}
+          value={Math.min(elapsed, duration)}
+          aria-valuetext={videoTime(elapsed)}
+          className="h-5 w-full cursor-pointer accent-primary disabled:cursor-default"
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onSkip(event.key === "ArrowLeft" ? -5 : 5);
+            }
+          }}
+          onChange={(event) => props.onSeek(event.currentTarget.valueAsNumber)}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
         <div className="flex items-center">
           <ControlButton
@@ -135,23 +154,29 @@ export function SocialVideoControls(props: SocialVideoControlsProps) {
           >
             {props.playing ? <Pause /> : <Play />}
           </ControlButton>
-          <ControlButton
-            label="Back 10 Seconds"
-            disabled={!canSeek}
-            onClick={() => props.onSkip(-10)}
-          >
-            <SkipIcon />
-          </ControlButton>
-          <ControlButton
-            label="Forward 10 Seconds"
-            disabled={!canSeek}
-            onClick={() => props.onSkip(10)}
-          >
-            <SkipIcon forward />
-          </ControlButton>
+          {!props.live && (
+            <>
+              <ControlButton
+                label="Back 10 Seconds"
+                disabled={!canSeek}
+                onClick={() => props.onSkip(-10)}
+              >
+                <SkipIcon />
+              </ControlButton>
+              <ControlButton
+                label="Forward 10 Seconds"
+                disabled={!canSeek}
+                onClick={() => props.onSkip(10)}
+              >
+                <SkipIcon forward />
+              </ControlButton>
+            </>
+          )}
         </div>
         <span className="mr-auto whitespace-nowrap px-1 font-mono text-xs text-muted-foreground tabular-nums">
-          {videoTime(elapsed)} / {canSeek ? videoTime(duration) : "–:––"}
+          {props.live
+            ? "Live"
+            : `${videoTime(elapsed)} / ${canSeek ? videoTime(duration) : "–:––"}`}
         </span>
         <div className="flex items-center gap-1">
           <ControlButton
@@ -175,7 +200,7 @@ export function SocialVideoControls(props: SocialVideoControlsProps) {
             }
           />
         </div>
-        {props.onToggleCaptions && (
+        {!props.live && props.onToggleCaptions && (
           <ControlButton
             label="Captions"
             shortcut="C"
@@ -185,29 +210,31 @@ export function SocialVideoControls(props: SocialVideoControlsProps) {
             <Captions />
           </ControlButton>
         )}
-        <label className="relative inline-flex items-center">
-          <select
-            aria-label="Playback Speed"
-            title="Playback Speed"
-            value={props.playbackRate}
-            className="h-8 appearance-none rounded-xl bg-card pl-2 pr-9 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
-            onChange={(event) =>
-              props.onPlaybackRate(Number(event.currentTarget.value))
-            }
-          >
-            {[0.5, 1, 1.25, 1.5, 2].map((speed) => (
-              <option key={speed} value={speed}>
-                {speed}×
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            aria-hidden="true"
-            className="pointer-events-none absolute right-3 size-4"
-          />
-        </label>
+        {!props.live && (
+          <label className="relative inline-flex items-center">
+            <select
+              aria-label="Playback Speed"
+              title="Playback Speed"
+              value={props.playbackRate}
+              className="h-8 appearance-none rounded-xl bg-card pl-2 pr-9 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
+              onChange={(event) =>
+                props.onPlaybackRate(Number(event.currentTarget.value))
+              }
+            >
+              {[0.5, 1, 1.25, 1.5, 2].map((speed) => (
+                <option key={speed} value={speed}>
+                  {speed}×
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              aria-hidden="true"
+              className="pointer-events-none absolute right-3 size-4"
+            />
+          </label>
+        )}
         <div className="flex items-center">
-          {props.onToggleTranscript && (
+          {!props.live && props.onToggleTranscript && (
             <ControlButton
               label="Transcript"
               shortcut="T"
@@ -215,6 +242,16 @@ export function SocialVideoControls(props: SocialVideoControlsProps) {
               onClick={props.onToggleTranscript}
             >
               <PanelRight />
+            </ControlButton>
+          )}
+          {props.live && (
+            <ControlButton
+              label={props.chatOpen ? "Close Chat" : "Open Chat"}
+              shortcut="T"
+              pressed={props.chatOpen}
+              onClick={props.onToggleChat}
+            >
+              <MessagesSquare />
             </ControlButton>
           )}
           {props.onTogglePiP && (

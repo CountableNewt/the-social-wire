@@ -10,6 +10,8 @@ import {
   type AppBskyFeedDefs,
   type ModerationOpts,
 } from "@atproto/api";
+import { streamplaceChannelFromUrl } from "@/lib/streamplaceChannel";
+import { SocialStreamplaceEmbed } from "./SocialStreamplaceEmbed";
 import { SocialExternalEmbed } from "./SocialExternalEmbed";
 import { SocialVideoCaptionTracks } from "./SocialVideoCaptionTracks";
 import { SocialVideoPlayer } from "./SocialVideoPlayer";
@@ -57,6 +59,8 @@ export function SocialPostEmbed({
   if (AppBskyEmbedExternal.isView(embed)) {
     const href = socialHttpsUrl(embed.external.uri);
     if (!href) return null;
+    const channel = streamplaceChannelFromUrl(href);
+    if (channel) return <SocialStreamplaceEmbed external={embed.external} href={href} identifier={channel} />;
     const gif = socialExternalGif(embed.external);
     if (gif) return <SocialGifEmbed key={gif.fullsize} external={embed.external} image={gif} />;
     const youtube = socialYouTubePlayerUrl(href);

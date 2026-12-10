@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { LogOut, Bookmark, Archive } from "lucide-react";
+import { LogOut, Bookmark, Archive, TvMinimalPlay } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sidebar,
@@ -674,6 +674,16 @@ export function AppSidebar({
             subscribedPublications={subscribedPublications}
             followingPublications={followingTabPublications}
           />
+          <SidebarGroup className="pb-1 pt-1">
+            <SidebarGroupLabel>Media</SidebarGroupLabel>
+            <SidebarMenu aria-label="Media">
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip="Streams" isActive={pathname === "/media/streams"} aria-current={pathname === "/media/streams" ? "page" : undefined} onClick={() => { setOpenMobile(false); router.push("/media/streams"); }}>
+                  <TvMinimalPlay aria-hidden="true" /><span>Streams</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
           <SidebarToolsSection preferences={displayPreferences} pathname={pathname} onNavigate={href => { setOpenMobile(false); router.push(href); }} />
           <SidebarListsSection
             key={session?.did || "signed-out"}
@@ -774,6 +784,8 @@ export function AppSidebar({
     <MobileFeedNavigation
       currentFeed={currentFeed}
       listsActive={!!selectedListUri}
+      onOpenStreams={() => router.push("/media/streams")}
+      streamsActive={pathname === "/media/streams"}
       onOpenLists={() => setOpenMobile(true)}
       visibleFeeds={visible}
       onSelect={selectTopLevelFeed}

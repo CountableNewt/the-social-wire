@@ -9,7 +9,7 @@ export function proxy(request: NextRequest) {
   // Articles and Analytics have their own authenticated layouts.
   if (section === "articles" || section === "analytics") return NextResponse.next();
   const scheduling = section === "content-calendar" || section === "scheduling";
-  if (section === "media" || (section === "livestream" && !livestreamEnabled()) || (section === "brand-accounts" && !brandAccountsEnabled()) || (scheduling && !isPostSchedulingEnabled())) {
+  if ((section === "media" && request.nextUrl.pathname !== "/media/streams") || (section === "livestream" && !livestreamEnabled()) || (section === "brand-accounts" && !brandAccountsEnabled()) || (scheduling && !isPostSchedulingEnabled())) {
     return new NextResponse("Not Found", {
       status: 404,
       headers: { "Cache-Control": "private, no-store" },

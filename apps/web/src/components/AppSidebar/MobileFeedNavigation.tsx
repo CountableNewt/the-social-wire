@@ -1,7 +1,7 @@
 "use client";
 
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
-import { Archive, Bookmark, List, MessagesSquare, MoreHorizontal, Newspaper, Users } from "lucide-react";
+import { Archive, Bookmark, List, MessagesSquare, MoreHorizontal, Newspaper, Users, TvMinimalPlay } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -30,30 +30,34 @@ export function MobileFeedNavigation({
   onSelect,
   readLaterLabel = "Saved",
   onOpenLists,
+  onOpenStreams,
+  streamsActive = false,
   listsActive = false,
 }: {
   currentFeed: ReaderNavigationFeed | null;
   visibleFeeds: Set<ReaderNavigationFeed>;
   onSelect: (feed: ReaderNavigationFeed) => void;
   readLaterLabel?: string;
+  onOpenStreams?: () => void;
+  streamsActive?: boolean;
   onOpenLists?: () => void;
   listsActive?: boolean;
 }) {
   const items = FEED_ITEMS.filter(({ feed }) => visibleFeeds.has(feed));
-  if (items.length === 0 && !onOpenLists) return null;
+  if (items.length === 0 && !onOpenLists && !onOpenStreams) return null;
   const orderedItems = [
     ...PRIMARY_FEEDS.flatMap((feed) => items.filter((item) => item.feed === feed)),
     ...items.filter((item) => !PRIMARY_FEEDS.includes(item.feed)),
   ];
   const primaryItems = orderedItems.slice(0, 4);
   const overflowItems = orderedItems.slice(4);
-  const overflowActive = listsActive || overflowItems.some(({ feed }) => feed === currentFeed);
+  const overflowActive = streamsActive || listsActive || overflowItems.some(({ feed }) => feed === currentFeed);
 
   return (
     <nav
       aria-label="Feed Navigation"
       className={`${floatingGlassClasses} fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] z-40 grid px-1 md:hidden`}
-      style={{ gridTemplateColumns: `repeat(${primaryItems.length + (overflowItems.length > 0 || onOpenLists ? 1 : 0)}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${primaryItems.length + (overflowItems.length > 0 || onOpenLists || onOpenStreams ? 1 : 0)}, minmax(0, 1fr))` }}
     >
       {primaryItems.map(({ feed, label: defaultLabel, icon: Icon }) => {
         const label = feed === "readLater" ? readLaterLabel : defaultLabel;
@@ -76,7 +80,7 @@ export function MobileFeedNavigation({
           </button>
         );
       })}
-      {overflowItems.length > 0 || onOpenLists ? (
+      {overflowItems.length > 0 || onOpenLists || onOpenStreams ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label="More Feeds"
@@ -88,6 +92,7 @@ export function MobileFeedNavigation({
             <span className="h-2.5" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" className="min-w-48 max-w-[calc(100vw-1rem)]">
+            {onOpenStreams && <DropdownMenuItem aria-current={streamsActive ? "page" : undefined} className="min-h-11" onClick={onOpenStreams}><TvMinimalPlay className="size-4" aria-hidden="true" />Streams</DropdownMenuItem>}
             {onOpenLists ? <DropdownMenuItem aria-label="Lists" aria-current={listsActive ? "page" : undefined} className="min-h-11" onClick={onOpenLists}><List className="size-4" aria-hidden="true" /><span>Lists</span></DropdownMenuItem> : null}
             {overflowItems.map(({ feed, label: defaultLabel, icon: Icon }) => {
               const label = feed === "readLater" ? readLaterLabel : defaultLabel;
