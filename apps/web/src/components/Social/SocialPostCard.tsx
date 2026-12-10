@@ -20,7 +20,8 @@ import { SocialPostEmbed } from "./SocialPostEmbed";
 import { SocialRichText } from "./SocialRichText";
 import { SocialPostCashtagCard } from "./Markets/SocialPostCashtagCard";
 import { SocialReplyLabel } from "./SocialReplyLabel";
-import { SocialActionGlyph } from "./SocialActionGlyph";
+import { SocialAttributionChip } from "./SocialAttributionChip";
+import { SocialQuoteAttribution } from "./SocialQuoteAttribution";
 import { SocialPostLabels } from "./SocialPostLabels";
 import { SocialPostTimestamp } from "./SocialPostTimestamp";
 import { socialHttpsUrl, socialPostUrl } from "./socialUrls";
@@ -59,7 +60,7 @@ export function SocialPostCard({
   if (content.filter) return null;
   if (!record.success)
     return (
-      <article className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
+      <article className="social-post-surface rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
         Post unavailable.
       </article>
     );
@@ -83,6 +84,7 @@ export function SocialPostCard({
   const reposter = repost ? moderateProfile(repost, moderation) : undefined;
   const reposterIdentity = reposter?.ui("displayName");
   const reposterList = reposter?.ui("profileList");
+  const showReposter = repost && ![reposterList, reposterIdentity].some(ui => ui?.filter || ui?.blur || ui?.noOverride);
   const quotedRecord: AppBskyEmbedRecord.View["record"] | undefined = AppBskyEmbedRecord.isView(post.embed)
     ? post.embed.record
     : AppBskyEmbedRecordWithMedia.isView(post.embed)
@@ -96,33 +98,21 @@ export function SocialPostCard({
   const date = new Date(timestamp);
   return (
     <SocialContentWarning key={warningKey} decision={content} label="Post">
-    <article data-analytics-subject={post.uri} data-analytics-surface={analyticsSurface} className={`flex min-w-0 shrink-0 flex-col gap-3 text-card-foreground ${onOpen ? "cursor-pointer" : ""} ${embedded ? "" : "rounded-2xl border bg-card p-4"}`}
+    <article data-analytics-subject={post.uri} data-analytics-surface={analyticsSurface} className={`flex min-w-0 shrink-0 flex-col gap-3 text-card-foreground ${onOpen ? "cursor-pointer" : ""} ${embedded ? "" : "social-post-surface rounded-2xl border bg-card p-4"}`}
       onClick={onOpen ? event => {
         const target = event.target;
         if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, input, video, audio') && !window.getSelection()?.toString()) { event.stopPropagation(); onOpen(); }
       } : undefined}>
       {repost ? (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <SocialActionGlyph reason="repost" /><span>
-          Reposted{" "}
-          {reposterList?.filter ||
-          reposterList?.blur ||
-          reposterList?.noOverride ||
-          reposterIdentity?.blur ||
-          reposterIdentity?.filter ||
-          reposterIdentity?.noOverride
-            ? "by an account"
-            : <>by <SocialProfileLink actor={repost.did} className="hover:underline"><ProfileDisplayName name={repost.displayName || repost.handle} pronouns={repost.pronouns} subject={repost} /></SocialProfileLink></>}
-          </span></p>
+        <SocialAttributionChip reason="repost" label={showReposter ? "Reposted by" : "Reposted by an account"} moderation={moderation} author={showReposter ? repost : undefined}>
+          {showReposter && <SocialProfileLink actor={repost.did} className="hover:underline"><ProfileDisplayName name={repost.displayName || repost.handle} pronouns={repost.pronouns} subject={repost} /></SocialProfileLink>}
+        </SocialAttributionChip>
       ) : null}
       {reply ? (
-        <SocialReplyLabel reply={reply} moderation={moderation} />
+        <SocialReplyLabel reply={reply} moderation={moderation} onOpenPost={onOpenPost} />
       ) : null}
       {hasQuotedPost ? (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <SocialActionGlyph reason="quote" />
-          <span>Quoted Post</span>
-        </p>
+        <SocialQuoteAttribution quote={quotedPost.value} moderation={moderation} onOpenPost={onOpenPost} />
       ) : null}
       <div data-social-feed-section="author" className="flex items-center gap-3">
         <SocialProfileLink actor={post.author.did} aria-label={`Open Profile: ${name}`} className="inline-flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-ring">{image ? (
@@ -160,7 +150,7 @@ export function SocialPostCard({
       <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
         <SocialContentWarning decision={media} label="Media">
-          <SocialPostEmbed embed={post.embed} moderation={moderation} onOpenPost={onOpenPost} />
+          <SocialPostEmbed recordEmbed={record.value.embed} authorDid={post.author.did} videoTitle={record.value.text} videoAuthor={name} embed={post.embed} moderation={moderation} onOpenPost={onOpenPost} />
         </SocialContentWarning>
       }</div> : <div data-social-feed-section="cashtags" className="min-w-0 empty:hidden"><SocialPostCashtagCard text={record.value.text} /></div>}
       {detailedTimestamp && !Number.isNaN(date.getTime()) ? (

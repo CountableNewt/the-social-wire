@@ -203,6 +203,7 @@ export class PDSReadStateSync {
     await this.flush();
   }
   private async bootstrapCurrent(status?: ReadStateStatus, supportsSpaces?: boolean): Promise<void> {
+    const prior = this.statusValue;
     status ??= await this.status(true);
     if (hasSpaceReadState(await this.store.read(this.oauth.did)) || status.storage === "space" || (supportsSpaces ?? await personalSpaceClient(this.oauth).ensure())) {
       invalidateUnreadCountRequests(this.oauth);
@@ -212,7 +213,11 @@ export class PDSReadStateSync {
         if (receipt?.storage === "space") this.statusValue = receipt;
         throw error;
       } finally { invalidateUnreadCountRequests(this.oauth); }
-      await this.rememberAuthority(this.statusValue); this.changed("confirmed");
+      await this.rememberAuthority(this.statusValue);
+      const unchanged = prior?.storage === "space" && prior.projectionReady === true
+        && this.statusValue.storage === "space" && this.statusValue.projectionReady === true
+        && Boolean(prior.manifestCid) && prior.manifestCid === this.statusValue.manifestCid;
+      this.changed(unchanged ? "synced" : "confirmed");
       return;
     }
     if (status.authority === "pds") {
@@ -316,6 +321,7 @@ export class PDSReadStateSync {
       }
       assertCurrent();
       this.localError = undefined; this.changed("queued");
+      queueMicrotask(() => { void this.flush().catch(() => {}); });
     } catch (error) {
       // Session cancellation must not paint an old error onto the next session.
       try { assertCurrent(); } catch { throw error; }
@@ -328,7 +334,18 @@ export class PDSReadStateSync {
   }
   bulk(scope: GatewayMarkAllReadScope, calendar?: { before: string; timeZone: string; referenceDate: string }, previewSubjectUris?: string[]) {
     return this.queueIntent(async assertCurrent => {
-      const prepared = await this.gateway.prepare(scope, calendar, previewSubjectUris);
+      let prepared;
+      try {
+        prepared = await this.gateway.prepare(scope, calendar, previewSubjectUris);
+      } catch (error) {
+        // A concurrent background flush can advance manifestCid mid-selection.
+        if (error instanceof ReadStateError && error.code === "conflict") {
+          assertCurrent();
+          prepared = await this.gateway.prepare(scope, calendar, previewSubjectUris);
+        } else {
+          throw error;
+        }
+      }
       assertCurrent();
       if ((prepared.selection === "exact" ? prepared.subjectUris.length : prepared.boundaries.length) > 0) {
         const common = { actionId: crypto.randomUUID(), state: "read" as const, actedAt: prepared.actedAt };
@@ -340,7 +357,7 @@ export class PDSReadStateSync {
       return prepared;
     });
   }
-  private changed(kind: "queued" | "confirmed" | "error" = "confirmed") {
+  private changed(kind: "queued" | "confirmed" | "synced" | "error" = "confirmed") {
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(PDS_READ_STATE_SYNC_EVENT, { detail: { viewerDid: this.oauth.did, kind } }));
   }
 }

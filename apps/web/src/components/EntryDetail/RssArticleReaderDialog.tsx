@@ -6,7 +6,7 @@ import { ExternalLink, X } from "lucide-react";
 import { ArticleContent } from "@/components/EntryDetail/ArticleContent";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEntry } from "@/hooks/useEntries";
-import { outboundLinkProps } from "@/lib/outboundLinks";
+import { OUTBOUND_WINDOW_FEATURES, outboundLinkProps } from "@/lib/outboundLinks";
 import { sanitizeHTMLWithLinks } from "@/lib/sanitize";
 
 export function RssArticleReaderDialog({
@@ -56,6 +56,7 @@ export function RssArticleReaderDialogView({
   };
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
   const safeHTML = useMemo(
     () =>
       sanitizeHTMLWithLinks(
@@ -86,6 +87,21 @@ export function RssArticleReaderDialogView({
       ref={dialogRef}
       aria-labelledby="rss-article-reader-title"
       aria-modal="true"
+      onKeyDown={(event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.key === " ") {
+          const body = bodyScrollRef.current;
+          if (!body) return;
+          event.preventDefault();
+          const step = Math.max(240, Math.round(body.clientHeight * 0.85));
+          body.scrollBy({ top: event.shiftKey ? -step : step, behavior: "smooth" });
+          return;
+        }
+        if (!event.shiftKey && event.key.toLowerCase() === "v" && originalUrl) {
+          event.preventDefault();
+          window.open(originalUrl, "_blank", OUTBOUND_WINDOW_FEATURES);
+        }
+      }}
       className="fixed left-1/2 top-1/2 z-[200] m-0 h-[min(92svh,900px)] w-[min(calc(100vw-2rem),48rem)] max-w-none -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-background p-0 text-foreground shadow-2xl outline-none open:flex open:flex-col [&::backdrop]:bg-black/60"
     >
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-4 py-3 sm:px-5">
@@ -119,7 +135,10 @@ export function RssArticleReaderDialogView({
           </button>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-5 py-6 sm:px-8 sm:py-8">
+      <div
+        ref={bodyScrollRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-5 py-6 sm:px-8 sm:py-8"
+      >
         {entryQuery.isLoading ? (
           <div className="mx-auto max-w-[72ch] space-y-3">
             <Skeleton className="h-8 w-3/4" />

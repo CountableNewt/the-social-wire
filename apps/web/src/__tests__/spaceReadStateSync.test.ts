@@ -332,3 +332,15 @@ test("validation of an interrupted journal never fabricates a baseline", async (
   expect(f.records.size).toBe(0);
   expect(f.gateway.confirmSpace).not.toHaveBeenCalled();
 });
+
+test("bootstrap skips confirmSpace when the server projection is already ready at the verified digest", async () => {
+  const f = fixture();
+  await emptyPublic(f);
+  await f.sync.bootstrap(publicStatus);
+  const { digest } = await loadSpaceReadStateJournal(f.journal);
+  const synced: ReadStateStatus = { ...f.confirmed, manifestCid: digest, projectionReady: true };
+  f.gateway.status.mockResolvedValue(synced);
+  const before = f.gateway.confirmSpace.mock.calls.length;
+  expect(await f.sync.bootstrap(synced)).toEqual(synced);
+  expect(f.gateway.confirmSpace).toHaveBeenCalledTimes(before);
+});

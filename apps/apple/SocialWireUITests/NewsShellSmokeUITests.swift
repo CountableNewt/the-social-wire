@@ -2,6 +2,39 @@ import XCTest
 
 @MainActor
 final class NewsShellSmokeUITests: XCTestCase {
+    func testFeedPositionJumpsOnlyAfterTappingResume() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing-news-shell", "--ui-testing-feed-position", "--seed-feed-position"]
+        app.launch()
+        let resume = app.buttons["Resume Where You Left Off"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Feed Position Story 1")).firstMatch
+        let target = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Feed Position Story 23")).firstMatch
+        XCTAssertTrue(first.isHittable)
+        XCTAssertFalse(target.isHittable)
+        resume.tap()
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertTrue(target.isHittable)
+        XCTAssertFalse(resume.exists)
+
+        app.swipeUp()
+        app.swipeUp()
+        let visible = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Feed Position Story"))
+            .allElementsBoundByIndex.filter { $0.isHittable }
+        XCTAssertFalse(visible.isEmpty)
+        guard !visible.isEmpty else { return }
+        let checkpointLabel = visible[visible.count / 2].label
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "--seed-feed-position" }
+        app.launch()
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.isHittable)
+        resume.tap()
+        let checkpoint = app.buttons[checkpointLabel]
+        XCTAssertTrue(checkpoint.waitForExistence(timeout: 5))
+        XCTAssertTrue(checkpoint.isHittable)
+    }
+
     func testRealShellNavigationKeepsPublicationAndArchiveActionsReachable() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-news-shell", "--ui-testing-reset-tabs"]

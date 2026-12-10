@@ -5,6 +5,7 @@ export interface SocialThreadReturnPoint {
   returnTo: string;
   parentToken?: string;
   focused: boolean;
+  quotes?: boolean;
   scrollTop: number;
   anchorUri: string;
   anchorOffset: number;
@@ -59,8 +60,9 @@ export function consumePendingSocialThreadReturn(did: string, uri: string, paren
 }
 
 /** Tokens keep nested navigation URLs bounded instead of recursively encoding return routes. */
-export function socialFocusedThreadHref(uri: string, returnTo: string, token?: string, restoreToken?: string, focused = true): string {
+export function socialFocusedThreadHref(uri: string, returnTo: string, token?: string, restoreToken?: string, focused = true, quotes = false): string {
   const params = new URLSearchParams(socialPostPageHref(uri, returnTo).split("?")[1]);
+  if (quotes) params.set("view", "quotes");
   if (focused) params.set("focusThread", "1");
   if (token && /^[a-zA-Z0-9-]{1,80}$/.test(token)) params.set("threadReturn", token);
   if (restoreToken && /^[a-zA-Z0-9-]{1,80}$/.test(restoreToken)) params.set("threadRestore", restoreToken);

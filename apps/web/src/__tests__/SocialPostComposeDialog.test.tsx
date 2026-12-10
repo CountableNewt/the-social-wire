@@ -12,6 +12,8 @@ import * as refresh from "@/lib/socialPostRefresh";
 import * as brandFlag from "@/lib/brandAccountsEnabled";
 import * as brandHooks from "@/hooks/useBrandAccounts";
 import * as brandProfile from "@/lib/brandAccounts/brandAccountPublicProfile";
+import * as catalog from "@/lib/blueskySocialClient";
+import * as posts from "@/lib/blueskyPostClient";
 import * as threadClient from "@/lib/blueskyThreadClient";
 
 import { DialogTrigger } from "@/components/ui/dialog";
@@ -103,7 +105,7 @@ it.each(["reply", "quote"] as const)("submits a %s with the keyboard shortcut an
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it("loads linked accounts in the shared reply dialog without caller-supplied accounts", async () => {
+it.each(["reply", "quote"] as const)("loads linked accounts in the shared %s dialog", async mode => {
   const enabled = spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true);
   const accounts = spyOn(brandHooks, "useBrandAccounts").mockReturnValue(["did:plc:brand"]);
   const profile = spyOn(brandProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({
@@ -113,14 +115,15 @@ it("loads linked accounts in the shared reply dialog without caller-supplied acc
     session: undefined, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0,
   });
   restores.push(() => enabled.mockRestore(), () => accounts.mockRestore(), () => profile.mockRestore(), () => brandSession.mockRestore());
-  await open("reply");
-  const picker = screen.getByRole("combobox", { name: "Reply As" });
-  expect(accounts).toHaveBeenCalledWith(oauth.did, true);
+  await open(mode);
+  const name = mode === "quote" ? "Quote As" : "Reply As";
+  const picker = screen.getByRole("combobox", { name });
+  expect(accounts).toHaveBeenCalledWith(oauth.did);
   await screen.findByRole("option", { name: "@brand.test" });
   expect((picker as HTMLSelectElement).value).toBe(oauth.did);
   fireEvent.change(picker, { target: { value: "did:plc:brand" } });
   await screen.findByText("Loading Selected Account…");
-  expect((screen.getByRole("combobox", { name: "Reply As" }) as HTMLSelectElement).value).toBe("did:plc:brand");
+  expect((screen.getByRole("combobox", { name }) as HTMLSelectElement).value).toBe("did:plc:brand");
   expect(brandSession).toHaveBeenLastCalledWith(oauth.did, "did:plc:brand", true);
 });
 
@@ -143,4 +146,94 @@ it("publishes the reply and follow-up together as a thread", async () => {
   expect(publication.segments[0].draft.replyTo).toBe(post);
   expect(publication.segments[1].draft.replyTo).toBeUndefined();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("restores draft authors and requires a replacement when an author is no longer linked", async () => {
+  const missing = "did:plc:unlinked";
+  const load = spyOn(draftStorage, "loadComposerDraft").mockResolvedValue({
+    version: 1, did: oauth.did,
+    segments: [{ id: "one", text: "Personal quote" }, { id: "two", text: "Previously delegated", actorDid: missing }],
+  });
+  const enabled = spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true);
+  const linked = spyOn(brandHooks, "useBrandAccounts").mockReturnValue([]);
+  const session = spyOn(brandHooks, "useBrandAccountSession").mockReturnValue({
+    session: undefined, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0,
+  });
+  const profile = spyOn(brandProfile, "getBrandAccountPublicProfile").mockResolvedValue({ did: oauth.did, handle: "viewer.test" });
+  restores.push(...[load, enabled, linked, session, profile].map(spy => () => spy.mockRestore()));
+  await open("quote");
+  const picker = screen.getByRole("combobox", { name: "Post 2 As" }) as HTMLSelectElement;
+  expect(picker.value).toBe(missing);
+  expect((screen.getByRole("button", { name: "Post Thread" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(picker, { target: { value: oauth.did } });
+  expect((screen.getByRole("button", { name: "Post Thread" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole("textbox", { name: "Post 2 Text" }) as HTMLTextAreaElement).value).toBe("Previously delegated");
+});
+
+it("rechecks the quote target and publishes using the selected delegated account", async () => {
+  const brand = { did: "did:plc:brand", getTokenInfo: oauth.getTokenInfo } as unknown as OAuthSession;
+  const target = { ...post, viewer: { embeddingDisabled: false } };
+  const lookup = spyOn(posts, "getBlueskyPostThread").mockResolvedValue({ thread: { $type: "app.bsky.feed.defs#threadViewPost", post: target } });
+  const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: target.uri, cid: target.cid });
+  const spies = [
+    lookup, publish,
+    spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true),
+    spyOn(brandHooks, "useBrandAccounts").mockReturnValue([brand.did]),
+    spyOn(brandHooks, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0 }),
+    spyOn(brandProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({ did, handle: "handle.test" })),
+    spyOn(catalog, "getBlueskySocialCatalog").mockResolvedValue({ feeds: [], moderation: { ...moderation, userDid: brand.did } }),
+  ];
+  restores.push(...spies.map(spy => () => spy.mockRestore()));
+  const { field } = await open("quote");
+  fireEvent.change(field, { target: { value: "Quoted from our account" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Quote As" }), { target: { value: brand.did } });
+  fireEvent.click(await screen.findByRole("button", { name: "Post Quote" }));
+  await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+  expect(lookup.mock.calls[0][0]).toMatchObject({ session: brand, uri: post.uri });
+  expect(publish.mock.calls[0][0]).toMatchObject({ session: brand, quoteTo: target, text: "Quoted from our account" });
+});
+
+it.each(["reply", "quote"] as const)("keeps the selected authors with their posts in a %s thread", async mode => {
+  const brand = { did: "did:plc:brand", getTokenInfo: oauth.getTokenInfo } as unknown as OAuthSession;
+  const publish = spyOn(threadClient, "publishBlueskyThread").mockResolvedValue([]);
+  const spies = [
+    publish,
+    spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true),
+    spyOn(brandHooks, "useBrandAccounts").mockReturnValue([brand.did]),
+    spyOn(brandHooks, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0 }),
+    spyOn(brandProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({ did, handle: "handle.test" })),
+    spyOn(catalog, "getBlueskySocialCatalog").mockResolvedValue({ feeds: [], moderation: { ...moderation, userDid: brand.did } }),
+  ];
+  restores.push(...spies.map(spy => () => spy.mockRestore()));
+  const { field } = await open(mode);
+  fireEvent.change(field, { target: { value: "Personal first post" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Post" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Post 2 Text" }), { target: { value: "Delegated follow-up" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Post 2 As" }), { target: { value: brand.did } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Post" }));
+  expect((screen.getByRole("combobox", { name: "Post 3 As" }) as HTMLSelectElement).value).toBe(brand.did);
+  fireEvent.change(screen.getByRole("combobox", { name: "Post 3 As" }), { target: { value: oauth.did } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Post 3 Text" }), { target: { value: "Personal follow-up" } });
+  fireEvent.click(screen.getByRole("button", { name: "Move Post 3 Up" }));
+  fireEvent.click(screen.getByRole("button", { name: "Post Thread" }));
+  await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+  const { publication } = publish.mock.calls[0][0];
+  expect(publication.segments.map(({ draft }) => [draft.actorDid, draft.text])).toEqual([
+    [oauth.did, "Personal first post"], [oauth.did, "Personal follow-up"], [brand.did, "Delegated follow-up"],
+  ]);
+  expect(publication.segments[0].draft[mode === "reply" ? "replyTo" : "quoteTo"]).toBe(post);
+});
+
+it("places the reply target above the editor and the quoted post preview below the editor", async () => {
+  const reply = await open("reply");
+  const replyTarget = document.querySelector("[data-composer-reply-target]");
+  expect(replyTarget).toBeTruthy();
+  expect(replyTarget!.compareDocumentPosition(reply.field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0);
+  reply.view.unmount();
+
+  const quote = await open("quote");
+  const quotePreview = document.querySelector("[data-composer-quote-preview]");
+  expect(quotePreview).toBeTruthy();
+  expect(quotePreview!.className).toContain("composer-quote-bar");
+  expect(quote.field.compareDocumentPosition(quotePreview!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0);
 });

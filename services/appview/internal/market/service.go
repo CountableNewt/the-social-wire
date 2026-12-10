@@ -23,6 +23,7 @@ const (
 
 // Ranges maps the public range names to their calendar windows.
 var Ranges = map[string]func(time.Time) time.Time{
+	"1D": func(t time.Time) time.Time { return t.AddDate(0, 0, -1) },
 	"1W": func(t time.Time) time.Time { return t.AddDate(0, 0, -7) },
 	"1M": func(t time.Time) time.Time { return t.AddDate(0, -1, 0) },
 	"3M": func(t time.Time) time.Time { return t.AddDate(0, -3, 0) },
@@ -34,6 +35,7 @@ type provider interface {
 	metadata(context.Context, string) (symbolMetadata, error)
 	quote(context.Context, string) (liveQuote, error)
 	history(context.Context, string, time.Time) ([]Bar, error)
+	intraday(context.Context, string, time.Time, string) ([]Bar, error)
 }
 
 // Quote is the public price summary for one ticker.
@@ -222,6 +224,9 @@ func (s *Service) bars(ctx context.Context, ticker string) ([]Bar, bool, error) 
 }
 
 // Chart returns rangeName's bars for ticker; the quote is best-effort.
+// 1D returns 15-minute IEX bars for the latest session; 1W returns hourly IEX
+// bars resampled from the same 15-minute cache, falling back to daily bars for
+// symbols without IEX intraday coverage.
 func (s *Service) Chart(ctx context.Context, ticker, rangeName string) (Chart, error) {
 	start, ok := Ranges[rangeName]
 	if !ok {
@@ -230,6 +235,36 @@ func (s *Service) Chart(ctx context.Context, ticker, rangeName string) (Chart, e
 	meta, err := s.symbol(ctx, ticker)
 	if err != nil {
 		return Chart{}, err
+	}
+	if rangeName == "1D" {
+		intraday, stale, intradayErr := s.intradayBars(ctx, ticker)
+		if intradayErr != nil {
+			return Chart{}, intradayErr
+		}
+		chart := Chart{
+			Ticker: ticker, Name: meta.Name, Exchange: meta.Exchange,
+			Range: rangeName, Bars: sliceLatestSession(intraday), Stale: stale,
+		}
+		chart.YearHigh, chart.YearLow = s.cachedYearExtremes(ctx, ticker)
+		if quote, quoteErr := s.quote(ctx, ticker); quoteErr == nil {
+			chart.Quote = &quote
+		}
+		return chart, nil
+	}
+	if rangeName == "1W" {
+		if intraday, stale, intradayErr := s.intradayBars(ctx, ticker); intradayErr == nil {
+			if hourly := resampleHourlyWeek(intraday); len(hourly) >= 2 {
+				chart := Chart{
+					Ticker: ticker, Name: meta.Name, Exchange: meta.Exchange,
+					Range: rangeName, Bars: hourly, Stale: stale,
+				}
+				chart.YearHigh, chart.YearLow = s.cachedYearExtremes(ctx, ticker)
+				if quote, quoteErr := s.quote(ctx, ticker); quoteErr == nil {
+					chart.Quote = &quote
+				}
+				return chart, nil
+			}
+		}
 	}
 	bars, stale, err := s.bars(ctx, ticker)
 	if err != nil {

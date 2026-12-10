@@ -1,18 +1,19 @@
 import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
-import { compilePostText, resolvePostText } from "@/lib/composePostText";
+import { resolvePostText } from "@/lib/composePostText";
 import { ComAtprotoRepoStrongRef, type AppBskyFeedDefs } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { createOAuthAgent } from "@/lib/atprotoClient";
 import { createAuthenticatedAppViewAgent } from "@/lib/blueskySocialClient";
 import { composeExternalEmbed, type ComposeLinkPreview } from "@/lib/blueskyExternalEmbed";
-import { postTextLength } from "@/lib/blueskyComposeClient";
+import type { ComposerMedia } from "@/lib/composerMedia";
+import { validThreadText } from "@/lib/blueskyThreadClient";
+import { composeMediaEmbed } from "@/lib/blueskyMediaEmbed";
 
-export async function publishBrandPost(args: { session: OAuthSession; text: string; linkPreview?: ComposeLinkPreview; parent?: AppBskyFeedDefs.PostView; assertCurrentActor: () => void }) {
+export async function publishBrandPost(args: { session: OAuthSession; text: string; media?: ComposerMedia; linkPreview?: ComposeLinkPreview; parent?: AppBskyFeedDefs.PostView; assertCurrentActor: () => void }) {
   const assertAvailable = () => { if (!brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available In This Environment."); args.assertCurrentActor(); };
   if (!brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available In This Environment.");
-  const length = postTextLength(args.text);
-  if (!compilePostText(args.text).text.trim() || length.graphemes > 300 || length.bytes > 3000) throw new Error("Posts Must Contain 1–300 Characters and At Most 3,000 UTF-8 Bytes.");
+  if (!validThreadText(args.text, args.media)) throw new Error("Add Text Or Ready Photos Within The Post Size Limit.");
   let reply;
   if (args.parent) {
     const parent = { uri: args.parent.uri, cid: args.parent.cid };
@@ -25,7 +26,7 @@ export async function publishBrandPost(args: { session: OAuthSession; text: stri
   const compiled = await resolvePostText(args.text, createAuthenticatedAppViewAgent(args.session));
   const facets = compiled.facets;
   assertAvailable();
-  const embed = await composeExternalEmbed(args.session, args.text, args.linkPreview, assertAvailable);
+  const embed = args.media ? await composeMediaEmbed(args.session, args.media, assertAvailable) : await composeExternalEmbed(args.session, args.text, args.linkPreview, assertAvailable);
   assertAvailable();
   const result = await createOAuthAgent(args.session).post({ text: compiled.text, ...(facets?.length ? { facets } : {}), ...(reply ? { reply } : {}), ...(embed ? { embed } : {}) });
   assertAvailable();

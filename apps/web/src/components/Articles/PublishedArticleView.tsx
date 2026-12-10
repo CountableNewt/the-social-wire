@@ -5,10 +5,12 @@ import { Pencil, Trash2, X } from "lucide-react";
 import { BlockDocumentRenderer, importMarkdownDocument } from "@samclemente/markdown-editor";
 import type { ArticlePublication, PublishedArticle } from "@/lib/articles/articlePublishingTypes";
 import { publishedArticleUrl } from "@/lib/articles/publishedArticleUrl";
+import { normalizeArticleTags } from "@/lib/articles/articleTags";
 import { EntryArticleEmbed } from "@/components/EntryDetail/EntryArticleEmbed";
 import { Button } from "@/components/ui/button";
 import { articleMetadataPanelClasses } from "./articleMetadataPanel";
 import { ArticlePanelResizeHandle } from "./ArticlePanelResizeHandle";
+import { ArticleTagChip } from "./ArticleTagChip";
 
 export function PublishedArticleView({ article, publications, metadataVisible, onMetadataClose, metadataWidth, onMetadataWidthChange, busy = false, onEdit, onDelete }: {
   article: PublishedArticle;
@@ -29,6 +31,7 @@ export function PublishedArticleView({ article, publications, metadataVisible, o
   const url = publishedArticleUrl(article, publications);
   const publication = publications.find(value => value.uri === record.site);
   const plainBody = typeof record.textContent === "string" ? record.textContent : "";
+  const tags = normalizeArticleTags(Array.isArray(record.tags) ? record.tags : []);
   return <div className="relative flex min-h-0 flex-1 overflow-hidden">
     <section aria-label="Published Article" className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
       <header className="mb-6 space-y-3"><h1 className="break-words text-3xl font-semibold">{title}</h1>{typeof record.description === "string" ? <p className="text-muted-foreground">{record.description}</p> : null}<p className="text-xs text-muted-foreground">Published Article</p>
@@ -41,7 +44,7 @@ export function PublishedArticleView({ article, publications, metadataVisible, o
       <div className="h-full space-y-4 overflow-y-auto"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Article Details</h2>{onMetadataClose ? <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Close Metadata" onClick={onMetadataClose}><X className="size-4" /></Button> : null}</div>
         {publication ? <p className="text-sm">{publication.name}</p> : null}
         {typeof record.publishedAt === "string" ? <p className="text-sm"><time dateTime={record.publishedAt}>{new Date(record.publishedAt).toLocaleString()}</time></p> : null}
-        {Array.isArray(record.tags) ? <p className="break-words text-sm">{record.tags.filter(value => typeof value === "string").join(", ")}</p> : null}
+        {tags.length ? <div aria-label="Article Tags" className="flex flex-wrap gap-1.5">{tags.map(tag => <ArticleTagChip key={tag} tag={tag} />)}</div> : null}
         {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline">Open Article</a> : null}
       </div>
     </aside>

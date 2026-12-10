@@ -13,13 +13,18 @@ func TestVerifiedArticleRequiresDeclaredPublicationURL(t *testing.T) {
 	const did = "did:plc:publisher"
 	const document = "at://" + did + "/site.standard.document/story"
 	const publication = "at://" + did + "/site.standard.publication/blog"
+	const alias = "https://pckt.blog/b/publisher/story"
 	calls := 0
+	recordCalls := 0
 	service := &resolver{
-		page: func(_ context.Context, target string) ([]byte, error) {
+		page: func(_ context.Context, target string) ([]byte, string, error) {
 			calls++
-			return []byte(`<html><head><meta property="at:canonical" content="` + document + `"></head></html>`), nil
+			return []byte(`<html><head><meta property="at:canonical" content="` + document + `">
+				<link rel="alternate" href="` + alias + `">
+				<link rel="alternate" type="application/json+oembed" href="https://pckt.blog/oembed?url=https%3A%2F%2Fpublisher.example%2Fstory"></head></html>`), target, nil
 		},
 		record: func(_ context.Context, subject atproto.ATURI) (*atproto.RepoRecord, error) {
+			recordCalls++
 			record := &atproto.RepoRecord{URI: subject.String(), Value: map[string]any{"$type": subject.Collection}}
 			if subject.Collection == "site.standard.document" {
 				record.Value["site"] = publication
@@ -40,8 +45,70 @@ func TestVerifiedArticleRequiresDeclaredPublicationURL(t *testing.T) {
 	if _, err := service.resolve(t.Context(), article); err != nil || calls != 1 {
 		t.Fatalf("verified result was not cached: calls=%d err=%v", calls, err)
 	}
+	if result, err := service.resolve(t.Context(), alias); err != nil || result.ArticleURL != article || calls != 3 {
+		t.Fatalf("failed to verify hosted alias: %+v, calls=%d err=%v", result, calls, err)
+	}
+	// The publisher page fetched during alias verification can also serve
+	// the canonical article without another network request.
+	delete(service.cache, article)
+	delete(service.cache, alias)
+	if _, err := service.resolve(t.Context(), alias); err != nil {
+		t.Fatal(err)
+	}
+	warmCalls := calls
+	if _, err := service.resolve(t.Context(), article); err != nil || calls != warmCalls {
+		t.Fatalf("canonical lookup did not reuse verified alias: calls=%d err=%v", calls, err)
+	}
+	originalPage := service.page
+	service.page = func(ctx context.Context, target string) ([]byte, string, error) {
+		body, _, err := originalPage(ctx, target)
+		return body, article, err
+	}
+	warmRecordCalls := recordCalls
+	if got, err := service.resolve(t.Context(), "https://short.example/warm"); err != nil || got.ArticleURL != article || recordCalls != warmRecordCalls {
+		t.Fatalf("canonical redirect did not reuse verified document: calls=%d err=%v", recordCalls, err)
+	}
+	clear(service.cache)
+	service.page = func(ctx context.Context, target string) ([]byte, string, error) {
+		if target == article {
+			return []byte("<head></head>"), target, nil
+		}
+		return originalPage(ctx, target)
+	}
+	if _, err := service.resolve(t.Context(), alias); !errors.Is(err, missingArticle) {
+		t.Fatalf("accepted alias without canonical backlink: %v", err)
+	}
 	if _, err := service.resolve(t.Context(), "https://other.example/story"); !errors.Is(err, missingArticle) {
 		t.Fatalf("unrelated page accepted: %v", err)
+	}
+	const short = "https://short.example/r"
+	for _, tc := range []struct {
+		name, sharedDestination, publisherDestination string
+		wantVerified                                  bool
+	}{
+		{"short link ends at article", article, article, true},
+		{"publisher redirects to shared link", short, short, true},
+		{"both links redirect to same document", alias, alias, true},
+		{"unrelated redirect cannot authorize an alias", short, "https://unrelated.example/story", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clear(service.cache)
+			service.page = func(ctx context.Context, target string) ([]byte, string, error) {
+				body, _, err := originalPage(ctx, target)
+				if target == article {
+					return body, tc.publisherDestination, err
+				}
+				return body, tc.sharedDestination, err
+			}
+			got, err := service.resolve(t.Context(), short)
+			if tc.wantVerified {
+				if err != nil || got.ArticleURL != article {
+					t.Fatalf("unexpected redirect resolution: %+v, %v", got, err)
+				}
+			} else if !errors.Is(err, missingArticle) {
+				t.Fatalf("unexpected redirect verification: %+v, %v", got, err)
+			}
+		})
 	}
 }
 

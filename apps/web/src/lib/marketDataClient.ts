@@ -2,7 +2,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { socialWireXrpc } from "@/lib/socialWireXrpc";
 
-export const MARKET_RANGES = ["1W", "1M", "3M", "1Y", "5Y"] as const;
+export const MARKET_RANGES = ["1D", "1W", "1M", "3M", "1Y", "5Y"] as const;
 export type MarketRange = typeof MARKET_RANGES[number];
 /** Matches the AppView's `MaxQuoteTickers`. */
 export const MAX_QUOTE_TICKERS = 10;
@@ -42,6 +42,15 @@ export interface MarketChart {
   stale: boolean;
 }
 
+/** `app.thesocialwire.market.defs#symbolMatch` */
+export interface MarketSymbolMatch {
+  ticker: string;
+  name: string;
+  exchange?: string;
+  assetType?: string;
+  quote?: MarketQuote;
+}
+
 /** Market data is not configured, initialized or reachable; callers degrade to plain links. */
 export class MarketDataUnavailableError extends Error {
   constructor() {
@@ -76,11 +85,17 @@ export function parseMarketQuote(value: unknown): MarketQuote | null {
   };
 }
 
+function isValidBarDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return true;
+  return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
+}
+
 function parseMarketBar(value: unknown): MarketBar | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const open = decimal(row.open), high = decimal(row.high), low = decimal(row.low), close = decimal(row.close);
-  if (typeof row.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || open === undefined || high === undefined ||
+  if (!isValidBarDate(row.date) || open === undefined || high === undefined ||
       low === undefined || close === undefined || typeof row.volume !== "number" || !Number.isSafeInteger(row.volume)) return null;
   return { date: row.date, open, high, low, close, volume: row.volume };
 }
@@ -120,4 +135,39 @@ export async function fetchMarketChart(session: OAuthSession, ticker: string, ra
   const chart = parseMarketChart(await response.json());
   if (!chart) throw new Error("Invalid chart data.");
   return chart;
+}
+
+export function parseMarketSymbolMatch(value: unknown): MarketSymbolMatch | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const ticker = text(row.ticker, 8);
+  const name = text(row.name, 1200);
+  if (!ticker || !name) return null;
+  const exchange = text(row.exchange, 32);
+  const assetType = text(row.assetType, 32);
+  const quote = parseMarketQuote(row.quote);
+  return {
+    ticker,
+    name,
+    ...(exchange ? { exchange } : {}),
+    ...(assetType ? { assetType } : {}),
+    ...(quote ? { quote } : {}),
+  };
+}
+
+/** Search active US stocks and ETFs from the AppView catalog (0 Tiingo quota). */
+export async function searchMarketSymbols(
+  session: OAuthSession,
+  query: string,
+  limit = 6,
+  signal?: AbortSignal,
+): Promise<MarketSymbolMatch[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (query.trim()) params.set("q", query.trim());
+  const response = await gatewayFetch(session, `${socialWireXrpc.searchMarketSymbols}?${params}`, { signal });
+  if (!response.ok) throw new Error("Symbols could not be loaded.");
+  const body = await response.json() as { symbols?: unknown };
+  return Array.isArray(body.symbols)
+    ? body.symbols.map(parseMarketSymbolMatch).filter((item): item is MarketSymbolMatch => !!item)
+    : [];
 }

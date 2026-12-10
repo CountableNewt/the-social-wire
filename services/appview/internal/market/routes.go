@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/config"
@@ -29,6 +30,7 @@ func New(db *sqlitedb.DB, env config.Env, client *http.Client) *Service {
 func Register(group *httpx.Group, service *Service) {
 	group.Get("/xrpc/app.thesocialwire.market.getQuotes", service.handleQuotes)
 	group.Get("/xrpc/app.thesocialwire.market.getChart", service.handleChart)
+	group.Get("/xrpc/app.thesocialwire.market.searchSymbols", service.handleSearchSymbols)
 }
 
 func (s *Service) handleQuotes(w http.ResponseWriter, r *http.Request) error {
@@ -66,7 +68,7 @@ func (s *Service) handleChart(w http.ResponseWriter, r *http.Request) error {
 		rangeName = "1M"
 	}
 	if _, supported := Ranges[rangeName]; !ok || !supported {
-		return httpx.Named(http.StatusBadRequest, "InvalidRequest", "Provide a ticker and a range of 1W, 1M, 3M, 1Y or 5Y.")
+		return httpx.Named(http.StatusBadRequest, "InvalidRequest", "Provide a ticker and a range of 1D, 1W, 1M, 3M, 1Y or 5Y.")
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
@@ -82,6 +84,28 @@ func (s *Service) handleChart(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	return httpx.OK(w, chart)
+}
+
+func (s *Service) handleSearchSymbols(w http.ResponseWriter, r *http.Request) error {
+	if reqctx.ViewerDID(r.Context()) == "" {
+		return httpx.ErrUnauthorized
+	}
+	query := httpx.Query(r, "q")
+	if len(query) > MaxSearchQueryLength {
+		return httpx.Named(http.StatusBadRequest, "InvalidRequest", "Search query is too long.")
+	}
+	limit := DefaultSearchLimit
+	if rawLimit := httpx.Query(r, "limit"); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 || parsed > MaxSearchLimit {
+			return httpx.Named(http.StatusBadRequest, "InvalidRequest", "Limit must be between 1 and 15.")
+		}
+		limit = parsed
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	return httpx.OK(w, map[string]any{"symbols": s.SearchSymbols(ctx, query, limit)})
 }
 
 func unavailable() error {

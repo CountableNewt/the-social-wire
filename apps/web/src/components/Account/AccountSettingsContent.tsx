@@ -1,68 +1,124 @@
 "use client";
 
-import { useState } from "react";
-import { useAuth } from "@/hooks/useAuth";
-import { useViewerProfile } from "@/hooks/useViewerProfile";
+import { BookOpen, ChevronDown, Database, Palette, ShieldCheck, UserRound } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSection";
+import { AccountProfileSettings } from "./AccountProfileSettings";
+import { AppearanceSettingsSection } from "./AppearanceSettingsSection";
+import { ArticleModerationSettingsSection } from "./ArticleModerationSettingsSection";
 import { FeedSettingsSection } from "./FeedSettingsSection";
 import { OpmlImportSection } from "./OpmlImportSection";
+import { PDSReadStateSettingsSection } from "./PDSReadStateSettingsSection";
 import { PersonalSpaceCleanupNotice } from "./PersonalSpaceCleanupNotice";
-import { ArticleModerationSettingsSection } from "./ArticleModerationSettingsSection";
+import { PrivateContentSettingsSection } from "./PrivateContentSettingsSection";
 import { SocialModerationSettingsSection } from "./SocialModerationSettingsSection";
-import { ProfileEditDialog } from "./ProfileEditDialog";
+import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSection";
+import { settingsCategoryForHash } from "./settingsAnchor";
 
-export function AccountSettingsContent() {
-  const { session, signOut } = useAuth();
-  const profile = useViewerProfile();
-  const [confirming, setConfirming] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const handle = profile.data?.handle;
+const categories = [
+  {
+    id: "reading",
+    label: "Reading & Feeds",
+    summary: "Article behavior and sidebar visibility",
+    Icon: BookOpen,
+    render: () => <FeedSettingsSection />,
+  },
+  {
+    id: "appearance",
+    label: "Appearance",
+    summary: "Theme, color, and typography",
+    Icon: Palette,
+    render: () => <AppearanceSettingsSection />,
+  },
+  {
+    id: "moderation",
+    label: "Moderation & Trust",
+    summary: "Warnings, labelers, and verification",
+    Icon: ShieldCheck,
+    render: () => <>
+      <ArticleModerationSettingsSection />
+      <SocialModerationSettingsSection />
+      <TrustedVerifiersSettingsSection />
+    </>,
+  },
+  {
+    id: "storage",
+    label: "Import & Storage",
+    summary: "Subscriptions, read history, and drafts",
+    Icon: Database,
+    render: () => <>
+      <OpmlImportSection />
+      <PDSReadStateSettingsSection />
+      <PrivateContentSettingsSection />
+    </>,
+  },
+  {
+    id: "account",
+    label: "Account",
+    summary: "Profile and sign-in",
+    Icon: UserRound,
+    render: () => <AccountProfileSettings />,
+  },
+] as const;
 
-  const logOut = async () => {
-    setSigningOut(true);
-    setError(null);
-    try {
-      await signOut();
-      setConfirming(false);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not log out. Try again.");
-    } finally {
-      setSigningOut(false);
-    }
+type Category = (typeof categories)[number]["id"];
+
+export function AccountSettingsContent({ compact = false }: { compact?: boolean }) {
+  const prefix = useId();
+  const [selected, setSelected] = useState<Category | null>("reading");
+  const [anchor, setAnchor] = useState("");
+  // A visited panel keeps its in-progress forms and import results when switching categories.
+  const [visited, setVisited] = useState<ReadonlySet<Category>>(() => new Set(["reading"]));
+
+  const selectCategory = (id: Category | null) => {
+    setSelected(id);
+    if (id) setVisited(previous => previous.has(id) ? previous : new Set([...previous, id]));
   };
 
-  return <div className="flex flex-col">
-    <section aria-labelledby="account-settings-heading" className="p-4 md:p-6">
-      <div className="mx-auto flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 id="account-settings-heading" className="text-sm font-bold">Account</h2>
-        <p className="min-w-0 break-all text-sm text-muted-foreground">{handle ? (handle.startsWith("did:") ? handle : `@${handle}`) : session?.did}</p>
-        <div className="ml-auto flex items-center gap-2">
-          <ProfileEditDialog />
-          <Button variant="destructive" disabled={!session || signingOut} onClick={() => { setError(null); setConfirming(true); }}>Log Out</Button>
-        </div>
-      </div>
-    </section>
+  useEffect(() => {
+    const followHash = () => {
+      const hash = window.location.hash;
+      const category = settingsCategoryForHash(hash);
+      if (category) selectCategory(category);
+      setAnchor(hash);
+    };
+    followHash();
+    window.addEventListener("hashchange", followHash);
+    return () => window.removeEventListener("hashchange", followHash);
+  }, []);
+
+  useEffect(() => {
+    if (!anchor || selected !== settingsCategoryForHash(anchor)) return;
+    const frame = requestAnimationFrame(() => document.getElementById(anchor.slice(1))?.scrollIntoView?.({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [selected, anchor]);
+
+  return <div id="settings" className="mx-auto w-full max-w-5xl">
     <PersonalSpaceCleanupNotice />
-    <FeedSettingsSection />
-    <ArticleModerationSettingsSection />
-    <SocialModerationSettingsSection />
-    <TrustedVerifiersSettingsSection />
-    <OpmlImportSection />
-    <Dialog open={confirming} onOpenChange={(open) => { if (!signingOut) setConfirming(open); }}>
-      <DialogContent showCloseButton={!signingOut}>
-        <DialogHeader>
-          <DialogTitle>Log Out of The Social Wire?</DialogTitle>
-          <DialogDescription>You&apos;ll need to sign in again to see your feeds.</DialogDescription>
-        </DialogHeader>
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        <DialogFooter>
-          <DialogClose disabled={signingOut} render={<Button variant="outline" />}>Cancel</DialogClose>
-          <Button variant="destructive" disabled={signingOut} onClick={() => { void logOut(); }}>{signingOut ? "Logging Out…" : "Log Out"}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-w-0 gap-5 p-4 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-6 md:p-6"}>
+      {!compact && <nav aria-label="Settings Categories" className="flex min-w-0 gap-1 overflow-x-auto border-b pb-2 md:sticky md:top-4 md:flex-col md:self-start md:border-r md:border-b-0 md:pr-3">
+        {categories.map(({ id, label, Icon }) => <Button key={id} variant={selected === id ? "secondary" : "ghost"} aria-pressed={selected === id} aria-controls={prefix + id} className="justify-start" onClick={() => selectCategory(id)}>
+          <Icon aria-hidden="true" />{label}
+        </Button>)}
+      </nav>}
+      <div className={compact ? "divide-y" : "min-w-0"}>
+        {categories.map(({ id, label, summary, Icon, render }) => {
+          const active = selected === id;
+          return <div key={id}>
+            {compact && <h2><Button variant="ghost" aria-label={label} aria-expanded={active} aria-controls={prefix + id}
+              className="h-auto min-h-14 w-full justify-start gap-3 py-2 text-left whitespace-normal" onClick={() => selectCategory(active ? null : id)}>
+              <Icon aria-hidden="true" /><span className="min-w-0 flex-1">{label}<span className="block text-xs font-normal text-muted-foreground">{summary}</span></span>
+              <ChevronDown aria-hidden="true" className={active ? "rotate-180" : ""} />
+            </Button></h2>}
+            <section id={prefix + id} aria-label={label} hidden={!active}>
+              {visited.has(id) && <div className={compact ? "flex min-w-0 flex-col gap-4 pb-5" : "flex min-w-0 flex-col gap-4"}>
+                {!compact && id !== "appearance" && <h2 className="text-xl font-bold tracking-tight">{label}</h2>}
+                {render()}
+              </div>}
+            </section>
+          </div>;
+        })}
+      </div>
+    </div>
   </div>;
 }

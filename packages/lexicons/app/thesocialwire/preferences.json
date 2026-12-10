@@ -126,6 +126,20 @@
             "maxLength": 64,
             "description": "ISO 8601 timestamp when this preferences record was last updated."
           },
+          "showToolsSection": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show the sidebar Tools section. Hiding it preserves individual tool choices."
+          },
+          "hiddenTools": {
+            "type": "array",
+            "description": "Sidebar tools the user has hidden. All available tools are visible by default.",
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "knownValues": ["articles", "livePost", "livestream", "delegatedAccounts", "contentCalendar", "analytics"]
+            }
+          },
           "showSocial": {
             "type": "boolean",
             "default": true,
@@ -235,6 +249,28 @@
                 "maxLength": 16
               }
             }
+          },
+          "feedPositions": {
+            "type": "object",
+            "description": "Last visible entry for each reader feed and filter. Store this field only in the account’s Personal Space. Clients keep positions on the device when the Space is unavailable.",
+            "properties": {
+              "subscribedAll": {
+                "type": "ref",
+                "ref": "#feedPosition"
+              },
+              "subscribedUnread": {
+                "type": "ref",
+                "ref": "#feedPosition"
+              },
+              "followingAll": {
+                "type": "ref",
+                "ref": "#feedPosition"
+              },
+              "followingUnread": {
+                "type": "ref",
+                "ref": "#feedPosition"
+              }
+            }
           }
         }
       }
@@ -278,6 +314,31 @@
           "type": "string",
           "format": "datetime",
           "maxLength": 64
+        }
+      }
+    },
+    "feedPosition": {
+      "type": "object",
+      "required": [
+        "entryId",
+        "publishedAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque entry identifier from the reader feed."
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "Publication time of the visible entry."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "Time the reader last saved this position."
         }
       }
     }

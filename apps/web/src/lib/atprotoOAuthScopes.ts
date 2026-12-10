@@ -94,6 +94,7 @@ export const BLUESKY_SOCIAL_RPC_SCOPES = [
   "rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
 
   "rpc:app.bsky.feed.getPostThread?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.feed.getQuotes?aud=did:web:api.bsky.app%23bsky_appview",
   "rpc:app.bsky.feed.getAuthorFeed?aud=did:web:api.bsky.app%23bsky_appview",
   "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview",
   "rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app%23bsky_appview",

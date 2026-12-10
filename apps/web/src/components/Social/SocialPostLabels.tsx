@@ -43,7 +43,7 @@ export function SocialPostLabels({ post, moderation }: { post: AppBskyFeedDefs.P
           </section>;
         })}
       </div>
-      <Link href="/me/settings" className="text-sm text-primary hover:underline">Manage Labelers</Link>
+      <Link href="/me/settings#social-moderation" className="text-sm text-primary hover:underline">Manage Labelers</Link>
     </DialogContent>
   </Dialog>;
 }

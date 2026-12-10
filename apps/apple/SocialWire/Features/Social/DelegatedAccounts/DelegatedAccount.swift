@@ -24,7 +24,7 @@ final class DelegatedAccount: Identifiable {
 
     /// Publishes, replies, likes, and reposts as this account. Requests are pinned to its DID,
     /// so a later re-link of a different account under the same slot is refused.
-    var postActionSource: any PostActionSource {
+    var postActionSource: MarkdownPostActionSource {
         let xrpc = xrpc
         let did = record.did
         return MarkdownPostActionSource(

@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/context-menu";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -62,11 +63,13 @@ export function SidebarReadBulkMenuWrap({
 }: SidebarReadBulkMenuWrapProps) {
   const {
     bulkDisabled,
+    isMarkingRead,
     applyMarkAllRead,
     applyMarkAllUnread,
   } = useCachedBulkReadActions(publications, { gatewayScopes });
 
   const [markAllReadOpen, setMarkAllReadOpen] = useState(false);
+  const [markAllReadError, setMarkAllReadError] = useState(false);
   const [destructiveOpen, setDestructiveOpen] = useState(false);
 
   return (
@@ -79,7 +82,10 @@ export function SidebarReadBulkMenuWrap({
           <ContextMenuItem
             disabled={bulkDisabled}
             className="gap-2"
-            onClick={() => setMarkAllReadOpen(true)}
+            onClick={() => {
+              setMarkAllReadError(false);
+              setMarkAllReadOpen(true);
+            }}
           >
             Mark All As Read
           </ContextMenuItem>
@@ -125,29 +131,40 @@ export function SidebarReadBulkMenuWrap({
           ) : null}
         </ContextMenuContent>
       </ContextMenu>
-      <Dialog open={markAllReadOpen} onOpenChange={setMarkAllReadOpen}>
-        <DialogContent showCloseButton>
+      <Dialog
+        open={markAllReadOpen}
+        onOpenChange={(open) => {
+          if (!open && isMarkingRead) return;
+          if (open) setMarkAllReadError(false);
+          setMarkAllReadOpen(open);
+        }}
+      >
+        <DialogContent showCloseButton={!isMarkingRead}>
           <DialogHeader>
             <DialogTitle>Mark All As Read?</DialogTitle>
             <DialogDescription>{markAllReadConfirmation}</DialogDescription>
           </DialogHeader>
+          {markAllReadError ? (
+            <p role="alert" className="text-sm text-destructive">
+              Couldn’t Mark Stories As Read. Please Try Again.
+            </p>
+          ) : null}
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setMarkAllReadOpen(false)}
-            >
+            <DialogClose render={<Button type="button" variant="outline" disabled={isMarkingRead} />}>
               Cancel
-            </Button>
+            </DialogClose>
             <Button
               type="button"
-              disabled={bulkDisabled}
-              onClick={() => {
-                applyMarkAllRead();
-                setMarkAllReadOpen(false);
+              disabled={bulkDisabled || isMarkingRead}
+              aria-busy={isMarkingRead}
+              onClick={async () => {
+                setMarkAllReadError(false);
+                const accepted = await applyMarkAllRead();
+                if (accepted) setMarkAllReadOpen(false);
+                else setMarkAllReadError(true);
               }}
             >
-              Mark All As Read
+              {isMarkingRead ? "Marking…" : "Mark All As Read"}
             </Button>
           </DialogFooter>
         </DialogContent>

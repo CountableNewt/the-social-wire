@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { normalizeAtRepoParam } from "@/lib/atprotoClient";
 import { cancelViewerFeedRefreshes } from "@/lib/feedRefreshCoordinator";
 import type { OutboxState } from "@samclemente/social-wire-read-state";
 
@@ -13,6 +14,21 @@ export function pendingReadStateOverlay(snapshot: OutboxState | undefined, viewe
     for (const subject of subjects) overlay.set(subject, entry.intent.state === "read");
   }
   return overlay;
+}
+
+/** Normalized publication IDs covered by a pending bulk mark-all-read boundary. */
+export function pendingReadBoundaryPublications(snapshot: OutboxState | undefined, viewerDid?: string): ReadonlySet<string> {
+  const publications = new Set<string>();
+  if (!viewerDid || snapshot?.viewerDid !== viewerDid) return publications;
+  for (const entry of snapshot.entries) {
+    if (entry.intent.selection !== "boundaries" || entry.intent.state !== "read") continue;
+    for (const boundary of entry.intent.boundaries) {
+      if (boundary.scope.publicationId) {
+        publications.add(normalizeAtRepoParam(boundary.scope.publicationId));
+      }
+    }
+  }
+  return publications;
 }
 
 export function effectiveEntryReadState(entryId: string, serverIsRead: boolean | undefined,

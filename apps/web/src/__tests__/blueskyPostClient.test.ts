@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { getBlueskyPostThread, setBlueskyPostEngagement } from "@/lib/blueskyPostClient";
+import { getBlueskyPostQuotes, getBlueskyPostThread, setBlueskyPostEngagement } from "@/lib/blueskyPostClient";
 const did = "did:plc:alice";
 const uri = "at://did:plc:bob/app.bsky.feed.post/post";
 const cid = "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
@@ -19,6 +19,20 @@ describe("post actions transport", () => {
       return Response.json({ thread: { $type: "app.bsky.feed.defs#notFoundPost", uri, notFound: true } });
     } } as unknown as OAuthSession;
     expect((await getBlueskyPostThread({ session, uri, moderation, signal })).thread).toMatchObject({ notFound: true });
+  });
+  it("loads a quote page through the viewer PDS with the configured labelers and cursor", async () => {
+    const signal = new AbortController().signal;
+    const session = { did, fetchHandler: async (path: string, init?: RequestInit) => {
+      const url = new URL(path, "https://pds.test");
+      expect(url.pathname).toBe("/xrpc/app.bsky.feed.getQuotes");
+      expect(url.searchParams.get("uri")).toBe(uri);
+      expect(url.searchParams.get("cursor")).toBe("page2");
+      expect(new Headers(init?.headers).get("atproto-proxy")).toBe("did:web:api.bsky.app#bsky_appview");
+      expect(new Headers(init?.headers).get("atproto-accept-labelers")).toContain("did:web:labeler.test");
+      expect(init?.signal).toBe(signal);
+      return Response.json({ uri, cid, posts: [], cursor: "page3" });
+    } } as unknown as OAuthSession;
+    expect(await getBlueskyPostQuotes({ session, uri, moderation, cursor: "page2", signal })).toEqual({ feed: [], cursor: "page3" });
   });
   it("creates and deletes likes and reposts directly on the viewer PDS with actual strong references", async () => {
     const calls: { path: string; body: Record<string, unknown> }[] = [];

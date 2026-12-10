@@ -65,6 +65,10 @@ final class SocialWireAppModel {
     var selectedPublication: DiscoveredPublication?
     var selectedEntry: EntryDetail?
     var selectedSavedLink: MergedLatrSave?
+    var pendingKeyboardSection: NewsRootSection?
+#if os(iOS)
+    var isGlobalPostComposerPresented = false
+#endif
     var sembleCollections: [SembleCollectionSummary] = []
     var sembleCollection: SembleCollectionSummary?
     var sembleItems: [SembleCollectionItem] = []
@@ -2860,6 +2864,45 @@ final class SocialWireAppModel {
         }
     }
 
+    func requestKeyboardSection(_ section: NewsRootSection) {
+        guard isSignedIn else { return }
+        pendingKeyboardSection = section
+    }
+
+    func selectAdjacentEntry(offset: Int) async {
+        guard isSignedIn, !entries.isEmpty else { return }
+        let targetIndex: Int
+        if let selectedId = selectedEntry?.entryId,
+           let currentIndex = entries.firstIndex(where: { $0.entryId == selectedId }) {
+            targetIndex = min(max(currentIndex + offset, 0), entries.count - 1)
+        } else {
+            targetIndex = offset >= 0 ? 0 : entries.count - 1
+        }
+        await selectEntry(entries[targetIndex])
+    }
+
+    func toggleSelectedEntryReadState() async {
+        guard isSignedIn,
+              let selectedId = selectedEntry?.entryId,
+              let item = entries.first(where: { $0.entryId == selectedId }) else { return }
+        await toggleRead(item)
+    }
+
+    func toggleReaderUnreadFilter() async {
+        guard isSignedIn else { return }
+        await applyReaderFilter(readerFilter == .unread ? .all : .unread)
+    }
+
+    func refreshActiveKeyboardFeed() async {
+        guard isSignedIn else { return }
+        switch readerListSource {
+        case .readLater, .archive:
+            await refreshSavedLinks(force: true)
+        case .subscribed, .following:
+            await refreshSelectedArticleFeed()
+        }
+    }
+
     func toggleRead(_ item: EntryListItem) async {
         guard useAppViewEntryTimelines else { return }
         let markingRead = readAtByEntryId[item.entryId] == nil
@@ -3729,6 +3772,8 @@ final class SocialWireAppModel {
             hideFinanceCrypto: previous?.hideFinanceCrypto,
             showSports: previous?.showSports,
             hideSportsScores: previous?.hideSportsScores,
+            showToolsSection: previous?.showToolsSection,
+            hiddenTools: previous?.hiddenTools,
             showSocial: previous?.showSocial,
             showPodcasts: previous?.showPodcasts,
                 showTopLevelFeedUnreadCounts: previous?.showTopLevelFeedUnreadCounts,

@@ -1,7 +1,7 @@
 "use client";
 
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { moderateProfile } from "@atproto/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useSocialExplore } from "@/hooks/useSocialDiscovery";
@@ -32,6 +33,16 @@ function SocialExploreViewer() {
   const urlQuery = (params?.get("q") ?? "").slice(0, 500);
   const [draft, setDraft] = useState(urlQuery);
   const [query, setQuery] = useState(urlQuery);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useKeyboardShortcutHandlers({
+    focusSearch: () => {
+      if (!searchInputRef.current) return false;
+      searchInputRef.current.focus();
+      searchInputRef.current.select();
+      return true;
+    },
+  });
   function search(value: string) {
     setQuery(value);
     const next = new URLSearchParams(params?.toString());
@@ -89,7 +100,7 @@ function SocialExploreViewer() {
         <section aria-label="Search" className={`${floatingGlassClasses} flex flex-col gap-4 p-3 sm:p-4`}>
           <h2 className="text-lg font-semibold">Search</h2>
           <form className="flex gap-2" onSubmit={event => { event.preventDefault(); search(draft.trim()); }}>
-            <Input aria-label="Search Bluesky" placeholder="Search Posts and People" value={draft} maxLength={500} onChange={event => setDraft(event.target.value)} />
+            <Input ref={searchInputRef} aria-label="Search Bluesky" placeholder="Search Posts and People" value={draft} maxLength={500} onChange={event => setDraft(event.target.value)} />
             <Button type="submit">Search</Button>
           </form>
         </section>

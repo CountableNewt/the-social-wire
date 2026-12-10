@@ -1,3 +1,4 @@
+import { SpacePermission } from "@atproto/oauth-scopes";
 import personalSpaceSchema from "../../../../packages/lexicons/app/thesocialwire/personal.json";
 import { SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
@@ -108,6 +109,9 @@ export function atprotoScopesForNetwork(scopes: string, network = getAtprotoNetw
 export function localLoopbackOAuthScopes(scopes: string, appEnv = readAppEnvRaw()): string {
   if (normalizeAppEnv(appEnv) !== "local") return scopes;
   const compact = scopes.split(" ").map(scope => {
+    // The scope formatter omits the four default Space record actions while
+    // preserving the space key, collections, and separate management grants.
+    if (scope.startsWith("space:") && /[?&]action=/.test(scope)) return SpacePermission.fromString(scope)?.toString() ?? scope;
     if (!scope.startsWith("repo:") || !scope.includes("?")) return scope;
     const [resource, query] = scope.split("?", 2);
     const params = new URLSearchParams(query);

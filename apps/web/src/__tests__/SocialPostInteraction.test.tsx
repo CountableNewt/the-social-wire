@@ -10,7 +10,7 @@ import * as Client from "@/lib/blueskyPostClient";
 import { InteractiveSocialPost } from "@/components/Social/InteractiveSocialPost";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
 import { SocialPostLink } from "@/components/Social/SocialPostLink";
-import { SocialPostMenu } from "@/components/Social/SocialPostMenu";
+import { SocialPostUtilityActions } from "@/components/Social/SocialPostUtilityActions";
 import { SocialFeedPosts } from "@/components/Social/SocialFeedPosts";
 
 const did = "did:plc:viewer";
@@ -51,6 +51,19 @@ describe("Social Post Interactions", () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   view.rerender(<QueryClientProvider client={new QueryClient()}><InteractiveSocialPost item={{ post: { ...post, replyCount: 999 } }} moderation={moderation} /></QueryClientProvider>);
   expect(screen.getByRole("button", { name: "Reply (999)" }).textContent).toBe("999");
+ });
+ it("reserves footer colors for the viewer's like and repost", () => {
+  const counts = { likeCount: 10, repostCount: 3 };
+  const neutral = show({ post: { ...post, ...counts } });
+  expect(screen.getByRole("button", { name: "Like (10)" }).classList.contains("text-rose-600")).toBe(false);
+  expect(screen.getByRole("button", { name: "Repost (3)" }).classList.contains("text-green-600")).toBe(false);
+  neutral.unmount();
+  show({ post: { ...post, ...counts, viewer: { like: `at://${did}/app.bsky.feed.like/a`, repost: `at://${did}/app.bsky.feed.repost/b`, bookmarked: true } } });
+  expect(screen.getByRole("button", { name: "Like (10)" }).classList.contains("text-rose-600")).toBe(true);
+  expect(screen.getByRole("button", { name: "Repost (3)" }).classList.contains("text-green-600")).toBe(true);
+  const bookmark = screen.getByRole("button", { name: "Remove Bookmark" });
+  expect(bookmark.classList.contains("text-primary")).toBe(false);
+  expect(bookmark.querySelector("svg")?.classList.contains("fill-current")).toBe(true);
  });
  it("retains conversation presentation for a record-only reply with missing feed context", () => {
   const cid = "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
@@ -145,7 +158,7 @@ describe("Social Post Interactions", () => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copy } });
   restore.push(() => { if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor); else Reflect.deleteProperty(navigator, "clipboard"); });
-  render(<SocialPostMenu uri={post.uri} className="" />);
+  render(<SocialPostUtilityActions uri={post.uri} className="" />);
   fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
   const send = await screen.findByRole("menuitem", { name: "Send Message" });
   const url = "https://bsky.app/profile/did:plc:other/post/test";
@@ -155,11 +168,37 @@ describe("Social Post Interactions", () => {
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Post Link Copied"));
   expect(copy).toHaveBeenCalledWith(url);
  });
+ it("exposes Send and Share directly and shares only the selected post", async () => {
+  const share = mock(async () => {});
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, "share");
+  Object.defineProperty(navigator, "share", { configurable: true, value: share });
+  restore.push(() => { if (descriptor) Object.defineProperty(navigator, "share", descriptor); else Reflect.deleteProperty(navigator, "share"); });
+  show();
+  const url = "https://bsky.app/profile/did:plc:other/post/test";
+  expect(screen.getByRole("link", { name: "Send Post in a Message" }).getAttribute("href")).toBe(`/social/messages?draft=${encodeURIComponent(url)}`);
+  fireEvent.click(screen.getByRole("button", { name: "Share Post" }));
+  expect(share).toHaveBeenCalledWith({ url });
+  expect(push).not.toHaveBeenCalled();
+  share.mockRejectedValueOnce(new DOMException("User cancelled", "AbortError"));
+  fireEvent.click(screen.getByRole("button", { name: "Share Post" }));
+  await waitFor(() => expect(share).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("status")).toBeNull();
+ });
+ it("copies the canonical post URL when native sharing is unavailable", async () => {
+  const copy = mock(async () => {});
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copy } });
+  restore.push(() => { if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor); else Reflect.deleteProperty(navigator, "clipboard"); });
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Share Post" }));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Post Link Copied"));
+  expect(copy).toHaveBeenCalledWith("https://bsky.app/profile/did:plc:other/post/test");
+ });
  it("shows a recoverable error when copying a post link is rejected", async () => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("Denied"); } } });
   restore.push(() => { if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor); else Reflect.deleteProperty(navigator, "clipboard"); });
-  render(<SocialPostMenu uri={post.uri} className="" />);
+  render(<SocialPostUtilityActions uri={post.uri} className="" />);
   fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy Link" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Unable to copy"));

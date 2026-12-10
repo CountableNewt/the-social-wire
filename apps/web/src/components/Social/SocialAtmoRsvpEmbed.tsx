@@ -40,15 +40,15 @@ export function SocialAtmoRsvpEmbed({ external, href, fallback }: {
   external: AppBskyEmbedExternal.ViewExternal; href: string; fallback: ReactNode;
 }) {
   const viewport = useContext(SocialFeedViewportContext);
-  const { event, rsvp } = useAtmoRsvpEmbed(href, true);
+  const { data, viewerReady, rsvp } = useAtmoRsvpEmbed(href, true);
   // Event details arrive after the link card paints, so this boundary owns the height change.
   const bounded = (node: ReactNode) => viewport ? <SocialFeedViewportBoundary {...viewport}>{node}</SocialFeedViewportBoundary> : node;
-  if (!event.data) return bounded(fallback);
-  return bounded(<AtmoRsvpTicket data={event.data} href={href} thumb={socialHttpsUrl(external.thumb)} rsvp={rsvp} />);
+  if (!data) return bounded(fallback);
+  return bounded(<AtmoRsvpTicket data={data} viewerReady={viewerReady} href={href} thumb={socialHttpsUrl(external.thumb)} rsvp={rsvp} />);
 }
 
-function AtmoRsvpTicket({ data, href, thumb, rsvp }: {
-  data: AtmoRsvpEmbedMetadata; href: string; thumb?: string; rsvp: ReturnType<typeof useAtmoRsvpEmbed>["rsvp"];
+function AtmoRsvpTicket({ data, href, thumb, rsvp, viewerReady }: {
+  data: AtmoRsvpEmbedMetadata; viewerReady: boolean; href: string; thumb?: string; rsvp: ReturnType<typeof useAtmoRsvpEmbed>["rsvp"];
 }) {
   const { session } = useAuth();
   const now = useClock();
@@ -64,7 +64,7 @@ function AtmoRsvpTicket({ data, href, thumb, rsvp }: {
   const rsvpButton = (target: AtmoRsvpStatus, iconOnly = false) => {
     const active = status === target, label = target === "going" ? "Going" : "Interested", Icon = target === "going" ? Check : Star;
     const tone = active ? "bg-black/25 text-white ring-2 ring-inset ring-white" : target === "going" ? "bg-white hover:bg-white/90" : "bg-white/20 text-white ring-1 ring-inset ring-white/45 hover:bg-white/30";
-    return <button key={target} type="button" aria-pressed={active} aria-label={iconOnly ? label : undefined} disabled={!session || rsvp.isPending}
+    return <button key={target} type="button" aria-pressed={active} aria-label={iconOnly ? label : undefined} disabled={!session || !viewerReady || rsvp.isPending}
       onClick={() => rsvp.mutate(target)} className={`${pill} ${tone} ${iconOnly ? "w-9 flex-none" : "flex-1"}`}
       style={!active && target === "going" ? { color: theme.from } : undefined}>
       <Icon aria-hidden className={`size-3.5 ${active && target === "interested" ? "fill-current" : ""}`} strokeWidth={target === "going" ? 2.75 : 2} />

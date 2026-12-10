@@ -24,6 +24,7 @@ final class AppServices {
         _ actorDID: String,
         _ existingRecordURI: String?
     ) async throws -> String?
+    typealias ExternalEmbedResolver = @Sendable (TimelineExternalEmbed) async -> TimelineExternalEmbed
     typealias LinkPreviewResolver = @Sendable (_ url: URL) async -> ComposerLinkPreview?
     typealias LabelerConfigurationUpdate = @Sendable (
         _ includesBluesky: Bool,
@@ -47,13 +48,14 @@ final class AppServices {
     let postManagement: PostManagementStore
     let postPDSRequest: AppViewRequest
     let postPDSProcedure: AppViewProcedure
-    let postActionSource: any PostActionSource
+    let postActionSource: MarkdownPostActionSource
     let currentProfile: CurrentProfileModel
     let accountBadgeProfiles: AccountBadgeProfileStore
     let remoteVerifications = RemoteVerificationStore()
     let moderation = SocialModerationStore()
     let notificationBadge: NotificationBadgeModel
     let updateFollow: FollowUpdate
+    let resolveExternalEmbed: ExternalEmbedResolver
     let resolveLinkPreview: LinkPreviewResolver
     let updatePublicationSubscription: StandardSiteRecordUpdate
     let updateDocumentRecommend: StandardSiteRecordUpdate
@@ -73,10 +75,11 @@ final class AppServices {
         feedTimelineSource: @escaping FeedTimelineSourceFactory,
         pinnedFeedsSource: any PinnedFeedsSource,
         postThreadSource: any PostThreadSource,
-        postActionSource: any PostActionSource,
+        postActionSource: MarkdownPostActionSource,
         currentProfile: CurrentProfileModel,
         accountBadgeProfiles: AccountBadgeProfileStore,
         updateFollow: @escaping FollowUpdate,
+        resolveExternalEmbed: @escaping ExternalEmbedResolver,
         resolveLinkPreview: @escaping LinkPreviewResolver,
         updatePublicationSubscription: @escaping StandardSiteRecordUpdate,
         updateDocumentRecommend: @escaping StandardSiteRecordUpdate,
@@ -106,6 +109,7 @@ final class AppServices {
         self.accountBadgeProfiles = accountBadgeProfiles
         notificationBadge = NotificationBadgeModel(request: appViewRequest)
         self.updateFollow = updateFollow
+        self.resolveExternalEmbed = resolveExternalEmbed
         self.resolveLinkPreview = resolveLinkPreview
         self.updatePublicationSubscription = updatePublicationSubscription
         self.updateDocumentRecommend = updateDocumentRecommend

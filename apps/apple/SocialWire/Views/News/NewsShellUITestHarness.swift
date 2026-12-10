@@ -12,6 +12,28 @@ struct NewsShellUITestHarness: View {
     var body: some View {
         if ProcessInfo.processInfo.arguments.contains("--ui-testing-read-age") {
             readAgeFixture
+        } else if ProcessInfo.processInfo.arguments.contains("--ui-testing-feed-position") {
+            if isShellConfigured {
+                EntryListView().environment(fixtureModel)
+            } else {
+                ProgressView().task {
+                    fixtureModel.authService.configureNewsShellFixtureSession()
+                    fixtureModel.feedSelection = .topLevel(.subscribed)
+                    fixtureModel.readerListSource = .subscribed
+                    fixtureModel.readerFilter = .all
+                    fixtureModel.entries = (1...40).map { index in
+                        var entry = Self.entry(index: index)
+                        entry.title = "Feed Position Story \(index)"
+                        return entry
+                    }
+                    if ProcessInfo.processInfo.arguments.contains("--seed-feed-position"),
+                       let scope = FeedPositionScope(viewer: fixtureModel.viewerDID, selection: .topLevel(.subscribed), filter: .all) {
+                        let entry = fixtureModel.entries[22]
+                        scope.store(FeedPosition(entryId: entry.entryId, publishedAt: entry.publishedAt, updatedAt: DateFormatters.string()))
+                    }
+                    isShellConfigured = true
+                }
+            }
         } else {
             shell
         }

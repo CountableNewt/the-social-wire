@@ -3,6 +3,7 @@ import type { AppBskyDraftDefs } from "@atproto/api";
 import * as cloudDrafts from "@/lib/blueskyDraftClient";
 import * as draftStorage from "@/lib/composerDraftStorage";
 import * as attachments from "@/lib/socialDraftAttachmentClient";
+import * as photos from "@/lib/prepareComposerPhoto";
 import * as gifs from "@/lib/klipyClient";
 import type { GifAsset } from "@/lib/composerMedia";
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
@@ -777,4 +778,77 @@ it("keeps posting personal and hides brand controls when the flag is disabled", 
   await waitForDialogClosed();
   expect(publish).toHaveBeenCalledTimes(1);
   expect(publish.mock.calls[0][0].session.did).toBe(oauth.did);
+});
+
+it("keeps each thread post's selected author with its text when reordered and submitted", async () => {
+  const brand = { did: "did:plc:brand" } as unknown as OAuthSession;
+  const moderation = { userDid: brand.did, prefs: { adultContentEnabled: false, labels: {}, labelers: [], mutedWords: [], hiddenPosts: [] } };
+  for (const spy of [
+    spyOn(brands, "useBrandAccounts").mockReturnValue([brand.did]),
+    spyOn(brands, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, generation: 0, retry: () => {}, assertCurrentActor: () => {} }),
+    spyOn(social, "getBlueskySocialCatalog").mockResolvedValue({ moderation, feeds: [] } as Awaited<ReturnType<typeof social.getBlueskySocialCatalog>>),
+  ]) restores.push(() => spy.mockRestore());
+  const publish = spyOn(threads, "publishBlueskyThread").mockResolvedValue([]);
+  restores.push(() => publish.mockRestore());
+  fireEvent.change(await open(), { target: { value: "Personal post" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Post" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Post 2 Text" }), { target: { value: "Delegated post" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Post 2 As" }), { target: { value: brand.did } });
+  const move = screen.getByRole("button", { name: "Move Post 2 Up" });
+  await waitFor(() => expect(move.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(move);
+  expect((screen.getByRole("combobox", { name: "Post 1 As" }) as HTMLSelectElement).value).toBe(brand.did);
+  expect((screen.getByRole("combobox", { name: "Post 2 As" }) as HTMLSelectElement).value).toBe(oauth.did);
+  fireEvent.click(screen.getByRole("button", { name: "Post Thread" }));
+  await waitForDialogClosed();
+  expect(publish.mock.calls[0][0].publication.segments.map(({ draft }) => [draft.text, draft.actorDid ?? oauth.did])).toEqual([
+    ["Delegated post", brand.did],
+    ["Personal post", oauth.did],
+  ]);
+});
+
+it("warns before publishing a delegated photo without alt text", async () => {
+  const brand = { did: "did:plc:brand" } as unknown as OAuthSession;
+  const moderation = { userDid: brand.did, prefs: { adultContentEnabled: false, labels: {}, labelers: [], mutedWords: [], hiddenPosts: [] } };
+  for (const spy of [
+    spyOn(brands, "useBrandAccounts").mockReturnValue([brand.did]),
+    spyOn(brands, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, generation: 0, retry: () => {}, assertCurrentActor: () => {} }),
+    spyOn(social, "getBlueskySocialCatalog").mockResolvedValue({ moderation, feeds: [] } as Awaited<ReturnType<typeof social.getBlueskySocialCatalog>>),
+    spyOn(social, "createAuthenticatedAppViewAgent").mockReturnValue({ app: { bsky: { actor: { getProfile: async () => ({ data: { did: brand.did, handle: "brand.test" } }) } } } } as ReturnType<typeof social.createAuthenticatedAppViewAgent>),
+  ]) restores.push(() => spy.mockRestore());
+  const post = spyOn(publishing, "publishBrandPost").mockResolvedValue({ uri: `at://${brand.did}/app.bsky.feed.post/new`, cid: "cid" });
+  const prepare = spyOn(photos, "prepareComposerPhoto").mockImplementation(async photo => ({
+    ...photo, width: 80, height: 60, blob: photo.original, status: "ready",
+  }));
+  restores.push(() => post.mockRestore(), () => prepare.mockRestore());
+  await open();
+  fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
+  const file = new File(["image"], "photo.jpg", { type: "image/jpeg" });
+  fireEvent.change(await screen.findByLabelText("Choose Photos"), { target: { files: [file] } });
+  const submit = screen.getByRole("button", { name: "Post" });
+  await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(submit);
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "Post Without Descriptions" }));
+  await waitForDialogClosed();
+  expect(post.mock.calls[0][0]).toMatchObject({ session: brand, media: { kind: "photos", photos: [{ name: "photo.jpg", alt: "" }] } });
+});
+
+it("starts a thread from a delegated composition and inherits its author for the next post", async () => {
+  const brand = { did: "did:plc:brand" } as unknown as OAuthSession;
+  const moderation = { userDid: brand.did, prefs: { adultContentEnabled: false, labels: {}, labelers: [], mutedWords: [], hiddenPosts: [] } };
+  for (const spy of [
+    spyOn(brands, "useBrandAccounts").mockReturnValue([brand.did]),
+    spyOn(brands, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, generation: 0, retry: () => {}, assertCurrentActor: () => {} }),
+    spyOn(social, "getBlueskySocialCatalog").mockResolvedValue({ moderation, feeds: [] } as Awaited<ReturnType<typeof social.getBlueskySocialCatalog>>),
+    spyOn(social, "createAuthenticatedAppViewAgent").mockReturnValue({ app: { bsky: { actor: { getProfile: async () => ({ data: { did: brand.did, handle: "brand.test" } }) } } } } as ReturnType<typeof social.createAuthenticatedAppViewAgent>),
+  ]) restores.push(() => spy.mockRestore());
+  await open();
+  fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Delegated Post Text" }), { target: { value: "Brand opening post" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Post" }));
+  expect((screen.getByRole("textbox", { name: "Post Text" }) as HTMLTextAreaElement).value).toBe("Brand opening post");
+  for (const name of ["Post 1 As", "Post 2 As"]) {
+    expect((screen.getByRole("combobox", { name }) as HTMLSelectElement).value).toBe(brand.did);
+  }
 });

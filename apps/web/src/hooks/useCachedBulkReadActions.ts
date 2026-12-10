@@ -3,7 +3,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 
-import { acquireBulkRead, bulkReadPending, readEntryMutationRevision, readFeedRefreshRevision, recordReadEntryMutations, releaseBulkRead, subscribeBulkReadPending } from "@/lib/feedRefreshCoordinator";
+import { acquireBulkRead, bulkReadPending, cancelViewerFeedRefreshes, readEntryMutationRevision, readFeedRefreshRevision, recordReadEntryMutations, releaseBulkRead, subscribeBulkReadPending } from "@/lib/feedRefreshCoordinator";
 import { pdsReadStateEnabled } from "@/lib/pdsReadStateRuntime";
 import { useAuth } from "@/hooks/useAuth";
 import { useReadRoute } from "@/contexts/ReadRouteContext";
@@ -79,7 +79,20 @@ export function useCachedBulkReadActions(
         setError("Some stories could not be marked as read. Please try again.");
         return false;
       }
-      if (confirmations.some(confirmation => confirmation.pendingSync)) return true;
+      if (confirmations.some(confirmation => confirmation.pendingSync)) {
+        const pendingReplaceIds = [...new Set([
+          ...publications.map(publication => publication.publicationId),
+          ...confirmations.flatMap(confirmation => (confirmation.boundaries ?? []).map(boundary => boundary.publicationId)),
+        ])];
+        const pendingConfirmedAt = confirmations.map(confirmation => confirmation.confirmedAt).filter(Boolean).sort().at(-1);
+        if (countsAreCurrent() && pendingReplaceIds.length > 0) {
+          queryClient.setQueryData<PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(viewerDid), current => current
+            ? applyUnreadCountsEvent(current, {}, { replacePublicationIds: pendingReplaceIds, accuracy: "estimated", countedAt: pendingConfirmedAt })
+            : current);
+        }
+        void cancelViewerFeedRefreshes(queryClient, viewerDid).catch(() => undefined);
+        return true;
+      }
 
       const ownedEntryIds = selectedEntryIds.filter(stillOwnsEntry);
       const selectedIds = new Set(ownedEntryIds);

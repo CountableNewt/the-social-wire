@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useSidebarProjection } from "@/contexts/PublicationSidebarContext";
+import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
+import { findElementByDataAttribute } from "@/lib/keyboardShortcuts";
 import {
   useArchiveLatrSaveMutation,
   useDeleteLatrSaveMutation,
@@ -48,6 +50,7 @@ import { sidebarPublicationRows } from "@/lib/publicationProjectionClient";
 import { savedFeedSourceKey } from "@/lib/savedFeedSources";
 import { filterSavedLinksByCategory, parseSavedLinkCategory } from "@/lib/savedLinkCategory";
 import { savedLinkOpenTarget } from "@/lib/savedLinkOpenTarget";
+import { resolveSavedLinkEmbedUrl } from "@/lib/savedLinkEmbedUrl";
 import { resolveEntryOpenUrlFromPds } from "@/lib/resolveEntryOpenUrl";
 import { countLatrTags, filterLatrSavesByExactTag, parseLatrTagInput } from "@/lib/latrTags";
 
@@ -124,7 +127,14 @@ export function SavedLinksBrowser({ mode }: { mode: SavedLinksBrowserMode }) {
   } | null>(null);
   const [tagEditorRow, setTagEditorRow] = useState<MergedLatrSave | null>(null);
   const [tagEditorValue, setTagEditorValue] = useState("");
+  const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
   const isArchivedView = mode === "archived";
+
+  const focusedRowIndex = useMemo(() => {
+    if (!focusedRowId) return -1;
+    return filteredData.findIndex((row) => rowId(row) === focusedRowId);
+  }, [filteredData, focusedRowId]);
+  const focusedRow = focusedRowIndex >= 0 ? filteredData[focusedRowIndex] : undefined;
 
   const selectTag = useCallback(
     (tag: string | null) => {
@@ -217,6 +227,55 @@ export function SavedLinksBrowser({ mode }: { mode: SavedLinksBrowserMode }) {
     },
     [getOAuthSession, preferences.rssArticleOpenMode, sidebarRows],
   );
+
+  const focusRowAt = useCallback(
+    (index: number) => {
+      const target = filteredData[index];
+      if (!target) return false;
+      const id = rowId(target);
+      setFocusedRowId(id);
+      if (typeof document !== "undefined") {
+        const node = findElementByDataAttribute(document, "data-saved-row-id", id);
+        node?.scrollIntoView?.({ block: "nearest" });
+      }
+      return true;
+    },
+    [filteredData],
+  );
+
+  useKeyboardShortcutHandlers({
+    nextItem: () => {
+      if (filteredData.length === 0) return false;
+      const nextIndex =
+        focusedRowIndex < 0
+          ? 0
+          : Math.min(filteredData.length - 1, focusedRowIndex + 1);
+      return focusRowAt(nextIndex);
+    },
+    previousItem: () => {
+      if (filteredData.length === 0) return false;
+      const prevIndex = focusedRowIndex <= 0 ? 0 : focusedRowIndex - 1;
+      return focusRowAt(prevIndex);
+    },
+    openItem: () => {
+      if (!focusedRow) return false;
+      openRow(focusedRow);
+      return true;
+    },
+    openOriginal: () => {
+      if (!focusedRow) return false;
+      const url = resolveSavedLinkEmbedUrl(focusedRow);
+      if (!url) return false;
+      window.open(url, "_blank", OUTBOUND_WINDOW_FEATURES);
+      return true;
+    },
+    archiveItem: () => {
+      if (!focusedRow) return false;
+      if (isArchivedView) handleUnarchive(focusedRow);
+      else handleArchive(focusedRow);
+      return true;
+    },
+  });
 
   let content;
   if (isLoading) {
@@ -333,7 +392,11 @@ export function SavedLinksBrowser({ mode }: { mode: SavedLinksBrowserMode }) {
 
           return (
             <ArticleModerationGate key={id} identity={row.subjectUri} contentLabels={row.contentLabels}>
-            <div className={`${articleListCardWrapperClassName} group`}>
+            <div
+              data-saved-row-id={id}
+              data-keyboard-focused={focusedRow && rowId(focusedRow) === id ? "true" : undefined}
+              className={`${articleListCardWrapperClassName} group ${focusedRow && rowId(focusedRow) === id ? "rounded-2xl ring-2 ring-primary/60 ring-offset-2 ring-offset-background" : ""}`}
+            >
               <ContextMenu>
                 <ContextMenuTrigger className="flex w-full min-w-0 outline-none">
                   {card}

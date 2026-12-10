@@ -496,6 +496,15 @@ final class XRPCClient {
         try auth.requireScopes(["repo:\(collection)?action=update"])
     }
 
+    static func publicRecordBody<Record: Encodable>(collection: String, record: Record) throws -> AnyEncodable {
+        guard [PDSRecordService.preferences, PDSRecordService.legacyPreferences].contains(collection) else {
+            return AnyEncodable(record)
+        }
+        var fields = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(record))
+        fields.removeValue(forKey: "feedPositions")
+        return AnyEncodable(fields)
+    }
+
     func putRecord<Record: Encodable>(collection: String, rkey: String, record: Record, expectedViewer: String? = nil) async throws {
         let expectedViewer = expectedViewer ?? currentViewerDID
         if Self.historicalPrivateCollections.contains(collection) {
@@ -514,12 +523,23 @@ final class XRPCClient {
             if let expectedViewer, personal.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
             _ = try await personal.migrateCollection(collection: collection)
             let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(record))
-            if try await personal.putRecord(collection: collection, rkey: rkey, record: value) { return }
+            if collection == PDSRecordService.preferences, rkey == "self", let fields = value.object {
+                if try await personal.updatePrivatePreferences({ current in
+                    var record = fields
+                    record["feedPositions"] = current?["feedPositions"]
+                    // Web owns sidebar visibility and may have updated it since the native preference read.
+                    if let current {
+                        record["showToolsSection"] = current["showToolsSection"]
+                        record["hiddenTools"] = current["hiddenTools"]
+                    }
+                    return record
+                }) { return }
+            } else if try await personal.putRecord(collection: collection, rkey: rkey, record: value) { return }
         }
         try requirePutRecordPermission(collection: collection)
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
-        let body = PutRecordRequest(repo: session.did, collection: collection, rkey: rkey, record: AnyEncodable(record))
+        let body = try PutRecordRequest(repo: session.did, collection: collection, rkey: rkey, record: Self.publicRecordBody(collection: collection, record: record))
         let _: EmptyResponse = try await authorizedPost(session.pdsURL, method: "com.atproto.repo.putRecord", body: body, expectedViewer: expectedViewer)
     }
 
@@ -542,7 +562,7 @@ final class XRPCClient {
         try auth.requireScopes(["repo:\(collection)?action=create"])
         let session = try await auth.validSession()
         if let expectedViewer, session.did != expectedViewer { throw ReadStateSyncFailure.accountChanged }
-        let body = CreateRecordRequest(repo: session.did, collection: collection, record: AnyEncodable(record))
+        let body = try CreateRecordRequest(repo: session.did, collection: collection, record: Self.publicRecordBody(collection: collection, record: record))
         let response: CreateRecordResponse = try await authorizedPost(
             session.pdsURL,
             method: "com.atproto.repo.createRecord",
@@ -555,6 +575,10 @@ final class XRPCClient {
     /// Never overwrite a record occupying the key; reconcile only an exact matching payload.
     func createRecordOnce(collection: String, rkey: String, record: [String: JSONValue], expectedViewer: String) async throws -> StrongRef {
         try auth.requireScopes(["repo:\(collection)?action=create"])
+        var record = record
+        if [PDSRecordService.preferences, PDSRecordService.legacyPreferences].contains(collection) {
+            record.removeValue(forKey: "feedPositions")
+        }
         func readback() async throws -> StrongRef? {
             let existing: RepoRecord<[String: JSONValue]>? = try await authorizedRepoGetRecord(
                 collection: collection, rkey: rkey, expectedViewer: expectedViewer)

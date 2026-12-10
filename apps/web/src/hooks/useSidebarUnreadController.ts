@@ -15,6 +15,7 @@ export type SidebarUnreadControllerOptions = {
   unreadCountsByPublicationId: Map<string, number> | undefined;
   isEntryRead?: (entryId: string) => boolean;
   pendingEntryReadState?: (entryId: string) => boolean | undefined;
+  pendingReadPublications?: ReadonlySet<string>;
   entryReadAt?: (entryId: string) => string | undefined;
   /** When each publication's server count was taken. */
   unreadCountedAt?: (publicationId: string) => string | undefined;
@@ -30,7 +31,7 @@ export type SidebarUnreadControllerOptions = {
 export function useSidebarUnreadController(
   options: SidebarUnreadControllerOptions
 ): Map<string, number> {
-  const { publications, unreadCountsByPublicationId, isEntryRead, pendingEntryReadState, entryReadAt, unreadCountedAt,
+  const { publications, unreadCountsByPublicationId, isEntryRead, pendingEntryReadState, pendingReadPublications, entryReadAt, unreadCountedAt,
     readEpoch, viewerDid } = options;
   const queryClient = useQueryClient();
   const entriesEpoch = useEntriesCacheEpoch();
@@ -39,13 +40,14 @@ export function useSidebarUnreadController(
     void entriesEpoch;
     void readEpoch;
     return sidebarPublicationUnreadCounts(queryClient, publications, unreadCountsByPublicationId, viewerDid, isEntryRead,
-      { pendingEntryReadState, entryReadAt, unreadCountedAt });
+      { pendingEntryReadState, pendingReadPublications, entryReadAt, unreadCountedAt });
     // entriesEpoch drives recomputation when prefetch/bootstrap fills entry cache
   }, [
     publications,
     unreadCountsByPublicationId,
     isEntryRead,
     pendingEntryReadState,
+    pendingReadPublications,
     entryReadAt,
     unreadCountedAt,
     queryClient,

@@ -8,6 +8,10 @@ import { socialHttpsUrl } from "./socialUrls";
 import { SocialAltTextBadge } from "./SocialAltTextBadge";
 import { SocialImageDialog } from "./SocialImageDialog";
 
+import { SocialPhotoPositions } from "./SocialPhotoPositions";
+import { SocialPhotoGrid } from "./SocialPhotoGrid";
+import { createCarouselWheelHandler } from "./socialCarouselWheel";
+
 export function SocialImageGallery({ images }: { images: readonly AppBskyEmbedImages.ViewImage[] }) {
   const safeImages = useMemo(() => images.filter(image => socialHttpsUrl(image.thumb)), [images]);
   const [gallery, setGallery] = useState({ active: 0, displayedThumb: "", loaded: new Set<string>(), failed: new Set<string>() });
@@ -29,26 +33,8 @@ export function SocialImageGallery({ images }: { images: readonly AppBskyEmbedIm
   useEffect(() => () => clearTimeout(clearClick.current), []);
   useEffect(() => {
     const element = carousel.current;
-    if (!element || safeImages.length < 2) return;
-    let accumulated = 0;
-    let lastWheel = 0;
-    let navigated = false;
-    const wheel = (event: WheelEvent) => {
-      // Preserve vertical feed scrolling and trackpad pinch-to-zoom.
-      if (event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.5) return;
-      const now = Date.now();
-      if (now - lastWheel > 180) { accumulated = 0; navigated = false; }
-      lastWheel = now;
-      event.preventDefault();
-      event.stopPropagation();
-      if (navigated) return;
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
-      accumulated += event.deltaX * unit;
-      if (Math.abs(accumulated) < 40) return;
-      navigated = true;
-      const direction = accumulated > 0 ? 1 : -1;
-      navigate(previous => previous + direction);
-    };
+    if (!element || safeImages.length < 5) return;
+    const wheel = createCarouselWheelHandler(direction => navigate(previous => previous + direction));
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
   }, [navigate, safeImages.length]);
@@ -63,10 +49,11 @@ export function SocialImageGallery({ images }: { images: readonly AppBskyEmbedIm
   const ratio = safeImages[0].aspectRatio;
   const aspectRatio = ratio && Number.isFinite(ratio.width) && Number.isFinite(ratio.height) && ratio.width > 0 && ratio.height > 0
     ? `${ratio.width} / ${ratio.height}` : "1 / 1";
-  const multiple = safeImages.length > 1;
+  const multiple = safeImages.length >= 5;
   const select = (next: number) => { navigate(next); setSelected(next); };
   const selectedIndex = selected === null ? null : Math.min(selected, safeImages.length - 1);
   return <>
+    {safeImages.length > 1 && !multiple ? <SocialPhotoGrid images={safeImages} onOpen={setSelected} /> :
     <div ref={carousel} role="group" aria-roledescription={multiple ? "carousel" : undefined} aria-label="Post Images" className="flex min-w-0 flex-col gap-2"
       style={{ touchAction: "pan-y" }}
       onClickCapture={event => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}
@@ -123,17 +110,16 @@ export function SocialImageGallery({ images }: { images: readonly AppBskyEmbedIm
             className={`absolute inset-0 block h-full w-full object-contain ${position === displayedIndex && !gallery.failed.has(item.thumb) ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`} />)}
           {gallery.failed.has(image.thumb) ? <span role="status" className="absolute inset-0 flex items-center justify-center p-4 text-sm text-muted-foreground">Image Couldn’t Be Loaded</span> : null}
         </button>
-        <SocialAltTextBadge key={`${image.thumb}:${index}`} alt={image.alt} label={`View Image ${index + 1} Alt Text`} />
+        <SocialAltTextBadge placement="bottom-left" key={`${image.thumb}:${index}`} alt={image.alt} label={`View Image ${index + 1} Alt Text`} />
       </div>
       {multiple ? <div className="flex items-center justify-between gap-2">
         <button type="button" aria-label="Previous Photo" disabled={index === 0} className="rounded-md p-1 hover:bg-muted disabled:opacity-40" onClick={event => { event.stopPropagation(); navigate(index - 1); }}><ChevronLeft aria-hidden="true" className="size-5" /></button>
-        <div className="flex min-w-0 items-center gap-2"><span className="text-xs text-muted-foreground" aria-live="polite">{index + 1} / {safeImages.length}</span>
-          <div className="flex flex-wrap gap-1" aria-label="Choose Photo">{safeImages.map((item, position) => <button key={`${item.thumb}:${position}`} type="button" aria-label={`Show Photo ${position + 1}`} aria-pressed={position === index} className="flex size-6 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring" onClick={event => { event.stopPropagation(); navigate(position); }}><span aria-hidden="true" className={`size-2 rounded-full ${position === index ? "bg-foreground" : "bg-muted-foreground/40"}`} /></button>)}</div>
-        </div>
+        <span className="sr-only" aria-live="polite">{index + 1} / {safeImages.length}</span>
+        <SocialPhotoPositions index={index} total={safeImages.length} onSelect={navigate} />
         <button type="button" aria-label="Next Photo" disabled={index === safeImages.length - 1} className="rounded-md p-1 hover:bg-muted disabled:opacity-40" onClick={event => { event.stopPropagation(); navigate(index + 1); }}><ChevronRight aria-hidden="true" className="size-5" /></button>
       </div> : null}
-    </div>
+    </div>}
     {selectedIndex !== null ? <SocialImageDialog image={safeImages[selectedIndex]} index={selectedIndex} total={safeImages.length}
-      onClose={() => setSelected(null)} onPrevious={selectedIndex > 0 ? () => select(selectedIndex - 1) : undefined} onNext={selectedIndex < safeImages.length - 1 ? () => select(selectedIndex + 1) : undefined} /> : null}
+      onSelect={select} onClose={() => setSelected(null)} onPrevious={() => select((selectedIndex + safeImages.length - 1) % safeImages.length)} onNext={() => select((selectedIndex + 1) % safeImages.length)} /> : null}
   </>;
 }

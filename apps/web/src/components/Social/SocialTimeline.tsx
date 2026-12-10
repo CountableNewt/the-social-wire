@@ -9,12 +9,16 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { Button } from "@/components/ui/button";
+import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
+import { findElementByDataAttribute } from "@/lib/keyboardShortcuts";
 import { useAuth } from "@/hooks/useAuth";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useBlueskySocialTimeline } from "@/hooks/useBlueskySocialTimeline";
 import { useSocialFeedScroll } from "@/hooks/useSocialFeedScroll";
-import { flattenSocialPages, SOCIAL_FOLLOWING_FEED, socialErrorMessage, socialFeedFromSearchParams } from "@/lib/blueskySocialClient";
+import { useSocialPostNavigation } from "@/hooks/useSocialPostNavigation";
+import { flattenSocialPages, SOCIAL_FOLLOWING_FEED, socialErrorMessage, socialFeedFromSearchParams, socialPostIdentity } from "@/lib/blueskySocialClient";
 import { GroupedSocialFeedPosts } from "./SocialFeedPosts";
+import { SOCIAL_POST_SHORTCUT_EVENT } from "./SocialRepostButton";
 import { SocialTimelineSkeleton } from "./SocialTimelineSkeleton";
 import { moderateSocialPost } from "./socialModeration";
 import { SocialFeedsSheet } from "./SocialFeedsSheet";
@@ -29,7 +33,9 @@ export function SocialTimeline() {
   let routeError: string | undefined;
   try { feed = socialFeedFromSearchParams(params); } catch (error) { routeError = socialErrorMessage(error); }
   const { session } = useAuth();
+  const navigation = useSocialPostNavigation();
   const [scrollReset, setScrollReset] = useState(0);
+  const [focusedIdentity, setFocusedIdentity] = useState<string | null>(null);
   const catalog = useBlueskySocialCatalog();
   const cachedModeration = catalog.data?.moderation;
   const moderation = !routeError && cachedModeration?.userDid === session?.did ? cachedModeration : undefined;
@@ -56,6 +62,84 @@ export function SocialTimeline() {
     resetSocialFeedViewport(scrollContainer.current);
     await refreshFirstPage(async () => (await refetchSafety()).moderation);
   }, [refetchSafety, refreshFirstPage, scrollContainer]);
+
+  const focusedPostIndex = useMemo(() => {
+    if (!focusedIdentity) return -1;
+    return posts.findIndex(item => socialPostIdentity(item) === focusedIdentity);
+  }, [focusedIdentity, posts]);
+  const focusedPost = focusedPostIndex >= 0 ? posts[focusedPostIndex] : undefined;
+
+  const findFocusedRowElement = useCallback((): HTMLElement | null => {
+    if (!focusedPost || !scrollContainer.current) return null;
+    return findElementByDataAttribute(
+      scrollContainer.current,
+      "data-social-feed-row",
+      socialPostIdentity(focusedPost),
+    );
+  }, [focusedPost, scrollContainer]);
+
+  const focusPostAt = useCallback((index: number): boolean => {
+    const target = posts[index];
+    if (!target) return false;
+    const id = socialPostIdentity(target);
+    setFocusedIdentity(id);
+    const node = findElementByDataAttribute(
+      scrollContainer.current,
+      "data-social-feed-row",
+      id,
+    );
+    node?.scrollIntoView?.({ block: "nearest" });
+    return true;
+  }, [posts, scrollContainer]);
+
+  const clickFocusedPostAction = useCallback((action: "like" | "reply" | "bookmark"): boolean => {
+    const row = findFocusedRowElement();
+    if (!row) return false;
+    const buttons = row.querySelectorAll<HTMLButtonElement>(`[data-social-action="${action}"]`);
+    const targetButton = buttons.item(buttons.length - 1);
+    if (!targetButton || targetButton.disabled) return false;
+    targetButton.click();
+    return true;
+  }, [findFocusedRowElement]);
+
+  const dispatchFocusedRepostAction = useCallback((action: "repost" | "quote"): boolean => {
+    const row = findFocusedRowElement();
+    if (!row) return false;
+    const hosts = row.querySelectorAll<HTMLElement>("[data-social-repost-host]");
+    const host = hosts.item(hosts.length - 1);
+    if (!host) return false;
+    host.dispatchEvent(new CustomEvent(SOCIAL_POST_SHORTCUT_EVENT, { detail: { action } }));
+    return true;
+  }, [findFocusedRowElement]);
+
+  useKeyboardShortcutHandlers({
+    nextItem: () => {
+      if (posts.length === 0) return false;
+      const nextIndex = focusedPostIndex < 0 ? 0 : Math.min(posts.length - 1, focusedPostIndex + 1);
+      return focusPostAt(nextIndex);
+    },
+    previousItem: () => {
+      if (posts.length === 0) return false;
+      const prevIndex = focusedPostIndex <= 0 ? 0 : focusedPostIndex - 1;
+      return focusPostAt(prevIndex);
+    },
+    openItem: () => {
+      if (!focusedPost) return false;
+      navigation.openPost(focusedPost.post.uri);
+      return true;
+    },
+    likeItem: () => clickFocusedPostAction("like"),
+    replyItem: () => clickFocusedPostAction("reply"),
+    bookmarkItem: () => clickFocusedPostAction("bookmark"),
+    repostItem: () => dispatchFocusedRepostAction("repost"),
+    quoteItem: () => dispatchFocusedRepostAction("quote"),
+    refreshSocial: () => {
+      if (routeError || timeline.isFetching || timeline.isRefreshing) return true;
+      scrollContainer.current?.scrollTo?.({ top: 0 });
+      void refresh();
+      return true;
+    },
+  });
 
   useEffect(() => {
     const returnHome = () => {
@@ -91,7 +175,7 @@ export function SocialTimeline() {
         {!routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
       </section> : loading ? <SocialTimelineSkeleton /> : moderation ? <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
         <SocialFeedViewportBoundary container={scrollContainer} scope={`${session?.did}:${feed.kind}:${feed.uri ?? ""}`} resetKey={scrollReset}>
-          <GroupedSocialFeedPosts items={posts} moderation={moderation} />
+          <GroupedSocialFeedPosts items={posts} moderation={moderation} focusedIdentity={focusedPost ? socialPostIdentity(focusedPost) : null} />
         </SocialFeedViewportBoundary>
         {posts.length === 0 ? <section className="flex flex-col gap-2 px-2 py-10 text-center">
           <h2 className="text-lg font-semibold">No Posts to Show</h2>

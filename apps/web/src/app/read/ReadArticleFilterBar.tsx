@@ -1,15 +1,17 @@
 "use client";
 
 import { List, ListCollapse, RefreshCw } from "lucide-react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { ReadListHeader } from "./ReadListHeader";
+import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
 import { useReadRoute } from "@/contexts/ReadRouteContext";
 import { useReadSidebarScope } from "@/contexts/ReadSidebarScopeContext";
 import { useCachedBulkReadActions } from "@/hooks/useCachedBulkReadActions";
 import { useIsTabletPortrait } from "@/hooks/use-tablet-portrait";
 import { useClientHydrated } from "@/hooks/useClientHydrated";
-import { useSidebarBootstrap } from "@/contexts/PublicationSidebarContext";
+import { useSidebarBootstrap, useSidebarProjection } from "@/contexts/PublicationSidebarContext";
+import { normalizeAtRepoParam } from "@/lib/atprotoClient";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { Button } from "@/components/ui/button";
 import { FeedMarkReadButton } from "./FeedMarkReadButton";
@@ -23,6 +25,7 @@ import { UnavailablePublicationActions } from "@/components/FeedHeader/Unavailab
  */
 export function ReadArticleFilterBar() {
   const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const listURI = pathname === "/read" ? searchParams.get("list") : null;
 
@@ -35,6 +38,7 @@ export function ReadArticleFilterBar() {
   const isTabletPortrait = useIsTabletPortrait();
   const clientHydrated = useClientHydrated();
   const { refresh, refreshMessage, projectionError } = useSidebarBootstrap();
+  const { allPublicationRows } = useSidebarProjection();
 
   const { activeFeedScope } = useReadSidebarScope();
   const { bulkDisabled, applyMarkAllRead, isMarkingRead, error: markReadError } =
@@ -46,6 +50,44 @@ export function ReadArticleFilterBar() {
 
   const markAllReadDisabled =
     bulkDisabled || isMarkingRead || !activeFeedScope.displayName.trim();
+
+  const currentPubId = pathname.startsWith("/read/")
+    ? normalizeAtRepoParam(pathname.slice("/read/".length))
+    : null;
+
+  const stepPublication = (delta: -1 | 1): boolean => {
+    if (allPublicationRows.length === 0) return false;
+    const currentIndex = currentPubId
+      ? allPublicationRows.findIndex(
+          (row) => normalizeAtRepoParam(row.publicationId) === currentPubId,
+        )
+      : -1;
+    const targetIndex =
+      currentIndex < 0
+        ? delta > 0
+          ? 0
+          : allPublicationRows.length - 1
+        : (currentIndex + delta + allPublicationRows.length) %
+          allPublicationRows.length;
+    const target = allPublicationRows[targetIndex];
+    if (!target) return false;
+    router.push(`/read/${encodeURIComponent(target.publicationId)}`);
+    return true;
+  };
+
+  useKeyboardShortcutHandlers({
+    toggleUnreadFilter: () => {
+      setArticleListFilter(articleListFilter === "unread" ? "all" : "unread");
+      return true;
+    },
+    refreshFeed: () => {
+      if (refresh.isPending) return true;
+      refresh.mutate();
+      return true;
+    },
+    previousSource: () => stepPublication(-1),
+    nextSource: () => stepPublication(1),
+  });
   const routeFeedTitle = pathname === "/read"
     ? searchParams.get("folder")
       ? "Folder"

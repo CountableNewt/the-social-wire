@@ -156,3 +156,23 @@ it("loads the paired TS/Go wire fixture and canonical digest", async () => {
   expect(loaded.actions.map(action => action.intent.actionId)).toEqual(fixture.expected.actionIds);
   for (const { subject, resolution } of fixture.expected.subjects) expect(loaded.projection.resolve(subject)).toEqual(resolution);
 });
+
+it("loads many Space journal shards via paginated listRecords without per-shard getRecord calls", async () => {
+  const repo = await repository();
+  for (let i = 1; i <= 12; i++) {
+    await appendSpaceReadStateIntent(repo, action(`action-${i}`, "read", deviceA, i, i));
+  }
+  let getCalls = 0;
+  let shardListCalls = 0;
+  const originalList = repo.listRecords.bind(repo);
+  repo.pageSize = 100;
+  repo.getRecord = async () => { getCalls++; throw new Error("unexpected per-shard getRecord"); };
+  repo.listRecords = async (collection, cursor) => {
+    if (collection === SPACE_JOURNAL_SHARD_COLLECTION) shardListCalls++;
+    return originalList(collection, cursor);
+  };
+  const loaded = await loadSpaceReadStateJournal(repo);
+  expect(loaded.actions).toHaveLength(12);
+  expect(getCalls).toBe(0);
+  expect(shardListCalls).toBe(1);
+});

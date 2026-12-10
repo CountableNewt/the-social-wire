@@ -142,6 +142,24 @@ test("publishes explicitly, retains failed update for retry, and clears only aft
   await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(""));
 });
 
+test("shows published live update photos in the shared post gallery", async () => {
+  state.events = [{ ...event, entries: [{
+    ...event.entries[0],
+    media: {
+      pdsUrl: "https://pds.test",
+      images: ["First", "Second"].map(alt => ({
+        alt, blob: { $type: "blob", mimeType: "image/jpeg", size: 10, ref: { $link: alt } },
+      })),
+    },
+  }] }];
+  await mount();
+  await act(async () => { selectEvent(); });
+  const gallery = within(screen.getByRole("group", { name: "Post Images" }));
+  const photo = gallery.getByRole("button", { name: "Open Image 2: Second" });
+  expect(within(photo).getByRole("img").getAttribute("src")).toContain("did=did%3Aplc%3Aalice&cid=Second");
+  expect(gallery.queryByRole("button", { name: "Next Photo" })).toBeNull();
+});
+
 test("shows published destination links and validates Bluesky limits including event metadata", async () => {
   await mount();
   selectEvent();

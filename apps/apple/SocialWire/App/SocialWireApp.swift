@@ -67,6 +67,9 @@ struct SocialWireApp: App {
         WindowGroup {
             mainContent
         }
+        .commands {
+            SocialWireMacCommands(appModel: appModel)
+        }
 #endif
     }
 

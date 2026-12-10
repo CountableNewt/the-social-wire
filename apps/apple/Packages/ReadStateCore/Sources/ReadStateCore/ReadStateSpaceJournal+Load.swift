@@ -5,14 +5,13 @@ extension ReadStateSpaceJournal {
     let scope = repository.scope; try validate(scope)
     var commits: [ReadStateSpaceJournalRecord] = [], seen = Set<String>(), cursors = Set<String>()
     var cursor: String?, recordCount = 0, recordBytes = 0, pageCount = 0
-    let started = ContinuousClock.now
     func bound(_ record: ReadStateSpaceJournalRecord) throws {
       recordCount += 1; recordBytes += try encoded(record.value).count
-      guard recordCount <= maxRecords, recordBytes <= maxBytes, started.duration(to: .now) < .seconds(30) else { throw ReadStateError.sizeLimit }
+      guard recordCount <= maxRecords, recordBytes <= maxBytes else { throw ReadStateError.sizeLimit }
     }
     repeat {
       try Task.checkCancellation(); pageCount += 1
-      guard pageCount <= maxRecords, started.duration(to: .now) < .seconds(30) else { throw ReadStateError.sizeLimit }
+      guard pageCount <= maxRecords else { throw ReadStateError.sizeLimit }
       let page = try await repository.listRecords(collection, cursor)
       for record in page.records {
         guard seen.insert(record.uri).inserted else { throw ReadStateError.invalidReference }; try bound(record)
@@ -40,15 +39,48 @@ extension ReadStateSpaceJournal {
       if let cursor { guard !cursor.isEmpty, cursor.utf8.count <= 4096, cursors.insert(cursor).inserted else { throw ReadStateError.invalidReference } }
     } while cursor != nil
 
+    // List referenced shards in one paginated pass rather than issuing one
+    // sequential getRecord round trip per shard.
+    var wanted = Set<String>()
+    for record in commits {
+      let fields = try object(record.value), owner = String(record.uri.split(separator: "/").last ?? "")
+      let refs = try references(fields["shards"])
+      for (index, ref) in refs.enumerated() {
+        let key = "\(owner)-\(index)"
+        let expectedURI = try uri(scope, shardCollection, key)
+        guard ref.uri == expectedURI else { throw ReadStateError.invalidReference }
+        wanted.insert(expectedURI)
+        guard wanted.count <= maxRecords - recordCount else { throw ReadStateError.sizeLimit }
+      }
+    }
+    var shards: [String: ReadStateSpaceJournalRecord] = [:]
+    cursor = nil; cursors = []; pageCount = 0
+    while shards.count < wanted.count {
+      try Task.checkCancellation(); pageCount += 1
+      guard pageCount <= maxRecords else { throw ReadStateError.sizeLimit }
+      let page = try await repository.listRecords(shardCollection, cursor)
+      for record in page.records {
+        guard wanted.contains(record.uri) else { continue }
+        guard shards[record.uri] == nil else { throw ReadStateError.invalidReference }
+        try bound(record)
+        shards[record.uri] = record
+      }
+      cursor = page.cursor
+      guard let next = cursor else {
+        guard shards.count == wanted.count else { throw ReadStateError.incompleteGeneration }
+        break
+      }
+      guard !next.isEmpty, next.utf8.count <= 4096, cursors.insert(next).inserted else { throw ReadStateError.invalidReference }
+    }
+
     var baseline: ReadStateSpaceJournalBaseline?, actions: [ReadStateSpaceJournalSnapshot.Action] = []
     for record in commits {
       let fields = try object(record.value), kind = try string(fields["kind"]), owner = String(record.uri.split(separator: "/").last ?? "")
       let refs = try references(fields["shards"]); var operations: [ReadStateOperation] = []
       for (index, ref) in refs.enumerated() {
         let key = "\(owner)-\(index)"
-        guard ref.uri == (try uri(scope, shardCollection, key)) else { throw ReadStateError.invalidReference }
-        guard let shard = try await repository.getRecord(shardCollection, key) else { throw ReadStateError.incompleteGeneration }
-        try bound(shard); try verify(shard, scope: scope, collection: shardCollection, key: key, expected: ref.cid)
+        guard let shard = shards[ref.uri] else { throw ReadStateError.incompleteGeneration }
+        try verify(shard, scope: scope, collection: shardCollection, key: key, expected: ref.cid)
         let value = try object(shard.value)
         try known(value, ["$type", "version", "scope", "ownerKey", "index", "kind", kind == "action" ? "parts" : "operations"])
         try sameScope(value, scope)

@@ -251,9 +251,17 @@ export class SpaceReadStateSync {
       }
       if (!loaded.baseline) throw new ReadStateError("incomplete_generation");
       await this.convertPending(loaded.maxLamport, generation);
-      progress?.("confirming");
-      const confirmed = await this.gateway.confirmSpace(await personalSpaceClient(this.oauth).getDelegationToken());
-      this.assertCurrent();
+      const alreadyConfirmed = status.authority === "pds" && status.storage === "space"
+        && status.migrationState === "verified" && status.projectionReady === true
+        && status.spaceUri === repository.spaceUri && status.manifestCid === loaded.digest;
+      let confirmed: ReadStateStatus;
+      if (alreadyConfirmed) {
+        confirmed = status;
+      } else {
+        progress?.("confirming");
+        confirmed = await this.gateway.confirmSpace(await personalSpaceClient(this.oauth).getDelegationToken());
+        this.assertCurrent();
+      }
       if (confirmed.authority !== "pds" || confirmed.storage !== "space" || confirmed.migrationState !== "verified") throw new ReadStateError("incomplete_generation");
       await this.store.update(this.oauth.did, state => ({ ...state, lastError: state.entries.length ? state.lastError : undefined,
         verifiedAuthority: confirmed, spaceMigration: { ...state.spaceMigration, spaceUri: repository.spaceUri, journalVerified: true } }));

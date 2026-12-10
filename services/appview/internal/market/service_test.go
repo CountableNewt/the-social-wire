@@ -10,11 +10,12 @@ import (
 )
 
 type fakeProvider struct {
-	calls   map[string]int
-	meta    map[string]symbolMetadata
-	quotes  map[string]liveQuote
-	bars    map[string][]Bar
-	failing bool
+	calls        map[string]int
+	meta         map[string]symbolMetadata
+	quotes       map[string]liveQuote
+	bars         map[string][]Bar
+	intradayBars map[string][]Bar
+	failing      bool
 }
 
 func newFakeProvider() *fakeProvider {
@@ -25,6 +26,19 @@ func newFakeProvider() *fakeProvider {
 		bars: map[string][]Bar{
 			"AAPL": {{Date: "2025-11-03", Close: 60, High: 61, Low: 59}, {Date: "2026-11-09", Close: 90, High: 95, Low: 85}, {Date: "2026-12-08", Close: 100, High: 120, Low: 98}},
 			"OTCX": {{Date: "2026-12-07", Close: 4, High: 4, Low: 4}, {Date: "2026-12-08", Close: 5, High: 5, Low: 5}},
+		},
+		intradayBars: map[string][]Bar{
+			"AAPL": {
+				// Outside 1W cutoff (> 7 days before 2026-12-09).
+				{Date: "2026-12-01T14:30:00Z", Open: 95, High: 96, Low: 94, Close: 95.5, Volume: 100},
+				// Prior trading day in the 1W window (two bars in the 14:00 UTC / 9:00 ET hour).
+				{Date: "2026-12-08T14:30:00Z", Open: 99, High: 101, Low: 98.5, Close: 100, Volume: 200},
+				{Date: "2026-12-08T14:45:00Z", Open: 100, High: 102, Low: 99.5, Close: 101.5, Volume: 300},
+				// Latest session (2026-12-09): two bars in 14:00 UTC hour, one in 15:00 UTC hour.
+				{Date: "2026-12-09T14:30:00Z", Open: 105, High: 107, Low: 104, Close: 106, Volume: 400},
+				{Date: "2026-12-09T14:45:00Z", Open: 106, High: 109, Low: 105.5, Close: 108, Volume: 500},
+				{Date: "2026-12-09T15:00:00Z", Open: 108, High: 111, Low: 107.5, Close: 110, Volume: 600},
+			},
 		},
 	}
 }
@@ -59,6 +73,18 @@ func (f *fakeProvider) history(_ context.Context, ticker string, _ time.Time) ([
 		return nil, errors.New("offline")
 	}
 	return f.bars[ticker], nil
+}
+
+func (f *fakeProvider) intraday(_ context.Context, ticker string, _ time.Time, freq string) ([]Bar, error) {
+	f.calls["intraday:"+ticker+":"+freq]++
+	if f.failing {
+		return nil, errors.New("offline")
+	}
+	bars, ok := f.intradayBars[ticker]
+	if !ok {
+		return nil, errUnknownSymbol
+	}
+	return bars, nil
 }
 
 // Wednesday 2026-12-09 10:00 New York, during the regular session.
@@ -200,6 +226,59 @@ func TestChartServesStaleHistoryWhenProviderFails(t *testing.T) {
 	chart, err := service.Chart(t.Context(), "AAPL", "1Y")
 	if err != nil || !chart.Stale || len(chart.Bars) == 0 {
 		t.Fatalf("expected stale chart, got %+v, %v", chart, err)
+	}
+}
+
+func TestIntradayDayAndHourlyWeekShareOneCacheEntry(t *testing.T) {
+	provider, now := newFakeProvider(), openNow
+	service := testService(t, provider, &now)
+	// Warm daily cache first to verify 52-week extremes attach without extra calls.
+	if _, err := service.Chart(t.Context(), "AAPL", "1M"); err != nil {
+		t.Fatal(err)
+	}
+	day, err := service.Chart(t.Context(), "AAPL", "1D")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(day.Bars) != 3 || day.Bars[0].Date != "2026-12-09T14:30:00Z" || day.Bars[2].Close != 110 || day.YearHigh != 120 || day.YearLow != 85 {
+		t.Fatalf("unexpected 1D chart: %+v", day)
+	}
+	week, err := service.Chart(t.Context(), "AAPL", "1W")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1W excludes 2026-12-01 (> 7d old) and rolls 5 bars into 3 hourly buckets.
+	if len(week.Bars) != 3 {
+		t.Fatalf("expected 3 hourly 1W bars, got %+v", week.Bars)
+	}
+	if week.Bars[0] != (Bar{Date: "2026-12-08T14:30:00Z", Open: 99, High: 102, Low: 98.5, Close: 101.5, Volume: 500}) {
+		t.Fatalf("unexpected first hourly bar: %+v", week.Bars[0])
+	}
+	if week.Bars[1] != (Bar{Date: "2026-12-09T14:30:00Z", Open: 105, High: 109, Low: 104, Close: 108, Volume: 900}) {
+		t.Fatalf("unexpected second hourly bar: %+v", week.Bars[1])
+	}
+	if week.Bars[2] != (Bar{Date: "2026-12-09T15:00:00Z", Open: 108, High: 111, Low: 107.5, Close: 110, Volume: 600}) {
+		t.Fatalf("unexpected third hourly bar: %+v", week.Bars[2])
+	}
+	if provider.calls["intraday:AAPL:15min"] != 1 {
+		t.Fatalf("expected 1D and 1W to share one intraday fetch, got %v", provider.calls)
+	}
+}
+
+func TestOffIEXSymbolFallsBackToDailyOn1WAndEmptyOn1D(t *testing.T) {
+	provider, now := newFakeProvider(), openNow
+	service := testService(t, provider, &now)
+	week, err := service.Chart(t.Context(), "OTCX", "1W")
+	if err != nil || len(week.Bars) != 2 || week.Bars[0].Date != "2026-12-07" {
+		t.Fatalf("expected daily fallback for off-IEX 1W, got %+v, %v", week, err)
+	}
+	day, err := service.Chart(t.Context(), "OTCX", "1D")
+	if err != nil || len(day.Bars) != 0 {
+		t.Fatalf("expected empty bars for off-IEX 1D, got %+v, %v", day, err)
+	}
+	// Cached empty intraday result must not spend another provider request.
+	if provider.calls["intraday:OTCX:15min"] != 1 {
+		t.Fatalf("expected single intraday attempt for OTCX, got %v", provider.calls)
 	}
 }
 

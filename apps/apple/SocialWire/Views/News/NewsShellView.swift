@@ -96,6 +96,11 @@ struct NewsShellView: View {
         .onChange(of: sceneModel.selectedTab, sceneTabChanged)
         .onChange(of: appModel.readerListSource, readerListSourceChanged)
         .onChange(of: appModel.selectedSidebar, sidebarSelectionChanged)
+        .onChange(of: appModel.pendingKeyboardSection) { _, requested in
+            guard let requested else { return }
+            selectedSection = requested
+            appModel.pendingKeyboardSection = nil
+        }
         .sheet(isPresented: $isProfilePresented) {
 #if os(iOS)
             if let environment = currentSocialEnvironment() {
@@ -108,6 +113,19 @@ struct NewsShellView: View {
             }
 #endif
         }
+#if os(iOS)
+        .sheet(isPresented: Binding(
+            get: { appModel.isGlobalPostComposerPresented },
+            set: { appModel.isGlobalPostComposerPresented = $0 }
+        )) {
+            if let environment = currentSocialEnvironment() {
+                PostComposerView {
+                    Task { await environment.feeds.timeline(for: .home).refresh() }
+                }
+                .socialEnvironment(environment)
+            }
+        }
+#endif
     }
 
     private var feedTabs: some View {
@@ -254,7 +272,9 @@ struct NewsShellView: View {
         return socialEnvironments.environment(for: viewerDID) {
             SocialEnvironment(
                 viewerDID: viewerDID,
-                services: SocialServicesFactory.make(xrpc: appModel.xrpc, viewerDID: viewerDID) { [gateway = appModel.gateway] url in
+                services: SocialServicesFactory.make(xrpc: appModel.xrpc, viewerDID: viewerDID, articleEmbed: { [gateway = appModel.gateway] url in
+                    try await gateway.standardSiteArticleEmbed(url: url, expectedViewer: viewerDID)
+                }) { [gateway = appModel.gateway] url in
                     try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
                 },
                 gateway: appModel.gateway,
@@ -445,6 +465,10 @@ struct NewsShellView: View {
     }
 
     private func viewerDidChange(_ oldValue: String?, _ viewerDID: String?) {
+        appModel.pendingKeyboardSection = nil
+#if os(iOS)
+        appModel.isGlobalPostComposerPresented = false
+#endif
         isTabConfigurationLoaded = false
         sceneModel.updateContext(viewerDID: viewerDID, availableTabs: availableTabs)
         appModel.loadPrimaryTabPreferences()

@@ -72,6 +72,7 @@ export function readStateErrorMessage(error: unknown): string | undefined {
   if (code === "outbox_unavailable") return "Read history cannot be saved safely right now. Close other Social Wire tabs and retry. Existing pending changes are preserved.";
   if (code === "conflict") return "Read history could not be reconciled with the PDS. Your existing history and pending changes are preserved.";
   if (code === "incomplete_generation") return "Some records needed to verify your saved read history are missing. Migration will retry verification before applying pending changes.";
+  if (code === "size_limit") return "Your saved read history reached the per-sync record limit. Pending changes remain protected on this device.";
   if (code === "unavailable") return "Read history could not finish syncing. Keep this browser’s data to preserve pending changes and reopen the reader to retry.";
   return undefined;
 }

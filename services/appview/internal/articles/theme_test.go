@@ -95,8 +95,8 @@ func TestVerifyIncludesPublicationTheme(t *testing.T) {
 	const publication = "at://" + did + "/site.standard.publication/blog"
 
 	service := &resolver{
-		page: func(context.Context, string) ([]byte, error) {
-			return []byte(`<html><head><link rel="site.standard.document" href="` + document + `"></head></html>`), nil
+		page: func(_ context.Context, target string) ([]byte, string, error) {
+			return []byte(`<html><head><link rel="site.standard.document" href="` + document + `"></head></html>`), target, nil
 		},
 		record: func(_ context.Context, subject atproto.ATURI) (*atproto.RepoRecord, error) {
 			if subject.Collection == "site.standard.document" {

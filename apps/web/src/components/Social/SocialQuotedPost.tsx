@@ -12,6 +12,8 @@ import { SocialPostEditHistory } from "./SocialPostEditHistory";
 import { socialPostUrl } from "./socialUrls";
 import { SocialProfileLink } from "./SocialProfileLink";
 import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
+import { SocialAttributionAvatar } from "./SocialAttributionAvatar";
+import { cn } from "@/lib/utils";
 
 export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
   quote: AppBskyEmbedRecord.ViewRecord;
@@ -39,30 +41,39 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
   const profile = moderateProfile(quote.author, moderation);
   const identity = profile.ui("displayName");
   const profileList = profile.ui("profileList");
+  const hideAuthor = identity.blur ||
+    identity.filter ||
+    identity.noOverride ||
+    profileList.blur ||
+    profileList.filter ||
+    profileList.noOverride;
   const media = decision.ui("contentMedia");
   const href = socialPostUrl(quote.uri);
   return (
     <SocialContentWarning key={`${post.uri}:${post.cid}:${JSON.stringify([post.labels, post.author.labels, post.author.viewer])}:${socialModerationScope(moderation)}`} decision={content} label="Quoted Post">
-    <blockquote className="flex flex-col gap-2 rounded-xl border p-3" onClick={onOpenPost ? event => {
+    <blockquote className={cn("flex min-w-0 flex-col gap-2", depth === 0
+      ? "rounded-xl border bg-card p-3"
+      : "relative py-0.5 ps-3.5 before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-1 before:rounded-full before:bg-primary/40",
+      onOpenPost && "cursor-pointer")} onClick={onOpenPost ? event => {
       const target = event.target;
       if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, video, audio') && !window.getSelection()?.toString()) {
         event.stopPropagation(); onOpenPost(post);
       }
     } : undefined}>
-      {identity.blur ||
-      identity.filter ||
-      identity.noOverride ||
-      profileList.blur ||
-      profileList.filter ||
-      profileList.noOverride ? (
+      {hideAuthor ? (
         <p className="text-sm text-muted-foreground">Account</p>
       ) : (
-        <SocialProfileLink
-          actor={quote.author.did}
-          className="text-sm font-medium hover:underline"
-        >
-          <ProfileDisplayName name={quote.author.displayName || quote.author.handle} pronouns={quote.author.pronouns} subject={quote.author} />
-        </SocialProfileLink>
+        <div className="flex min-w-0 items-center gap-2">
+          <SocialAttributionAvatar author={quote.author} moderation={moderation} size={28} />
+          <div className="min-w-0">
+            <SocialProfileLink actor={quote.author.did} className="block truncate text-sm font-medium hover:underline">
+              <ProfileDisplayName name={quote.author.displayName || quote.author.handle} pronouns={quote.author.pronouns} subject={quote.author} />
+            </SocialProfileLink>
+            <SocialProfileLink actor={quote.author.did} className="block truncate text-xs text-muted-foreground hover:underline">
+              @{quote.author.handle}
+            </SocialProfileLink>
+          </div>
+        </div>
       )}
       <SocialRichText record={record.value} />
       <SocialPostEditHistory record={post.record} />
@@ -71,6 +82,10 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
           <SocialPostEmbed
             key={index}
             embed={child}
+            recordEmbed={record.value.embed}
+            authorDid={post.author.did}
+            videoTitle={record.value.text}
+            videoAuthor={hideAuthor ? "Account" : quote.author.displayName || quote.author.handle}
             moderation={moderation}
             onOpenPost={onOpenPost}
             depth={depth + 1}

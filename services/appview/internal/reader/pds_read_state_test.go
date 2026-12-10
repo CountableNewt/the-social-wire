@@ -116,3 +116,28 @@ func TestConfirmRejectsUnverifiedRecordAndActivatesVerifiedManifest(t *testing.T
 		t.Fatalf("verified manifest: %+v %v", status, err)
 	}
 }
+
+func TestInstallProjectionPreservesSidebarProjectionCache(t *testing.T) {
+	db := testReaderDB(t)
+	ctx := context.Background()
+	now := thinstore.CursorTimestamp(time.Now())
+	if _, err := db.Writer().ExecContext(ctx,
+		`INSERT INTO sidebar_projection_cache(viewer_did,json_body,cached_at,expires_at) VALUES(?,?,?,?)`,
+		testViewer, `{"viewerDid":"`+testViewer+`","refreshedAt":"`+now+`"}`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	projection, err := readstate.NewProjection(nil, 0, readstate.ProjectionSource{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := readstate.NewManifestV1("keep-sidebar", 0, nil, nil)
+	var revision int64
+	s := service{db: db}
+	if _, err := s.activateGeneration(ctx, testViewer, "cid-keep", manifest, projection, &revision); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.Reader().QueryRowContext(ctx, `SELECT count(*) FROM sidebar_projection_cache WHERE viewer_did=?`, testViewer).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("sidebar_projection_cache rows=%d err=%v (want 1)", count, err)
+	}
+}

@@ -317,9 +317,6 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 	if _, err := tx.ExecContext(ctx, "UPDATE appview_unread_counters SET dirty=1 WHERE viewer_did=?", viewer); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM sidebar_projection_cache WHERE viewer_did=?", viewer); err != nil {
-		return err
-	}
 	if err := invalidateCaches(ctx, tx, viewer); err != nil {
 		return err
 	}

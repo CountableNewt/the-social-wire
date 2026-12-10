@@ -266,7 +266,19 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 			return httpx.Named(http.StatusServiceUnavailable, "ReadStateNotReady", "Read state is syncing. Please retry shortly.")
 		}
 		result = preparedSelection{ActedAt: actedAt, LegacyRevision: status.LegacyRevision, ManifestCID: status.ManifestCID}
-		if body.Before != nil || len(private) > 0 {
+		hasPrivateUnread := false
+		if len(private) > 0 {
+			if err := privateReadStates(ctx, tx, auth.DID, private); err != nil {
+				return err
+			}
+			for _, article := range private {
+				if !article.item.IsRead {
+					hasPrivateUnread = true
+					break
+				}
+			}
+		}
+		if body.Before != nil || hasPrivateUnread {
 			var cutoff time.Time
 			var calendar *readstate.CalendarSelection
 			if body.Before != nil {
@@ -282,9 +294,6 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 					actedAt, []string{"validation"}, calendar)); err != nil {
 					return httpx.Errorf(http.StatusBadRequest, "Invalid read-state calendar selection")
 				}
-			}
-			if err := privateReadStates(ctx, tx, auth.DID, private); err != nil {
-				return err
 			}
 			ids, scanned, selectionBytes := []string{}, 0, 0
 			collect := func(uri string, publishedAt time.Time) error {

@@ -12,7 +12,7 @@ import * as ThreadNavigation from "@/hooks/useSocialThreadNavigation";
 import * as DraftStorage from "@/lib/composerDraftStorage";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import SocialPostPage from "@/app/social/post/page";
-import { safeSocialPostReturnPath, socialPostPageHref } from "@/lib/socialPostNavigation";
+import { safeSocialPostReturnPath } from "@/lib/socialPostNavigation";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 
 const did = "did:plc:viewer";
@@ -150,7 +150,7 @@ describe("on-page post viewer", () => {
     expect(rows[1]?.className).toContain("border-l-2");
     expect(rows[1]?.textContent).toContain("first.test");
     fireEvent.click(screen.getByText("Nested Reply"));
-    expect(push).toHaveBeenLastCalledWith(socialPostPageHref(nested.uri, "/social?feed=original"));
+    expect(openThread).toHaveBeenLastCalledWith(nested.uri, screen.getByRole("region", { name: "Post Conversation" }).parentElement);
   });
   it("targets reply engagement, bookmarks, menu links, and its own conversation independently", async () => {
     const reply = { ...post, uri: `${post.uri}reply`, cid: "reply-cid", replyCount: 3, record: { ...post.record, text: "Reply With Actions" } };
@@ -198,9 +198,9 @@ describe("on-page post viewer", () => {
     expect(screen.queryByRole("dialog") === null).toBe(true);
     expect(screen.getByRole("banner").querySelector("button")?.getAttribute("aria-label")).toBe("Back");
     fireEvent.click(screen.getByText("Parent Post"));
-    expect(push).toHaveBeenLastCalledWith(socialPostPageHref(parent.uri, "/social?feed=original"));
+    expect(openThread).toHaveBeenLastCalledWith(parent.uri, screen.getByRole("region", { name: "Post Conversation" }).parentElement);
     fireEvent.click(screen.getByText("Reply Post"));
-    expect(push).toHaveBeenLastCalledWith(socialPostPageHref(reply.uri, "/social?feed=original"));
+    expect(openThread).toHaveBeenLastCalledWith(reply.uri, screen.getByRole("region", { name: "Post Conversation" }).parentElement);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(replace).toHaveBeenCalledWith("/social?feed=original", { scroll: false });
   });
@@ -234,6 +234,45 @@ describe("on-page post viewer", () => {
     await screen.findByText("This conversation is unavailable.");
     expect(screen.queryByText("Selected Post") === null).toBe(true);
     expect(screen.queryByRole("button", { name: "More Post Actions" }) === null).toBe(true);
+  });
+  for (const kind of ["muted root", "blocked parent"] as const) it(`withholds quote browsing on a direct link with a ${kind}`, async () => {
+    params.set("view", "quotes");
+    const selected = kind === "muted root" ? { ...post, author: { ...post.author, viewer: { muted: true } } } : post;
+    const parent = kind === "blocked parent" ? { $type: "app.bsky.feed.defs#blockedPost" as const, blocked: true, uri: `${post.uri}parent`, author: { did: post.author.did } } : undefined;
+    const thread = spyOn(Client, "getBlueskyPostThread").mockResolvedValue({ thread: { $type: "app.bsky.feed.defs#threadViewPost", post: selected, parent } });
+    const quotes = spyOn(Client, "getBlueskyPostQuotes").mockRejectedValue(new Error("Unexpected fetch"));
+    restores.push(() => thread.mockRestore(), () => quotes.mockRestore());
+    show();
+    await screen.findByText("This conversation is unavailable.");
+    expect(screen.queryByRole("group", { name: "Conversation Views" })).toBeNull();
+    expect(screen.queryByText("Selected Post")).toBeNull();
+    expect(quotes).not.toHaveBeenCalled();
+  });
+  it("loads moderated quote pages on selection and opens the chosen quote with a return point", async () => {
+    const quote = { ...post, uri: `${post.uri}quote`, record: { ...post.record, text: "Quoted commentary" } };
+    const hidden = { ...quote, uri: `${post.uri}hidden`, author: { ...post.author, viewer: { muted: true } }, record: { ...post.record, text: "Muted commentary" } };
+    const next = { ...quote, uri: `${post.uri}next`, record: { ...post.record, text: "Another quote" } };
+    const thread = spyOn(Client, "getBlueskyPostThread").mockResolvedValue({ thread: { $type: "app.bsky.feed.defs#threadViewPost", post } });
+    const quotes = spyOn(Client, "getBlueskyPostQuotes")
+      .mockResolvedValueOnce({ feed: [{ post: quote }, { post: hidden }], cursor: "page2" })
+      .mockResolvedValueOnce({ feed: [{ post: quote }, { post: next }], cursor: undefined });
+    restores.push(() => thread.mockRestore(), () => quotes.mockRestore());
+    const view = show();
+    fireEvent.click(await screen.findByRole("button", { name: "Quotes" }));
+    expect(quotes).not.toHaveBeenCalled();
+    params = new URL(replace.mock.calls[0]![0], "https://test.invalid").searchParams;
+    expect(params.get("view")).toBe("quotes");
+    view.rerender(<QueryClientProvider client={cache}><SidebarProvider><SocialPostPage /></SidebarProvider></QueryClientProvider>);
+    await screen.findByText("Quoted commentary");
+    expect(screen.queryByText("Muted commentary")).toBeNull();
+    expect(quotes.mock.calls[0]![0]).toMatchObject({ uri: post.uri, moderation });
+    fireEvent.click(screen.getByRole("button", { name: "Load More Quotes" }));
+    fireEvent.click(await screen.findByText("Another quote"));
+    expect(screen.getAllByText("Quoted commentary")).toHaveLength(1);
+    expect(quotes.mock.calls[1]![0].cursor).toBe("page2");
+    expect(openThread).toHaveBeenLastCalledWith(next.uri, screen.getByRole("region", { name: "Post Conversation" }).parentElement);
+    fireEvent.click(screen.getByRole("button", { name: "Replies" }));
+    expect(new URL(replace.mock.calls.at(-1)![0], "https://test.invalid").searchParams.has("view")).toBe(false);
   });
   it("rejects invalid post links before fetching and safely returns deep links Home", () => {
     params = new URLSearchParams({ uri: "javascript:alert(1)", returnTo: "https://evil.example" });

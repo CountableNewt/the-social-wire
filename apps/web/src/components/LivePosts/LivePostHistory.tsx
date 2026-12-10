@@ -7,6 +7,8 @@ import { socialPostPageHref } from "@/lib/socialPostNavigation";
 import { socialHttpsUrl } from "@/components/Social/socialUrls";
 import { SocialRichText } from "@/components/Social/SocialRichText";
 
+import { SocialImageGallery } from "@/components/Social/SocialImageGallery";
+
 function LiveUpdateMedia({ media, authorDid }: { media: PreparedLivePostMedia; authorDid: string }) {
   const pds = socialHttpsUrl(media.pdsUrl);
   const blobUrl = (cid: string) => pds ? `${new URL(pds).origin}/xrpc/com.atproto.sync.getBlob?${new URLSearchParams({ did: authorDid, cid })}` : undefined;
@@ -15,10 +17,10 @@ function LiveUpdateMedia({ media, authorDid }: { media: PreparedLivePostMedia; a
   const external = media.external?.external;
   const link = external ? publicLinkUrl(external.uri) : undefined;
   return <div className="space-y-3">
-    {media.images?.length ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{media.images.map(image => {
+    {media.images?.length ? <SocialImageGallery images={media.images.flatMap(image => {
       const src = blobUrl(image.blob.ref.$link);
-      return src ? <a key={image.blob.ref.$link} href={src} target="_blank" rel="noopener noreferrer"><img src={src} alt={image.alt} loading="lazy" className="max-h-80 w-full rounded-xl object-contain" /></a> : null;
-    })}</div> : null}
+      return src ? [{ thumb: src, fullsize: src, alt: image.alt, aspectRatio: image.aspectRatio }] : [];
+    })} /> : null}
     {video ? <video src={video} controls playsInline preload="metadata" aria-label={media.video?.alt || "Update Video"} className="max-h-96 w-full rounded-xl" /> : null}
     {gif ? <img src={gif} alt={media.gif?.alt || "GIF"} loading="lazy" referrerPolicy="no-referrer" className="max-h-80 max-w-full rounded-xl" /> : null}
     {link ? <a href={link} target="_blank" rel="noopener noreferrer" className="block rounded-xl border p-3 text-sm text-primary"><span className="block font-medium">{external?.title || link}</span>{external?.description ? <span className="block text-muted-foreground">{external.description}</span> : null}</a> : null}

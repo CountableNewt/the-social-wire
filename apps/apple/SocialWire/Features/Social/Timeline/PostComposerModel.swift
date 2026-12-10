@@ -36,6 +36,7 @@ final class PostComposerModel {
 
     struct Draft: Identifiable {
         let id = UUID()
+        var postingAccountDID: String?
         var text = ""
         var mentions: [String: String] = [:]
         var attachments: [Attachment] = []
@@ -45,6 +46,8 @@ final class PostComposerModel {
 
     private(set) var drafts: [Draft]
     private(set) var activeDraftID: UUID
+    private(set) var publishedCount = 0
+    private var replyToPublishedPost: TimelinePost?
     let context: Context
     private(set) var isSending = false
     private(set) var didPost = false
@@ -114,8 +117,13 @@ final class PostComposerModel {
         activeDraftID = draftID
     }
 
+    func setPostingAccount(_ did: String?, for draftID: UUID) {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }), index >= publishedCount else { return }
+        drafts[index].postingAccountDID = did
+    }
+
     func addDraft() {
-        let draft = Draft()
+        let draft = Draft(postingAccountDID: drafts.last?.postingAccountDID)
         drafts.append(draft)
         activeDraftID = draft.id
     }
@@ -225,21 +233,23 @@ final class PostComposerModel {
         drafts[currentIndex].externalAttachment = preview.attachment
     }
 
-    func send(using source: any PostActionSource, requiringAltText: Bool = false) async {
+    func send(using sourceForAccount: (String?) throws -> MarkdownPostActionSource, requiringAltText: Bool = false) async {
         guard canPost(requiringAltText: requiringAltText), !isSending else { return }
         isSending = true
         defer { isSending = false }
         do {
-            switch context {
-            case .post:
-                try await source.createThread(threadDrafts)
-            case .reply(let post):
-                try await source.createReplyThread(threadDrafts, to: post)
-            case .quote(let post):
-                try await source.createQuoteThread(threadDrafts, quoting: post)
+            let records = threadDrafts
+            let accounts = drafts.map(\.postingAccountDID)
+            // Resolve every remaining author before making the first write.
+            let sources = try accounts.dropFirst(publishedCount).map(sourceForAccount)
+            for source in sources {
+                let nextContext = replyToPublishedPost.map(Context.reply) ?? context
+                replyToPublishedPost = try await source.publish(records[publishedCount], context: nextContext)
+                publishedCount += 1
             }
             didPost = true
         } catch {
+            activeDraftID = drafts[publishedCount].id
             errorMessage = "The Social Wire couldn’t publish this post. \(error.localizedDescription)"
         }
     }

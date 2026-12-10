@@ -132,7 +132,7 @@ export function AppSidebar({
     toggleSidebarExpandedKey,
     syncSidebarFolderExpandKeys,
   } = useSidebarChrome();
-  const { isEntryRead, entryReadAt, pendingEntryReadState, readEpoch } = useReadState();
+  const { isEntryRead, entryReadAt, pendingEntryReadState, pendingReadPublications, readEpoch } = useReadState();
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -304,6 +304,7 @@ export function AppSidebar({
       : SERVER_PUBLICATION_UNREAD_COUNTS,
     isEntryRead: clientHydrated ? isEntryRead : undefined,
     pendingEntryReadState: clientHydrated ? pendingEntryReadState : undefined,
+    pendingReadPublications: clientHydrated ? pendingReadPublications : undefined,
     entryReadAt: clientHydrated ? entryReadAt : undefined,
     unreadCountedAt,
     readEpoch,
@@ -673,7 +674,7 @@ export function AppSidebar({
             subscribedPublications={subscribedPublications}
             followingPublications={followingTabPublications}
           />
-          <SidebarToolsSection pathname={pathname} onNavigate={href => { setOpenMobile(false); router.push(href); }} />
+          <SidebarToolsSection preferences={displayPreferences} pathname={pathname} onNavigate={href => { setOpenMobile(false); router.push(href); }} />
           <SidebarListsSection
             key={session?.did || "signed-out"}
             lists={readerLists.lists}

@@ -23,7 +23,7 @@ func jsonEntryBatch(scopes []feedMatch, migrated bool, viewer, now string, filte
 	timestamp := thinstore.FeedTimestampSQL("ci.created_at")
 	filterReadState := filter != thinstore.FilterAll
 	scopeJoins := ""
-	if filterReadState {
+	if filterReadState && !migrated {
 		// A floor belongs to a publication, not an entry. Resolve it before the
 		// correlated candidate scan instead of probing its index for each row.
 		scopeJoins = `
@@ -34,12 +34,25 @@ func jsonEntryBatch(scopes []feedMatch, migrated bool, viewer, now string, filte
 		fields, candidateFields := "", ""
 		joins := ""
 		if filterReadState {
-			fields = ",'isRead',is_read"
-			candidateFields = "," + readExpression + " AS is_read"
-			joins = `
+			if migrated {
+				if filter == thinstore.FilterRead {
+					fields = ",'isRead',1"
+					joins = `
+ JOIN read_marks rm ON rm.viewer_did=? AND rm.subject_uri=ci.uri`
+				} else {
+					fields = ",'isRead',0"
+					joins = `
+ LEFT JOIN read_marks rm ON rm.viewer_did=? AND rm.subject_uri=ci.uri`
+				}
+				args = append(args, viewer)
+			} else {
+				fields = ",'isRead',is_read"
+				candidateFields = "," + readExpression + " AS is_read"
+				joins = `
  LEFT JOIN read_marks rm ON rm.viewer_did=? AND rm.subject_uri=ci.uri
  LEFT JOIN appview_unread_overrides uo ON uo.viewer_did=? AND uo.subject_uri=ci.uri`
-			args = append(args, migrated, viewer, viewer)
+				args = append(args, migrated, viewer, viewer)
+			}
 		}
 		query := `SELECT json_group_array(json_object('uri',uri,'position',position` + fields + `)) FROM (
  SELECT ci.uri,` + timestamp + " AS position" + candidateFields + `
@@ -52,11 +65,17 @@ func jsonEntryBatch(scopes []feedMatch, migrated bool, viewer, now string, filte
 			args = append(args, at.UTC().Format("2006-01-02T15:04:05.000000000Z"), uri)
 		}
 		if filter == thinstore.FilterRead {
-			query += " AND (" + readExpression + ")=1"
-			args = append(args, migrated)
+			if !migrated {
+				query += " AND (" + readExpression + ")=1"
+				args = append(args, migrated)
+			}
 		} else if filter == thinstore.FilterUnread {
-			query += " AND (" + readExpression + ")=0"
-			args = append(args, migrated)
+			if migrated {
+				query += " AND rm.subject_uri IS NULL"
+			} else {
+				query += " AND (" + readExpression + ")=0"
+				args = append(args, migrated)
+			}
 		}
 		args = append(args, limit)
 		return query + " ORDER BY position DESC,ci.uri DESC LIMIT ?)"
@@ -84,13 +103,20 @@ func jsonEntryBatch(scopes []feedMatch, migrated bool, viewer, now string, filte
 	if !filterReadState {
 		// All does not use read state for filtering or ordering. Join only the
 		// globally selected page instead of every candidate from every scope.
-		stateColumn = readExpression
-		stateJoins = `
+		if migrated {
+			stateColumn = "rm.subject_uri IS NOT NULL"
+			stateJoins = `
+ LEFT JOIN read_marks rm ON rm.viewer_did=? AND rm.subject_uri=ci.uri`
+			args = append(args, viewer)
+		} else {
+			stateColumn = readExpression
+			stateJoins = `
  LEFT JOIN read_marks rm ON rm.viewer_did=? AND rm.subject_uri=ci.uri
  LEFT JOIN appview_unread_overrides uo ON uo.viewer_did=? AND uo.subject_uri=ci.uri
  LEFT JOIN appview_publication_read_floors floor ON floor.viewer_did=? AND floor.publication_id=batch.pub`
-		args = append([]any{migrated}, args...)
-		args = append(args, viewer, viewer, viewer)
+			args = append([]any{migrated}, args...)
+			args = append(args, viewer, viewer, viewer)
+		}
 	}
 	return `SELECT ci.uri,` + listRenderSQL + ` AS render_json,ci.created_at,batch.pub,` + stateColumn + `
 FROM (SELECT json_extract(candidate.value,'$.uri') AS uri,scopes.pub,

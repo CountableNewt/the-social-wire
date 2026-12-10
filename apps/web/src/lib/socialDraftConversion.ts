@@ -1,3 +1,4 @@
+import { isValidDid } from "@atproto/syntax";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import type { ThreadSegment } from "./blueskyThreadClient";
 import { gifEmbedURI, klipyMediaURL, type ComposerPhoto, type ComposerMedia, type ComposerGif, type GifAsset, isGifCatalogId, gifRenditions } from "./composerMedia";
@@ -7,6 +8,8 @@ import { assertDraftAttachmentActor, describeDraftAttachment, downloadDraftAttac
 import { getGifFile, validateGifFile } from "./klipyClient";
 import { restoreLocalDraftVideo, videoToDraftEmbed } from "./socialDraftVideo";
 
+const POST_ACTOR = "app.thesocialwire.socialDraft.actorDid";
+type SocialDraftPost = AppBskyDraftDefs.DraftPost & { [POST_ACTOR]?: unknown };
 const GIF_METADATA = "app.thesocialwire.socialDraft.gif";
 const DEVICE_KEY = "the-social-wire.social-draft-device.v1";
 
@@ -105,7 +108,11 @@ export function socialDraftToSegments(draft: AppBskyDraftDefs.Draft, localSegmen
     });
     const external = post.embedExternals?.[0];
     const linkPreview = external && !unavailableExternal && !media ? { uri: external.uri, title: new URL(external.uri).hostname, description: "" } : undefined;
-    return { ...local, id: local?.id ?? crypto.randomUUID(), text: post.text, media, linkPreview, nativeDraftPost: structuredClone(post), unavailableDraftMedia: unavailableImages || unavailableVideos || unavailableExternal || mixedMedia || !!(media?.kind === "gif" && media.unavailable) };
+    const actorDid = (post as SocialDraftPost)[POST_ACTOR];
+    if (actorDid !== undefined && (typeof actorDid !== "string" || !isValidDid(actorDid))) {
+      throw new Error("The Posting Account In This Draft Is Invalid.");
+    }
+    return { ...local, actorDid, id: local?.id ?? crypto.randomUUID(), text: post.text, media, linkPreview, nativeDraftPost: structuredClone(post), unavailableDraftMedia: unavailableImages || unavailableVideos || unavailableExternal || mixedMedia || !!(media?.kind === "gif" && media.unavailable) };
   });
 }
 
@@ -125,7 +132,9 @@ export function segmentsToSocialDraft(segments: ThreadSegment[], deviceId: strin
   const counter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
   const posts = segments.map(segment => {
     if (Array.from(counter.segment(segment.text)).length > 1000 || new TextEncoder().encode(segment.text).length > 10_000) throw new Error("Draft Text Exceeds 1,000 Characters Or 10,000 Bytes.");
-    const post: AppBskyDraftDefs.DraftPost = { ...structuredClone(segment.nativeDraftPost ?? {}), text: segment.text };
+    const post: SocialDraftPost = { ...structuredClone(segment.nativeDraftPost ?? {}), text: segment.text };
+    if (segment.actorDid) post[POST_ACTOR] = segment.actorDid;
+    else delete post[POST_ACTOR];
     // An available attachment disappearing from the editor is deliberate removal.
     // Inaccessible native attachments survive until the explicit removal helper.
     if (!segment.media && !segment.unavailableDraftMedia) {

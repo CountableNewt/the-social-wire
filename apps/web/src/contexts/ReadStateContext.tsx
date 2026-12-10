@@ -15,7 +15,7 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import { invalidateConfirmedReadStateQueries, pendingReadStateOverlay } from "@/lib/pendingReadStateOverlay";
-import { usePendingPDSReadState } from "@/hooks/usePendingPDSReadState";
+import { usePendingPDSReadStateDetails } from "@/hooks/usePendingPDSReadState";
 import { useAuth } from "@/hooks/useAuth";
 import {
   loadReadState,
@@ -87,6 +87,8 @@ export type ReadStateContextValue = {
   /** First-read timestamp in local state, if read. */
   entryReadAt: (entryId: string) => string | undefined;
   pendingEntryReadState: (entryId: string) => boolean | undefined;
+  /** Normalized publication IDs covered by a pending bulk mark-all-read boundary. */
+  pendingReadPublications?: ReadonlySet<string>;
   /** Bumps when readMap changes; use in unread memo deps. */
   readEpoch: number;
 };
@@ -95,7 +97,7 @@ const ReadStateContext = createContext<ReadStateContextValue | null>(null);
 
 export function ReadStateProvider({ children }: { children: ReactNode }) {
   const [readMaps, setReadMaps] = useState<Record<string, EntryReadStateV1>>({});
-  const pendingReadStates = usePendingPDSReadState();
+  const { pendingEntries: pendingReadStates, pendingReadPublications } = usePendingPDSReadStateDetails();
   const [readEpoch, setReadEpoch] = useState(0);
   const actions = useRef(new Map<string, LocalReadAction>());
   const writes = useRef(new WeakMap<OAuthSession, Map<string, Promise<void>>>());
@@ -508,6 +510,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
       isEntryRead,
       entryReadAt,
       pendingEntryReadState,
+      pendingReadPublications,
       readEpoch,
       markEntryRead,
       markEntryUnread,
@@ -518,6 +521,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
       isEntryRead,
       entryReadAt,
       pendingEntryReadState,
+      pendingReadPublications,
       readEpoch,
       markEntryRead,
       markEntryUnread,
@@ -550,4 +554,8 @@ export function useReadState(): ReadStateContextValue {
     throw new Error("useReadState must be used within ReadStateProvider");
   }
   return ctx;
+}
+
+export function useReadStateOptional(): ReadStateContextValue | null {
+  return useContext(ReadStateContext);
 }

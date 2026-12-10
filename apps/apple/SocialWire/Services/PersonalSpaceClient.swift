@@ -46,6 +46,7 @@ final class PersonalSpaceClient {
     private var migrations: [String: Task<RepoRecord<JSONValue>?, Error>] = [:]
     var configurationPublicKeysByToken: [String: Set<String>] = [:]
     var configurationPublicKeyTokens: [String] = []
+    var preferencesMutation: Task<Bool, Error>?
     var configurationNextTokenId = 0
 
     init(did: String, request: @escaping Request) {

@@ -105,7 +105,7 @@ describe("atprotoOAuthScopes", () => {
     expect(AT_PROTO_OAUTH_SCOPES).not.toContain("include:chat.bsky.authFull");
   });
   it("grants viewer-aware Social reads at the AppView audience without generic permissions", () => {
-    for (const method of ["app.bsky.feed.getTimeline", "app.bsky.feed.getFeed", "app.bsky.feed.getFeedSkeleton", "app.bsky.feed.getFeedGenerators", "app.bsky.feed.getListFeed", "app.bsky.labeler.getServices"]) {
+    for (const method of ["app.bsky.feed.getQuotes", "app.bsky.feed.getTimeline", "app.bsky.feed.getFeed", "app.bsky.feed.getFeedSkeleton", "app.bsky.feed.getFeedGenerators", "app.bsky.feed.getListFeed", "app.bsky.labeler.getServices"]) {
       const scope = `rpc:${method}?aud=did:web:api.bsky.app%23bsky_appview`;
       expect([...BLUESKY_SOCIAL_RPC_SCOPES] as string[]).toContain(scope);
       expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain(scope);

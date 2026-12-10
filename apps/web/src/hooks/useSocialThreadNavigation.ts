@@ -21,14 +21,14 @@ export function useSocialThreadNavigation() {
     if (!session || !isSocialPostUri(uri)) return;
     const anchor = container ? findAnchor(container, target) : undefined;
     const parentToken = readSocialThreadReturnPoint(session.did, token) ? token! : undefined;
-    const nextToken = saveSocialThreadReturnPoint(session.did, { uri, returnTo, parentToken, focused, scrollTop: container?.scrollTop ?? 0, anchorUri: target, anchorOffset: anchor && container ? anchor.getBoundingClientRect().top - container.getBoundingClientRect().top : 0 });
+    const nextToken = saveSocialThreadReturnPoint(session.did, { uri, returnTo, parentToken, focused, quotes: params?.get("view") === "quotes", scrollTop: container?.scrollTop ?? 0, anchorUri: target, anchorOffset: anchor && container ? anchor.getBoundingClientRect().top - container.getBoundingClientRect().top : 0 });
     router.push(socialFocusedThreadHref(target, returnTo, nextToken), { scroll: false });
   }
 
   function back() {
     const point = session ? readSocialThreadReturnPoint(session.did, token) : undefined;
     if (!point) { navigation.back(); return; }
-    router.replace(socialFocusedThreadHref(point.uri, point.returnTo, point.parentToken, token!, point.focused), { scroll: false });
+    router.replace(socialFocusedThreadHref(point.uri, point.returnTo, point.parentToken, token!, point.focused, point.quotes), { scroll: false });
   }
 
   function restore(container: HTMLElement | null): boolean {

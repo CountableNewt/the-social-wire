@@ -7,6 +7,8 @@
  * The agent handles DPoP signing and transparent token refresh.
  */
 
+import { withPreferenceWriteLock } from "./preferenceWriteLock";
+import type { ReaderFeedPosition } from "./readerFeedPosition";
 import { TID } from "@atproto/common-web";
 import { HISTORICAL_SUBSCRIPTION_SPACE, SkyreaderSubscriptionSpace } from "./skyreaderSubscriptionSpace";
 import { assertShareableFeedUrl, skyreaderRecordSource, type SkyreaderDestination } from "./skyreaderSubscriptionScope";
@@ -187,6 +189,7 @@ export interface ReadLaterConnectionsPreference {
 }
 
 export interface PreferencesRecord {
+  feedPositions?: Record<string, ReaderFeedPosition>;
   $type: typeof COLLECTION_PREFERENCES;
   readLaterService?: ReadLaterServicePreference;
   readLaterConnections?: ReadLaterConnectionsPreference;
@@ -196,6 +199,8 @@ export interface PreferencesRecord {
   showFinance?: boolean;
   showSports?: boolean;
   showSocial?: boolean;
+  showToolsSection?: boolean;
+  hiddenTools?: string[];
   showPodcasts?: boolean;
   hideSportsScores?: boolean;
   hideFinancePerformance?: boolean;
@@ -224,6 +229,8 @@ export type PreferencesUpdates = Partial<
     | "showFinance"
     | "showSports"
     | "showSocial"
+    | "showToolsSection"
+    | "hiddenTools"
     | "showPodcasts"
     | "hideSportsScores"
     | "hideFinancePerformance"
@@ -256,6 +263,8 @@ export function mergePreferencesRecord(
     ...(previous?.visibleFeeds ? { visibleFeeds: previous.visibleFeeds } : {}),
     ...(previous?.showWire !== undefined ? { showWire: previous.showWire } : {}),
     ...(previous?.showCircle !== undefined ? { showCircle: previous.showCircle } : {}),
+    ...(previous?.showToolsSection !== undefined ? { showToolsSection: previous.showToolsSection } : {}),
+    ...(previous?.hiddenTools ? { hiddenTools: previous.hiddenTools } : {}),
     ...(previous?.showSocial !== undefined ? { showSocial: previous.showSocial } : {}),
     ...(previous?.showPodcasts !== undefined ? { showPodcasts: previous.showPodcasts } : {}),
     ...(previous?.showSports !== undefined ? { showSports: previous.showSports } : {}),
@@ -278,6 +287,7 @@ export function mergePreferencesRecord(
     ...(previous?.automaticallyMarkAsRead !== undefined
       ? { automaticallyMarkAsRead: previous.automaticallyMarkAsRead }
       : {}),
+    ...(previous?.feedPositions ? { feedPositions: previous.feedPositions } : {}),
     ...(previous?.articleLabelPreferences ? { articleLabelPreferences: previous.articleLabelPreferences } : {}),
     ...(previous?.webAppearance ? { webAppearance: previous.webAppearance } : {}),
     ...(previous?.appleAppearance ? { appleAppearance: previous.appleAppearance } : {}),
@@ -1222,32 +1232,36 @@ export class PDSClient {
     updates: PreferencesUpdates,
     existing: RepoRecord<PreferencesRecord> | null | undefined = undefined
   ): Promise<RepoRecord<PreferencesRecord>> {
-    // A Gateway miss or stale read is represented as `null`; confirm directly with
-    // the authoritative PDS before deciding whether this is a create or an update.
-    const authoritative = await this.getPreferences();
-    const current = authoritative ?? existing ?? null;
-    const prev = current?.value ?? null;
-    const now = new Date().toISOString();
-    const record = mergePreferencesRecord(updates, prev, now);
-    const personal = await personalSpaceClient(this.oauthSession).putRecord(COLLECTION_PREFERENCES, PREFERENCES_RKEY, record);
-    this.assertStandardReaderViewer();
-    if (personal) return personal;
+    return withPreferenceWriteLock(this.did, async () => {
+      // A Gateway miss or stale read is represented as `null`; confirm directly with
+      // the authoritative PDS before deciding whether this is a create or an update.
+      const authoritative = await this.getPreferences();
+      const current = authoritative ?? existing ?? null;
+      const prev = current?.value ?? null;
+      const now = new Date().toISOString();
+      const record = mergePreferencesRecord(updates, prev, now);
+      const personal = await personalSpaceClient(this.oauthSession).putRecord(COLLECTION_PREFERENCES, PREFERENCES_RKEY, record);
+      this.assertStandardReaderViewer();
+      if (personal) return personal;
 
-    const updated = current
-      ? await this.records.putRecord({
-          repo: this.did,
-          collection: COLLECTION_PREFERENCES,
-          rkey: PREFERENCES_RKEY,
-          record: record as unknown as Record<string, unknown>,
-        })
-      : await this.records.createRecord({
-          repo: this.did,
-          collection: COLLECTION_PREFERENCES,
-          rkey: PREFERENCES_RKEY,
-          record: record as unknown as Record<string, unknown>,
-        });
+      // A cached private singleton must never supply reading history to a public write.
+      delete record.feedPositions;
+      const updated = current
+        ? await this.records.putRecord({
+            repo: this.did,
+            collection: COLLECTION_PREFERENCES,
+            rkey: PREFERENCES_RKEY,
+            record: record as unknown as Record<string, unknown>,
+          })
+        : await this.records.createRecord({
+            repo: this.did,
+            collection: COLLECTION_PREFERENCES,
+            rkey: PREFERENCES_RKEY,
+            record: record as unknown as Record<string, unknown>,
+          });
 
-    return { uri: updated.data.uri, cid: updated.data.cid, value: record };
+      return { uri: updated.data.uri, cid: updated.data.cid, value: record };
+    });
   }
 
   // ── L@tr read-later (`link.latr.saved.*`) ─────────────────────────────────

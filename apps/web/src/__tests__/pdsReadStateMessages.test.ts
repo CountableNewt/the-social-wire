@@ -93,4 +93,5 @@ test("Space diagnostics identify the operation without displaying upstream paylo
   expect(message).toContain("HTTP 429");
   expect(message).not.toContain("private upstream text");
   expect(readStateErrorMessage("incomplete_generation")).toContain("records needed to verify");
+  expect(readStateErrorMessage("size_limit")).toContain("record limit");
 });

@@ -28,8 +28,23 @@ export function MarkdownBodyViews({ documentId, markdown, mode, onModeChange, on
   const id = useId();
   const document = useMemo(() => mode === "viewer" && viewer === undefined ? importMarkdownDocument(markdown) : undefined, [markdown, mode, viewer]);
   return <>
-    <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label={`${label} View`}>
-      {(["editor", "markdown", "viewer"] as const).map(value => <Button key={value} type="button" disabled={busy} variant={mode === value ? "secondary" : "ghost"} size="sm" aria-pressed={mode === value} aria-controls={id} onClick={() => onModeChange(value)}>{value === "editor" ? "Editor" : value === "markdown" ? "Markdown" : viewerLabel}</Button>)}
+    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="inline-flex items-center rounded-full bg-foreground/[0.05] p-0.5" role="group" aria-label={`${label} View`}>
+        {(["markdown", "editor", "viewer"] as const).map(value => {
+          const active = mode === value;
+          return <button
+            key={value}
+            type="button"
+            disabled={busy}
+            aria-pressed={active}
+            aria-controls={id}
+            onClick={() => onModeChange(value)}
+            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${active ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {value === "editor" ? "Editor" : value === "markdown" ? "Markdown" : viewerLabel}
+          </button>;
+        })}
+      </div>
       {controls}
     </div>
     <div id={id} className={`article-body typeset-block-editor min-w-0 ${compact ? "[&_[contenteditable]]:min-h-20" : ""}`}>

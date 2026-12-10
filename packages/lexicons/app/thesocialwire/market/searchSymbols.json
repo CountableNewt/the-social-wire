@@ -1,0 +1,50 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.market.searchSymbols",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Search active US stock and ETF ticker symbols for composer cashtag typeahead without consuming upstream market provider quota. Opportunistically includes already-cached quotes when warm.",
+      "parameters": {
+        "type": "params",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Ticker prefix or company name query, with or without a leading $."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 15,
+            "default": 8
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "symbols"
+          ],
+          "properties": {
+            "symbols": {
+              "type": "array",
+              "maxLength": 15,
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.market.defs#symbolMatch"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        }
+      ]
+    }
+  }
+}

@@ -16,7 +16,9 @@ it("renders markdown and publication metadata as a read-only article", () => {
   expect(screen.getByText("A published paragraph.")).toBeTruthy();
   expect(screen.getByText("Story Summary")).toBeTruthy();
   expect(screen.getByText("Example Publication")).toBeTruthy();
-  expect(screen.getByText("writing, research")).toBeTruthy();
+  expect(screen.getByText("writing").closest("[data-slot='article-tag-chip']")?.className).toContain("bg-[var(--purple-surface)]");
+  expect(screen.getByText("research").closest("[data-slot='article-tag-chip']")?.className).toContain("text-[var(--purple-foreground)]");
+  expect(screen.queryByText("42")).toBeNull();
   const link = screen.getByRole("link", { name: "Open Article" });
   expect(link.getAttribute("href")).toBe("https://example.test/story");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");

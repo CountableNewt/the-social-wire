@@ -1,5 +1,6 @@
 "use client";
 
+import type { ComposerMedia } from "@/lib/composerMedia";
 import type { ComposeLinkPreview } from "@/lib/blueskyExternalEmbed";
 import { useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,14 +29,14 @@ export function useBrandAccountSocial(ownerDid: string, brandDid: string, thread
   const unread = useQuery({ ...unreadOptions, enabled: !!moderation && !!connection.session });
   const invalidate = () => Promise.all([cache.invalidateQueries({ queryKey: key }), cache.invalidateQueries({ queryKey: unreadOptions.queryKey })]);
   const thread = useQuery({ queryKey: [...key, "thread", threadUri], enabled: !!threadUri && !!moderation && !!connection.session, queryFn: ({ signal }) => read(session => getBlueskyPostThread({ session, uri: threadUri!, moderation: moderation!, signal })), retry: false });
-  const mutation = useMutation({ mutationFn: async (action: { kind: "post"; text: string; linkPreview?: ComposeLinkPreview; parent?: AppBskyFeedDefs.PostView } | { kind: "seen"; seenAt?: string } | { kind: SocialEngagementKind; post: AppBskyFeedDefs.PostView }) => {
+  const mutation = useMutation({ mutationFn: async (action: { kind: "post"; text: string; media?: ComposerMedia; linkPreview?: ComposeLinkPreview; parent?: AppBskyFeedDefs.PostView } | { kind: "seen"; seenAt?: string } | { kind: SocialEngagementKind; post: AppBskyFeedDefs.PostView }) => {
     if (locked.current) throw new Error("Wait for the Current Action to Finish.");
     connection.assertCurrentActor();
     if (!moderation) throw new Error("Delegated Account Moderation Is Unavailable.");
     locked.current = true;
     try {
     const session = connection.session!;
-    if (action.kind === "post") await publishBrandPost({ session, text: action.text, linkPreview: action.linkPreview, parent: action.parent, assertCurrentActor: connection.assertCurrentActor });
+    if (action.kind === "post") await publishBrandPost({ session, text: action.text, media: action.media, linkPreview: action.linkPreview, parent: action.parent, assertCurrentActor: connection.assertCurrentActor });
     else if (action.kind === "seen") await markSocialNotificationsSeen(session, action.seenAt ?? new Date().toISOString());
     else {
       const current = interactions[action.post.uri] ?? action.post.viewer;

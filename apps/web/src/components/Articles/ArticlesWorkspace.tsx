@@ -12,6 +12,7 @@ import { isSkejArticleSchedule } from "@/lib/skej/skejSchedulingClient";
 import { ArticleScheduleDialog } from "./ArticleScheduleDialog";
 import { ArticleScheduledList } from "./ArticleScheduledList";
 import { useAuth } from "@/hooks/useAuth";
+import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
 import { useArticleDrafts } from "@/hooks/articles/useArticleDrafts";
 import { getArticleDraft, getArticleDraftAsset, saveArticleDraftAsset } from "@/lib/articles/articleDraftStorage";
 import { articleDraftRecordKey, deletePublishedArticle, findOffprintArticleWrapper, listArticlePublications, listPublishedArticles, publishArticle, uploadArticleImage, wasArticlePublicationNotSubmitted } from "@/lib/articles/articlePublishingClient";
@@ -36,6 +37,7 @@ import { ArticleDraftSaveStatus } from "./ArticleDraftSaveStatus";
 import { ArticlePanelResizeHandle } from "./ArticlePanelResizeHandle";
 import { articleMetadataInitiallyVisible, articleMetadataPanelClasses } from "./articleMetadataPanel";
 import { ArticleBodyViews, type ArticleBodyMode } from "./ArticleBodyViews";
+import { ArticleTagInput } from "./ArticleTagInput";
 
 export function ArticlesWorkspace({ initialDraftId }: { initialDraftId?: string } = {}) {
   const { session } = useAuth();
@@ -117,6 +119,14 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
   const assetUrls = assetState.scope === assetScope ? assetState.urls : {};
   const syncing = local.syncing;
   const cover = assets.find(asset => asset.id === draft?.coverAssetId);
+
+  useKeyboardShortcutHandlers({
+    saveDraft: () => {
+      if (!editorOpen || editingDisabled || publicationDisabledReason) return false;
+      void perform(local.persist);
+      return true;
+    },
+  });
   const coverUrl = draft?.coverAssetId ? assetUrls[draft.coverAssetId] : undefined;
   useEffect(() => () => { Object.values(assetScope.urls).forEach(url => URL.revokeObjectURL(url)); }, [assetScope]);
   useEffect(() => {
@@ -358,7 +368,7 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
           {publication?.host === "unknown" && !publicationDisabledReason ? <p className="text-xs text-muted-foreground">This publication uses a generic format. Its website may not support all formatting.</p> : null}
           <label className="block space-y-1 text-sm"><span>Excerpt</span><textarea aria-label="Article Excerpt" value={draft.excerpt} disabled={editingDisabled} onChange={event => local.update({ excerpt: event.target.value })} rows={3} className="w-full rounded-md border bg-background p-2 text-sm" /></label>
           <label className="block space-y-1 text-sm"><span>Path</span><Input aria-label="Article Path" placeholder="/my-article" value={draft.path} disabled={editingDisabled} onChange={event => local.update({ path: event.target.value })} /></label>
-          <label className="block space-y-1 text-sm"><span>Tags</span><Input aria-label="Article Tags" placeholder="Comma-Separated Tags" value={draft.tags.join(", ")} disabled={editingDisabled} onChange={event => local.update({ tags: event.target.value.split(",").map(tag => tag.trimStart()) })} /></label>
+          <ArticleTagInput key={draft.id} tags={draft.tags} disabled={editingDisabled} onChange={tags => local.update({ tags })} />
           {coverUrl ? <img src={coverUrl} alt={cover?.alt || "Article Cover"} className="aspect-video w-full rounded-lg object-contain" /> : null}
           <ArticleImageInput label="Choose Cover Image" disabled={editingDisabled} onFiles={files => addImages(files, undefined, true)} />
           {draft.coverAssetId ? <Button variant="ghost" size="sm" disabled={editingDisabled} onClick={() => local.update({ coverAssetId: undefined })}>Remove Cover</Button> : null}

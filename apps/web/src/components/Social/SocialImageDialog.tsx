@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useId,
   useRef,
   useState,
   type PointerEvent,
@@ -43,26 +44,48 @@ import {
   saveSocialImageBlob,
 } from "./socialImageActions";
 
+import { createCarouselWheelHandler } from "./socialCarouselWheel";
+import { SocialPhotoPositions } from "./SocialPhotoPositions";
+
 type SocialImageDialogProps = {
   image: AppBskyEmbedImages.ViewImage;
   index: number;
   total: number;
+  onSelect: (index: number) => void;
   onClose: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
 };
 
 export function SocialImageDialog(props: SocialImageDialogProps) {
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const latest = useRef(props);
+  const [showAlt, setShowAlt] = useState(false);
+  useLayoutEffect(() => { latest.current = props; }, [props]);
+  useEffect(() => {
+    const element = panel;
+    if (!element) return;
+    const navigate = createCarouselWheelHandler(direction => {
+      if (direction < 0) latest.current.onPrevious?.(); else latest.current.onNext?.();
+    });
+    const wheel = (event: WheelEvent) => {
+      if (latest.current.total > 1 && !event.defaultPrevented &&
+          !(event.target instanceof Element && event.target.closest("[data-photo-description]"))) navigate(event);
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => element.removeEventListener("wheel", wheel);
+  }, [panel]);
   return <Dialog open onOpenChange={open => { if (!open) props.onClose(); }}>
-    <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col gap-3 sm:max-w-5xl"
+    <DialogContent ref={setPanel} className="flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] flex-col gap-3 sm:max-w-5xl"
       onClick={event => event.stopPropagation()}>
-      <SocialImageDialogContent key={`${props.image.fullsize}:${props.index}`} {...props} />
+      <SocialImageDialogContent key={`${props.image.fullsize}:${props.index}`} {...props} showAlt={showAlt} onToggleAlt={() => setShowAlt(value => !value)} />
     </DialogContent>
   </Dialog>;
 }
 
 // Reset image gestures and loading without recreating the dialog's focus/scroll lock.
-function SocialImageDialogContent({ image, index, total, onPrevious, onNext }: SocialImageDialogProps) {
+function SocialImageDialogContent({ image, index, total, onPrevious, onNext, onSelect, showAlt, onToggleAlt }: SocialImageDialogProps & { showAlt: boolean; onToggleAlt: () => void }) {
+  const descriptionId = useId();
   const source = socialHttpsUrl(image.fullsize) ?? socialHttpsUrl(image.thumb)!;
   const viewportRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
@@ -139,6 +162,7 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext }: S
         : new ResizeObserver(measure);
     observer?.observe(element);
     const wheel = (event: WheelEvent) => {
+      if (total > 1 && !event.ctrlKey && transformRef.current.scale === 1) return;
       event.preventDefault();
       update(
         zoomImageAt(
@@ -245,89 +269,21 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext }: S
   }
   return (
     <>
-        <DialogTitle className="pr-8">
-          Image {index + 1} of {total}
-        </DialogTitle>
-        <DialogDescription className="sr-only">
-          At normal zoom, swipe or use left and right arrow keys to change photos.
-          Use pinch or scroll to zoom, then drag or use arrow keys to pan. Zoom
-          controls and Reset Zoom are also available.
-        </DialogDescription>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Zoom Out"
-            disabled={transform.scale <= 1}
-            onClick={() => zoom(1 / 1.5)}
-          >
-            <ZoomOut />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Zoom In"
-            disabled={transform.scale >= 5}
-            onClick={() => zoom(1.5)}
-          >
-            <ZoomIn />
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => update(INITIAL_IMAGE_TRANSFORM)}
-          >
-            <RotateCcw data-icon="inline-start" />
-            Reset Zoom
-          </Button>
-          <span className="text-xs text-muted-foreground" aria-live="polite">
-            {Math.round(transform.scale * 100)}%
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!!busy}
-            onClick={() => {
-              void mediaAction("save");
-            }}
-          >
-            <Download data-icon="inline-start" />
-            {busy === "save" ? "Saving…" : "Save Image"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!!busy || !blob}
-            onClick={() => {
-              void mediaAction("copy");
-            }}
-          >
-            <Copy data-icon="inline-start" />
-            {busy === "copy" ? "Copying…" : "Copy Image"}
-          </Button>
-          {total > 1 ? (
-            <div className="ml-auto flex gap-1">
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Previous Image"
-                disabled={!onPrevious}
-                onClick={onPrevious}
-              >
-                <ChevronLeft />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Next Image"
-                disabled={!onNext}
-                onClick={onNext}
-              >
-                <ChevronRight />
-              </Button>
-            </div>
-          ) : null}
+        <div className="flex items-center justify-between gap-2 pr-8">
+          <DialogTitle className="text-sm">Image {index + 1} of {total}</DialogTitle>
+          <div className="flex gap-1">
+            <Button variant="outline" size="xs" disabled={!!busy || !blob} onClick={() => void mediaAction("copy")}>
+              <Copy />{busy === "copy" ? "Copying…" : "Copy Image"}
+            </Button>
+            <Button variant="outline" size="xs" disabled={!!busy} onClick={() => void mediaAction("save")}>
+              <Download />{busy === "save" ? "Saving…" : "Save Image"}
+            </Button>
+          </div>
         </div>
+        <DialogDescription className="sr-only">
+          Scroll, swipe or use left and right arrow keys to change photos. Pinch to zoom.
+          When zoomed in, drag or use the arrow keys to pan.
+        </DialogDescription>
         <div
           ref={attachViewport}
           tabIndex={0}
@@ -355,7 +311,7 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext }: S
               });
             }
           }}
-          className="relative flex h-[min(65dvh,44rem)] min-h-48 items-center justify-center overflow-hidden rounded-xl"
+          className="relative flex h-[min(65dvh,44rem)] min-h-0 shrink items-center justify-center overflow-hidden rounded-xl"
           style={{
             touchAction: "none",
             cursor: transform.scale > 1 ? "grab" : "zoom-in",
@@ -390,11 +346,23 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext }: S
             }}
           />
         </div>
-        {image.alt ? (
-          <p className="max-h-20 overflow-y-auto text-sm text-muted-foreground">
-            {image.alt}
-          </p>
-        ) : null}
+        {total > 1 && <SocialPhotoPositions index={index} total={total} onSelect={onSelect} />}
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          {image.alt.trim() && <Button variant="outline" size="xs" aria-expanded={showAlt}
+            aria-controls={descriptionId} onClick={onToggleAlt}>Alt Text</Button>}
+          <div className="ml-auto flex items-center gap-1">
+            <Button variant="ghost" size="icon-xs" aria-label="Zoom Out" disabled={transform.scale <= 1} onClick={() => zoom(1 / 1.5)}><ZoomOut /></Button>
+            <span className="text-xs text-muted-foreground" aria-live="polite">{Math.round(transform.scale * 100)}%</span>
+            <Button variant="ghost" size="icon-xs" aria-label="Zoom In" disabled={transform.scale >= 5} onClick={() => zoom(1.5)}><ZoomIn /></Button>
+            <Button variant="ghost" size="icon-xs" aria-label="Reset Zoom" onClick={() => update(INITIAL_IMAGE_TRANSFORM)}><RotateCcw /></Button>
+            {total > 1 && <>
+              <Button variant="outline" size="icon-xs" aria-label="Previous Image" onClick={onPrevious}><ChevronLeft /></Button>
+              <Button variant="outline" size="icon-xs" aria-label="Next Image" onClick={onNext}><ChevronRight /></Button>
+            </>}
+          </div>
+        </div>
+        {image.alt.trim() && <p id={descriptionId} hidden={!showAlt} data-photo-description
+          className="max-h-20 overflow-y-auto whitespace-pre-wrap break-words text-sm text-muted-foreground">{image.alt}</p>}
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}

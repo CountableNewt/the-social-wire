@@ -25,6 +25,10 @@ const missingUntil = {
   [SKYREADER_SPACE_TYPE]: new WeakMap<Session, number>(),
   [HISTORICAL_SUBSCRIPTION_SPACE]: new WeakMap<Session, number>(),
 };
+const verifiedSpaces = {
+  [SKYREADER_SPACE_TYPE]: new WeakSet<Session>(),
+  [HISTORICAL_SUBSCRIPTION_SPACE]: new WeakSet<Session>(),
+};
 
 function unavailableHistoricalAccess(error: unknown) {
   if (error instanceof Error && error.cause instanceof OAuthRequestAuthorizationError) return true;
@@ -105,6 +109,7 @@ export class SkyreaderSubscriptionSpace {
       throw new Error("This Skyreader Space does not have the required account-only policy.");
     }
     missingUntil[this.spaceType].delete(this.session);
+    verifiedSpaces[this.spaceType].add(this.session);
     return true;
   }
 
@@ -174,8 +179,19 @@ export class SkyreaderSubscriptionSpace {
   }
 
   async delegation() {
-    if (!await this.permits("read") || !await this.open(false)) return undefined;
-    const {token} = await this.request("getDelegationToken", {space: this.ref});
+    if (!await this.permits("read")) return undefined;
+    if (!verifiedSpaces[this.spaceType].has(this.session) && !await this.open(false)) return undefined;
+    let token: unknown;
+    try {
+      ({token} = await this.request("getDelegationToken", {space: this.ref}));
+    } catch (error) {
+      if (error instanceof SpaceError && ["SpaceNotFound", "SpaceDeleted"].includes(error.code)) {
+        verifiedSpaces[this.spaceType].delete(this.session);
+        missingUntil[this.spaceType].set(this.session, Date.now() + 30_000);
+        return undefined;
+      }
+      throw error;
+    }
     if (typeof token !== "string" || !token || token.length > 32_768) throw new Error("Invalid Skyreader Space delegation.");
     return token;
   }
