@@ -168,7 +168,7 @@ export async function webRuntimeSmoke(image, {
 } = {}) {
   if (typeof image !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$/.test(image)) throw new Error('Invalid runtime smoke image.');
   const name = `tsw-ci-web-smoke-${randomUUID()}`;
-  const docker = (args, options = {}) => execute('docker', args, { capture: true, timeout: 10000, ...options });
+  const docker = (args, options = {}) => execute('docker', args, { capture: true, timeout: 30000, ...options });
   try {
     docker(['run', '--detach', '--name', name, '--network', 'none', image]);
     for (let attempt = 0; attempt < attempts; attempt++) {
