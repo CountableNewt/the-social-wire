@@ -1,10 +1,14 @@
 "use client";
 
 import { effectiveEntryReadState } from "@/lib/pendingReadStateOverlay";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
+import { useSaveReadLaterEntryMutation } from "@/hooks/useLatrSaved";
+import { OUTBOUND_WINDOW_FEATURES } from "@/lib/outboundLinks";
+import { normalizeHttpUrlToHttps } from "@/lib/publicResourceUrl";
 import { EntryRow } from "./EntryRow";
 import { EntryListScrollSnapshot } from "./EntryListScrollSnapshot";
 import type { EntryListVirtualPaneProps } from "./EntryListVirtualPane.types";
@@ -218,12 +222,80 @@ export function EntryListVirtualPane({
     previousMeasurements.current = after;
   });
 
+  const [focusedEntryId, setFocusedEntryId] = useState<string | null>(null);
+  const saveLaterMut = useSaveReadLaterEntryMutation();
+  const resolvedFocusedIndex = useMemo(() => {
+    if (!focusedEntryId) return -1;
+    return visibleEntries.findIndex((entry) => entry.entryId === focusedEntryId);
+  }, [focusedEntryId, visibleEntries]);
+  const focusedEntry = resolvedFocusedIndex >= 0 ? visibleEntries[resolvedFocusedIndex] : undefined;
+
   const firstItem = items[0];
   const lastItem = items.at(-1);
   const paddingTop = firstItem?.start ?? 0;
   const paddingBottom = lastItem
     ? Math.max(0, virtualizer.getTotalSize() - lastItem.end)
     : 0;
+
+  useKeyboardShortcutHandlers({
+    nextItem: () => {
+      if (visibleEntries.length === 0) return false;
+      const nextIndex =
+        resolvedFocusedIndex < 0
+          ? 0
+          : Math.min(visibleEntries.length - 1, resolvedFocusedIndex + 1);
+      const next = visibleEntries[nextIndex];
+      if (!next) return false;
+      setFocusedEntryId(next.entryId);
+      virtualizer.scrollToIndex(nextIndex, { align: "auto" });
+      return true;
+    },
+    previousItem: () => {
+      if (visibleEntries.length === 0) return false;
+      const prevIndex =
+        resolvedFocusedIndex <= 0 ? 0 : resolvedFocusedIndex - 1;
+      const prev = visibleEntries[prevIndex];
+      if (!prev) return false;
+      setFocusedEntryId(prev.entryId);
+      virtualizer.scrollToIndex(prevIndex, { align: "auto" });
+      return true;
+    },
+    openItem: () => {
+      if (!focusedEntry) return false;
+      onSelectEntry(focusedEntry.entryId, focusedEntry);
+      return true;
+    },
+    openOriginal: () => {
+      const targetUrl = focusedEntry?.originalUrl
+        ? normalizeHttpUrlToHttps(focusedEntry.originalUrl)
+        : undefined;
+      if (!targetUrl) return false;
+      window.open(targetUrl, "_blank", OUTBOUND_WINDOW_FEATURES);
+      return true;
+    },
+    toggleRead: () => {
+      if (!focusedEntry || !readIndicatorsEnabled) return false;
+      const read = effectiveEntryReadState(
+        focusedEntry.entryId,
+        focusedEntry.isRead,
+        isEntryRead,
+        pendingEntryReadState,
+      );
+      if (read) markEntryUnread(focusedEntry.entryId);
+      else markEntryRead(focusedEntry.entryId);
+      return true;
+    },
+    saveItem: () => {
+      if (!focusedEntry) return false;
+      saveLaterMut.mutate({
+        entryId: focusedEntry.entryId,
+        url: focusedEntry.originalUrl,
+        title: focusedEntry.title,
+        excerpt: focusedEntry.summary,
+      });
+      return true;
+    },
+  });
 
   return (
     <div
@@ -268,13 +340,19 @@ export function EntryListVirtualPane({
           }
 
           const entry = visibleEntries[virtualItem.index];
+          const isKeyboardFocused = focusedEntry?.entryId === entry.entryId;
           return (
             <div
               key={entry.entryId}
               ref={virtualizer.measureElement}
-              className="w-full"
+              className={
+                isKeyboardFocused
+                  ? "w-full rounded-2xl ring-2 ring-primary/60 ring-offset-2 ring-offset-background"
+                  : "w-full"
+              }
               data-index={virtualItem.index}
               data-entry-id={entry.entryId}
+              data-keyboard-focused={isKeyboardFocused ? "true" : undefined}
             >
               <EntryRow
                 entry={entry}

@@ -12,6 +12,7 @@ import { isSkejArticleSchedule } from "@/lib/skej/skejSchedulingClient";
 import { ArticleScheduleDialog } from "./ArticleScheduleDialog";
 import { ArticleScheduledList } from "./ArticleScheduledList";
 import { useAuth } from "@/hooks/useAuth";
+import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
 import { useArticleDrafts } from "@/hooks/articles/useArticleDrafts";
 import { getArticleDraft, getArticleDraftAsset, saveArticleDraftAsset } from "@/lib/articles/articleDraftStorage";
 import { articleDraftRecordKey, deletePublishedArticle, findOffprintArticleWrapper, listArticlePublications, listPublishedArticles, publishArticle, uploadArticleImage, wasArticlePublicationNotSubmitted } from "@/lib/articles/articlePublishingClient";
@@ -118,6 +119,14 @@ function ArticlesViewer({ did, initialDraftId }: { did: string; initialDraftId?:
   const assetUrls = assetState.scope === assetScope ? assetState.urls : {};
   const syncing = local.syncing;
   const cover = assets.find(asset => asset.id === draft?.coverAssetId);
+
+  useKeyboardShortcutHandlers({
+    saveDraft: () => {
+      if (!editorOpen || editingDisabled || publicationDisabledReason) return false;
+      void perform(local.persist);
+      return true;
+    },
+  });
   const coverUrl = draft?.coverAssetId ? assetUrls[draft.coverAssetId] : undefined;
   useEffect(() => () => { Object.values(assetScope.urls).forEach(url => URL.revokeObjectURL(url)); }, [assetScope]);
   useEffect(() => {

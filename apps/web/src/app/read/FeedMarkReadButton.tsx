@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -60,6 +61,14 @@ function ScopedFeedMarkReadButton({
   const request = useRef(0);
 
   const stream = useRef<AbortController | null>(null);
+  useKeyboardShortcutHandlers({
+    markAllRead: () => {
+      if (disabled || pending) return false;
+      setMutationError(false);
+      setConfirmation("all");
+      return true;
+    },
+  });
   useEffect(() => () => {
     request.current += 1;
     stream.current?.abort();
