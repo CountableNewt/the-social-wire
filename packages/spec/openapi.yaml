@@ -534,10 +534,10 @@ components:
         stale: {type: boolean, description: True when the provider budget or an outage forced an expired cached value.}
     MarketBar:
       type: object
-      description: One split- and dividend-adjusted daily bar.
+      description: One price bar (adjusted daily bar for 1M–5Y, 15-minute IEX bar for 1D, or hourly IEX bar for 1W).
       required: [date, open, high, low, close, volume]
       properties:
-        date: {type: string, format: date}
+        date: {type: string, maxLength: 32, description: Trading day (YYYY-MM-DD) for daily bars or RFC 3339 UTC timestamp for intraday bars.}
         open: {$ref: "#/components/schemas/MarketDecimal"}
         high: {$ref: "#/components/schemas/MarketDecimal"}
         low: {$ref: "#/components/schemas/MarketDecimal"}
@@ -1614,16 +1614,16 @@ paths:
       operationId: marketGetChart
       summary: Read Cashtag Chart
       description: |
-        Returns adjusted daily bars for a calendar range with 52-week extremes and a best-effort current quote.
-        History refreshes once per trading day after end-of-day prices publish.
+        Returns price bars for a calendar range (15-minute IEX bars for 1D, hourly IEX bars for 1W with daily fallback,
+        and adjusted daily bars for 1M–5Y) with 52-week extremes and a best-effort current quote.
       tags: [Market]
       security: [{ATProtoOAuthDPoP: []}]
       parameters:
         - {in: query, name: ticker, required: true, schema: {type: string, maxLength: 16}}
-        - {in: query, name: range, required: false, schema: {type: string, enum: [1W, 1M, 3M, 1Y, 5Y], default: 1M}}
+        - {in: query, name: range, required: false, schema: {type: string, enum: [1D, 1W, 1M, 3M, 1Y, 5Y], default: 1M}}
       responses:
         '200':
-          description: Daily bars for the requested range.
+          description: Price bars for the requested range.
           headers:
             Cache-Control: {schema: {type: string, const: 'private, max-age=300'}}
           content:
@@ -1635,7 +1635,7 @@ paths:
                   ticker: {type: string, maxLength: 8}
                   name: {type: string, maxLength: 1200}
                   exchange: {type: string, maxLength: 32}
-                  range: {type: string, enum: [1W, 1M, 3M, 1Y, 5Y]}
+                  range: {type: string, enum: [1D, 1W, 1M, 3M, 1Y, 5Y]}
                   bars:
                     type: array
                     maxItems: 1400

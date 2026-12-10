@@ -68,7 +68,7 @@ func (s *Service) handleChart(w http.ResponseWriter, r *http.Request) error {
 		rangeName = "1M"
 	}
 	if _, supported := Ranges[rangeName]; !ok || !supported {
-		return httpx.Named(http.StatusBadRequest, "InvalidRequest", "Provide a ticker and a range of 1W, 1M, 3M, 1Y or 5Y.")
+		return httpx.Named(http.StatusBadRequest, "InvalidRequest", "Provide a ticker and a range of 1D, 1W, 1M, 3M, 1Y or 5Y.")
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()

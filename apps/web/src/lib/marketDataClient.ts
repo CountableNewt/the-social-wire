@@ -2,7 +2,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { socialWireXrpc } from "@/lib/socialWireXrpc";
 
-export const MARKET_RANGES = ["1W", "1M", "3M", "1Y", "5Y"] as const;
+export const MARKET_RANGES = ["1D", "1W", "1M", "3M", "1Y", "5Y"] as const;
 export type MarketRange = typeof MARKET_RANGES[number];
 /** Matches the AppView's `MaxQuoteTickers`. */
 export const MAX_QUOTE_TICKERS = 10;
@@ -85,11 +85,17 @@ export function parseMarketQuote(value: unknown): MarketQuote | null {
   };
 }
 
+function isValidBarDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return true;
+  return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
+}
+
 function parseMarketBar(value: unknown): MarketBar | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const open = decimal(row.open), high = decimal(row.high), low = decimal(row.low), close = decimal(row.close);
-  if (typeof row.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || open === undefined || high === undefined ||
+  if (!isValidBarDate(row.date) || open === undefined || high === undefined ||
       low === undefined || close === undefined || typeof row.volume !== "number" || !Number.isSafeInteger(row.volume)) return null;
   return { date: row.date, open, high, low, close, volume: row.volume };
 }

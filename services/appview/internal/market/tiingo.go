@@ -90,6 +90,37 @@ func (t *tiingo) history(ctx context.Context, ticker string, start time.Time) ([
 	return bars, nil
 }
 
+// intraday reads IEX regular-session bars resampled at freq (e.g. "15min") since start.
+func (t *tiingo) intraday(ctx context.Context, ticker string, start time.Time, freq string) ([]Bar, error) {
+	var rows []struct {
+		Date   time.Time `json:"date"`
+		Open   float64   `json:"open"`
+		High   float64   `json:"high"`
+		Low    float64   `json:"low"`
+		Close  float64   `json:"close"`
+		Volume float64   `json:"volume"`
+	}
+	query := url.Values{
+		"startDate":    {start.Format(time.DateOnly)},
+		"resampleFreq": {freq},
+		"columns":      {"open,high,low,close,volume"},
+	}
+	if err := t.get(ctx, "/iex/"+url.PathEscape(strings.ToLower(ticker))+"/prices", query, &rows); err != nil {
+		return nil, err
+	}
+	bars := make([]Bar, 0, len(rows))
+	for _, row := range rows {
+		if row.Close <= 0 || row.Date.IsZero() {
+			continue
+		}
+		bars = append(bars, Bar{
+			Date: row.Date.UTC().Format(time.RFC3339), Open: row.Open, High: row.High,
+			Low: row.Low, Close: row.Close, Volume: int64(row.Volume),
+		})
+	}
+	return bars, nil
+}
+
 func (t *tiingo) get(ctx context.Context, path string, query url.Values, out any) error {
 	target := t.baseURL + path
 	if len(query) > 0 {

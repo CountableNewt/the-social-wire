@@ -10,6 +10,7 @@ import { CashtagChartDialog } from "./CashtagChartDialog";
 import { MarketChangeBadge } from "./MarketChangeBadge";
 import { MarketPriceChart } from "./MarketPriceChart";
 import { MarketSymbolHeader } from "./MarketSymbolHeader";
+import { chartBarsWithLiveQuote, periodChangePercent } from "./marketChartSeries";
 import { formatQuoteTime } from "./marketFormat";
 import { cashtagSearchUrl } from "./marketLinks";
 
@@ -44,9 +45,18 @@ export function CashtagHoverCard({ ticker, children }: { ticker: string; childre
 function HoverPreview({ ticker, onExpand }: { ticker: string; onExpand: () => void }) {
   const quote = useMarketQuote(ticker).data;
   const chart = useMarketChart(ticker, "1M");
-  const bars = chart.data?.bars ?? [];
+  const rawBars = chart.data?.ticker === ticker ? chart.data.bars : [];
+  const bars = chartBarsWithLiveQuote(rawBars, quote);
+  const changePercent = periodChangePercent(bars);
   return <div className="flex flex-col gap-2">
-    <MarketSymbolHeader ticker={ticker} name={quote?.name} exchange={quote?.exchange} quote={quote} />
+    <MarketSymbolHeader
+      ticker={ticker}
+      name={quote?.name}
+      exchange={quote?.exchange}
+      quote={quote}
+      changePercent={changePercent}
+      changePeriod={changePercent !== undefined ? "1M" : undefined}
+    />
     <div className="-mx-1">{bars.length > 1 ? <MarketPriceChart bars={bars} height={84} /> : <Skeleton className="mx-1 h-[84px]" />}</div>
     <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
       <span className="truncate">1M{quote ? ` · ${formatQuoteTime(quote.asOf, quote.marketOpen)}` : ""}</span>

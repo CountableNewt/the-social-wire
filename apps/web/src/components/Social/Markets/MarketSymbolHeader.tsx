@@ -4,9 +4,15 @@ import { cn } from "@/lib/utils";
 import { MarketChangeBadge } from "./MarketChangeBadge";
 import { formatPrice } from "./marketFormat";
 
-/** Ticker monogram, name and exchange beside the latest price and change. */
-export function MarketSymbolHeader({ ticker, name, exchange, quote, className }: {
-  ticker: string; name?: string; exchange?: string; quote?: MarketQuote | null; className?: string;
+/** Ticker monogram, name and exchange beside the latest price and period change. */
+export function MarketSymbolHeader({ ticker, name, exchange, quote, changePercent, changePeriod, className }: {
+  ticker: string;
+  name?: string;
+  exchange?: string;
+  quote?: MarketQuote | null;
+  changePercent?: number;
+  changePeriod?: string;
+  className?: string;
 }) {
   const label = displayTicker(ticker);
   return <div className={cn("flex min-w-0 items-center gap-2.5", className)}>
@@ -19,7 +25,7 @@ export function MarketSymbolHeader({ ticker, name, exchange, quote, className }:
     </div>
     {quote ? <div className="flex flex-none flex-col items-end gap-0.5">
       <span className="text-base font-bold tabular-nums">{formatPrice(quote.price)}</span>
-      <MarketChangeBadge percent={quote.changePercent} />
+      {changePercent !== undefined ? <MarketChangeBadge percent={changePercent} period={changePeriod} /> : null}
     </div> : null}
   </div>;
 }

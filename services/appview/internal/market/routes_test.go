@@ -89,6 +89,10 @@ func TestQuotesAndChartResponses(t *testing.T) {
 	if chart.Code != http.StatusOK || chart.Header().Get("Cache-Control") != "private, max-age=300" {
 		t.Fatalf("chart returned %d %s", chart.Code, chart.Body)
 	}
+	dayChart := serve(t, service, "/xrpc/app.thesocialwire.market.getChart?ticker=AAPL&range=1D", true)
+	if dayChart.Code != http.StatusOK || dayChart.Header().Get("Cache-Control") != "private, max-age=300" {
+		t.Fatalf("1D chart returned %d %s", dayChart.Code, dayChart.Body)
+	}
 	if missing := serve(t, service, "/xrpc/app.thesocialwire.market.getChart?ticker=WIDGET", true); missing.Code != http.StatusNotFound {
 		t.Fatalf("unknown chart returned %d", missing.Code)
 	}

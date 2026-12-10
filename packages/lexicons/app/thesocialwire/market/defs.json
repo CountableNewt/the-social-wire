@@ -65,7 +65,7 @@
     },
     "bar": {
       "type": "object",
-      "description": "One split- and dividend-adjusted daily bar. Prices are base-10 decimal strings.",
+      "description": "One price bar (adjusted daily bar for 1M–5Y, 15-minute IEX bar for 1D, or hourly IEX bar for 1W). Prices are base-10 decimal strings.",
       "required": [
         "date",
         "open",
@@ -77,8 +77,8 @@
       "properties": {
         "date": {
           "type": "string",
-          "maxLength": 10,
-          "description": "Trading day as YYYY-MM-DD."
+          "maxLength": 32,
+          "description": "Trading day as YYYY-MM-DD for daily bars, or RFC 3339 UTC timestamp for intraday bars."
         },
         "open": {
           "type": "string",
