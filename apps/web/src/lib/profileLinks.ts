@@ -39,7 +39,7 @@ async function publicJSON(url: string, signal?: AbortSignal): Promise<unknown> {
   return data;
 }
 
-async function profilePDS(did: string, signal?: AbortSignal): Promise<URL> {
+export async function resolveProfilePDS(did: string, signal?: AbortSignal): Promise<URL> {
   const network = getAtprotoNetwork();
   const isolated = network.plcDirectory !== "https://plc.directory" || network.publicAppView !== "https://public.api.bsky.app" || network.appViewDid !== "did:web:api.bsky.app";
   let didURL: string;
@@ -105,7 +105,7 @@ function cardFromRecord(value: unknown, pds: URL, did: string, uri: string): Pro
 /** Only profile-pinned actor link records are shown, in the owner's declared order. */
 export async function loadProfileLinks(did: string, signal?: AbortSignal): Promise<ProfileLinkCard[]> {
   signal?.throwIfAborted();
-  const pds = await profilePDS(did, signal);
+  const pds = await resolveProfilePDS(did, signal);
   let profile: unknown;
   try { profile = await publicJSON(recordURL(pds, did, PROFILE, "self"), signal); }
   catch (error) {

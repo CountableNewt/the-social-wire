@@ -46,10 +46,53 @@ describe("Social video playback", () => {
       expect(failure.parentElement).toBe(viewport);
       expect(failure.classList.contains("absolute")).toBe(true);
       expect(viewport.style.aspectRatio).toBe(expected);
-      expect(element.controls).toBe(true);
+      expect(element.controls).toBe(false);
       view.unmount();
     }
   });
+  it("keeps arrow seeking and mute scoped to the focused video", () => {
+    const first = render(<SocialVideoPlayer video={video} src="https://video.example/first.mp4" />);
+    const second = render(<SocialVideoPlayer video={video} src="https://video.example/second.mp4" />);
+    const active = first.container.querySelector("video")!;
+    const other = second.container.querySelector("video")!;
+    Object.defineProperty(active, "duration", { configurable: true, value: 75 });
+    fireEvent.loadedMetadata(active);
+    active.currentTime = 72;
+    fireEvent.keyDown(active, { key: "ArrowRight" });
+    expect(active.currentTime).toBe(75);
+    fireEvent.keyDown(active, { key: "ArrowLeft" });
+    expect(active.currentTime).toBe(70);
+    active.currentTime = 2;
+    fireEvent.keyDown(active, { key: "ArrowLeft" });
+    expect(active.currentTime).toBe(0);
+    fireEvent.keyDown(active, { key: "m" });
+    expect(active.muted).toBe(true);
+    expect(other.muted).toBe(false);
+    expect(other.currentTime).toBe(0);
+  });
+
+  it("seeks ten seconds from the playback rail", () => {
+    const view = render(<SocialVideoPlayer video={video} src="https://video.example/clip.mp4" />);
+    const element = view.container.querySelector("video")!;
+    Object.defineProperty(element, "duration", { configurable: true, value: 75 });
+    fireEvent.loadedMetadata(element);
+    element.currentTime = 24;
+    fireEvent.click(screen.getByRole("button", { name: /forward 10 seconds/i }));
+    expect(element.currentTime).toBe(34);
+    fireEvent.click(screen.getByRole("button", { name: /back 10 seconds/i }));
+    expect(element.currentTime).toBe(24);
+  });
+
+  it("preserves the media element and playhead when changing theater mode", () => {
+    const view = render(<SocialVideoPlayer video={video} src="https://video.example/clip.mp4" />);
+    const element = view.container.querySelector("video")!;
+    element.currentTime = 24;
+    fireEvent.click(screen.getByRole("button", { name: /theater/i }));
+    expect(document.contains(element)).toBe(true);
+    expect(document.querySelector("video")).toBe(element);
+    expect(element.currentTime).toBe(24);
+  });
+
   it("loads the real streaming module on demand", async () => {
     const engine = await realLoader();
     expect(typeof engine.isSupported).toBe("function");

@@ -428,7 +428,7 @@ describe("Social Image Gallery", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(signal?.aborted).toBe(true));
   });
-  it("sizes video by its declared ratio with native controls and no redundant link", () => {
+  it("sizes video by its declared ratio with the playback rail and no redundant link", () => {
     const moderation: ModerationOpts = {
       userDid: "did:plc:viewer",
       prefs: {
@@ -452,7 +452,7 @@ describe("Social Image Gallery", () => {
     );
     expect(html).toContain("aspect-ratio:1080 / 1920");
     expect(html).toContain('width="1080" height="1920"');
-    expect(html).toContain("controls");
+    expect(html).toContain('aria-label="Video Controls"');
     expect(html).not.toContain("Open Video");
     expect(html).not.toContain("max-h-96");
   });

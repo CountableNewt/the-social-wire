@@ -39,6 +39,12 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
   const profile = moderateProfile(quote.author, moderation);
   const identity = profile.ui("displayName");
   const profileList = profile.ui("profileList");
+  const hideAuthor = identity.blur ||
+    identity.filter ||
+    identity.noOverride ||
+    profileList.blur ||
+    profileList.filter ||
+    profileList.noOverride;
   const media = decision.ui("contentMedia");
   const href = socialPostUrl(quote.uri);
   return (
@@ -49,12 +55,7 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
         event.stopPropagation(); onOpenPost(post);
       }
     } : undefined}>
-      {identity.blur ||
-      identity.filter ||
-      identity.noOverride ||
-      profileList.blur ||
-      profileList.filter ||
-      profileList.noOverride ? (
+      {hideAuthor ? (
         <p className="text-sm text-muted-foreground">Account</p>
       ) : (
         <SocialProfileLink
@@ -71,6 +72,10 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
           <SocialPostEmbed
             key={index}
             embed={child}
+            recordEmbed={record.value.embed}
+            authorDid={post.author.did}
+            videoTitle={record.value.text}
+            videoAuthor={hideAuthor ? "Account" : quote.author.displayName || quote.author.handle}
             moderation={moderation}
             onOpenPost={onOpenPost}
             depth={depth + 1}

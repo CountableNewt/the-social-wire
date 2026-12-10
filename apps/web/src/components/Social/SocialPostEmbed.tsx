@@ -11,6 +11,7 @@ import {
   type ModerationOpts,
 } from "@atproto/api";
 import { SocialExternalEmbed } from "./SocialExternalEmbed";
+import { SocialVideoCaptionTracks } from "./SocialVideoCaptionTracks";
 import { SocialVideoPlayer } from "./SocialVideoPlayer";
 import { SocialImageGallery } from "./SocialImageGallery";
 import { socialHttpsUrl } from "./socialUrls";
@@ -27,11 +28,19 @@ export function SocialPostEmbed({
   embed,
   moderation,
   depth = 0,
+  authorDid,
+  recordEmbed,
+  videoTitle,
+  videoAuthor,
   onOpenPost,
 }: {
   embed: Embed;
   moderation: ModerationOpts;
   depth?: number;
+  authorDid?: string;
+  recordEmbed?: AppBskyFeedPost.Record["embed"];
+  videoTitle?: string;
+  videoAuthor?: string;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
 }) {
   if (!embed) return null;
@@ -57,13 +66,19 @@ export function SocialPostEmbed({
   if (AppBskyEmbedVideo.isView(embed)) {
     const src = socialHttpsUrl(embed.playlist);
     if (!src) return null;
-    return <SocialVideoPlayer key={src} video={embed} src={src} />;
+    const captionTracks = authorDid && AppBskyEmbedVideo.isMain(recordEmbed) && recordEmbed.captions?.length
+      ? <SocialVideoCaptionTracks authorDid={authorDid} captions={recordEmbed.captions} /> : undefined;
+    return <SocialVideoPlayer captionTracks={captionTracks} key={src} video={embed} src={src} title={videoTitle} author={videoAuthor} />;
   }
   if (AppBskyEmbedRecordWithMedia.isView(embed))
     return (
       <div className="flex flex-col gap-3">
         <SocialPostEmbed
           embed={embed.media}
+          authorDid={authorDid}
+          recordEmbed={AppBskyEmbedRecordWithMedia.isMain(recordEmbed) ? recordEmbed.media : undefined}
+          videoTitle={videoTitle}
+          videoAuthor={videoAuthor}
           moderation={moderation}
           onOpenPost={onOpenPost}
           depth={depth}
