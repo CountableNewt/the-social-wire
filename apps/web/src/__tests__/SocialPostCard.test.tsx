@@ -184,6 +184,20 @@ describe("Social Post Rendering", () => {
     expect(detail.indexOf("<time")).toBeGreaterThan(detail.indexOf("Visible post"));
     expect(detail).toContain(new Date("2026-10-09T10:00:00.000Z").toLocaleString());
   });
+  it("keeps the card surface flat and scopes author hover links to the avatar, display name, and handle", () => {
+    const html = card(item());
+    const element = document.createElement("div");
+    element.innerHTML = html;
+    const article = element.querySelector("article")!;
+    expect(article.classList.contains("social-post-surface")).toBe(false);
+    const authorSection = element.querySelector('[data-social-feed-section="author"]')!;
+    expect(authorSection.querySelector(".flex-1")).toBeNull();
+    const authorLinks = Array.from(authorSection.querySelectorAll("a"));
+    expect(authorLinks).toHaveLength(3);
+    expect(authorLinks[1]!.parentElement!.classList.contains("items-start")).toBe(true);
+    expect(authorLinks[1]!.classList.contains("max-w-full")).toBe(true);
+    expect(authorLinks[2]!.classList.contains("max-w-full")).toBe(true);
+  });
   it("renders plain text, attribution and canonical Bluesky links", () => {
     const value = item({
       record: {
