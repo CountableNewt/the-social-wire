@@ -162,7 +162,7 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext, onS
         : new ResizeObserver(measure);
     observer?.observe(element);
     const wheel = (event: WheelEvent) => {
-      if (total > 1 && !event.ctrlKey && transformRef.current.scale === 1) return;
+      if (total > 1 && !event.ctrlKey && transformRef.current.scale === 1 && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       event.preventDefault();
       update(
         zoomImageAt(

@@ -579,8 +579,11 @@ describe("Social timeline page", () => {
       scrolling.scrollTop = 780;
       posts.mockResolvedValue({ feed: [item("new-head", "New upstream post")] });
       if (action === "Bookmark") {
-        fireEvent.click(card.getByRole("button", { name: "Bookmark Post" }));
-        await waitFor(() => expect(card.getByRole("button", { name: "Remove Bookmark" })).toBeTruthy());
+        fireEvent.click(card.getByRole("button", { name: "More Post Actions" }));
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Bookmark Post" }));
+        await waitFor(() => expect(bookmark).toHaveBeenCalledTimes(1));
+        fireEvent.click(card.getByRole("button", { name: "More Post Actions" }));
+        expect(await screen.findByRole("menuitem", { name: "Remove Bookmark" })).toBeTruthy();
       } else if (action === "Like") {
         fireEvent.click(card.getByRole("button", { name: "Like (0)" }));
         await waitFor(() => expect(card.getByRole("button", { name: "Like (1)" }).getAttribute("aria-pressed")).toBe("true"));

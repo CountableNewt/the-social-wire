@@ -1,13 +1,13 @@
 "use client";
 
-import { Bookmark, Heart } from "lucide-react";
+import { Heart } from "lucide-react";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import { useBlueskyBookmark } from "@/hooks/useBlueskyBookmarks";
 import { useBlueskyPostEngagement } from "@/hooks/useBlueskyPostEngagement";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
 import { formatSocialEngagementCount } from "@/lib/formatSocialEngagementCount";
 import { SocialReplyButton } from "./SocialReplyButton";
-import { SocialPostUtilityActions } from "./SocialPostUtilityActions";
+import { SocialPostMenu } from "./SocialPostMenu";
 import { SocialRepostButton } from "./SocialRepostButton";
 import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
 
@@ -27,9 +27,7 @@ function ManagedSocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.
         <SocialRepostButton post={post} moderation={moderation} className={`${button} ${engagement.repost ? "text-green-600 dark:text-green-400" : ""}`} reposted={!!engagement.repost} repostCount={engagement.repostCount} pending={isPending} onRepost={toggleRepost} />
         <button data-social-action="like" className={`${button} ${engagement.like ? "text-rose-600 dark:text-rose-400" : ""}`} title={`${engagement.likeCount} Likes`} aria-label={`Like (${engagement.likeCount})`} aria-pressed={!!engagement.like} disabled={isPending} onClick={toggleLike}><Heart className={`size-4 ${engagement.like ? "fill-current" : ""}`} /><span>{formatSocialEngagementCount(engagement.likeCount)}</span></button>
       </div>
-      <SocialPostUtilityActions uri={post.uri} post={post} moderation={moderation} className={button}>
-        <button data-social-action="bookmark" className={button} title={bookmark.saved ? "Remove Bookmark" : "Bookmark Post"} aria-label={bookmark.saved ? "Remove Bookmark" : "Bookmark Post"} aria-pressed={bookmark.saved} disabled={bookmark.isPending} onClick={bookmark.toggle}><Bookmark className={`size-4 ${bookmark.saved ? "fill-current" : ""}`} /></button>
-      </SocialPostUtilityActions>
+      <SocialPostMenu uri={post.uri} post={post} moderation={moderation} bookmark={bookmark} className={button} />
     </div>
     {error ? <p role="alert" className="mt-2 text-xs text-destructive">{socialErrorMessage(error)}</p> : null}
 

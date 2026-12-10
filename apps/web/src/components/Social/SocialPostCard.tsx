@@ -60,7 +60,7 @@ export function SocialPostCard({
   if (content.filter) return null;
   if (!record.success)
     return (
-      <article className="social-post-surface rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
+      <article className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
         Post unavailable.
       </article>
     );
@@ -98,7 +98,7 @@ export function SocialPostCard({
   const date = new Date(timestamp);
   return (
     <SocialContentWarning key={warningKey} decision={content} label="Post">
-    <article data-analytics-subject={post.uri} data-analytics-surface={analyticsSurface} className={`flex min-w-0 shrink-0 flex-col gap-3 text-card-foreground ${onOpen ? "cursor-pointer" : ""} ${embedded ? "" : "social-post-surface rounded-2xl border bg-card p-4"}`}
+    <article data-analytics-subject={post.uri} data-analytics-surface={analyticsSurface} className={`flex min-w-0 shrink-0 flex-col gap-3 text-card-foreground ${onOpen ? "cursor-pointer" : ""} ${embedded ? "" : "rounded-2xl border bg-card p-4"}`}
       onClick={onOpen ? event => {
         const target = event.target;
         if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, input, video, audio') && !window.getSelection()?.toString()) { event.stopPropagation(); onOpen(); }

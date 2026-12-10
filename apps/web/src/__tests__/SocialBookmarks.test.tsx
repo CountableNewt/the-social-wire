@@ -21,6 +21,11 @@ beforeEach(() => {
  const desc = Object.getOwnPropertyDescriptor(window, "matchMedia");
  Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
  restores.push(() => { if (desc) Object.defineProperty(window, "matchMedia", desc); else Reflect.deleteProperty(window, "matchMedia"); });
+ for (const [name, value] of Object.entries({ HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement, Element: window.Element, Node: window.Node, MutationObserver: window.MutationObserver, DOMRect: window.DOMRect, getComputedStyle: window.getComputedStyle.bind(window), requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0), cancelAnimationFrame: clearTimeout })) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+  Object.defineProperty(globalThis, name, { configurable: true, value });
+  restores.push(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
+ }
  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
  const oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did } as unknown as OAuthSession;
  const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => oauth, oauthSessionReloadSeq: 0, signIn: async () => {} } as unknown as ReturnType<typeof Auth.useAuth>);
@@ -40,7 +45,8 @@ describe("Social Bookmarks Workspace", () => {
   await show();
   await waitFor(() => expect(screen.getByText("My Saved Social Post")).toBeTruthy());
   read.mockResolvedValue({ bookmarks: [] });
-  fireEvent.click(screen.getByRole("button", { name: "Remove Bookmark" }));
+  fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Bookmark" }));
   await waitFor(() => expect(screen.getByText(/No bookmarks yet/)).toBeTruthy());
   expect(write.mock.calls[0][0]).toMatchObject({ uri: post.uri, saved: false, session: { did } });
  });
@@ -50,11 +56,13 @@ describe("Social Bookmarks Workspace", () => {
   restores.push(() => read.mockRestore(), () => write.mockRestore());
   await show();
   await waitFor(() => expect(screen.getByText("My Saved Social Post")).toBeTruthy());
-  fireEvent.click(screen.getByRole("button", { name: "Remove Bookmark" }));
+  fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Bookmark" }));
   await screen.findByText(SCOPE_RECOVERY_MESSAGE);
   expect(screen.queryByRole("button", { name: "Allow Social Permissions" })).toBeNull();
   expect(write).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "Remove Bookmark" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
+  expect(await screen.findByRole("menuitem", { name: "Remove Bookmark" })).toBeTruthy();
   expect(read).toHaveBeenCalledTimes(1);
  });
  it("shows blocked/missing bookmarks safely and stops pagination on a repeated cursor", async () => {
