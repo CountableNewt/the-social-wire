@@ -14,19 +14,26 @@ import { SocialFeedViewportBoundary } from "./SocialFeedViewportBoundary";
 export const SocialExternalEmbed = memo(function SocialExternalEmbed({ external, href }: { external: AppBskyEmbedExternal.ViewExternal; href: string }) {
   const container = useRef<HTMLDivElement>(null);
   const viewport = useContext(SocialFeedViewportContext);
-  const [visible, setVisible] = useState(false);
+  const [nearby, setNearby] = useState(false);
+  const feedContainer = viewport?.container;
   useEffect(() => {
     if (!container.current) return;
     if (typeof IntersectionObserver === "undefined") return;
+    // The timeline scrolls inside a clipped pane. Expanding the browser viewport
+    // alone still clips offscreen rows at the pane before the observer sees them.
+    // Profile, thread, notification and search screens also use scroll panes
+    // but do not provide the timeline's scroll-restoration context.
+    const root = feedContainer?.current ?? container.current.closest<HTMLElement>(".overflow-y-auto, .overflow-auto");
+    const lookahead = Math.min(2400, Math.max(800, 2 * (root?.clientHeight || window.innerHeight)));
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) {
-        setVisible(true);
+        setNearby(true);
         observer.disconnect();
       }
-    }, { rootMargin: "200px" });
+    }, { root, rootMargin: `${lookahead}px 0px` });
     observer.observe(container.current);
     return () => observer.disconnect();
-  }, []);
+  }, [feedContainer]);
   const thumb = socialHttpsUrl(external.thumb);
   const fallback = <a href={href} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-xl border bg-muted/30 hover:bg-muted/60">
     {thumb ? <div data-social-feed-section={JSON.stringify([href, "preview-image"])} className="relative h-48 w-full bg-muted sm:h-60"><img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" /></div> : null}
@@ -41,7 +48,7 @@ export const SocialExternalEmbed = memo(function SocialExternalEmbed({ external,
     : forgeEmbedReference(href)
       ? <SocialForgeEmbed key={href} external={external} href={href} fallback={fallback} />
       : <SocialStandardSiteEmbed key={href} external={external} href={href} fallback={fallback} />;
-  const content = <div ref={container}>{visible ? enhanced : fallback}</div>;
+  const content = <div ref={container}>{nearby ? enhanced : fallback}</div>;
   // The near-viewport switch can immediately reveal already-cached metadata.
   return viewport ? <SocialFeedViewportBoundary {...viewport}>{content}</SocialFeedViewportBoundary> : content;
 });

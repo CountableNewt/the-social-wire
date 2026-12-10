@@ -60,19 +60,15 @@ func (s *resolver) preview(ctx context.Context, raw string) (linkPreview, error)
 	if err != nil {
 		return linkPreview{}, err
 	}
-	select {
-	case s.permits <- struct{}{}:
-		defer func() { <-s.permits }()
-	case <-ctx.Done():
-		return linkPreview{}, ctx.Err()
-	}
-	body, err := s.page(ctx, key)
+	page, err := s.lookup(ctx, key)
 	if err != nil {
 		return linkPreview{}, err
 	}
-	value := pageMetadata(body, key)
-	// Verification failures only mean the link is not a Standard.site article.
-	if article, err := s.verify(ctx, key, body); err == nil {
+	value := pageMetadata(page.body, page.finalURL)
+	value.URL = key
+	// Failed verification still allows a preview from the fetched page.
+	if page.verificationErr == nil {
+		article := page.article
 		value.Title, value.Description, value.DocumentURI = article.Title, article.Description, article.DocumentURI
 		if value.SiteName == "" {
 			value.SiteName = article.PublicationName

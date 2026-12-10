@@ -38,16 +38,30 @@ func TestPageMetadataFallsBackAndRejectsInsecureImages(t *testing.T) {
 	}
 }
 
+func TestRedirectedPreviewResolvesMediaAtDestination(t *testing.T) {
+	const shared = "https://short.example/story"
+	service := &resolver{
+		page: func(context.Context, string) ([]byte, string, error) {
+			return []byte(`<head><meta property="og:image" content="cover.png"></head>`), "https://publisher.example/blog/story", nil
+		},
+		permits: make(chan struct{}, 1),
+	}
+	got, err := service.preview(t.Context(), shared)
+	if err != nil || got.URL != shared || got.Image != "https://publisher.example/blog/cover.png" {
+		t.Fatalf("unexpected redirected preview: %+v, %v", got, err)
+	}
+}
+
 func TestLinkPreviewUsesVerifiedStandardSiteRecordOverScrapedTags(t *testing.T) {
 	const did = "did:plc:publisher"
 	const document = "at://" + did + "/site.standard.document/story"
 	const publication = "at://" + did + "/site.standard.publication/blog"
 	service := &resolver{
-		page: func(context.Context, string) ([]byte, error) {
+		page: func(_ context.Context, target string) ([]byte, string, error) {
 			// A soft-404 page that still declares the document, as a stale cache might.
 			return []byte(`<html><head><title>Notes</title><meta property="og:title" content="Notes">
 				<meta property="og:image" content="https://publisher.example/og.png">
-				<link rel="site.standard.document" href="` + document + `"></head></html>`), nil
+				<link rel="site.standard.document" href="` + document + `"></head></html>`), target, nil
 		},
 		record: func(_ context.Context, subject atproto.ATURI) (*atproto.RepoRecord, error) {
 			record := &atproto.RepoRecord{URI: subject.String(), Value: map[string]any{"$type": subject.Collection}}
@@ -78,8 +92,8 @@ func TestLinkPreviewUsesVerifiedStandardSiteRecordOverScrapedTags(t *testing.T) 
 
 func TestLinkPreviewRejectsEmptyAndInvalidPages(t *testing.T) {
 	service := &resolver{
-		page: func(context.Context, string) ([]byte, error) {
-			return []byte(`<html><head></head><body>Hi</body></html>`), nil
+		page: func(_ context.Context, target string) ([]byte, string, error) {
+			return []byte(`<html><head></head><body>Hi</body></html>`), target, nil
 		},
 		permits: make(chan struct{}, 1), cache: make(map[string]cachedEmbed),
 	}

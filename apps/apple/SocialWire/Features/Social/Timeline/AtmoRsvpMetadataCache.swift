@@ -8,6 +8,7 @@ actor AtmoRsvpMetadataCache {
     private let sessionDID: SessionDID
     private let follows: Follows
     private var values: [URL: AtmoRsvpEmbedMetadata] = [:]
+    private var tasks: [URL: Task<AtmoRsvpEmbedMetadata?, Never>] = [:]
     private var followedDIDs: Set<String>?
 
     init(sessionDID: @escaping SessionDID, follows: @escaping Follows) {
@@ -17,6 +18,16 @@ actor AtmoRsvpMetadataCache {
 
     func metadata(for url: URL) async -> AtmoRsvpEmbedMetadata? {
         if let value = values[url] { return value }
+        if let task = tasks[url] { return await task.value }
+        let task = Task { await self.load(url) }
+        tasks[url] = task
+        let value = await task.value
+        tasks[url] = nil
+        if let value { values[url] = value }
+        return value
+    }
+
+    private func load(_ url: URL) async -> AtmoRsvpEmbedMetadata? {
         guard let reference = eventReference(from: url),
               let did = try? await ATProtoPublicRepository.resolveDID(for: reference.actor) else {
             return nil
@@ -24,15 +35,17 @@ actor AtmoRsvpMetadataCache {
         let eventURI = "at://\(did)/community.lexicon.calendar.event/\(reference.rkey)"
         guard let event = await event(uri: eventURI) else { return nil }
         let viewerDID = try? await sessionDID()
-        let followed = await loadFollowedDIDs(viewerDID: viewerDID)
+        async let followed = loadFollowedDIDs(viewerDID: viewerDID)
+        async let eventAttendees = attendees(eventURI: eventURI)
         let ownRsvp: ViewerRsvp?
         if let viewerDID {
             ownRsvp = await viewerRsvp(actor: viewerDID, eventURI: eventURI)
         } else {
             ownRsvp = nil
         }
-        let attendees = await attendees(eventURI: eventURI).filter { followed.contains($0.did) }
-        let metadata = AtmoRsvpEmbedMetadata(
+        let followedDIDs = await followed
+        let mutualAttendees = await eventAttendees.filter { followedDIDs.contains($0.did) }
+        return AtmoRsvpEmbedMetadata(
             eventURI: eventURI,
             eventCID: event.cid,
             name: event.name,
@@ -40,13 +53,11 @@ actor AtmoRsvpMetadataCache {
             startsAt: event.startsAt,
             endsAt: event.endsAt,
             location: event.location,
-            mutualAttendees: attendees,
+            mutualAttendees: mutualAttendees,
             responseCount: event.responseCount,
             viewerStatus: ownRsvp?.status,
             viewerRkey: ownRsvp?.rkey
         )
-        values[url] = metadata
-        return metadata
     }
 
     func update(

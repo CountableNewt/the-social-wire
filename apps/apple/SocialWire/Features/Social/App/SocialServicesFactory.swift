@@ -12,11 +12,33 @@ enum SocialServicesFactory {
     static let appViewService = "did:web:api.bsky.app#bsky_appview"
     static let chatService = "did:web:api.bsky.chat#bsky_chat"
 
+    /// Select one provider per visible link. The timeline and thread can return their base posts immediately.
+    nonisolated static func resolveExternalEmbed(
+        _ embed: TimelineExternalEmbed,
+        article: @Sendable (URL) async -> StandardSiteEmbedMetadata?,
+        tangled: @Sendable (URL) async -> TangledStringEmbedMetadata?,
+        event: @Sendable (URL) async -> AtmoRsvpEmbedMetadata?
+    ) async -> TimelineExternalEmbed {
+        guard embed.standardSite == nil, embed.tangledString == nil, embed.atmoRsvp == nil,
+              embed.animatedGIFURL == nil, embed.uri.scheme?.lowercased() == "https" else { return embed }
+        let url = embed.uri
+        let path = url.pathComponents
+        let host = url.host?.lowercased()
+        if (host == "tangled.org" || host == "tangled.sh"), path.count >= 4, path[1] == "strings" {
+            return embed.attachingTangledString(await tangled(url))
+        }
+        if host == "atmo.rsvp", path.count >= 5, path[1] == "p", path[3] == "e" {
+            return embed.attachingAtmoRsvp(await event(url))
+        }
+        return embed.attachingStandardSite(await article(url))
+    }
+
     /// `linkPreview` reads composer card metadata from the Social Wire AppView
     /// (`app.thesocialwire.publication.getLinkPreview`), bound to `viewerDID`.
     static func make(
         xrpc: XRPCClient,
         viewerDID: String,
+        articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup,
         linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?
     ) -> AppServices {
         let did = viewerDID
@@ -47,7 +69,11 @@ enum SocialServicesFactory {
                 try await xrpc.socialServicePostData(method: method, service: appViewService, body: body, expectedViewer: did)
             }
         }
-        let standardSiteCache = StandardSiteMetadataCache { collection, cursor in
+        let standardSiteCache = StandardSiteMetadataCache(classify: { url in
+            await StandardSiteMetadataModel.classify(articleURL: url, article: articleEmbed) { actor in
+                try await appViewGet("app.bsky.actor.getProfile", ["actor": actor])
+            }
+        }) { collection, cursor in
             var query = ["repo": did, "collection": collection, "limit": "100"]
             if let cursor { query["cursor"] = cursor }
             return try await pdsGet("com.atproto.repo.listRecords", query)
@@ -61,18 +87,10 @@ enum SocialServicesFactory {
                 return try await appViewGet("app.bsky.graph.getFollows", query)
             }
         )
-        let enrich: @MainActor (any TimelineSource) -> any TimelineSource = { base in
-            StandardSiteEnrichedTimelineSource(
-                base: base,
-                resolver: { await standardSiteCache.metadata(for: $0) },
-                tangledResolver: { await tangledStringCache.metadata(for: $0) },
-                atmoResolver: { await atmoRsvpCache.metadata(for: $0) }
-            )
-        }
         let records = SocialRecordWriter(did: did, procedure: pdsPost)
 
         return AppServices(
-            timelineSource: enrich(ATProtoTimelineSource { try await appViewGet("app.bsky.feed.getTimeline", $0) }),
+            timelineSource: ATProtoTimelineSource { try await appViewGet("app.bsky.feed.getTimeline", $0) },
             appViewRequest: appViewGet,
             appViewProcedure: appViewPost,
             chatRequest: { method, query in
@@ -105,19 +123,14 @@ enum SocialServicesFactory {
             preferencesRequest: { try await pdsGet("app.bsky.actor.getPreferences", [:]) },
             preferencesUpdate: { body in _ = try await pdsPost("app.bsky.actor.putPreferences", body) },
             feedTimelineSource: { feed in
-                enrich(ATProtoTimelineSource(feedURI: feed.uri.description) { try await appViewGet("app.bsky.feed.getFeed", $0) })
+                ATProtoTimelineSource(feedURI: feed.uri.description) { try await appViewGet("app.bsky.feed.getFeed", $0) }
             },
             pinnedFeedsSource: ATProtoPinnedFeedsSource(
                 preferencesRequest: { try await pdsGet("app.bsky.actor.getPreferences", [:]) },
                 preferencesUpdate: { body in _ = try await pdsPost("app.bsky.actor.putPreferences", body) },
                 feedRequest: { uri in try await appViewGet("app.bsky.feed.getFeedGenerator", ["feed": uri]) }
             ),
-            postThreadSource: StandardSiteEnrichedPostThreadSource(
-                base: ATProtoPostThreadSource { try await appViewGet("app.bsky.feed.getPostThread", $0) },
-                resolver: { await standardSiteCache.metadata(for: $0) },
-                tangledResolver: { await tangledStringCache.metadata(for: $0) },
-                atmoResolver: { await atmoRsvpCache.metadata(for: $0) }
-            ),
+            postThreadSource: ATProtoPostThreadSource { try await appViewGet("app.bsky.feed.getPostThread", $0) },
             postActionSource: MarkdownPostActionSource(
                 sessionDID: { did },
                 procedure: pdsPost,
@@ -142,17 +155,14 @@ enum SocialServicesFactory {
                     record: ["subject": actorDID]
                 )
             },
+            resolveExternalEmbed: { embed in
+                await resolveExternalEmbed(embed, article: { await standardSiteCache.metadata(for: $0) },
+                                          tangled: { await tangledStringCache.metadata(for: $0) },
+                                          event: { await atmoRsvpCache.metadata(for: $0) })
+            },
             resolveLinkPreview: { url in
                 guard let metadata = await linkPreview(url) else { return nil }
-                let preview = await ComposerLinkPreviewResolver.resolve(url, metadata: metadata)
-                async let standardSite = standardSiteCache.metadata(for: url)
-                async let tangledString = tangledStringCache.metadata(for: url)
-                async let atmoRsvp = atmoRsvpCache.metadata(for: url)
-                let enriched = preview.embed
-                    .attachingStandardSite(await standardSite)
-                    .attachingTangledString(await tangledString)
-                    .attachingAtmoRsvp(await atmoRsvp)
-                return ComposerLinkPreview(embed: enriched, attachment: preview.attachment)
+                return await ComposerLinkPreviewResolver.resolve(url, metadata: metadata)
             },
             updatePublicationSubscription: { publicationURI, existingRecordURI in
                 let uri = try await records.toggle(

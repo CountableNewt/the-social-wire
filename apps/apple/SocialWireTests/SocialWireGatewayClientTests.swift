@@ -1,3 +1,4 @@
+import Feeds
 import Foundation
 import Testing
 @testable import SocialWire
@@ -5,6 +6,82 @@ import Testing
 @Suite("SocialWireGatewayClient")
 @MainActor
 struct SocialWireGatewayClientTests {
+    @Test("Visible link cards request only their matching rich embed", arguments: [
+        ("https://host.example/b/publisher/story", "article"),
+        ("https://host.example/strings/actor/key", "article"),
+        ("https://tangled.org/strings/author/key", "tangled"),
+        ("https://tangled.sh/strings/author/key", "tangled"),
+        ("https://atmo.rsvp/p/author/e/event", "event"),
+        ("https://host.example/animated.gif", "none")
+    ])
+    func visibleCardRouting(url: String, expected: String) async throws {
+        let link = try #require(URL(string: url))
+        let embed = TimelineExternalEmbed(uri: link, title: "Original title", description: "")
+        let calls = EmbedProviderCalls()
+        let result = await SocialServicesFactory.resolveExternalEmbed(embed, article: { _ in
+            await calls.record("article")
+            return nil
+        }, tangled: { _ in
+            await calls.record("tangled")
+            return nil
+        }, event: { _ in
+            await calls.record("event")
+            return nil
+        })
+        #expect(await calls.providers == (expected == "none" ? [] : [expected]))
+        #expect(result == embed)
+    }
+
+    private actor EmbedProviderCalls {
+        private(set) var providers: [String] = []
+        func record(_ provider: String) { providers.append(provider) }
+    }
+
+    @Test("Timeline article cards use the verified publication for a shared alias")
+    func timelineArticleAlias() async throws {
+        let alias = try #require(URL(string: "https://host.example/b/publisher/story"))
+        let article = try JSONDecoder().decode(StandardSiteSocialEmbed.self, from: Data("""
+            {"documentUri":"at://did:plc:author/site.standard.document/story",
+             "publicationUri":"at://did:plc:author/site.standard.publication/blog",
+             "publicationName":"Author's Blog","publicationUrl":"https://publisher.example",
+             "publicationIconUrl":"https://publisher.example/icon.png","articleUrl":"https://publisher.example/story",
+             "title":"A Story","authorDid":"did:plc:author"}
+            """.utf8))
+        let resolution = await StandardSiteMetadataModel.classify(articleURL: alias) { url in
+            #expect(url == alias)
+            return article
+        } profile: { actor in
+            #expect(actor == article.authorDid)
+            return Data(#"{"displayName":"Author","handle":"author.test"}"#.utf8)
+        }
+        guard case .standardSite(let metadata) = resolution else {
+            Issue.record("Verified article should produce a rich card")
+            return
+        }
+        #expect(metadata.documentURI == article.documentUri)
+        #expect(metadata.publicationURL == article.publicationUrl)
+        #expect(metadata.logoURL == article.publicationIconUrl)
+        #expect(metadata.authorName == "Author")
+    }
+
+    @Test("Timeline article verification preserves ordinary and transient responses")
+    func timelineArticleFailures() async throws {
+        let url = try #require(URL(string: "https://publisher.example/story"))
+        for temporary in [false, true] {
+            let resolution = await StandardSiteMetadataModel.classify(articleURL: url) { _ in
+                if temporary { throw URLError(.timedOut) }
+                return nil
+            } profile: { _ in
+                Issue.record("Unverified articles should skip profile lookup")
+                return Data()
+            }
+            switch (temporary, resolution) {
+            case (false, .ordinaryLink), (true, .unavailable): break
+            default: Issue.record("Incorrect verification outcome")
+            }
+        }
+    }
+
     @Test("Only Space read history confirmation allows the full server verification deadline")
     func spaceReadHistoryConfirmationTimeout() async throws {
         let store = OAuthTestSessionStore()

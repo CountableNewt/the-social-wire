@@ -62,7 +62,7 @@ function repoDidFromManifestUri(uri: string): string | undefined {
   return match?.[1];
 }
 
-async function listActorRepos(ownerDid: string, signal?: AbortSignal): Promise<TangledRepoItem[]> {
+async function listActorRepos(ownerDid: string, signal?: AbortSignal, targetName?: string): Promise<TangledRepoItem[]> {
   const collected: TangledRepoItem[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_REPO_PAGES; page++) {
@@ -74,6 +74,7 @@ async function listActorRepos(ownerDid: string, signal?: AbortSignal): Promise<T
     };
     const items = Array.isArray(response.items) ? (response.items as TangledRepoItem[]) : [];
     collected.push(...items);
+    if (targetName && items.some(item => safeString(item.value?.declaration?.name)?.toLowerCase() === targetName)) break;
     const nextCursor = safeString(response.cursor);
     if (!nextCursor || nextCursor === cursor || items.length === 0) break;
     cursor = nextCursor;
@@ -87,7 +88,7 @@ async function resolveTangledRepoRecord(
   signal?: AbortSignal,
 ): Promise<{ repoDid: string; repoUri: string; detail: TangledRepoItem }> {
   const target = repoName.toLowerCase();
-  const items = await listActorRepos(ownerDid, signal);
+  const items = await listActorRepos(ownerDid, signal, target);
   const match = items.find(
     item => safeString(item.value?.declaration?.name)?.toLowerCase() === target,
   );
@@ -157,11 +158,11 @@ async function fetchTangledRepo(
   signal?: AbortSignal,
 ): Promise<ForgeRepoEmbed> {
   const ownerDid = await resolveActorDid(ref.actor, signal);
-  const [{ repoDid, repoUri, detail }, ownerHandle, ownerProfile] = await Promise.all([
+  const [{ repoDid, repoUri, detail }, ownerProfile] = await Promise.all([
     resolveTangledRepoRecord(ownerDid, ref.repo, signal),
-    resolveHandleLabel(ref.actor, ownerDid, signal),
     fetchBskyPublicProfile(ownerDid, signal),
   ]);
+  const ownerHandle = isDid(ref.actor) ? ownerProfile?.handle ?? ref.actor : ref.actor;
   const [stars, openIssues, openPulls] = await Promise.all([
     fetchRepoTotalCount("org.tangled.feed.listStars", repoDid, signal),
     fetchRepoTotalCount("org.tangled.repo.listIssues", repoDid, signal),

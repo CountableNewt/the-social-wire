@@ -132,6 +132,7 @@ test("fetches Tangled repo metadata without credentials via Bobbin XRPC", async 
       }
       if (url.pathname.endsWith("org.tangled.repo.listRepos")) {
         return Response.json({
+          cursor: "more-repos",
           items: [
             {
               uri: repoUri,
@@ -170,6 +171,9 @@ test("fetches Tangled repo metadata without credentials via Bobbin XRPC", async 
   restores.push(() => fetchSpy.mockRestore());
 
   const embed = await fetchForgeEmbed({ href: `https://tangled.org/${OWNER_DID}/the-social-wire` });
+  const paths = fetchSpy.mock.calls.map(([input]) => new URL(String(input)).pathname);
+  expect(paths.filter(path => path.endsWith("org.tangled.repo.listRepos"))).toHaveLength(1);
+  expect(paths.filter(path => path.endsWith("app.bsky.actor.getProfile"))).toHaveLength(1);
   expect(embed).toMatchObject({
     provider: "tangled",
     kind: "repo",

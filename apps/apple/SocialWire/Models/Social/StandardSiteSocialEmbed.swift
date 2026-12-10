@@ -5,6 +5,7 @@ struct StandardSiteSocialEmbed: Decodable, Equatable, Sendable {
     let publicationUri: String
     let publicationName: String
     let publicationUrl: URL
+    let publicationIconUrl: URL?
     let articleUrl: URL
     let title: String
     let description: String?

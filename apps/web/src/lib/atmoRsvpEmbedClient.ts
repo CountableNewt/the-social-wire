@@ -35,7 +35,7 @@ export type AtmoRsvpEmbedMetadata = {
   watchUrl?: string;
   /** Host-chosen Tailwind palette name from atmo.rsvp's event theme. */
   accentColor?: string;
-  responseCount: number;
+  responseCount?: number;
   followedAttendees: AtmoRsvpAttendee[];
   viewer?: AtmoRsvpViewerResponse;
 };
@@ -140,12 +140,15 @@ async function resolveActorDid(actor: string, signal?: AbortSignal): Promise<str
   return data.did;
 }
 
-async function attendees(eventUri: string, signal?: AbortSignal): Promise<AtmoRsvpAttendee[]> {
+export async function fetchAtmoAttendees(eventUri: string, signal?: AbortSignal): Promise<AtmoRsvpAttendee[]> {
   const seen = new Set<string>(), result: AtmoRsvpAttendee[] = [];
-  for (const status of ["going", "interested"] as const) {
+  const pages = await Promise.all((["going", "interested"] as const).map(async status => {
     const page = await atmo("rsvp.atmo.rsvp.listRecords", {
       subjectUri: eventUri, status: `${RSVP}#${status}`, profiles: "true", limit: String(ATTENDEE_PAGE_LIMIT),
     }, signal) as { records?: AtmoRecord[]; profiles?: unknown };
+    return { status, page };
+  }));
+  for (const { status, page } of pages) {
     const profiles = profilesByDid(page.profiles);
     for (const record of page.records ?? []) {
       if (typeof record.did !== "string" || seen.has(record.did)) continue;
@@ -156,7 +159,7 @@ async function attendees(eventUri: string, signal?: AbortSignal): Promise<AtmoRs
   return result;
 }
 
-async function viewerResponse(viewerDid: string, eventUri: string, signal?: AbortSignal): Promise<AtmoRsvpViewerResponse | undefined> {
+export async function fetchAtmoViewerResponse(viewerDid: string, eventUri: string, signal?: AbortSignal): Promise<AtmoRsvpViewerResponse | undefined> {
   const page = await atmo("rsvp.atmo.rsvp.listRecords", { actor: viewerDid, subjectUri: eventUri }, signal) as { records?: AtmoRecord[] };
   const record = page.records?.find(row => typeof row.uri === "string" && row.uri.startsWith(`at://${viewerDid}/${RSVP}/`));
   const status = statusFromToken(record?.value?.status), rkey = typeof record?.uri === "string" ? rkeyOf(record.uri) : undefined;
@@ -179,8 +182,6 @@ export async function fetchViewerFollowedDids(session: OAuthSession, signal?: Ab
 /** Event card metadata for an atmo.rsvp link, or undefined when it is not an event link. */
 export async function fetchAtmoRsvpEmbed(args: {
   href: string;
-  viewerDid?: string;
-  followedDids: () => Promise<Set<string>>;
   signal?: AbortSignal;
 }): Promise<AtmoRsvpEmbedMetadata | undefined> {
   const reference = atmoRsvpEventReference(args.href);
@@ -193,11 +194,6 @@ export async function fetchAtmoRsvpEmbed(args: {
   if (event.uri !== eventUri || typeof event.cid !== "string" || value?.$type !== EVENT || typeof value.name !== "string" || !value.name.trim()) {
     throw new Error("atmo.rsvp returned an invalid calendar event.");
   }
-  const [responses, followed, viewer] = await Promise.all([
-    attendees(eventUri, args.signal),
-    args.viewerDid ? args.followedDids().catch(() => new Set<string>()) : Promise.resolve(new Set<string>()),
-    args.viewerDid ? viewerResponse(args.viewerDid, eventUri, args.signal).catch(() => undefined) : Promise.resolve(undefined),
-  ]);
   const description = typeof value.description === "string" && value.description.trim() ? value.description.trim() : undefined;
   const startsAt = datetime(value.startsAt), endsAt = datetime(value.endsAt), place = location(value.locations);
   const eventMode = mode(value.mode), link = watchUrl(value.uris), accent = accentColor(value.theme);
@@ -210,9 +206,8 @@ export async function fetchAtmoRsvpEmbed(args: {
     ...(eventMode ? { mode: eventMode } : {}),
     ...(link ? { watchUrl: link } : {}),
     ...(accent ? { accentColor: accent } : {}),
-    responseCount: typeof event.rsvpsCount === "number" ? event.rsvpsCount : responses.length,
-    followedAttendees: responses.filter(row => followed.has(row.did)),
-    ...(viewer ? { viewer } : {}),
+    ...(typeof event.rsvpsCount === "number" ? { responseCount: event.rsvpsCount } : {}),
+    followedAttendees: [],
   };
 }
 

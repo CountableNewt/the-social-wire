@@ -18,6 +18,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 	"golang.org/x/net/html"
+	"golang.org/x/sync/singleflight"
 )
 
 var invalidURL = errors.New("invalid article URL")
@@ -44,9 +45,10 @@ type cachedEmbed struct {
 }
 
 type resolver struct {
-	page    func(context.Context, string) ([]byte, error)
+	page    func(context.Context, string) ([]byte, string, error)
 	record  func(context.Context, atproto.ATURI) (*atproto.RepoRecord, error)
 	pds     func(context.Context, string) (string, error)
+	flights singleflight.Group
 	permits chan struct{}
 	mu      sync.Mutex
 	cache   map[string]cachedEmbed
@@ -94,31 +96,79 @@ func (s *resolver) resolve(ctx context.Context, raw string) (embed, error) {
 	if err != nil {
 		return embed{}, err
 	}
-	s.mu.Lock()
-	found, cached := s.cache[key]
-	s.mu.Unlock()
-	if cached && time.Now().Before(found.expires) {
-		return found.value, nil
+	if cached, ok := s.cached(key); ok {
+		return cached.value, nil
 	}
-	select {
-	case s.permits <- struct{}{}:
-		defer func() { <-s.permits }()
-	case <-ctx.Done():
-		return embed{}, ctx.Err()
-	}
-	body, err := s.page(ctx, key)
+	page, err := s.lookup(ctx, key)
 	if err != nil {
 		return embed{}, err
 	}
-	return s.verify(ctx, key, body)
+	return page.article, page.verificationErr
+}
+
+func (s *resolver) cached(key string) (cachedEmbed, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found, ok := s.cache[key]
+	return found, ok && time.Now().Before(found.expires)
+}
+
+type articlePage struct {
+	body            []byte
+	finalURL        string
+	article         embed
+	verificationErr error
+}
+
+// A composer preview and a feed card can request the same public article
+// concurrently. Keep scraped HTML only for the duration of that lookup.
+func (s *resolver) lookup(ctx context.Context, key string) (articlePage, error) {
+	if err := ctx.Err(); err != nil {
+		return articlePage{}, err
+	}
+	result := s.flights.DoChan(key, func() (any, error) {
+		// A departing caller must not cancel another caller's lookup.
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
+		defer cancel()
+		select {
+		case s.permits <- struct{}{}:
+			defer func() { <-s.permits }()
+		case <-work.Done():
+			return nil, work.Err()
+		}
+		body, finalURL, err := s.page(work, key)
+		if err != nil {
+			return nil, err
+		}
+		article, err := s.verify(work, key, finalURL, body)
+		if work.Err() != nil {
+			return nil, work.Err()
+		}
+		return articlePage{body, finalURL, article, err}, nil
+	})
+	select {
+	case <-ctx.Done():
+		return articlePage{}, ctx.Err()
+	case done := <-result:
+		if done.Err != nil {
+			return articlePage{}, done.Err
+		}
+		return done.Val.(articlePage), nil
+	}
 }
 
 // verify resolves and caches the Standard.site article that an already-fetched
-// page declares, requiring its publication URL and path to match key exactly.
-func (s *resolver) verify(ctx context.Context, key string, body []byte) (embed, error) {
+// page declares, checking the publication URL before accepting a hosted alias.
+func (s *resolver) verify(ctx context.Context, key, finalURL string, body []byte) (embed, error) {
 	document, ok := headDocument(body)
 	if !ok {
 		return embed{}, missingArticle
+	}
+	if key != finalURL {
+		if known, ok := s.cached(finalURL); ok && known.value.ArticleURL == finalURL && known.value.DocumentURI == document.String() {
+			s.remember(key, known)
+			return known.value, nil
+		}
 	}
 	record, err := s.record(ctx, document)
 	if err != nil {
@@ -148,8 +198,25 @@ func (s *resolver) verify(ctx context.Context, key string, body []byte) (embed, 
 	canonical, err := articleURL(strings.TrimRight(base, "/") + path)
 	baseURL, _ := url.Parse(base)
 	canonicalURL, _ := url.Parse(canonical)
-	if err != nil || canonical != key || baseURL.Hostname() != canonicalURL.Hostname() {
+	if err != nil || baseURL.Hostname() != canonicalURL.Hostname() {
 		return embed{}, missingArticle
+	}
+	if canonical != key && canonical != finalURL {
+		canonicalPage, canonicalFinalURL, err := s.page(ctx, canonical)
+		if err != nil {
+			return embed{}, err
+		}
+		backlink, ok := headDocument(canonicalPage)
+		if !ok || backlink != document {
+			return embed{}, missingArticle
+		}
+		if canonicalFinalURL != finalURL {
+			publisherPage, err := url.Parse(canonicalFinalURL)
+			if err != nil || publisherPage.Scheme != canonicalURL.Scheme || !strings.EqualFold(publisherPage.Host, canonicalURL.Host) ||
+				!publisherArticleAlias(canonical, canonicalFinalURL, finalURL, path, canonicalPage) {
+				return embed{}, missingArticle
+			}
+		}
 	}
 	title, _ := record.Value["title"].(string)
 	name, _ := pub.Value["name"].(string)
@@ -159,7 +226,7 @@ func (s *resolver) verify(ctx context.Context, key string, body []byte) (embed, 
 	description, _ := record.Value["description"].(string)
 	value := embed{
 		DocumentURI: document.String(), PublicationURI: publicationURI, PublicationName: name,
-		PublicationURL: base, ArticleURL: key, Title: title, Description: description,
+		PublicationURL: base, ArticleURL: canonical, Title: title, Description: description,
 		AuthorDID: document.Repo, ContentLabels: thinstore.ContentLabelsFromRecord(record.Value),
 		PublicationIcon: s.publicationIcon(ctx, publication.Repo, pub.Value["icon"]),
 		Theme:           publicationTheme(pub.Value),
@@ -167,13 +234,20 @@ func (s *resolver) verify(ctx context.Context, key string, body []byte) (embed, 
 	if err := ctx.Err(); err != nil {
 		return embed{}, err
 	}
+	s.remember(key, cachedEmbed{value, time.Now().Add(5 * time.Minute)})
+	return value, nil
+}
+
+func (s *resolver) remember(key string, entry cachedEmbed) {
 	s.mu.Lock()
-	if len(s.cache) >= 256 {
+	defer s.mu.Unlock()
+	if len(s.cache)+2 > 256 {
 		clear(s.cache)
 	}
-	s.cache[key] = cachedEmbed{value, time.Now().Add(5 * time.Minute)}
-	s.mu.Unlock()
-	return value, nil
+	s.cache[key] = entry
+	// Successful alias verification includes a publisher-controlled page
+	// declaring the same document, so a later canonical lookup can use it.
+	s.cache[entry.value.ArticleURL] = entry
 }
 
 // publicationIcon returns an HTTPS image URL for a site.standard.publication
@@ -273,38 +347,38 @@ func headDocument(body []byte) (atproto.ATURI, bool) {
 	return atproto.ATURI{}, false
 }
 
-func loadHTML(ctx context.Context, target string) ([]byte, error) {
+func loadHTML(ctx context.Context, target string) ([]byte, string, error) {
 	for hop := range 4 {
 		response, err := atproto.PublicMedia.Open(ctx, target, 12*time.Second, map[string]string{"Accept": "text/html"})
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		switch response.StatusCode {
 		case 301, 302, 303, 307, 308:
 			next, err := response.Location()
 			response.Body.Close()
 			if err != nil || hop == 3 {
-				return nil, unavailable
+				return nil, "", unavailable
 			}
 			target, err = articleURL(next.String())
 			if err != nil {
-				return nil, unavailable
+				return nil, "", unavailable
 			}
 		case http.StatusNotFound:
 			response.Body.Close()
-			return nil, missingArticle
+			return nil, "", missingArticle
 		case http.StatusOK:
 			const limit = 1 << 20
 			body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 			response.Body.Close()
 			if err != nil || len(body) > limit {
-				return nil, unavailable
+				return nil, "", unavailable
 			}
-			return body, nil
+			return body, target, nil
 		default:
 			response.Body.Close()
-			return nil, unavailable
+			return nil, "", unavailable
 		}
 	}
-	return nil, unavailable
+	return nil, "", unavailable
 }

@@ -254,7 +254,9 @@ struct NewsShellView: View {
         return socialEnvironments.environment(for: viewerDID) {
             SocialEnvironment(
                 viewerDID: viewerDID,
-                services: SocialServicesFactory.make(xrpc: appModel.xrpc, viewerDID: viewerDID) { [gateway = appModel.gateway] url in
+                services: SocialServicesFactory.make(xrpc: appModel.xrpc, viewerDID: viewerDID, articleEmbed: { [gateway = appModel.gateway] url in
+                    try await gateway.standardSiteArticleEmbed(url: url, expectedViewer: viewerDID)
+                }) { [gateway = appModel.gateway] url in
                     try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
                 },
                 gateway: appModel.gateway,

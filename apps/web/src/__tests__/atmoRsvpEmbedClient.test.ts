@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Atproto from "@/lib/atprotoClient";
-import { atmoRsvpEventReference, fetchAtmoRsvpEmbed, writeAtmoRsvp } from "@/lib/atmoRsvpEmbedClient";
+import { atmoRsvpEventReference, fetchAtmoAttendees, fetchAtmoViewerResponse, fetchAtmoRsvpEmbed, writeAtmoRsvp } from "@/lib/atmoRsvpEmbedClient";
 
 const host = "did:plc:host", viewer = "did:plc:viewer", friend = "did:plc:friend", stranger = "did:plc:stranger";
 const EVENT = "community.lexicon.calendar.event", RSVP = "community.lexicon.calendar.rsvp";
@@ -33,19 +33,24 @@ test("loads the event, followed responders and the viewer's RSVP without credent
     return Response.json({ records: [rsvpRow(stranger, "interested"), rsvpRow(friend, "interested")], profiles: [] });
   }));
   restores.push(() => fetchSpy.mockRestore());
-  const event = await fetchAtmoRsvpEmbed({ href: `https://atmo.rsvp/p/${encodeURIComponent(host)}/e/3n4b7rcwkvsb4`, viewerDid: viewer, followedDids: async () => new Set([friend]) });
+  const event = await fetchAtmoRsvpEmbed({ href: `https://atmo.rsvp/p/${encodeURIComponent(host)}/e/3n4b7rcwkvsb4` });
   expect(event).toEqual({
     eventUri, eventCid: cid, name: "Launch Party", startsAt: "2026-12-12T20:00:00.000Z", location: "Online", mode: "virtual", watchUrl: "https://stream.place/host.test", accentColor: "pink", responseCount: 3,
-    followedAttendees: [{ did: friend, status: "going", displayName: "Friend", avatarUrl: `https://cdn.bsky.app/img/avatar_thumbnail/plain/${friend}/bafkreiavatar@jpeg` }],
-    viewer: { status: "interested", rkey: "mine" },
+    followedAttendees: [],
   });
+  expect(requests).toHaveLength(1);
+  expect(await fetchAtmoViewerResponse(viewer, eventUri)).toEqual({status: "interested", rkey: "mine"});
+  expect(await fetchAtmoAttendees(eventUri)).toEqual([
+    { did: friend, status: "going", displayName: "Friend", avatarUrl: `https://cdn.bsky.app/img/avatar_thumbnail/plain/${friend}/bafkreiavatar@jpeg` },
+    { did: stranger, status: "interested" },
+  ]);
   expect(requests.every(url => url.origin === "https://atmo.rsvp")).toBe(true);
 });
 
 test("rejects an event the index did not resolve to the linked record", async () => {
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(mockFetch(async () => Response.json({ uri: `at://${host}/${EVENT}/other`, cid, value: { $type: EVENT, name: "x" } })));
   restores.push(() => fetchSpy.mockRestore());
-  await expect(fetchAtmoRsvpEmbed({ href: `https://atmo.rsvp/p/${host}/e/3n4b7rcwkvsb4`, followedDids: async () => new Set() })).rejects.toThrow("invalid calendar event");
+  await expect(fetchAtmoRsvpEmbed({ href: `https://atmo.rsvp/p/${host}/e/3n4b7rcwkvsb4` })).rejects.toThrow("invalid calendar event");
 });
 
 test("RSVP writes create, replace in place, and delete a single record", async () => {

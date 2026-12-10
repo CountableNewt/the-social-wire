@@ -24,6 +24,7 @@ final class AppServices {
         _ actorDID: String,
         _ existingRecordURI: String?
     ) async throws -> String?
+    typealias ExternalEmbedResolver = @Sendable (TimelineExternalEmbed) async -> TimelineExternalEmbed
     typealias LinkPreviewResolver = @Sendable (_ url: URL) async -> ComposerLinkPreview?
     typealias LabelerConfigurationUpdate = @Sendable (
         _ includesBluesky: Bool,
@@ -54,6 +55,7 @@ final class AppServices {
     let moderation = SocialModerationStore()
     let notificationBadge: NotificationBadgeModel
     let updateFollow: FollowUpdate
+    let resolveExternalEmbed: ExternalEmbedResolver
     let resolveLinkPreview: LinkPreviewResolver
     let updatePublicationSubscription: StandardSiteRecordUpdate
     let updateDocumentRecommend: StandardSiteRecordUpdate
@@ -77,6 +79,7 @@ final class AppServices {
         currentProfile: CurrentProfileModel,
         accountBadgeProfiles: AccountBadgeProfileStore,
         updateFollow: @escaping FollowUpdate,
+        resolveExternalEmbed: @escaping ExternalEmbedResolver,
         resolveLinkPreview: @escaping LinkPreviewResolver,
         updatePublicationSubscription: @escaping StandardSiteRecordUpdate,
         updateDocumentRecommend: @escaping StandardSiteRecordUpdate,
@@ -106,6 +109,7 @@ final class AppServices {
         self.accountBadgeProfiles = accountBadgeProfiles
         notificationBadge = NotificationBadgeModel(request: appViewRequest)
         self.updateFollow = updateFollow
+        self.resolveExternalEmbed = resolveExternalEmbed
         self.resolveLinkPreview = resolveLinkPreview
         self.updatePublicationSubscription = updatePublicationSubscription
         self.updateDocumentRecommend = updateDocumentRecommend

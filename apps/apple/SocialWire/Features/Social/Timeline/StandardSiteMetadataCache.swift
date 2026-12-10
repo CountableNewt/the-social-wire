@@ -10,11 +10,16 @@ actor StandardSiteMetadataCache {
 
     private var values: [URL: Entry] = [:]
     private var tasks: [URL: Task<StandardSiteMetadataModel.Resolution, Never>] = [:]
+    private let classify: @Sendable (URL) async -> StandardSiteMetadataModel.Resolution
     private let socialRecords: SocialRecords?
     private var socialRecordIndexes: [String: [String: String]] = [:]
     private var socialRecordTasks: [String: Task<[String: String], Never>] = [:]
 
-    init(socialRecords: SocialRecords? = nil) {
+    init(
+        classify: @escaping @Sendable (URL) async -> StandardSiteMetadataModel.Resolution,
+        socialRecords: SocialRecords? = nil
+    ) {
+        self.classify = classify
         self.socialRecords = socialRecords
     }
 
@@ -38,7 +43,7 @@ actor StandardSiteMetadataCache {
             return nil
         }
 
-        let task = Task { await StandardSiteMetadataModel.classify(articleURL: articleURL) }
+        let task = Task { await classify(articleURL) }
         tasks[articleURL] = task
         let resolution = await task.value
         tasks[articleURL] = nil

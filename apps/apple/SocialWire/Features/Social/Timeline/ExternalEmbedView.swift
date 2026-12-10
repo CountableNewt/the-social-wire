@@ -2,7 +2,15 @@ import Feeds
 import SwiftUI
 
 struct ExternalEmbedView: View {
-    let embed: TimelineExternalEmbed
+    private let source: TimelineExternalEmbed
+    @State private var resolved: TimelineExternalEmbed?
+
+    private var embed: TimelineExternalEmbed {
+        guard let resolved, resolved.uri == source.uri else { return source }
+        return source.attachingStandardSite(resolved.standardSite)
+            .attachingTangledString(resolved.tangledString)
+            .attachingAtmoRsvp(resolved.atmoRsvp)
+    }
 
     @Environment(AppServices.self) private var services
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -15,7 +23,7 @@ struct ExternalEmbedView: View {
     @State private var loadedGIFAspectRatio: CGFloat?
 
     init(embed: TimelineExternalEmbed) {
-        self.embed = embed
+        self.source = embed
         _subscriptionURI = State(initialValue: embed.standardSite?.viewerSubscriptionURI)
         _recommendURI = State(initialValue: embed.standardSite?.viewerRecommendURI)
     }
@@ -55,6 +63,13 @@ struct ExternalEmbedView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: source) {
+            let updated = await services.resolveExternalEmbed(source)
+            guard !Task.isCancelled else { return }
+            resolved = updated
+            subscriptionURI = updated.standardSite?.viewerSubscriptionURI
+            recommendURI = updated.standardSite?.viewerRecommendURI
+        }
         .onChange(of: embed.uri) { loadedGIFAspectRatio = nil }
         .accessibilityHint(
             gifMediaURL == nil ? "Opens the linked article" : "Opens the full-screen image viewer"
