@@ -414,18 +414,30 @@ export async function runDeployment({
 
   // Protected pushes migrate their environment before the new release serves,
   // and only after every verification shard passed for this exact revision.
-  // The task compares schema fingerprints and returns immediately when unchanged.
-  if (hostedShards && context.kind === 'push' && context.topology === 'consolidated') {
-    await waitVerified(context);
-    const schemaReceipt = await migrateSchema({ context, cwd, environment: withVercelPath });
-    console.log(`CI_SCHEMA_RECEIPT ${JSON.stringify(schemaReceipt)}`);
-  }
+  // Passing this through `wait` lets local image/Vercel builds overlap with
+  // sibling verification shards while keeping remote schema migration and
+  // deployment strictly gated on verified shards.
+  const shouldMigrateOnPush = hostedShards && context.kind === 'push' && context.topology === 'consolidated';
+  let verifiedAndMigrated;
+  const ensureVerifiedAndMigrated = async targetContext => {
+    if (!verifiedAndMigrated) {
+      verifiedAndMigrated = (async () => {
+        const result = await waitVerified(targetContext);
+        const schemaReceipt = await migrateSchema({ context: targetContext, cwd, environment: withVercelPath });
+        console.log(`CI_SCHEMA_RECEIPT ${JSON.stringify(schemaReceipt)}`);
+        return result;
+      })();
+    }
+    return verifiedAndMigrated;
+  };
 
   if (needsContainerPilot) {
     const pilotEnv = context.kind === 'manual'
       ? { ...withVercelPath, TANGLED_INPUT_STAGE_CONTAINER: 'true' }
       : withVercelPath;
-    const verifiedWait = hostedShards ? waitForVerification : async () => ({ complete: true, trigger: plan.trigger });
+    const verifiedWait = shouldMigrateOnPush
+      ? ensureVerifiedAndMigrated
+      : hostedShards ? waitVerified : async () => ({ complete: true, trigger: plan.trigger });
     const receipt = await runContainerPilot({
       cwd,
       environment: pilotEnv,
@@ -450,6 +462,7 @@ export async function runDeployment({
     environment: deployEnv,
     verifiedLocally: !hostedShards,
     verifiedTrigger: plan.trigger,
+    ...(shouldMigrateOnPush ? { wait: ensureVerifiedAndMigrated } : {}),
   });
 }
 

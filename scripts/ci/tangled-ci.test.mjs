@@ -541,26 +541,37 @@ test('hosted protected releases migrate the schema after verification and before
     });
     const order = [];
     await release({
-      waitVerified: async context => { order.push(`verified:${context.sha}`); },
+      waitVerified: async context => { order.push(`verified:${context.sha}`); return { complete: true }; },
       migrateSchema: async ({ context, environment }) => {
         assert.ok(environment.PATH.startsWith('/mock/vercel/bin'));
         order.push(`migrate:${context.branch}`);
         return { migrated: false, reason: 'schema-unchanged' };
       },
-      deployRelease: async () => { order.push('deploy'); return { version: 1 }; },
+      deployRelease: async ({ wait }) => {
+        order.push('build-local');
+        await wait({ sha: head, branch: 'dev' });
+        order.push('deploy');
+        return { version: 1 };
+      },
     });
-    assert.deepEqual(order, [`verified:${head}`, 'migrate:dev', 'deploy']);
+    assert.deepEqual(order, ['build-local', `verified:${head}`, 'migrate:dev', 'deploy']);
 
     await assert.rejects(release({
-      waitVerified: async () => {},
+      waitVerified: async () => ({ complete: true }),
       migrateSchema: async () => { throw new Error('schema guard failed'); },
-      deployRelease: async () => assert.fail('a failed migration must keep the previous release serving'),
+      deployRelease: async ({ wait }) => {
+        await wait({ sha: head, branch: 'dev' });
+        assert.fail('a failed migration must keep the previous release serving');
+      },
     }), /schema guard failed/);
 
     await assert.rejects(release({
       waitVerified: async () => { throw new Error('verification failed'); },
       migrateSchema: async () => assert.fail('unverified revisions must never migrate'),
-      deployRelease: async () => assert.fail('unverified revisions must never deploy'),
+      deployRelease: async ({ wait }) => {
+        await wait({ sha: head, branch: 'dev' });
+        assert.fail('unverified revisions must never deploy');
+      },
     }), /verification failed/);
   } finally {
     rmSync(externalTmp, { recursive: true, force: true });
