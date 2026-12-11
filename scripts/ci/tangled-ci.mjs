@@ -26,6 +26,7 @@ const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const pipelineIdPattern = /^[A-Za-z0-9._~-]{1,128}$/;
 const pinnedVercelVersion = '65.16.0';
 const waitMs = ms => new Promise(done => setTimeout(done, ms));
+const dockerAvailable = environment => environment?.TANGLED_DOCKER_AVAILABLE !== 'false';
 
 export function planPath(environment = process.env) {
   const pipelineId = environment.TANGLED_PIPELINE_ID;
@@ -204,7 +205,7 @@ export async function detect({
   });
 
   let containerPinOutdated = false;
-  if (branch === 'dev' && (kind === 'push' || kind === 'manual') && environment.TANGLED_VERCEL_TOPOLOGY === 'consolidated') {
+  if (branch === 'dev' && (kind === 'push' || kind === 'manual') && environment.TANGLED_VERCEL_TOPOLOGY === 'consolidated' && dockerAvailable(environment)) {
     const artifact = readArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT);
     if (!artifact) {
       containerPinOutdated = true;
@@ -247,7 +248,7 @@ export function ciTestFiles(cwd) {
     .map(name => join('scripts/ci', name));
 }
 
-export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join(cwd, 'node_modules')) } = {}) {
+export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join(cwd, 'node_modules')), environment = process.env } = {}) {
   switch (section) {
     case 'ci':
       return [[process.execPath, ['--test', ...ciTestFiles(cwd)]]];
@@ -263,16 +264,16 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
         ['bun', ['--cwd', 'packages/spec', 'test', '--timeout', '30000']],
       ];
     case 'go':
-      return verificationCommands('go', cwd);
+      return verificationCommands('go', cwd, environment);
     case 'appviewImage':
-      return verificationCommands('appview-image', cwd);
+      return dockerAvailable(environment) ? verificationCommands('appview-image', cwd, environment) : [];
     case 'web':
       return [
         ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
         ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', webVerificationCommand()]],
       ];
     case 'webImage':
-      return verificationCommands('web-image', cwd);
+      return dockerAvailable(environment) ? verificationCommands('web-image', cwd, environment) : [];
     default:
       throw new Error(`Unknown verification section: ${section}`);
   }
@@ -283,7 +284,7 @@ export function runTests({
   environment = process.env,
   execute = defaultExecute,
   checkout = expected => verifyCheckout(expected, { cwd }),
-  commandsForSection = section => sectionCommands(section, cwd),
+  commandsForSection = section => sectionCommands(section, cwd, { environment }),
   selectedSections,
   now = Date.now,
 } = {}) {
@@ -389,7 +390,7 @@ export async function runDeployment({
   assertCurrentBranch(context, () => remoteCheck);
 
   let needsContainerPilot = false;
-  if (context.branch === 'dev' && context.topology === 'consolidated') {
+  if (context.branch === 'dev' && context.topology === 'consolidated' && dockerAvailable(environment)) {
     const artifact = readArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT);
     if (!artifact) {
       needsContainerPilot = true;

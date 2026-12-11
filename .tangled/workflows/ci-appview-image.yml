@@ -10,11 +10,9 @@ dependencies:
   nixpkgs:
     - nodejs_24
     - git
-    - docker
-    - docker-buildx
-    - python3
 
 environment:
+  TANGLED_DOCKER_AVAILABLE: "false"
   TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated
   VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV

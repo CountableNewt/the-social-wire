@@ -43,12 +43,19 @@ export async function appliedDigest(origin, request = fetch) {
   return parseDigest(body.digest);
 }
 
-/** Builds the verified checkout's fingerprint in an isolated toolchain container with read-only source. */
+/** Builds the verified checkout's fingerprint in an isolated toolchain container (or native Go when Docker is unavailable). */
 export function expectedDigest(cwd, { execute = command, environment = {} } = {}) {
-  const output = execute('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'bridge',
-    '--mount', `type=bind,src=${cwd},dst=/src,readonly`, '-w', '/src/services/appview',
-    '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly -buildvcs=false', goImage, 'go', 'run', './cmd/schema-digest'],
-  { cwd, environment, capture: true, timeout: 10 * 60_000 });
+  const output = environment.TANGLED_DOCKER_AVAILABLE === 'false'
+    ? execute('go', ['run', './cmd/schema-digest'], {
+      cwd: join(cwd, 'services/appview'),
+      environment: { ...environment, CGO_ENABLED: '0', GOFLAGS: '-mod=readonly -buildvcs=false' },
+      capture: true,
+      timeout: 10 * 60_000,
+    })
+    : execute('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'bridge',
+      '--mount', `type=bind,src=${cwd},dst=/src,readonly`, '-w', '/src/services/appview',
+      '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly -buildvcs=false', goImage, 'go', 'run', './cmd/schema-digest'],
+    { cwd, environment, capture: true, timeout: 10 * 60_000 });
   const line = output.trim().split('\n').at(-1);
   return parseDigest(parse(line).digest);
 }
@@ -124,7 +131,7 @@ export async function migrateReleaseSchema({ context, cwd = process.cwd(), envir
   if (context?.topology !== 'consolidated' || !['dev', 'main'].includes(context.branch) || !sha.test(context.sha ?? '') || !environment.VERCEL_WEB_TOKEN) {
     throw new Error('Release schema migration requires the consolidated protected release context.');
   }
-  const clean = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'SSH_AUTH_SOCK', 'DOCKER_HOST'].filter(key => environment[key]).map(key => [key, environment[key]]));
+  const clean = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'SSH_AUTH_SOCK', 'DOCKER_HOST', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NIX_SSL_CERT_FILE', 'GIT_SSL_CAINFO', 'NODE_EXTRA_CA_CERTS', 'TANGLED_DOCKER_AVAILABLE', 'GOCACHE', 'GOPATH', 'GOTOOLCHAIN'].filter(key => environment[key]).map(key => [key, environment[key]]));
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   verifyCheckout(context.sha, { cwd, readGit });
   const expected = digestOf(cwd, { execute, environment: clean });
