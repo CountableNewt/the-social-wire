@@ -1,4 +1,4 @@
-# Unified CI + protected release workflow for single-slot Nixery Spindle execution.
+# Spindle gives each workflow a separate time budget. Each computes its own exact-revision plan.
 when:
   - event: push
     branch: [main, dev]
@@ -12,14 +12,11 @@ dependencies:
   nixpkgs:
     - nodejs_24
     - bun
-    - go
     - git
     - openssh
     - python3
 
 environment:
-  ATCR_PUBLISH_HANDLE: samclemente.me
-  NODE_OPTIONS: "--max-old-space-size=2048"
   TANGLED_DOCKER_AVAILABLE: "false"
   TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated
@@ -27,9 +24,5 @@ environment:
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
 
 steps:
-  - name: Plan affected checks for this exact revision
-    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY node scripts/ci/tangled-ci.mjs detect
-  - name: Verify affected CI, Go, Web, documentation and contracts
-    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY node scripts/ci/tangled-ci.mjs test
-  - name: Release verified changes on the protected branch
-    command: env -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY node scripts/ci/tangled-ci.mjs deploy
+  - name: Verify CI, documentation and standalone contracts
+    command: env -u ATCR_APP_PASSWORD -u ATCR_DEVICE_SECRET -u VERCEL_WEB_TOKEN -u VERCEL_APPVIEW_TOKEN -u LICHEN_GIT_SSH_KEY -u LICHEN_STATE_KEY -u RELEASE_GIT_SSH_KEY node scripts/ci/tangled-ci.mjs shard ci.yml

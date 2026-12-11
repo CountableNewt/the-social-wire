@@ -1,6 +1,8 @@
 # Spindle gives each workflow a separate time budget. Each computes its own exact-revision plan.
 when:
-  - event: manual
+  - event: push
+    branch: [main, dev]
+  - event: pull_request
     branch: [main, dev]
 
 engine: nixery
