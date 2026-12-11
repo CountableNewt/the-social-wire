@@ -8,7 +8,7 @@ import { pinContainerArtifact, pinMessage, pinRemote, reviewedKnownHosts } from 
 import { validateContainerArtifact } from './container-artifact.mjs';
 
 const key = '-----BEGIN OPENSSH PRIVATE KEY-----\nrelease-private-key\n-----END OPENSSH PRIVATE KEY-----';
-const hosts = 'tangled.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII2UShEm/FFPmYZUizaPnIqOJuynoCQpcLhl5PPHd02n\n';
+const hosts = '[hayabusa.proxy.rlwy.net]:25838 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGeyckcRgkbujxlbYBLkFHxZyxqkazv0Z2KLtP3K3H2B\n';
 const digest = `sha256:${'c'.repeat(64)}`;
 
 function repository() {
@@ -79,8 +79,8 @@ test('refuses unhealthy, foreign or unclean staging and missing release credenti
   }
 });
 
-test('known hosts must be reviewed tangled.org keys', () => {
+test('known hosts must be reviewed knot SSH keys', () => {
   assert.equal(reviewedKnownHosts(hosts), hosts);
-  for (const raw of ['', 'tangled.org ssh-dss AAAA\n', 'attacker.example ssh-ed25519 AAAA\n']) assert.throws(() => reviewedKnownHosts(raw));
+  for (const raw of ['', '[hayabusa.proxy.rlwy.net]:25838 ssh-dss AAAA\n', 'attacker.example ssh-ed25519 AAAA\n']) assert.throws(() => reviewedKnownHosts(raw));
   assert.equal(reviewedKnownHosts(readFileSync('config/tangled-known-hosts', 'utf8')), hosts);
 });
