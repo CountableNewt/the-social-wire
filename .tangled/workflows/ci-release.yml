@@ -1,6 +1,6 @@
 # Build locally while sibling checks run. Remote publication waits for verified Spindle receipts.
 when:
-  - event: push
+  - event: manual
     branch: [main, dev]
 
 engine: nixery

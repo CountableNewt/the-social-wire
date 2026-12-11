@@ -443,10 +443,12 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   const clean = verificationEnvironment(environment);
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   assertCurrentBranch(context, readGit);
-  // Every Go service runs the accepted container. Development waits for the
-  // pilot to pin a new image; Production never releases without a current pin.
-  const artifact = context.topology === 'consolidated' ? readContainerArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT) : null;
-  if (context.topology === 'consolidated') {
+  // Every Go service runs the accepted container when Docker is available.
+  // Development waits for the pilot to pin a new image; Production never releases without a current pin.
+  // When TANGLED_DOCKER_AVAILABLE=false (Nixery without Docker), consolidated releases deploy native Vercel Go services.
+  const dockerOk = environment.TANGLED_DOCKER_AVAILABLE !== 'false';
+  const artifact = context.topology === 'consolidated' && dockerOk ? readContainerArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT) : null;
+  if (context.topology === 'consolidated' && dockerOk) {
     if (artifact) {
       try { readGit(['rev-parse', '--verify', `${artifact.source.commit}^{commit}`]); }
       catch { execute('git', ['fetch', '--no-tags', 'origin', artifact.source.commit], { cwd, environment: clean }); }

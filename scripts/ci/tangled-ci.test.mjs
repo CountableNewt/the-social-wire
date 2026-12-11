@@ -339,6 +339,7 @@ test('runDeployment dispatches standard deploy for web changes and container pil
       },
       readArtifact: () => ({ source: { commit: fixture.base } }),
       installVercel: () => '/mock/vercel/bin',
+      migrateSchema: async () => ({ migrated: false, reason: 'schema-unchanged' }),
       deployRelease: async options => {
         deployedArgs = options;
         return { version: 1, deployments: [{ id: 'dpl_web' }] };

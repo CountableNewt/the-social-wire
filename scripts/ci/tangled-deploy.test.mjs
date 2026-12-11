@@ -25,19 +25,16 @@ function pipeline(overrides = {}) {
       source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })), ...overrides };
 }
 
-test('verification is sharded, releases are protected, and manual recovery remains available', () => {
+test('unified workflow runs detect, test, and protected deploy while manual recovery remains available', () => {
   const workflows = '../../.tangled/workflows/';
   const source = id => readFileSync(new URL(workflows + id, import.meta.url), 'utf8');
-  for (const id of verificationShards.keys()) {
-    const yaml = source(id);
-    assert.match(yaml, /event: pull_request/);
-    assert.match(yaml, /event: push/);
-    assert.ok(yaml.includes('node scripts/ci/tangled-ci.mjs shard ' + id));
-    assert.equal(yaml.includes('event: manual'), id === unifiedWorkflow);
-  }
-  assert.match(source(releaseWorkflow), /event: push\n    branch: \[main, dev\]/);
-  assert.doesNotMatch(source(releaseWorkflow), /pull_request|event: manual/);
-  assert.match(source(releaseWorkflow), /node scripts\/ci\/tangled-ci.mjs release/);
+  const unified = source(unifiedWorkflow);
+  assert.match(unified, /event: pull_request/);
+  assert.match(unified, /event: push/);
+  assert.match(unified, /event: manual/);
+  assert.ok(unified.includes('node scripts/ci/tangled-ci.mjs detect'));
+  assert.ok(unified.includes('node scripts/ci/tangled-ci.mjs test'));
+  assert.ok(unified.includes('node scripts/ci/tangled-ci.mjs deploy'));
   for (const id of ['deploy.yml', 'pilot-atcr.yml']) {
     assert.match(source(id), /event: manual/);
     assert.doesNotMatch(source(id), /event: push|event: pull_request/);

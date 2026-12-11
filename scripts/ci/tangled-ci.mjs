@@ -248,7 +248,7 @@ export function ciTestFiles(cwd) {
     .map(name => join('scripts/ci', name));
 }
 
-export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join(cwd, 'node_modules')), environment = process.env } = {}) {
+export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join(cwd, 'node_modules')), environment = {} } = {}) {
   switch (section) {
     case 'ci':
       return [[process.execPath, ['--test', ...ciTestFiles(cwd)]]];
@@ -462,6 +462,10 @@ export async function runDeployment({
   // Standard consolidated release never receives the release SSH pinning key.
   const deployEnv = { ...withVercelPath };
   delete deployEnv.RELEASE_GIT_SSH_KEY;
+  if (!hostedShards && context.kind === 'push' && context.topology === 'consolidated') {
+    const schemaReceipt = await migrateSchema({ context, cwd, environment: deployEnv });
+    console.log(`CI_SCHEMA_RECEIPT ${JSON.stringify(schemaReceipt)}`);
+  }
   return deployRelease({
     cwd,
     environment: deployEnv,

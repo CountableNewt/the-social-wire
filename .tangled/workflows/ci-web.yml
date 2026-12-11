@@ -1,8 +1,6 @@
 # Spindle gives each workflow a separate time budget. Each computes its own exact-revision plan.
 when:
-  - event: push
-    branch: [main, dev]
-  - event: pull_request
+  - event: manual
     branch: [main, dev]
 
 engine: nixery
@@ -14,6 +12,7 @@ dependencies:
     - python3
 
 environment:
+  NODE_OPTIONS: "--max-old-space-size=2048"
   TANGLED_DOCKER_AVAILABLE: "false"
   TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated
