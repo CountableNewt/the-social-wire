@@ -1,7 +1,7 @@
 import { AppBskyEmbedVideo, BlobRef, jsonToLex, type AppBskyVideoDefs } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { createOAuthAgent } from "./atprotoClient";
-import { getAtprotoNetwork } from "./atprotoNetwork";
+import { getAtprotoNetwork, isIsolatedAtprotoNetwork } from "./atprotoNetwork";
 
 export const BLUESKY_VIDEO_MAX_BYTES = 300_000_000;
 export const BLUESKY_VIDEO_MAX_SECONDS = 600;
@@ -102,7 +102,7 @@ export async function uploadBlueskyVideo(args: BlueskyVideoUploadArgs): Promise<
   if (!args.key) throw new Error("Video Upload Requires An Attachment Identity.");
   await validateBlueskyVideo(args.video); guard(args);
   const network = getAtprotoNetwork();
-  if (network.plcDirectory !== "https://plc.directory" || network.publicAppView !== "https://public.api.bsky.app" || network.appViewDid !== "did:web:api.bsky.app") throw new Error("Bluesky video publishing is unavailable in the isolated local sandbox.");
+  if (isIsolatedAtprotoNetwork(network)) throw new Error("Bluesky video publishing is unavailable in the isolated local sandbox.");
   const { session, video } = args;
   const key = cacheKey(session.did, args.key);
   const fingerprint = await sourceFingerprint(args);

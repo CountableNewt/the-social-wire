@@ -120,6 +120,9 @@ describe("EntryListVirtualPane scroll stability", () => {
       fireEvent.scroll(root);
       expect(loadReaderFeedPosition(did, "followingAll")).toEqual(saved);
       const jump = getByRole("button", { name: "Resume Where You Left Off" });
+      const positionControl = jump.closest("[data-feed-position-control]");
+      expect(positionControl).toBeTruthy();
+      expect(positionControl?.nextElementSibling).toBe(root);
       fireEvent.click(jump);
       await waitFor(() => expect(jump.isConnected).toBe(false));
       expect(root.scrollTop).toBeGreaterThan(800);

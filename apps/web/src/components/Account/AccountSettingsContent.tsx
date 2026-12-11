@@ -11,6 +11,7 @@ import { OpmlImportSection } from "./OpmlImportSection";
 import { PDSReadStateSettingsSection } from "./PDSReadStateSettingsSection";
 import { PersonalSpaceCleanupNotice } from "./PersonalSpaceCleanupNotice";
 import { PrivateContentSettingsSection } from "./PrivateContentSettingsSection";
+import { SocialAppViewSwitcher } from "@/components/Social/SocialAppViewSwitcher";
 import { SocialModerationSettingsSection } from "./SocialModerationSettingsSection";
 import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSection";
 import { settingsCategoryForHash } from "./settingsAnchor";
@@ -55,9 +56,12 @@ const categories = [
   {
     id: "account",
     label: "Account",
-    summary: "Profile and sign-in",
+    summary: "Profile, AppView, and sign-in",
     Icon: UserRound,
-    render: () => <AccountProfileSettings />,
+    render: () => <>
+      <AccountProfileSettings />
+      <SocialAppViewSwitcher />
+    </>,
   },
 ] as const;
 

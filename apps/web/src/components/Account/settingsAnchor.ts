@@ -4,6 +4,7 @@ const settingsAnchors = {
   "#private-content": "storage",
   "#opml-import": "storage",
   "#social-moderation": "moderation",
+  "#appview": "account",
 } as const;
 
 export function settingsCategoryForHash(hash: string) {

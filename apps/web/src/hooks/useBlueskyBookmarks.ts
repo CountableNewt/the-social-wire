@@ -38,7 +38,7 @@ export function useBlueskyBookmark(post: AppBskyFeedDefs.PostView, moderation: M
       const oauth = getOAuthSession();
       if (!oauth) throw new Error(SCOPE_RECOVERY_MESSAGE);
       if (oauth.did !== did || moderation.userDid !== did) throw new Error("Your account changed. Please reload this post.");
-      await requirePermissions("socialRead", [`rpc:app.bsky.bookmark.${saved ? "createBookmark" : "deleteBookmark"}?aud=did:web:api.bsky.app%23bsky_appview`], oauth);
+      await requirePermissions("socialRead", [`rpc:app.bsky.bookmark.${saved ? "createBookmark" : "deleteBookmark"}?aud=*`], oauth);
       if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Retry This Action.");
       await setBlueskyBookmark({ session: oauth, moderation, uri: post.uri, cid: post.cid, saved });
     },

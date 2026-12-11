@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext";
 import { findElementByDataAttribute } from "@/lib/keyboardShortcuts";
 import { useAuth } from "@/hooks/useAuth";
+import { useSelectedAppView } from "@/hooks/useSelectedAppView";
+import { BLUESKY_APPVIEW, setSelectedAppView } from "@/lib/appViewSelection";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useBlueskySocialTimeline } from "@/hooks/useBlueskySocialTimeline";
 import { useSocialFeedScroll } from "@/hooks/useSocialFeedScroll";
@@ -33,6 +35,7 @@ export function SocialTimeline() {
   let routeError: string | undefined;
   try { feed = socialFeedFromSearchParams(params); } catch (error) { routeError = socialErrorMessage(error); }
   const { session } = useAuth();
+  const appView = useSelectedAppView();
   const navigation = useSocialPostNavigation();
   const [scrollReset, setScrollReset] = useState(0);
   const [focusedIdentity, setFocusedIdentity] = useState<string | null>(null);
@@ -155,7 +158,7 @@ export function SocialTimeline() {
   }, [refresh, routeError, feed.kind, scrollContainer, pages, catalog.isError, timeline.isError]);
 
   return <div className="relative flex min-h-0 w-full flex-1 flex-col">
-    <FeedHeader title={selected.name} subtitle="Social">
+    <FeedHeader title={selected.name} subtitle={appView.id === "bluesky" ? "Social" : `Social · ${appView.label}`}>
       <SocialFeedsSheet />
       <Button variant="ghost" size="icon" aria-label="Refresh Social Feed" disabled={!!routeError || timeline.isFetching || timeline.isRefreshing} onClick={() => { void refresh(); }}>
         <RefreshCw data-icon="inline-start" />
@@ -172,7 +175,10 @@ export function SocialTimeline() {
       </section> : null}
       {error ? <section role="alert" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6">
         <h2 className="text-lg font-semibold">Social Feed Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
-        {!routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
+        <div className="flex flex-wrap gap-2">
+          {!routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
+          {appView.id !== "bluesky" ? <Button variant="outline" onClick={() => setSelectedAppView(BLUESKY_APPVIEW)}>Switch to Bluesky</Button> : null}
+        </div>
       </section> : loading ? <SocialTimelineSkeleton /> : moderation ? <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
         <SocialFeedViewportBoundary container={scrollContainer} scope={`${session?.did}:${feed.kind}:${feed.uri ?? ""}`} resetKey={scrollReset}>
           <GroupedSocialFeedPosts items={posts} moderation={moderation} focusedIdentity={focusedPost ? socialPostIdentity(focusedPost) : null} />
