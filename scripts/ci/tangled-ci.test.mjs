@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { detect, ensurePinnedVercelCli, planPath, readPlan, retryOperation, runDeployment, runTests, sectionCommands } from './tangled-ci.mjs';
 import { unifiedWorkflow } from './tangled-deploy.mjs';
 
-const repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
 
 function createGitFixture() {
   const cwd = mkdtempSync(join(tmpdir(), 'tangled-ci-fixture-'));
@@ -63,7 +63,7 @@ function createGitFixture() {
     TANGLED_REF: 'refs/heads/dev',
     TANGLED_SHA: sha,
     TANGLED_REPO_REPO_DID: repo,
-    TANGLED_SPINDLE_URL: 'https://spindle.tangled.network',
+    TANGLED_SPINDLE_URL: 'https://spindle.samclemente.me',
     TANGLED_VERCEL_TOPOLOGY: 'consolidated',
     VERCEL_WEB_PROJECT_ID: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV',
     VERCEL_ORG_ID: 'team_bkhdFggoSZpUiLHe0aLuShOR',

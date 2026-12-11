@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, unifiedWorkflow, verificationShards, releaseWorkflow, verifyCandidate, verifyPreviewDomainStaging, verifyWorkflowProvenance, waitForVerification } from './tangled-deploy.mjs';
 
-const sha = 'a'.repeat(40), repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const sha = 'a'.repeat(40), repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
 const environment = {
   TANGLED_REF: 'refs/heads/dev', TANGLED_REF_NAME: 'dev', TANGLED_SHA: sha,
   TANGLED_PIPELINE_KIND: 'manual', TANGLED_PIPELINE_ID: '3mdeploy', TANGLED_REPO_REPO_DID: repo,
   TANGLED_INPUT_VERIFICATION_PIPELINE_ID: '3mverification',
-  TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'split',
+  TANGLED_SPINDLE_URL: 'https://spindle.samclemente.me', TANGLED_VERCEL_TOPOLOGY: 'split',
   VERCEL_WEB_PROJECT_ID: 'prj_web', VERCEL_APPVIEW_PROJECT_ID: 'prj_appview', VERCEL_ORG_ID: 'team_owner',
 };
 const context = deploymentContext(environment);
@@ -127,7 +127,7 @@ test('manual releases accept selected push or manual verification only for the s
 test('verification polling is bounded, public and waits through pending checks', async () => {
   let requests = 0, sleeps = 0;
   const request = async (url, options) => {
-    assert.equal(url.origin, 'https://spindle.tangled.network');
+    assert.equal(url.origin, 'https://spindle.samclemente.me');
     assert.equal(url.searchParams.get('pipeline'), context.verificationPipeline);
     assert.equal(url.searchParams.get('repo'), repo);
     assert.equal(options.redirect, 'error');
@@ -617,7 +617,7 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
   write('scripts/ci/development-parity.mjs', 'trusted guard fixture\n'); write('services/appview/internal/source.go', 'image source\n');
   git(['add', '.']); git(['commit', '-qm', 'accepted artifact source']);
   const sourceCommit = git(['rev-parse', 'HEAD']), sourceTree = git(['rev-parse', 'HEAD^{tree}']);
-  const manifest = { version: 2, service: 'appview', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', surfaces: artifactSurfaces, source: { commit: sourceCommit, tree: sourceTree, pipeline: 'accepted-pilot' },
+  const manifest = { version: 2, service: 'appview', repository: 'did:plc:xghnhpt5boypce72rghkjuzn', surfaces: artifactSurfaces, source: { commit: sourceCommit, tree: sourceTree, pipeline: 'accepted-pilot' },
     atcr: { image: `atcr.io/samclemente.me/social-wire-appview@${artifactDigest}`, digest: artifactDigest }, vcr: { image: artifactImage, digest: artifactDigest },
     development: { deploymentId: 'dpl_accepted', url: 'https://accepted.vercel.app', projectId: artifactProject, commit: sourceCommit, branch: 'dev', target: 'preview', readyState: 'READY', vcrImage: artifactImage, surfacesHealthy: true } };
   write(withArtifact && !artifactInput ? 'config/appview-container-artifact.json' : 'release-note.txt', withArtifact && !artifactInput ? JSON.stringify(manifest) : 'release record\n');

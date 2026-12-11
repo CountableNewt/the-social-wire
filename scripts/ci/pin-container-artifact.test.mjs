@@ -19,7 +19,7 @@ function repository() {
   writeFileSync(join(cwd, 'source.go'), 'image source\n');
   git(['add', '.']); git(['commit', '-qm', 'staged source']);
   const commit = git(['rev-parse', 'HEAD']), tree = git(['rev-parse', 'HEAD^{tree}']);
-  const staged = { repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', commit, tree, pipeline: 'pilot', image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest,
+  const staged = { repository: 'did:plc:xghnhpt5boypce72rghkjuzn', commit, tree, pipeline: 'pilot', image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest,
     vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`, vcrDigest: digest, surfacesHealthy: true,
     deployment: { id: 'dpl_staged', url: 'https://staged.vercel.app', project: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV' } };
   const environment = { PATH: process.env.PATH, HOME: process.env.HOME, TANGLED_PIPELINE_KIND: 'push', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: commit,
