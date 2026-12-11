@@ -5,11 +5,12 @@ when:
   - event: pull_request
     branch: [main, dev]
 
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, git, docker]
-virtualisation:
-  docker: true
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - git
+    - docker
 
 environment:
   TANGLED_SPINDLE_URL: https://spindle.samclemente.me

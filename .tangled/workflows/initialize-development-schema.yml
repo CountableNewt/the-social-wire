@@ -6,9 +6,11 @@ when:
   - event: manual
     branch: [dev]
 
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, git]
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - git
 
 environment:
   CI: "true"

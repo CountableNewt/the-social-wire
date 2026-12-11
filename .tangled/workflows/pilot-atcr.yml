@@ -6,11 +6,15 @@ when:
   - event: manual
     branch: [dev]
 
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, bun, git, openssh, docker, docker-buildx]
-virtualisation:
-  docker: true
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - bun
+    - git
+    - openssh
+    - docker
+    - docker-buildx
 
 environment:
   ATCR_PUBLISH_HANDLE: samclemente.me

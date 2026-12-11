@@ -7,11 +7,16 @@ when:
   - event: manual
     branch: [main, dev]
 
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, bun, git, openssh, docker, docker-buildx, python3]
-virtualisation:
-  docker: true
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - bun
+    - git
+    - openssh
+    - docker
+    - docker-buildx
+    - python3
 
 environment:
   TANGLED_SPINDLE_URL: https://spindle.samclemente.me
