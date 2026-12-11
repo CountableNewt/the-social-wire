@@ -35,7 +35,7 @@ export function pilotContext(environment) {
 
 // An allowlist prevents future deployment/registry secrets from reaching builds or smoke tests.
 export function pilotEnvironment(environment, dockerConfig) {
-  return { ...Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL'].filter(key => environment[key] !== undefined).map(key => [key, environment[key]])), DOCKER_CONFIG: dockerConfig };
+  return { ...Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NIX_SSL_CERT_FILE', 'GIT_SSL_CAINFO', 'NODE_EXTRA_CA_CERTS'].filter(key => environment[key] !== undefined).map(key => [key, environment[key]])), DOCKER_CONFIG: dockerConfig };
 }
 
 export function command(command, args, { cwd, environment, input, capture = false, trim = true } = {}) {

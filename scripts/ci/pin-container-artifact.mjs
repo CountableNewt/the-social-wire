@@ -28,7 +28,7 @@ export function pinContainerArtifact(staged, { cwd = process.cwd(), environment 
   const key = environment.RELEASE_GIT_SSH_KEY;
   if (typeof key !== 'string' || !/^-----BEGIN (?:(?:OPENSSH|RSA|EC) )?PRIVATE KEY-----\n/.test(key) || key.length > 65536) throw new Error('A dedicated release SSH key (RELEASE_GIT_SSH_KEY) is required to pin the image.');
   const hosts = reviewedKnownHosts(readFileSync(join(cwd, knownHostsPath), 'utf8'));
-  const env = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL'].filter(name => environment[name] !== undefined).map(name => [name, environment[name]]));
+  const env = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NIX_SSL_CERT_FILE', 'GIT_SSL_CAINFO'].filter(name => environment[name] !== undefined).map(name => [name, environment[name]]));
   const git = (args, extra = {}) => execute('git', args, { cwd, env: { ...env, ...extra } }).trim();
   if (git(['rev-parse', '--verify', 'HEAD^{commit}']) !== staged.commit || git(['status', '--porcelain'])) throw new Error('The pin must start from the clean staged revision.');
   writeFileSync(join(cwd, artifactPath), `${JSON.stringify(manifest, null, 2)}\n`);
