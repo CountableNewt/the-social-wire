@@ -377,6 +377,12 @@ export function verifyCandidate(candidate, context, execute = command) {
       'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET',
       'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
     const attached = new Set(Array.isArray(deployment.env) ? deployment.env.filter(key => typeof key === 'string') : []);
+    // The browser gateway moved to AppView. Native proxy credentials do not
+    // authorize Web requests, even when both clients share a deployment.
+    if (candidate.name === 'consolidated' && !attached.has('LATR_GATEWAY_CLIENT_CREDENTIAL') &&
+      !attached.has('LATR_GATEWAY_OFFICIAL_CLIENT_CREDENTIALS')) {
+      required.push('LATR_GATEWAY_CLIENT_ID', 'LATR_GATEWAY_API_KEY');
+    }
     const missing = required.filter(key => !attached.has(key));
     if (missing.length) throw new Error(`Candidate runtime configuration is missing required environment variable names: ${missing.join(', ')}.`);
   }

@@ -7,11 +7,11 @@ import { prebuiltPilotConfiguration, stagePilot } from './stage-atcr-vercel-pilo
 const sha = 'a'.repeat(40), tree = 'b'.repeat(40), digest = `sha256:${'c'.repeat(64)}`;
 const team = 'team_bkhdFggoSZpUiLHe0aLuShOR', project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 const repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
-const surfaces = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
+const surfaces = ['appview'];
 const receipt = { version: 2, service: 'appview', environment: 'development', repository: repo, pipeline: 'pilot', commit: sha, tree, digest, imageID: digest, image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, deployment: 'not-deployed', vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`, vcrDigest: digest, vcrRepository: 'social-wire-appview', vcrRuntimeVerified: true };
 const context = { branch: 'dev', target: 'preview', appEnv: 'dev', sha };
 const goService = surface => ({ root: 'services/appview', framework: 'go', entrypoint: `cmd/${surface}/main.go`, buildCommand: 'native build', functions: { [`cmd/${surface}/main.go`]: { maxDuration: 300, regions: ['sfo1'] } } });
-const native = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' }, services: { web: { framework: 'nextjs' }, ...Object.fromEntries(surfaces.map(surface => [surface, goService(surface)])) }, rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'integrations' } }], schedules: { maintenance: { schedule: '0 * * * *' } } };
+const native = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' }, services: { web: { framework: 'nextjs' }, ...Object.fromEntries(surfaces.map(surface => [surface, goService(surface)])) }, rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'appview' } }], schedules: { maintenance: { schedule: '0 * * * *' } } };
 const environment = { PATH: '/bin', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: repo, TANGLED_PIPELINE_ID: 'pilot', TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'checks', TANGLED_SPINDLE_URL: 'https://spindle.samclemente.me', TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_ORG_ID: team, VERCEL_WEB_PROJECT_ID: project, VERCEL_WEB_TOKEN: 'platform-secret', ATCR_APP_PASSWORD: 'registry-secret', LICHEN_GIT_SSH_KEY: 'unrelated-secret', RELEASE_GIT_SSH_KEY: 'release-secret' };
 const platformImages = Object.fromEntries(surfaces.map((surface, index) => [surface, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/${surface}@sha256:${String(index).repeat(64)}`]));
 function writeOutput(directory) {
@@ -101,7 +101,7 @@ test('incomplete verification, changed source, unverified import or unexpected V
   for (const change of [
     options => { options.wait = async () => { throw new Error('checks incomplete'); }; },
     options => { options.verifyImport = () => { throw new Error('platform runtime changed'); }; },
-    options => { options.verifyImport = () => ({ platformImages: { ...platformImages, reader: platformImages.analytics }, platformImportVerified: true }); },
+    options => { options.verifyImport = () => ({ platformImages: { ...platformImages, appview: platformImages.appview.replace('/appview@', '/analytics@') }, platformImportVerified: true }); },
     options => { options.checkout = () => ({ commit: sha, tree: 'd'.repeat(40) }); },
     options => { const execute = options.execute; options.execute = (tool, args, opts) => args[1]?.startsWith('/v9/projects/') ? JSON.stringify({ id: project, accountId: 'team_other', name: 'the-social-wire-web' }) : execute(tool, args, opts); },
   ]) {

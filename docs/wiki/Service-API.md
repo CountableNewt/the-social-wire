@@ -2,7 +2,7 @@
 
 The server runtime is Next.js Web plus the standalone Go AppView in `services/appview`. AppView owns public OAuth/DPoP admission, publication and reader projections, private drafts, analytics, integrations, and scheduling. The native Apple app is a client. The current runtime does not require separate Swift Gateway, indexing-worker, Operations, Postgres, or Redis deployments.
 
-The public API identities remain `api.testing.thesocialwire.app` for Development and `api.thesocialwire.app` for Production. Hosted browser clients use their current origin, with root routing preserving backend paths. Source configuration targets Web and six Go services in one Vercel Services project; hosted consolidation acceptance is tracked separately from source configuration.
+The public API identities remain `api.testing.thesocialwire.app` for Development and `api.thesocialwire.app` for Production. Hosted browser clients use their current origin, with root routing preserving backend paths. Source configuration targets Web and one Go service in one Vercel Services project; hosted consolidation acceptance is tracked separately from source configuration.
 
 ## Contract Sources
 

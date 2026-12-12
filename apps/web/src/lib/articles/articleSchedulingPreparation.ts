@@ -1,5 +1,6 @@
 import { parseMarkdownBlocks } from "@samclemente/markdown-editor/model";
-import { requestPreparation } from "@/lib/anypub/preparationClient";
+import { isRecord, prepareArticleRecord } from "@/lib/anypub/prepareArticleRecord";
+import { buildArticleNativeContent } from "./articleNativeContent";
 import { assertArticlePublicationEditable } from "./articlePublicationCapabilities";
 import type { ArticlePublishInput, ArticleRecord } from "./articlePublishingTypes";
 
@@ -11,7 +12,7 @@ export async function prepareScheduledArticle(input: ArticlePublishInput, schedu
   signal?.throwIfAborted();
   assertArticlePublicationEditable(input.publication);
   if (input.existing) throw new Error("Only New Articles Can Be Scheduled.");
-  if (["offprint", "pckt"].includes(input.publication.host)) throw new Error("Scheduling for This Publication Requires Native Wrapper Support.");
+  if (!["leaflet", "markpub", "unknown"].includes(input.publication.host)) throw new Error("Scheduling for This Publication Requires Native Wrapper Support.");
   if (input.cover || input.bodyAssets?.length || /article-asset:|blob:|data:/i.test(input.markdown)) throw new Error("Scheduled Articles Cannot Include Uploaded Images Yet.");
   const blocks = parseMarkdownBlocks(input.markdown);
   if (blocks.some(block => block.kind === "image")) throw new Error("Scheduled Articles Cannot Include Images Yet.");
@@ -27,23 +28,21 @@ export async function prepareScheduledArticle(input: ArticlePublishInput, schedu
   const rawPath = input.path.trim() || input.title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "untitled-article";
   if (/[?#\\\u0000-\u0020]/.test(rawPath) || rawPath.split("/").some(part => part === "." || part === "..")) throw new Error("Choose a Relative Article Path Without Query Parameters or Traversal.");
   const path = `/${rawPath.replace(/^\/+/, "")}`;
-  const native = await requestPreparation<{ content: ArticleRecord; textContent: string }>({
-    operation: "article", native: { host: input.publication.host, markdown: input.markdown, assets: [] },
-  }, "native", signal);
-  const prepared = await requestPreparation<{ content: ArticleRecord; offload?: unknown }>({
-    operation: "offload", host: input.publication.host, content: native.content,
-  }, "prepared", signal);
-  if (prepared.offload) throw new Error("This Article Is Too Large to Schedule Without Deferred Asset Uploads.");
-  const record = await requestPreparation<ArticleRecord>({
-    operation: "document", input: {
-      site: input.publication.uri, title: input.title.trim(), publishedAt: timestamp.toISOString(), updatedAt: timestamp.toISOString(),
-      path, content: prepared.content, textContent: native.textContent,
-      description: input.description?.trim() || undefined,
-      tags: input.tags.length ? [...new Set(input.tags.map(tag => tag.trim()).filter(Boolean))] : undefined,
-    },
-  }, "record", signal);
-  if (record.$type !== "site.standard.document" || record.title !== input.title.trim() || record.site !== input.publication.uri || record.publishedAt !== timestamp.toISOString() || record.path !== path) throw new Error("The Publishing Service Returned an Unexpected Article.");
-  // Fail closed if a service response unexpectedly introduces retained asset dependencies.
+  const native = buildArticleNativeContent(input.publication.host, input.markdown, []);
+  // Deferred publication cannot upload Leaflet pages or Markdown blobs.
+  const body = input.publication.host === "leaflet"
+    ? JSON.stringify(native.content.pages)
+    : isRecord(native.content.text) ? native.content.text.markdown : undefined;
+  if (typeof body !== "string") throw new Error("Invalid Article Content.");
+  if (new TextEncoder().encode(body).length > 100 * 1024) {
+    throw new Error("This Article Is Too Large to Schedule Without Deferred Asset Uploads.");
+  }
+  const record = prepareArticleRecord({
+    site: input.publication.uri, title: input.title.trim(), publishedAt: timestamp.toISOString(), updatedAt: timestamp.toISOString(),
+    path, content: native.content, textContent: native.textContent,
+    ...(input.description?.trim() && { description: input.description.trim() }),
+    ...(input.tags.length && { tags: [...new Set(input.tags.map(tag => tag.trim()).filter(Boolean))] }),
+  }, {}, []);
   const serialized = JSON.stringify(record);
   if (/"\$type"\s*:\s*"blob"|article-asset:|"(?:blob|blobPages|textBlob)"\s*:/i.test(serialized)) throw new Error("Scheduled Articles Cannot Include Uploaded Assets Yet.");
   signal?.throwIfAborted();

@@ -61,7 +61,7 @@ func TestFunctionSurfacesMountOnlyOwnedProtectedRoutes(t *testing.T) {
 		{Maintenance, http.MethodPost, "/internal/jobs/scheduling"},
 		{Maintenance, http.MethodGet, "/internal/schedules/maintenance"},
 	}
-	for _, surface := range []Surface{Reader, Publishing, Scheduling, Analytics, Integrations, Maintenance} {
+	for _, surface := range []Surface{All, Reader, Publishing, Scheduling, Analytics, Integrations, Maintenance} {
 		t.Run(string(surface), func(t *testing.T) {
 			handler, err := buildRouter(core, env, runtimeServices{surface: surface, db: db, repo: atproto.NewRepoClient(client, core.PLCURL, slog.Default()), analytics: analytics.NewStore(db, "fixture"), scheduling: embedded, maintenance: runner, context: t.Context(), logger: slog.Default(), serverless: true})
 			if err != nil {
@@ -71,7 +71,7 @@ func TestFunctionSurfacesMountOnlyOwnedProtectedRoutes(t *testing.T) {
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, httptest.NewRequest(route.method, route.path, nil))
 				want := http.StatusNotFound
-				if route.surface == surface {
+				if surface == All || route.surface == surface {
 					want = http.StatusUnauthorized
 				}
 				if response.Code != want {
@@ -85,7 +85,7 @@ func TestFunctionSurfacesMountOnlyOwnedProtectedRoutes(t *testing.T) {
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, route.path, nil))
 				want := http.StatusNotFound
-				if route.owner == surface {
+				if surface == All || route.owner == surface {
 					want = http.StatusOK
 				}
 				if response.Code != want {

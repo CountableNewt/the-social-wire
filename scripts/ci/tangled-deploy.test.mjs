@@ -575,11 +575,19 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
       assert.equal(calls.length, 1);
       assert.equal(calls[0][0], 'api');
     }
-    assert.throws(() => verifyCandidate(candidate, context, (_tool, args) =>
-      args[0] === 'api' ? JSON.stringify({ ...details, env: required }) : '{}'), /scheduling metadata/);
+    if (name === 'consolidated') {
+      for (const partial of [[], ['LATR_GATEWAY_CLIENT_ID'], ['LATR_GATEWAY_API_KEY'], ['LATR_IOS_PROXY_URL']]) {
+        assert.throws(() => verifyCandidate(candidate, context, () =>
+          JSON.stringify({ ...details, env: [...required, ...partial] })), /LATR_GATEWAY/);
+      }
+    }
+    for (const credential of ['LATR_GATEWAY_CLIENT_CREDENTIAL', 'LATR_GATEWAY_OFFICIAL_CLIENT_CREDENTIALS']) {
+      assert.throws(() => verifyCandidate(candidate, context, (_tool, args) =>
+        args[0] === 'api' ? JSON.stringify({ ...details, env: [...required, credential] }) : '{}'), /scheduling metadata/);
+    }
     const smokePaths = [];
     verifyCandidate(candidate, context, (_tool, args) => {
-      if (args[0] === 'api') return JSON.stringify({ ...details, env: required });
+      if (args[0] === 'api') return JSON.stringify({ ...details, env: [...required, 'LATR_GATEWAY_CLIENT_ID', 'LATR_GATEWAY_API_KEY'] });
       smokePaths.push(args[1]);
       if (args[1] === '/oauth/scheduling/client-metadata.json') return JSON.stringify({ client_id: 'https://api.testing.thesocialwire.app' + args[1] });
       if (args[1] === '/login') return loginHTML;
@@ -595,12 +603,12 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
 const artifactProject = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', artifactTeam = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const artifactDigest = `sha256:${'c'.repeat(64)}`;
 const artifactImage = `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${artifactDigest}`;
-const artifactSurfaces = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
+const artifactSurfaces = ['appview'];
 const artifactPlatformImages = Object.fromEntries(artifactSurfaces.map((surface, index) => [surface, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/${surface}@sha256:${String(index).repeat(64)}`]));
 const artifactNative = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' },
   services: { web: { framework: 'nextjs' }, ...Object.fromEntries(artifactSurfaces.map(surface => [surface, { root: 'services/appview', framework: 'go', entrypoint: `cmd/${surface}/main.go`, buildCommand: 'native build', functions: { [`cmd/${surface}/main.go`]: { maxDuration: 300, regions: ['sfo1'] } } }])) },
-  rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'integrations' } }], schedules: { maintenance: { schedule: '*/15 * * * *' } } };
-const artifactRuntimeEnv = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN', 'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET', 'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
+  rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'appview' } }], schedules: { maintenance: { schedule: '*/15 * * * *' } } };
+const artifactRuntimeEnv = ['LATR_GATEWAY_CLIENT_CREDENTIAL', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN', 'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET', 'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
 const appUnauthorized = '{"error":{"message":"Missing Authorization header"}}\n401 application/json';
 const xrpcUnauthorized = '{"error":"AuthRequired","message":"Missing Authorization header"}\n401 application/json';
 

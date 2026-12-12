@@ -89,17 +89,29 @@ func runAll(ctx context.Context, args []string, env config.Env, logger *slog.Log
 	if err != nil {
 		return err
 	}
-	db, err := openDatabase(ctx, core)
+	var db *sqlitedb.DB
+	err = startupStage(logger, All, "appview-open", func() error {
+		var err error
+		db, err = openDatabase(ctx, core)
+		return err
+	})
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	draftService, err := drafts.FromEnvironment(db, env)
+	var draftService *drafts.Service
+	err = startupStage(logger, All, "draft-storage", func() error {
+		var err error
+		draftService, err = drafts.FromEnvironment(db, env)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("configure draft storage: %w", err)
 	}
 	if db.IsRemote() && !*initializeOnly {
-		if err := verifyRuntimeSchema(ctx, db, draftService != nil); err != nil {
+		if err := startupStage(logger, All, "appview-schema", func() error {
+			return verifyRuntimeSchema(ctx, db, draftService != nil)
+		}); err != nil {
 			return err
 		}
 	} else {
@@ -114,7 +126,12 @@ func runAll(ctx context.Context, args []string, env config.Env, logger *slog.Log
 	}
 	client := publicHTTPClient()
 	defer client.CloseIdleConnections()
-	schedulingService, err := scheduler.Open(ctx, core, env, client, logger, *initializeOnly)
+	var schedulingService *scheduler.Service
+	err = startupStage(logger, All, "scheduling-open", func() error {
+		var err error
+		schedulingService, err = scheduler.Open(ctx, core, env, client, logger, *initializeOnly)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("initialize embedded scheduling: %w", err)
 	}

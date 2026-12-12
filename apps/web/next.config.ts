@@ -1,6 +1,7 @@
 import path from "path";
 
 import type { NextConfig } from "next";
+import { resolveSocialWireApiOrigin } from "./src/lib/socialWireApiOrigin";
 import { nativeOAuthMetadata } from "../../scripts/vercel-config";
 
 const nextConfig: NextConfig = {
@@ -20,14 +21,24 @@ const nextConfig: NextConfig = {
           has: [{ type: "host" as const, value: host.replaceAll(".", "\\.") }],
           destination: path,
         })),
-        {
-          source: "/oauth-client-metadata.json",
-          destination: "/api/oauth/web-client-metadata",
-        },
-        {
-          source: "/client-metadata.json",
-          destination: "/api/oauth/web-client-metadata",
-        },
+        // Hosted requests are routed by Vercel Services before reaching Next.
+        ...(!process.env.VERCEL ? [
+          "/oauth-client-metadata.json",
+          "/client-metadata.json",
+          "/api/oauth/web-client-metadata",
+          "/api/latr-gateway/:path+",
+          "/podcast-clips/:path+",
+          "/api/rss-feed",
+          "/api/embed-frame",
+          "/api/oembed",
+          "/api/bluesky-card-thumb",
+        ].map(source => ({
+          source,
+          destination: resolveSocialWireApiOrigin(
+            undefined,
+            process.env.NEXT_PUBLIC_SOCIALWIRE_API_URL || "http://127.0.0.1:8081",
+          ) + source.replace(":path+", ":path*"),
+        })) : []),
       ],
     };
   },

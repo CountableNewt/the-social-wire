@@ -1,6 +1,6 @@
 # One-project Vercel cutover (#992)
 
-Source configuration targets the retained `the-social-wire-web` project at the repository root, with Next.js Web and six Go services shipping together. This document is an operator procedure, not evidence that the hosted cutover has happened. Record deployment IDs, resource identities, acceptance results and rollback receipts in #992. Existing hosted projects remain authoritative until acceptance.
+Source configuration targets the retained `the-social-wire-web` project at the repository root, with Next.js Web and one Go service shipping together. This document is an operator procedure, not evidence that the hosted cutover has happened. Record deployment IDs, resource identities, acceptance results and rollback receipts in #992. Existing hosted projects remain authoritative until acceptance.
 
 ## Preview policy
 
@@ -14,7 +14,7 @@ No generic preview declares schedules. The final root config declares a quarter-
 2. Reconnect the existing environment-specific Turso and private Blob resources to the retained project. Copy backend variables into matching Production and branch-scoped `dev` Preview targets without changing endpoints, object store identities, auth tokens, `SOCIAL_DRAFT_STORAGE_KEY`, `SCHEDULING_STORAGE_KEY`, attestation secrets or analytics HMAC key. Preserve Web server-only L@tr configuration. Resolve name collisions explicitly; do not replace either environment with the other.
 3. Configure project Root Directory as repository root and clear project-level framework/build/install/output overrides. Root `vercel.ts` owns service configuration. Web installs the frozen root workspace; Go builds still run from `services/appview`. No store initialization is needed for this topology-only move.
 4. Browser API traffic uses its current deployment origin. Remove obsolete hosted `NEXT_PUBLIC_SOCIALWIRE_API_URL` overrides. Keep canonical API OAuth/native metadata and scheduling origins unchanged. Set explicit frontend CORS origins for each environment. Keep native client IDs and redirect schemes unchanged.
-5. Keep Git deployment restricted while preparing the cutover. A manual CLI archive must contain the complete workspace, root lockfile and local vendor packages. Render `APP_ENV=… VERCEL_ENV=… VERCEL_GIT_COMMIT_REF=… bun scripts/render-vercel-config.ts` into that private archive's sole root `vercel.json`, omitting its `vercel.ts`. Run the CLI from that archive linked to the verified retained project. Never deploy the six-service backend directory alone.
+5. Keep Git deployment restricted while preparing the cutover. A manual CLI archive must contain the complete workspace, root lockfile and local vendor packages. Render `APP_ENV=… VERCEL_ENV=… VERCEL_GIT_COMMIT_REF=… bun scripts/render-vercel-config.ts` into that private archive's sole root `vercel.json`, omitting its `vercel.ts`. Run the CLI from that archive linked to the verified retained project. Never deploy the backend directory alone.
 6. Bind both stable Development domains to the frozen `chore/remove-editorial-feeds` compatibility branch described in `tangled-migration.md`, retaining their current alias pointers. This prevents candidate uploads from taking traffic before smoke checks. Keep runtime variables scoped to `dev`; successful releases explicitly assign the stable aliases.
 
 ## Validate an isolated deployment

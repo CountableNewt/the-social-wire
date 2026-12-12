@@ -21,13 +21,13 @@ const goService = surface => ({ root: 'services/appview', framework: 'go', entry
   functions: { [`cmd/${surface}/main.go`]: { maxDuration: 300, regions: ['sfo1'] } } });
 const native = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' },
   services: { web: { framework: 'nextjs' }, ...Object.fromEntries(containerSurfaces.map(surface => [surface, goService(surface)])) },
-  rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'integrations' } }], schedules: { maintenance: { schedule: '*/15 * * * *' } } };
+  rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'appview' } }], schedules: { maintenance: { schedule: '*/15 * * * *' } } };
 
 test('requires immutable reviewed namespaces, every surface and matching Development acceptance', () => {
   assert.equal(validateContainerArtifact(artifact()).service, 'appview');
   const mutations = [
     value => { value.version = 1; }, value => { value.service = 'integrations'; },
-    value => { value.surfaces = ['integrations']; }, value => { value.surfaces = [...containerSurfaces].reverse(); },
+    value => { value.surfaces = ['integrations']; }, value => { value.surfaces = [...containerSurfaces, 'reader']; },
     value => { value.atcr.image = 'atcr.io/samclemente.me/social-wire-appview:latest'; },
     value => { value.atcr.image = value.atcr.image.replace('/social-wire-appview@', '/social-wire-integrations@'); },
     value => { value.vcr.image = value.vcr.image.replace('/social-wire-appview@', '/social-wire-integrations@'); },
@@ -71,16 +71,16 @@ test('output inspection requires one container Function per surface with its own
     for (const surface of containerSurfaces) write(surface);
     const output = verifyContainerBuildOutput(directory, images);
     assert.deepEqual(Object.keys(output), [...containerSurfaces]);
-    assert.equal(output.reader.handler, images.reader);
-    for (const change of [{ handler: 'mutable:latest' }, { handler: images.integrations }, { command: ['/other'] }, { maxDuration: 900 }, { regions: ['iad1'] }]) {
-      write('reader', change);
+    assert.equal(output.appview.handler, images.appview);
+    for (const change of [{ handler: 'mutable:latest' }, { handler: images.appview.replace('/appview@', '/reader@') }, { command: ['/other'] }, { maxDuration: 900 }, { regions: ['iad1'] }]) {
+      write('appview', change);
       assert.throws(() => verifyContainerBuildOutput(directory, images));
     }
-    write('reader');
-    rmSync(join(directory, 'services/analytics'), { recursive: true });
+    write('appview');
+    rmSync(join(directory, 'services/appview'), { recursive: true });
     assert.throws(() => verifyContainerBuildOutput(directory, images), /one container Function per AppView surface/);
-    write('analytics');
-    const nativeFunction = join(directory, 'services/analytics/functions/main.func'); mkdirSync(nativeFunction, { recursive: true });
+    write('appview');
+    const nativeFunction = join(directory, 'services/appview/functions/main.func'); mkdirSync(nativeFunction, { recursive: true });
     writeFileSync(join(nativeFunction, '.vc-config.json'), JSON.stringify({ runtime: 'executable', handler: 'bootstrap' }));
     assert.throws(() => verifyContainerBuildOutput(directory, images), /native AppView Function/);
   } finally { rmSync(directory, { recursive: true, force: true }); }
@@ -100,8 +100,8 @@ test('both environments run every Go service from the same accepted digest while
   }
   assert.equal(native.env.PORT, undefined);
   for (const context of [{ branch: 'feature', target: 'preview', appEnv: 'dev' }, { branch: 'main', target: 'preview', appEnv: 'prod' }, { branch: 'dev', target: 'production', appEnv: 'dev' }]) assert.throws(() => applyContainerArtifact(native, artifact(), context));
-  const changed = structuredClone(native); changed.services.publishing.functions['cmd/publishing/main.go'].maxDuration = 900;
-  assert.throws(() => applyContainerArtifact(changed, artifact(), { branch: 'main', target: 'production', appEnv: 'prod' }), /publishing/);
+  const changed = structuredClone(native); changed.services.appview.functions['cmd/appview/main.go'].maxDuration = 900;
+  assert.throws(() => applyContainerArtifact(changed, artifact(), { branch: 'main', target: 'production', appEnv: 'prod' }), /appview/);
   const extra = structuredClone(native); extra.services.worker = goService('worker');
   assert.throws(() => applyContainerArtifact(extra, artifact(), { branch: 'dev', target: 'preview', appEnv: 'dev' }), /Every Go service/);
 });

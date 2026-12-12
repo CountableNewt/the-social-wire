@@ -1,24 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { AT_PROTO_OAUTH_METADATA_SCOPES } from "@/lib/atprotoOAuthScopes";
 import {
-  buildWebOAuthClientMetadata,
   hostedOAuthClientIdForOrigin,
   resolveHostedOAuthClientId,
 } from "@/lib/oauthClientMetadata";
-
-describe("buildWebOAuthClientMetadata", () => {
-  it("uses the request origin for client_id and redirect_uris", () => {
-    const metadata = buildWebOAuthClientMetadata("https://preview.example.com");
-    expect(metadata.client_id).toBe(
-      "https://preview.example.com/oauth-client-metadata.json",
-    );
-    expect(metadata.redirect_uris).toEqual([
-      "https://preview.example.com/callback",
-    ]);
-    expect(metadata.scope).toBe(AT_PROTO_OAUTH_METADATA_SCOPES);
-  });
-});
 
 describe("hostedOAuthClientIdForOrigin", () => {
   it("uses same-origin metadata for the hosted testing web host", () => {

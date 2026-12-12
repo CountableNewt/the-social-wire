@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertCurrentBranch, command, deploymentArguments, prepareSourceArchive } from './tangled-deploy.mjs';
+import { acceptedRuntimeLayout } from './schema-runtime.mjs';
 import { verifyCheckout } from './tangled-verify.mjs';
 import { requestSchemaSchedule, verifySchedule, withMaintenanceRestoration } from './initialize-space-schema.mjs';
 
@@ -173,6 +174,7 @@ export async function migrateReleaseSchema({ context, cwd = process.cwd(), envir
     if (accepted?.id !== bindings[0].deploymentId || accepted.projectId !== project || accepted.readyState !== 'READY' || !/^[A-Za-z0-9_-]{1,128}$/.test(accepted.creator?.uid ?? '')) {
       throw new Error('Accepted runtime identity did not verify.');
     }
+    acceptedRuntimeLayout(accepted.services);
     const guardAliases = () => { guardProject(); if (aliases().some(alias => alias.deploymentId !== accepted.id)) throw new Error('Stable release changed during the schema task.'); };
     const schedules = action => requestSchemaSchedule(action, context, accepted.creator.uid, { token: environment.VERCEL_WEB_TOKEN, request });
     const list = async () => {

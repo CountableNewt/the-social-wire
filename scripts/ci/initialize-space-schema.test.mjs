@@ -22,7 +22,7 @@ function fullFlow(branch = 'dev', options = {}) {
   const taskURL = 'the-social-wire-web-task12345-sam-clemente-s-team.vercel.app';
   const restoredURL = 'the-social-wire-web-restored12-sam-clemente-s-team.vercel.app';
   let clock = Date.UTC(2026, 11, 5), config, state = options.inactive ? 'inactive' : 'active', present = true, scheduleID = 'original-schedule', taskDeleted = false, mutated = 0, inspectedPause = false, restorePolls = 0;
-  const services = [{ name: 'web' }, ...['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'].map(name => ({ name, root: 'services/appview', functions: { [`cmd/${name}/main.go`]: { maxDuration: 300 } } }))];
+  const services = [{ name: 'web', root: 'apps/web' }, { name: 'appview', root: 'services/appview', framework: 'go', entrypoint: 'cmd/appview/main.go', functions: { 'cmd/appview/main.go': { maxDuration: 300 } } }];
   const runtime = (id, url) => ({ id, url, projectId: project, teamId: team, readyState: 'READY', target: branch === 'main' ? 'production' : null, creator: { uid: 'accepted-user' }, gitMetadata: { commitRef: branch, commitSha: acceptedCommit }, services });
   const schedule = () => ({ name: 'maintenance', ownerId: team, projectId: project, namespace: 'default', source: 'static', timezone: 'UTC', expression: { type: 'cron', cron: branch === 'main' ? '*/15 * * * *' : '0 * * * *' }, jitter: 15, target: { type: 'path', path: '/internal/schedules/maintenance', requestMethod: 'GET' }, scheduleId: scheduleID, state });
   const stringify = value => JSON.stringify(value);
@@ -110,6 +110,13 @@ for (const branch of ['dev', 'main']) test(`full ${branch} task preserves dispat
 });
 for (const branch of ['dev', 'main']) test(`full ${branch} task restores retained source when static schedule disappears`, async () => {
   const f = fullFlow(branch, { disappear: true, inactive: true }); await f.run(); assert.equal(f.state().state, 'inactive'); assert.equal(f.state().present, true); assert.equal(f.calls.filter(call => call.args[0] === 'api' && call.args.includes('POST')).length, 1); assert.equal(f.state().taskDeleted, true);
+});
+test('recovery refuses a topology switch even at the same revision and duration', async () => {
+  const entrypoint = 'Dockerfile.appview.accepted';
+  const services = [{ name: 'web', root: 'apps/web' }, { name: 'appview', root: 'services/appview', runtime: 'container', entrypoint, functions: { [entrypoint]: { maxDuration: 300 } } }];
+  const flow = fullFlow('dev', { disappear: true, restoredIdentity: { services } });
+  await assert.rejects(flow.run(), /stopped during maintenance-restore/);
+  assert.equal(flow.reports.at(-1).restorationRequired, true);
 });
 for (const failure of ['failSQL', 'failDeploy', 'failPauseReadback']) test(`full task restores maintenance after ${failure} without SQL replay`, async () => {
   const f = fullFlow('dev', { [failure]: true }); await assert.rejects(f.run()); assert.equal(f.state().state, 'active'); assert.equal(f.state().mutated, failure === 'failSQL' ? 1 : 0); if (failure === 'failSQL') assert.equal(f.state().taskDeleted, true); for (const path of f.state().directories) assert.equal(existsSync(path), false);

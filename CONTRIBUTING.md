@@ -59,8 +59,8 @@ requires successful verification at the exact repository commit; Production also
 requires Development-before-Production patch parity. Native Apple CI/CD is
 deferred to Xcode Cloud.
 
-One retained Vercel project hosts seven Services: Next.js Web and six Go AppView
-services. It uses `main` for Production and the `dev` branch Preview for
+One retained Vercel project hosts two Services: Next.js Web and one Go AppView
+service. It uses `main` for Production and the `dev` branch Preview for
 Development. Verify Development before promoting the same source to Production.
 Preserve the disabled historical GitHub link and frozen branch used solely for
 Vercel branch-binding compatibility; see the
