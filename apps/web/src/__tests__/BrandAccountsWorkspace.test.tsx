@@ -129,6 +129,15 @@ test("callback failures give a recovery action without rendering untrusted URL m
   expect(screen.queryByText(/untrusted-payload/)).toBeNull();
   expect(screen.getByRole("button", { name: "Link Account" })).toBeTruthy();
 });
+test("callback failures display same-origin stored callback detail once", async () => {
+  const { saveBrandLinkCallbackError, consumeBrandLinkCallbackError } = await import("@/lib/brandAccounts/brandAccountStorage");
+  saveBrandLinkCallbackError("OAuthCallbackError: Unknown authorization session");
+  const params = spyOn(Navigation, "useSearchParams").mockReturnValue(new URLSearchParams("error=callback_failed&message=untrusted-payload") as unknown as ReturnType<typeof Navigation.useSearchParams>); restores.push(() => params.mockRestore());
+  await mount(<BrandAccountsPage />);
+  expect(screen.getByRole("alert").textContent).toContain("Unknown authorization session");
+  expect(screen.queryByText(/untrusted-payload/)).toBeNull();
+  expect(consumeBrandLinkCallbackError()).toBeUndefined();
+});
 test("unlinks only after confirmation and removes the actor viewer before revocation", async () => {
   const unlink = spyOn(Sessions, "unlinkBrandAccount").mockImplementation(async () => { expect(screen.queryByText(/Acting as @brand.test/)).toBeNull(); }); restores.push(() => unlink.mockRestore());
   await mount(<BrandAccountsPage />);
