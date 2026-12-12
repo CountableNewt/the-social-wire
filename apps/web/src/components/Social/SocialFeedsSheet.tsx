@@ -5,7 +5,6 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { SocialFeeds } from "./SocialFeeds";
-import { SocialAppViewSwitcher } from "./SocialAppViewSwitcher";
 
 export function SocialFeedsSheet() {
   const [open, setOpen] = useState(false);
@@ -15,8 +14,7 @@ export function SocialFeedsSheet() {
     </SheetTrigger>
     <SheetContent side="right" className="overflow-y-auto">
       <SheetHeader><SheetTitle>Social Feeds</SheetTitle></SheetHeader>
-      <div className="border-b px-4 pb-4"><SocialAppViewSwitcher compact onSelect={() => setOpen(false)} /></div>
-      <div className="px-4 py-4"><SocialFeeds onSelect={() => setOpen(false)} /></div>
+      <div className="px-4 pb-4"><SocialFeeds onSelect={() => setOpen(false)} /></div>
     </SheetContent>
   </Sheet>;
 }
