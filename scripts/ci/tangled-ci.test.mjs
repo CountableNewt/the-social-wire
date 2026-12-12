@@ -583,3 +583,51 @@ test('hosted protected releases migrate the schema after verification and before
     fixture.cleanup();
   }
 });
+
+test('manual protected releases verify and migrate against their push verification pipeline', async () => {
+  const fixture = createGitFixture();
+  const externalTmp = mkdtempSync(join(tmpdir(), 'tangled-ci-plans-'));
+  rmSync(fixture.tmp, { recursive: true, force: true });
+  try {
+    const head = fixture.commitFiles({ 'apps/web/src/Manual.tsx': 'export const Manual = 1;\n' }, 'web');
+    const env = fixture.envFor(head, { TMPDIR: externalTmp, TANGLED_PIPELINE_KIND: 'manual', TANGLED_PIPELINE_ID: 'pipe-release', TANGLED_DOCKER_AVAILABLE: 'false' });
+    await detect({
+      cwd: fixture.cwd,
+      environment: env,
+      fetchSpindle: async () => fixture.pipelineFor(head, { kind: 'manual', id: 'pipe-release' }),
+      retryOptions: { attempts: 1, baseDelayMS: 0 },
+    });
+    const release = (environment, overrides) => runDeployment({
+      cwd: fixture.cwd,
+      environment: { ...environment, TMPDIR: mkdtempSync(join(externalTmp, 'deploy-')) },
+      hostedShards: true,
+      execute: (tool, args) => {
+        if (tool === 'git' && args[0] === 'ls-remote') return `${head}\trefs/heads/dev`;
+        return execFileSync(tool, args, { cwd: fixture.cwd, encoding: 'utf8' }).trim();
+      },
+      installVercel: () => '/mock/vercel/bin',
+      retryOptions: { attempts: 1, baseDelayMS: 0 },
+      ...overrides,
+    });
+
+    await assert.rejects(release(env, {
+      deployRelease: async () => assert.fail('a manual release without push verification must not deploy'),
+    }), /push verification pipeline/);
+
+    const order = [];
+    await release({ ...env, TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'pipe-push' }, {
+      waitVerified: async context => { order.push(`verified:${context.verificationPipeline}`); return { complete: true }; },
+      migrateSchema: async ({ context }) => { order.push(`migrate:${context.branch}`); return { migrated: false }; },
+      deployRelease: async ({ wait, environment }) => {
+        assert.equal(environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID, 'pipe-push');
+        await wait({ sha: head, branch: 'dev', verificationPipeline: 'pipe-push' });
+        order.push('deploy');
+        return { version: 1 };
+      },
+    });
+    assert.deepEqual(order, ['verified:pipe-push', 'migrate:dev', 'deploy']);
+  } finally {
+    rmSync(externalTmp, { recursive: true, force: true });
+    fixture.cleanup();
+  }
+});
