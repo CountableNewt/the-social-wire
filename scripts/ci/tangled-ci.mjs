@@ -5,7 +5,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectChangedSections } from './tangled-changes.mjs';
 import { verificationCommands, verificationEnvironment, verifyCheckout, verifyProductionParity } from './tangled-verify.mjs';
-import { webStaticVerificationCommand, webTestsCommand, webVerificationCommand } from './verify-runtime-images.mjs';
+import { webStaticVerificationCommand, webVerificationCommand } from './verify-runtime-images.mjs';
 import {
   assertCurrentBranch,
   deploy as runDeploy,
@@ -277,7 +277,8 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
         ? verificationCommands('web-image', cwd, environment)
         : [
           ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
-          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', webTestsCommand()]],
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc',
+            'bun --cwd packages/read-state typecheck && bun --cwd packages/read-state build && bun --cwd packages/read-state test && node scripts/ci/run-web-coverage-batched.mjs && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)']],
         ];
     default:
       throw new Error(`Unknown verification section: ${section}`);
