@@ -62,37 +62,85 @@ func fetch(ctx context.Context, target string, headers http.Header, out any) (in
 	return response.StatusCode, response.Header, nil
 }
 
-func (v *Verifier) discover(ctx context.Context, subject, issuer string, now time.Time) (authority, error) {
+func (v *Verifier) discover(ctx context.Context, subject, issuer string, now time.Time, force bool) (authority, error) {
 	var result authority
-	pds, err := v.resolver.ResolvePDSBaseStrict(ctx, subject, atproto.EndpointPublicHTTPS)
+	resolvePDS := func(fresh bool) (string, error) {
+		var (
+			pds string
+			err error
+		)
+		if fresh {
+			pds, err = v.resolver.ResolvePDSBaseStrictFresh(ctx, subject, atproto.EndpointPublicHTTPS, v.pdsRefreshCooldown)
+		} else {
+			pds, err = v.resolver.ResolvePDSBaseStrict(ctx, subject, atproto.EndpointPublicHTTPS)
+		}
+		if err != nil {
+			if errors.Is(err, atproto.ErrUnsafeServiceEndpoint) {
+				return "", invalid
+			}
+			return "", &dependencyFailure{stage: "identity", reason: "resolution"}
+		}
+		if pds == "" {
+			return "", invalid
+		}
+		return pds, nil
+	}
+	checkProtectedResource := func(pds string) (bool, error) {
+		var resource struct {
+			Servers []string `json:"authorization_servers"`
+		}
+		// The PDS can be its own authorization server. Active attestation still
+		// requires the PDS to name the authorization server explicitly.
+		if _, _, err := v.fetch(ctx, pds+"/.well-known/oauth-protected-resource", nil, &resource); err != nil {
+			return false, dependencyAt(err, "protected-resource")
+		}
+		for _, raw := range resource.Servers {
+			server, ok := atproto.ValidatedPDSBase(raw, atproto.EndpointPublicHTTPS)
+			if ok && server == issuer {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+
+	pds, err := resolvePDS(force)
 	if err != nil {
-		if errors.Is(err, atproto.ErrUnsafeServiceEndpoint) {
+		return result, err
+	}
+	attestable, err := checkProtectedResource(pds)
+	if err != nil {
+		if !force && v.resolver.CanForceRefreshPDS(subject, v.pdsRefreshCooldown) {
+			if freshPDS, freshErr := resolvePDS(true); freshErr == nil && freshPDS != pds {
+				pds = freshPDS
+				attestable, err = checkProtectedResource(pds)
+			}
+		}
+		if err != nil {
+			return result, err
+		}
+	}
+	if issuer != pds && !attestable {
+		// An account that recently migrated PDSs may still have its prior PDS
+		// cached. Re-resolve from PLC (bounded by cooldown) once on mismatch.
+		if !force && v.resolver.CanForceRefreshPDS(subject, v.pdsRefreshCooldown) {
+			freshPDS, freshErr := resolvePDS(true)
+			if freshErr != nil {
+				return result, freshErr
+			}
+			if freshPDS != pds {
+				pds = freshPDS
+				attestable, err = checkProtectedResource(pds)
+				if err != nil {
+					return result, err
+				}
+			}
+		}
+		if issuer != pds && !attestable {
 			return result, invalid
 		}
-		return result, &dependencyFailure{stage: "identity", reason: "resolution"}
-	}
-	if pds == "" {
-		return result, invalid
 	}
 	result.pds = pds
-	var resource struct {
-		Servers []string `json:"authorization_servers"`
-	}
-	// The PDS can be its own authorization server. Active attestation still
-	// requires the PDS to name the authorization server explicitly.
-	if _, _, err = v.fetch(ctx, pds+"/.well-known/oauth-protected-resource", nil, &resource); err != nil {
-		return result, dependencyAt(err, "protected-resource")
-	}
-	for _, raw := range resource.Servers {
-		server, ok := atproto.ValidatedPDSBase(raw, atproto.EndpointPublicHTTPS)
-		if ok && server == issuer {
-			result.attestable = true
-			break
-		}
-	}
-	if issuer != pds && !result.attestable {
-		return result, invalid
-	}
+	result.attestable = attestable
 	for _, endpoint := range []string{"/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"} {
 		var metadata struct {
 			Issuer  string `json:"issuer"`
@@ -151,17 +199,27 @@ func port(target *url.URL) string {
 
 func (v *Verifier) authority(ctx context.Context, subject, issuer string, now time.Time, force bool) (authority, error) {
 	cacheKey := subject + "\x00" + issuer
+	canUseCached := func(cached authority) bool {
+		if !now.Before(cached.expires) {
+			return false
+		}
+		if !force {
+			return true
+		}
+		return now.Sub(cached.fetchedAt) < v.authorityRefreshCooldown &&
+			!v.resolver.CanForceRefreshPDS(subject, v.pdsRefreshCooldown)
+	}
 	v.mu.Lock()
 	cached, ok := v.authorities[cacheKey]
 	v.mu.Unlock()
-	if ok && now.Before(cached.expires) && (!force || now.Sub(cached.fetchedAt) < 30*time.Second) {
+	if ok && canUseCached(cached) {
 		return cached, nil
 	}
 	result := v.discoveryGroup.DoChan(cacheKey, func() (any, error) {
 		v.mu.Lock()
 		cached, ok := v.authorities[cacheKey]
 		v.mu.Unlock()
-		if ok && now.Before(cached.expires) && (!force || now.Sub(cached.fetchedAt) < 30*time.Second) {
+		if ok && canUseCached(cached) {
 			return cached, nil
 		}
 		select {
@@ -174,7 +232,7 @@ func (v *Verifier) authority(ctx context.Context, subject, issuer string, now ti
 		// other requests. The per-flight timeout still bounds all upstream work.
 		requestCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 		defer cancel()
-		discovered, err := v.discover(requestCtx, subject, issuer, now)
+		discovered, err := v.discover(requestCtx, subject, issuer, now, force)
 		if err != nil {
 			return authority{}, err
 		}

@@ -34,21 +34,23 @@ type accessClaims struct {
 
 // Verifier holds process-local replay protection and bounded authority caches.
 type Verifier struct {
-	fetch          func(context.Context, string, http.Header, any) (int, http.Header, error)
-	resolver       *atproto.Resolver
-	policy         config.OAuthGatewayPolicy
-	supplemental   keySet
-	secret         []byte
-	keyID          string
-	mu             sync.Mutex
-	authorities    map[string]authority
-	replays        map[string]int64
-	attested       map[string]int64
-	replayPruneAt  int64
-	discovery      chan struct{}
-	discoveryGroup singleflight.Group
-	sessionOrigins map[string]int
-	session        chan struct{}
+	fetch                    func(context.Context, string, http.Header, any) (int, http.Header, error)
+	resolver                 *atproto.Resolver
+	policy                   config.OAuthGatewayPolicy
+	supplemental             keySet
+	secret                   []byte
+	keyID                    string
+	pdsRefreshCooldown       time.Duration
+	authorityRefreshCooldown time.Duration
+	mu                       sync.Mutex
+	authorities              map[string]authority
+	replays                  map[string]int64
+	attested                 map[string]int64
+	replayPruneAt            int64
+	discovery                chan struct{}
+	discoveryGroup           singleflight.Group
+	sessionOrigins           map[string]int
+	session                  chan struct{}
 }
 
 // New configures DPoP-bound access-token verification.
@@ -61,7 +63,8 @@ func New(core config.Core, resolver *atproto.Resolver) (*Verifier, error) {
 	}
 	verifier := &Verifier{
 		fetch: fetch, resolver: resolver, policy: core.OAuthGateway, secret: []byte(core.AttestationReceiptSecret),
-		keyID: digestString(core.AttestationReceiptSecret)[:16], authorities: make(map[string]authority),
+		keyID: digestString(core.AttestationReceiptSecret)[:16], pdsRefreshCooldown: 30 * time.Second,
+		authorityRefreshCooldown: 30 * time.Second, authorities: make(map[string]authority),
 		replays: make(map[string]int64), attested: make(map[string]int64), discovery: make(chan struct{}, 32),
 		session: make(chan struct{}, 64), sessionOrigins: make(map[string]int),
 	}
@@ -168,7 +171,8 @@ func (v *Verifier) Middleware(next httpx.Handler) httpx.Handler {
 				return rejected
 			}
 			verified := authority.keys.verifies(token)
-			if !verified && len(authority.keys.Keys) > 0 && now.Sub(authority.fetchedAt) >= 30*time.Second {
+			if !verified && len(authority.keys.Keys) > 0 &&
+				(now.Sub(authority.fetchedAt) >= v.authorityRefreshCooldown || v.resolver.CanForceRefreshPDS(claims.Subject, v.pdsRefreshCooldown)) {
 				refreshed, err := v.authority(ctx, claims.Subject, issuer, now, true)
 				if errors.Is(err, dependency) {
 					return dependencyError(ctx, err)
@@ -189,6 +193,17 @@ func (v *Verifier) Middleware(next httpx.Handler) httpx.Handler {
 					return rejected
 				}
 				receipt, nonce, err = v.attest(ctx, r, authority, rawToken, authorization, claims, now)
+				if err != nil && !errors.Is(err, expiredReceipt) && nonce == "" && !isPreparedAttestation(r) {
+					refreshed, refreshErr := v.authority(ctx, claims.Subject, issuer, now, true)
+					if errors.Is(refreshErr, dependency) {
+						return dependencyError(ctx, refreshErr)
+					}
+					if refreshErr == nil && refreshed.pds != authority.pds &&
+						len(refreshed.keys.Keys) == 0 && refreshed.attestable {
+						authority = refreshed
+						receipt, nonce, err = v.attest(ctx, r, authority, rawToken, authorization, claims, now)
+					}
+				}
 				switch {
 				case errors.Is(err, expiredReceipt):
 					w.Header().Set(RequiredHeader, "true")
@@ -226,8 +241,13 @@ func (v *Verifier) Middleware(next httpx.Handler) httpx.Handler {
 	}
 }
 
+func isPreparedAttestation(r *http.Request) bool {
+	return strings.TrimSpace(r.Header.Get(UpstreamHeader)) != "" ||
+		strings.EqualFold(strings.TrimSpace(r.Header.Get(PreparedHeader)), "true")
+}
+
 func (v *Verifier) attest(ctx context.Context, r *http.Request, authority authority, rawToken, authorization string, claims accessClaims, now time.Time) (string, string, error) {
-	if strings.TrimSpace(r.Header.Get(UpstreamHeader)) != "" || strings.EqualFold(strings.TrimSpace(r.Header.Get(PreparedHeader)), "true") {
+	if isPreparedAttestation(r) {
 		prior := strings.TrimSpace(r.Header.Get(ReceiptHeader))
 		if prior == "" {
 			return "", "", expiredReceipt

@@ -126,7 +126,7 @@ for (const supportsSpaces of [true, false]) {
     restores.push(() => discover.mockRestore(), () => load.mockRestore());
     addBrandAccount(owner, brand);
     await linkBrandAccount(owner, brand);
-    expect(resolve).toHaveBeenCalledWith(brand);
+    expect(resolve).toHaveBeenCalledWith(brand, { noCache: true, allowStale: false });
     expect(discover).toHaveBeenCalledWith(pds);
     expect(redirect.mock.calls[0]?.[1].scope).toEqual(capabilities.personalSpaceAwareScopes(Auth.initialOAuthScopesForClient(clientId), supportsSpaces));
     expect(Auth.getStoredOAuthDid()).toBe(owner);
