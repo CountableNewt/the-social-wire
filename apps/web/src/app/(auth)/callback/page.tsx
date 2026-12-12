@@ -3,9 +3,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { handleCallback, consumeOAuthCallbackDestination, OAUTH_CALLBACK_TIMEOUT_MS } from "@/lib/auth";
 import { readProgressiveOAuthIntent, permissionCallbackErrorPath, clearProgressiveOAuthIntent } from "@/lib/progressiveOAuthIntent";
+import { BRAND_ACCOUNTS_PATH, cancelBrandLinkIntent, readBrandLinkIntent, saveBrandLinkCallbackError } from "@/lib/brandAccounts/brandAccountStorage";
 import { consumeOAuthReturnPath } from "@/lib/oauthScopeRecovery";
 
 const WATCHDOG_MS = OAUTH_CALLBACK_TIMEOUT_MS + 15_000;
+
+function safeCallbackErrorReason(err: unknown): string {
+  if (err instanceof Error) {
+    const cause = "cause" in err && err.cause instanceof Error && err.cause.message ? ` (${err.cause.message})` : "";
+    return `${err.name}: ${err.message}${cause}`.slice(0, 240);
+  }
+  return "OAuth callback failed.";
+}
 
 export default function CallbackPage() {
   const handled = useRef(false);
@@ -24,10 +33,13 @@ export default function CallbackPage() {
       })
       .catch((err) => {
         flowFinished.current = true;
-        console.error("OAuth callback failed.");
-        void err;
+        const reason = safeCallbackErrorReason(err);
+        console.error("OAuth callback failed:", reason);
         const destination = consumeOAuthCallbackDestination();
-        if (destination) window.location.replace(permissionCallbackErrorPath(destination));
+        if (destination === BRAND_ACCOUNTS_PATH) {
+          saveBrandLinkCallbackError(reason);
+          window.location.replace(`${BRAND_ACCOUNTS_PATH}?error=callback_failed`);
+        } else if (destination) window.location.replace(permissionCallbackErrorPath(destination));
         else window.location.replace("/login?error=callback_failed");
       });
   }, []);
@@ -44,6 +56,10 @@ export default function CallbackPage() {
       if(intent) {
         clearProgressiveOAuthIntent();
         window.location.replace(permissionCallbackErrorPath(intent.returnPath));
+      } else if (readBrandLinkIntent()) {
+        cancelBrandLinkIntent();
+        saveBrandLinkCallbackError("Delegated account callback timed out.");
+        window.location.replace(`${BRAND_ACCOUNTS_PATH}?error=callback_failed`);
       } else window.location.replace("/login?error=callback_watchdog");
     }, WATCHDOG_MS);
     return () => window.clearTimeout(timer);

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
 import { linkBrandAccount, unlinkBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
+import { consumeBrandLinkCallbackError } from "@/lib/brandAccounts/brandAccountStorage";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { Button } from "@/components/ui/button";
 import { ActorTypeaheadInput } from "@/components/ActorTypeaheadInput";
@@ -23,6 +24,7 @@ export function BrandAccountsWorkspace() {
 function BrandAccountsManager({ ownerDid }: { ownerDid: string }) {
   const cache = useQueryClient();
   const callbackFailed = useSearchParams()?.get("error") === "callback_failed";
+  const [callbackErrorDetail] = useState(() => (callbackFailed ? consumeBrandLinkCallbackError() : undefined));
   const accounts = useBrandAccounts(ownerDid);
   const [selected, setSelected] = useState<string>();
   const [handle, setHandle] = useState("");
@@ -49,7 +51,7 @@ function BrandAccountsManager({ ownerDid }: { ownerDid: string }) {
   }
   return <div data-analytics-ignore className="flex min-h-0 min-w-0 flex-1 flex-col">
     <FeedHeader title="Delegated Accounts" subtitle="Manage Bluesky Accounts Without Switching Your Personal Account"><Button size="sm" disabled={busy} onClick={() => { setHandle(""); setError(undefined); setLinkOpen(true); }}>Link Account</Button></FeedHeader>
-    {callbackFailed ? <p role="alert" className="mx-4 rounded-xl border p-3 text-sm">Delegated Account Authorization Failed. Select a linked account and choose Reauthorize Account, or use Link Account to add one.</p> : null}
+    {callbackFailed ? <p role="alert" className="mx-4 rounded-xl border p-3 text-sm">Delegated Account Authorization Failed.{callbackErrorDetail ? ` ${callbackErrorDetail}` : ""} Select a linked account and choose Reauthorize Account, or use Link Account to add one.</p> : null}
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 lg:flex-row lg:overflow-hidden">
       <aside className="shrink-0 space-y-3 rounded-2xl border p-3 lg:w-64 lg:overflow-y-auto" aria-label="Linked Delegated Accounts">{!accounts.length ? <p className="py-6 text-center text-sm text-muted-foreground">No Delegated Accounts Linked Yet</p> : accounts.map(did => <BrandAccountSidebarRow key={did} did={did} selected={acting === did} disabled={busy} onSelect={() => setSelected(did)} onUnlink={() => { setError(undefined); setUnlink(did); }} />)}{error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}</aside>
       <section className="min-h-0 min-w-0 flex-1 overflow-y-auto">{acting ? <BrandAccountViewer key={`${ownerDid}:${acting}`} ownerDid={ownerDid} brandDid={acting} /> : <p className="p-8 text-center text-muted-foreground">Select a Linked Account or Link a Delegated Account to Begin.</p>}</section>
