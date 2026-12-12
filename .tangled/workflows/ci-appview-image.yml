@@ -9,9 +9,12 @@ engine: nixery
 dependencies:
   nixpkgs:
     - nodejs_24
+    - bun
     - git
+    - python3
 
 environment:
+  NODE_OPTIONS: "--max-old-space-size=2048"
   TANGLED_DOCKER_AVAILABLE: "false"
   TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated

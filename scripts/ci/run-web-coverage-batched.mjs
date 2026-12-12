@@ -12,6 +12,23 @@ const isolatedFiles = new Set([
   'LivePostsWorkspace.test.tsx',
 ]);
 
+const shardArg = process.argv.find(arg => arg.startsWith('--shard='));
+let shardIndex = 0;
+let shardTotal = 1;
+if (shardArg) {
+  const match = /^--shard=(\d+)\/(\d+)$/.exec(shardArg);
+  if (!match) {
+    console.error(`Invalid shard specification: ${shardArg}`);
+    process.exit(2);
+  }
+  shardIndex = Number(match[1]) - 1;
+  shardTotal = Number(match[2]);
+  if (shardTotal < 1 || shardIndex < 0 || shardIndex >= shardTotal) {
+    console.error(`Invalid shard bounds: ${shardArg}`);
+    process.exit(2);
+  }
+}
+
 function collectTests(directory, base = directory) {
   const found = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -73,30 +90,38 @@ async function runPool(items, concurrency) {
   return results;
 }
 
-const files = collectTests(join(webDir, 'src'), webDir).sort();
-if (files.length === 0) {
+const allFiles = collectTests(join(webDir, 'src'), webDir).sort();
+if (allFiles.length === 0) {
   console.error('No web test files discovered under apps/web/src.');
   process.exit(1);
 }
 
-const sequentialJobs = [];
-const tsxFiles = [];
-const tsFiles = [];
-for (const file of files) {
+const allIsolated = [];
+const allTsx = [];
+const allTs = [];
+for (const file of allFiles) {
   if (isolatedFiles.has(basename(file))) {
-    sequentialJobs.push({ files: [file], smol: true });
+    allIsolated.push(file);
   } else if (file.endsWith('.tsx') || file.endsWith('.jsx')) {
-    tsxFiles.push(file);
+    allTsx.push(file);
   } else {
-    tsFiles.push(file);
+    allTs.push(file);
   }
 }
-for (let i = 0; i < tsxFiles.length; i += tsxBatchSize) {
-  sequentialJobs.push({ files: tsxFiles.slice(i, i + tsxBatchSize), smol: false });
+
+const pickShard = list => (shardTotal === 1 ? list : list.filter((_, idx) => idx % shardTotal === shardIndex));
+const selectedIsolated = pickShard(allIsolated);
+const selectedTsx = pickShard(allTsx);
+const selectedTs = pickShard(allTs);
+const selectedCount = selectedIsolated.length + selectedTsx.length + selectedTs.length;
+
+const sequentialJobs = selectedIsolated.map(file => ({ files: [file], smol: true }));
+for (let i = 0; i < selectedTsx.length; i += tsxBatchSize) {
+  sequentialJobs.push({ files: selectedTsx.slice(i, i + tsxBatchSize), smol: false });
 }
 const parallelTsJobs = [];
-for (let i = 0; i < tsFiles.length; i += tsBatchSize) {
-  parallelTsJobs.push({ files: tsFiles.slice(i, i + tsBatchSize), smol: false });
+for (let i = 0; i < selectedTs.length; i += tsBatchSize) {
+  parallelTsJobs.push({ files: selectedTs.slice(i, i + tsBatchSize), smol: false });
 }
 
 const totalBatches = sequentialJobs.length + parallelTsJobs.length;
@@ -105,7 +130,8 @@ rmSync(coverageRoot, { recursive: true, force: true });
 mkdirSync(coverageRoot, { recursive: true });
 
 try {
-  console.log(`Running ${files.length} web test files in ${totalBatches} batches (${sequentialJobs.length} sequential + ${parallelTsJobs.length} parallel TS)...`);
+  const shardLabel = shardTotal > 1 ? ` [shard ${shardIndex + 1}/${shardTotal}]` : '';
+  console.log(`Running ${selectedCount}/${allFiles.length} web test files${shardLabel} in ${totalBatches} batches (${sequentialJobs.length} sequential + ${parallelTsJobs.length} parallel TS)...`);
   const lcovParts = [];
   for (let i = 0; i < sequentialJobs.length; i++) {
     const batchNumber = i + 1;
@@ -126,18 +152,19 @@ try {
   }));
   lcovParts.push(...await runPool(tsItems, 2));
 
-  writeFileSync(join(coverageRoot, 'lcov.info'), lcovParts.filter(Boolean).join('\n'));
-
-  const inventory = await new Promise((resolveInv, rejectInv) => {
-    const child = spawn(
-      'bun',
-      ['../../scripts/check-bun-coverage-inventory.ts', 'src', 'coverage/lcov.info', 'coverage-inventory-allowlist.txt'],
-      { cwd: webDir, env: process.env, stdio: 'inherit' },
-    );
-    child.on('error', rejectInv);
-    child.on('close', code => resolveInv(code ?? 1));
-  });
-  if (inventory !== 0) process.exit(inventory);
+  if (shardTotal === 1) {
+    writeFileSync(join(coverageRoot, 'lcov.info'), lcovParts.filter(Boolean).join('\n'));
+    const inventory = await new Promise((resolveInv, rejectInv) => {
+      const child = spawn(
+        'bun',
+        ['../../scripts/check-bun-coverage-inventory.ts', 'src', 'coverage/lcov.info', 'coverage-inventory-allowlist.txt'],
+        { cwd: webDir, env: process.env, stdio: 'inherit' },
+      );
+      child.on('error', rejectInv);
+      child.on('close', code => resolveInv(code ?? 1));
+    });
+    if (inventory !== 0) process.exit(inventory);
+  }
 } finally {
   rmSync(coverageRoot, { recursive: true, force: true });
 }

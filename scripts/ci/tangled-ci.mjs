@@ -204,6 +204,13 @@ export async function detect({
     readGit,
   });
 
+  if (!dockerAvailable(environment) && detected.sections.web) {
+    detected.sections.appviewImage = true;
+    if (!detected.verificationSteps.includes('appviewImage')) {
+      detected.verificationSteps.push('appviewImage');
+    }
+  }
+
   let containerPinOutdated = false;
   if (branch === 'dev' && (kind === 'push' || kind === 'manual') && environment.TANGLED_VERCEL_TOPOLOGY === 'consolidated' && dockerAvailable(environment)) {
     const artifact = readArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT);
@@ -266,7 +273,12 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
     case 'go':
       return verificationCommands('go', cwd, environment);
     case 'appviewImage':
-      return dockerAvailable(environment) ? verificationCommands('appview-image', cwd, environment) : [];
+      return dockerAvailable(environment)
+        ? verificationCommands('appview-image', cwd, environment)
+        : [
+          ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', 'bun --cwd packages/read-state build && node scripts/ci/run-web-coverage-batched.mjs --shard=1/2']],
+        ];
     case 'web':
       return [
         ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
@@ -280,7 +292,7 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
         ? verificationCommands('web-image', cwd, environment)
         : [
           ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
-          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', 'bun --cwd packages/read-state build && node scripts/ci/run-web-coverage-batched.mjs']],
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', 'bun --cwd packages/read-state build && node scripts/ci/run-web-coverage-batched.mjs --shard=2/2']],
         ];
     default:
       throw new Error(`Unknown verification section: ${section}`);
