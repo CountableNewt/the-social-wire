@@ -21,6 +21,7 @@ const webMatchers = [
   /^scripts\/check-bun-coverage-inventory\.ts$/,
   /^scripts\/generate-native-oauth-metadata\.ts$/,
   /^scripts\/ci\/verify-runtime-images/,
+  /^scripts\/ci\/run-web-coverage-batched\.mjs$/,
   /^scripts\/ci\/emit-log\.py$/,
   /^package\.json$/,
   /^bun\.lock$/,

@@ -1,9 +1,16 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 const webDir = resolve(process.cwd(), 'apps/web');
-const batchSize = Number(process.env.WEB_COVERAGE_BATCH_SIZE || 15);
+const tsxBatchSize = Number(process.env.WEB_COVERAGE_TSX_BATCH_SIZE || 12);
+const tsBatchSize = Number(process.env.WEB_COVERAGE_TS_BATCH_SIZE || 60);
+// Heavy Happy DOM + Base UI test suites stay comfortably under 2 GiB when run in their own process.
+const isolatedFiles = new Set([
+  'SidebarListsSection.test.tsx',
+  'ProfileEditDialog.test.tsx',
+  'LivePostsWorkspace.test.tsx',
+]);
 
 function collectTests(directory, base = directory) {
   const found = [];
@@ -24,18 +31,32 @@ if (files.length === 0) {
   process.exit(1);
 }
 
+const batches = [];
+const tsxFiles = [];
+const tsFiles = [];
+for (const file of files) {
+  if (isolatedFiles.has(basename(file))) {
+    batches.push([file]);
+  } else if (file.endsWith('.tsx') || file.endsWith('.jsx')) {
+    tsxFiles.push(file);
+  } else {
+    tsFiles.push(file);
+  }
+}
+for (let i = 0; i < tsxFiles.length; i += tsxBatchSize) batches.push(tsxFiles.slice(i, i + tsxBatchSize));
+for (let i = 0; i < tsFiles.length; i += tsBatchSize) batches.push(tsFiles.slice(i, i + tsBatchSize));
+
 const coverageRoot = join(webDir, 'coverage');
 rmSync(coverageRoot, { recursive: true, force: true });
 mkdirSync(coverageRoot, { recursive: true });
 
 try {
   let mergedLcov = '';
-  const totalBatches = Math.ceil(files.length / batchSize);
-  console.log(`Running ${files.length} web test files in ${totalBatches} batches of up to ${batchSize}...`);
+  console.log(`Running ${files.length} web test files in ${batches.length} batches...`);
 
-  for (let i = 0; i < files.length; i += batchSize) {
-    const batchNumber = Math.floor(i / batchSize) + 1;
-    const batch = files.slice(i, i + batchSize);
+  for (let idx = 0; idx < batches.length; idx++) {
+    const batchNumber = idx + 1;
+    const batch = batches[idx];
     const batchDir = join(coverageRoot, `batch-${batchNumber}`);
     const started = Date.now();
     const result = spawnSync(
@@ -47,11 +68,11 @@ try {
     if (result.error || result.status !== 0) {
       if (result.stdout) process.stdout.write(result.stdout);
       if (result.stderr) process.stderr.write(result.stderr);
-      console.error(`Batch ${batchNumber}/${totalBatches} failed (exit ${result.status ?? 'error'}) in ${seconds}s.`);
+      console.error(`Batch ${batchNumber}/${batches.length} failed (exit ${result.status ?? 'error'}) in ${seconds}s.`);
       process.exit(result.status || 1);
     }
     const summaryLine = (result.stderr || result.stdout || '').split('\n').find(line => /Ran \d+ tests across/.test(line)) ?? '';
-    console.log(`Batch ${batchNumber}/${totalBatches} passed (${batch.length} files, ${seconds}s) ${summaryLine.trim()}`);
+    console.log(`Batch ${batchNumber}/${batches.length} passed (${batch.length} files, ${seconds}s) ${summaryLine.trim()}`);
     const lcovPath = join(batchDir, 'lcov.info');
     if (existsSync(lcovPath)) {
       mergedLcov += `${readFileSync(lcovPath, 'utf8')}\n`;
