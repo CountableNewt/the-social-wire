@@ -9,7 +9,7 @@ const scheduling = 'tsw-prod-scheduling-libsql-countablenewt.aws-us-west-2.turso
 const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 export const schema = 'scheduling-turso-v2-calendar-mirrors';
 const sha = /^[a-f0-9]{40}$/;
-const canonical = 'https://knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn';
+const canonical = 'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln';
 const requiredSecrets = ['TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_AUTH_TOKEN', 'SCHEDULING_STORAGE_KEY', 'SOCIAL_DRAFT_STORAGE_KEY',
   'JOBS_SECRET', 'CRON_SECRET', 'BLOB_READ_WRITE_TOKEN', 'PDS_ATTESTATION_RECEIPT_SECRET'];
 

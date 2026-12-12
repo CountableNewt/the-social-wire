@@ -6,7 +6,7 @@ import { containerSurfaces } from './container-artifact.mjs';
 const commit = 'a'.repeat(40), imageID = `sha256:${'b'.repeat(64)}`;
 const manifest = JSON.stringify({ schemaVersion: 2, config: { digest: `sha256:${'c'.repeat(64)}` }, layers: [] });
 const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
-const receipt = { version: 2, environment: 'development', service: 'appview', repository: 'did:plc:xghnhpt5boypce72rghkjuzn', commit, image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest, imageID, deployment: 'not-deployed' };
+const receipt = { version: 2, environment: 'development', service: 'appview', repository: 'did:plc:k5ntnrs3u7ttf2zzdod4bdln', commit, image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest, imageID, deployment: 'not-deployed' };
 const environment = { PATH: '/bin', TANGLED_SHA: commit, TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', VERCEL_ORG_ID: 'team_bkhdFggoSZpUiLHe0aLuShOR', VERCEL_WEB_PROJECT_ID: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', VERCEL_WEB_TOKEN: 'private-token', ATCR_APP_PASSWORD: 'private-password' };
 const image = { Id: imageID, Config: { User: '65532:65532', Env: ['PORT=8081'] }, RootFS: { Layers: ['layer'] }, Os: 'linux', Architecture: 'amd64' };
 const mintedToken = 'minted-private-project-token';

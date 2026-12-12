@@ -10,8 +10,8 @@ export const publisherGoImage = 'golang:1.27-bookworm@sha256:8c4f7ee39e95f127394
 
 const sourceRepository = 'https://tangled.org/samclemente.me/lichen-publish';
 const stateRemote = 'git@tangled.org:samclemente.me/lichen-publish';
-const appRepository = 'did:plc:xghnhpt5boypce72rghkjuzn';
-const appRemotes = new Set(['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', 'https://knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn', 'ssh://git@knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn', 'https://knot.samclemente.me/samclemente.me/the-social-wire', 'https://knot.samclemente.me/repo/6zi47dofq7spv7umyd6tyaqubq']);
+const appRepository = 'did:plc:k5ntnrs3u7ttf2zzdod4bdln';
+const appRemotes = new Set(['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'ssh://git@knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe']);
 const shaPattern = /^[a-f0-9]{40}$/;
 
 export function publishingContext(environment) {

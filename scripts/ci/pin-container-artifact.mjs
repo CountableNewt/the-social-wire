@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { artifactPath, containerArtifactManifest } from './container-artifact.mjs';
 import { developmentPilotRun } from './atcr-pilot.mjs';
 
-export const pinRemote = 'ssh://git@hayabusa.proxy.rlwy.net:25838/did:plc:xghnhpt5boypce72rghkjuzn';
+export const pinRemote = 'git@tangled.org:samclemente.me/the-social-wire';
 export const pinMessage = 'chore: pin the accepted AppView container image';
 const knownHostsPath = 'config/tangled-known-hosts';
 const identity = ['-c', 'user.name=Social Wire Release', '-c', 'user.email=release@thesocialwire.app'];
@@ -14,7 +14,7 @@ function shellQuote(value) { return `'${value.replaceAll("'", "'\\''")}'`; }
 
 export function reviewedKnownHosts(raw) {
   const lines = raw.split('\n').filter(Boolean);
-  if (!lines.length || raw.length > 16384 || lines.some(line => !/^\[hayabusa\.proxy\.rlwy\.net\]:25838 (?:ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]+={0,2}$/.test(line))) throw new Error('Reviewed Tangled SSH host keys are required.');
+  if (!lines.length || raw.length > 16384 || lines.some(line => !/^tangled\.org (?:ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]+={0,2}$/.test(line))) throw new Error('Reviewed Tangled SSH host keys are required.');
   return `${lines.join('\n')}\n`;
 }
 
