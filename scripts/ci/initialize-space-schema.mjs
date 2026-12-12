@@ -12,7 +12,7 @@ export const marketWorkflow = 'initialize-market-schema.yml';
 const marketSchema = 'market-data-cache-v1';
 export const team = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 export const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
-export const repo = 'did:plc:idrvludykaakaxrldw47wbv7';
+export const repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
 // Bind the complete Go implementation/dependency tree and every transitive CI helper.
 export const sourceFiles = ['services/appview', 'scripts/ci'];
 const sha = /^[a-f0-9]{40}$/;
@@ -114,7 +114,7 @@ export function verifyDevelopmentReceipt(pipeline, context, readGit) {
   try { readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]); }
   catch {
     const remote = readGit(['remote', 'get-url', 'origin']).trim();
-    if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/ns26hqoi5vigzzvm5lmiwifegq'].includes(remote)) throw new Error('Development proof fetch requires canonical Tangled origin.');
+    if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot.samclemente.me/${repo}`, `ssh://git@knot.samclemente.me/${repo}`, 'https://knot.samclemente.me/samclemente.me/the-social-wire', 'https://knot.samclemente.me/repo/6zi47dofq7spv7umyd6tyaqubq'].includes(remote)) throw new Error('Development proof fetch requires canonical Tangled origin.');
     readGit(['fetch', '--no-tags', 'origin', pipeline.commit]);
     readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]);
   }
@@ -155,7 +155,7 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
   const clean = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'SSH_AUTH_SOCK'].filter(key => environment[key]).map(key => [key, environment[key]]));
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   verifyCheckout(context.sha, { cwd, readGit });
-  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/ns26hqoi5vigzzvm5lmiwifegq'].includes(readGit(['remote', 'get-url', 'origin']).trim())) throw new Error('Canonical Tangled remote required.');
+  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot.samclemente.me/${repo}`, `ssh://git@knot.samclemente.me/${repo}`, 'https://knot.samclemente.me/samclemente.me/the-social-wire', 'https://knot.samclemente.me/repo/6zi47dofq7spv7umyd6tyaqubq'].includes(readGit(['remote', 'get-url', 'origin']).trim())) throw new Error('Canonical Tangled remote required.');
   assertCurrentBranch(context, readGit);
   const pipeline = async id => { const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle); url.searchParams.set('repo', repo); url.searchParams.set('pipeline', id); const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) }); if (!response.ok) throw new Error('Cannot verify schema pipeline.'); const text = await response.text(); if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('Pipeline response too large.'); const value = parse(text); if (value.id !== id) throw new Error('Pipeline substitution.'); return value; };
   await waitForVerification(context, { request, attempts: 1, intervalMS: 0 }); verifyWorkflow(await pipeline(context.pipeline), context, 'running');

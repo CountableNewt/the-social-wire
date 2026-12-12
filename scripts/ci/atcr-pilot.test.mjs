@@ -9,7 +9,7 @@ const runtime = { Config: { User: '65532:65532', Entrypoint: ['/appview'] }, Roo
 const manifest = JSON.stringify({ schemaVersion: 2, config: { digest: configDigest }, layers: [] });
 const digest = `sha256:${createHash('sha256').update(manifest).digest('hex')}`;
 const environment = { PATH: '/bin', HOME: '/tmp/home', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev',
-  TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: 'did:plc:idrvludykaakaxrldw47wbv7', TANGLED_PIPELINE_ID: 'pipeline', ATCR_PUBLISH_HANDLE: 'samclemente.me', ATCR_APP_PASSWORD: 'private-password',
+  TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: 'did:plc:xghnhpt5boypce72rghkjuzn', TANGLED_PIPELINE_ID: 'pipeline', ATCR_PUBLISH_HANDLE: 'samclemente.me', ATCR_APP_PASSWORD: 'private-password',
   VERCEL_TOKEN: 'private-vercel', FUTURE_SECRET: 'private-future' };
 function fixture(overrides = {}) {
   const calls = [], removed = [];

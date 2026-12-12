@@ -88,7 +88,7 @@ function verifiedRegistryDigest(run, image) {
 // VCR is a platform staging copy. ATCR remains the canonical accepted artifact.
 export function stageRegistry(receipt, { cwd = process.cwd(), environment = process.env, execute = registryCommand } = {}) {
   if (receipt?.version !== 2 || receipt.environment !== 'development' || receipt.service !== 'appview' ||
-    receipt.repository !== 'did:plc:idrvludykaakaxrldw47wbv7' ||
+    receipt.repository !== 'did:plc:xghnhpt5boypce72rghkjuzn' ||
     !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || receipt.commit !== environment.TANGLED_SHA ||
     !/^atcr\.io\/samclemente\.me\/social-wire-appview@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') ||
     receipt.image.split('@')[1] !== receipt.digest || !digestPattern.test(receipt.imageID ?? '') || receipt.deployment !== 'not-deployed') throw new Error('Accepted exact-commit ATCR receipt required for VCR staging.');
@@ -133,7 +133,7 @@ export function verifyPlatformImport(receipt, platformImages, { cwd = process.cw
   const platforms = containerSurfaces.map(surface => [surface, platformImagePattern(surface).exec(platformImages?.[surface] ?? '')]);
   if (!mirror || platforms.some(([, match]) => !match) || Object.keys(platformImages).length !== containerSurfaces.length ||
     receipt.version !== 2 || receipt.environment !== 'development' || receipt.vcrDigest !== mirror[1] || receipt.vcrRuntimeVerified !== true || receipt.service !== 'appview' ||
-    receipt.repository !== 'did:plc:idrvludykaakaxrldw47wbv7' || !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || !/^[a-f0-9]{40}$/.test(receipt.tree ?? '') ||
+    receipt.repository !== 'did:plc:xghnhpt5boypce72rghkjuzn' || !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || !/^[a-f0-9]{40}$/.test(receipt.tree ?? '') ||
     !/^atcr\.io\/samclemente\.me\/social-wire-appview@sha256:[a-f0-9]{64}$/.test(receipt.image ?? '') || receipt.image.split('@')[1] !== receipt.digest) throw new Error('Verified ATCR and VCR artifact references are required for platform import.');
   const branch = environment.TANGLED_REF_NAME;
   const matchesRelease = releaseSource && releaseSource.sourceCommit === receipt.commit && releaseSource.sourceTree === receipt.tree &&

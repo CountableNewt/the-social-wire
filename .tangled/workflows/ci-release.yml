@@ -16,7 +16,7 @@ dependencies:
 environment:
   ATCR_PUBLISH_HANDLE: samclemente.me
   TANGLED_DOCKER_AVAILABLE: "false"
-  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated
   VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR

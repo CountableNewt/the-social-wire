@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const repository = 'did:plc:idrvludykaakaxrldw47wbv7';
+const repository = 'did:plc:xghnhpt5boypce72rghkjuzn';
 const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 const sha = /^[a-f0-9]{40}$/;
 const digest = /^sha256:[a-f0-9]{64}$/;
