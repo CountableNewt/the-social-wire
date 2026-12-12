@@ -971,3 +971,14 @@ test('manual releases locate the push verification pipeline for their exact prot
   await assert.rejects(findPushVerificationPipeline({ ...environment, TANGLED_REPO_REPO_DID: 'did:plc:other' }, { request }), /canonical repository/);
   await assert.rejects(findPushVerificationPipeline({ ...environment, TANGLED_REF: 'refs/heads/feature' }, { request }), /main or dev branch/);
 });
+
+test('hosted release workflows all use the same verified Spindle', () => {
+  const directory = '.tangled/workflows';
+  const workflows = execFileSync('git', ['ls-files', directory], { encoding: 'utf8' }).trim().split('\n');
+  const bound = workflows.filter(file => readFileSync(file, 'utf8').includes('TANGLED_SPINDLE_URL:'));
+  assert.ok(bound.includes(directory + '/ci-release.yml'));
+  for (const workflow of bound) {
+    const matches = [...readFileSync(workflow, 'utf8').matchAll(/^\s*TANGLED_SPINDLE_URL:\s*(\S+)$/gm)];
+    assert.deepEqual(matches.map(match => match[1]), [environment.TANGLED_SPINDLE_URL], workflow);
+  }
+});
