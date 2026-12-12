@@ -130,6 +130,7 @@ export async function detect({
   parity = verifyProductionParity,
   retryOptions = { attempts: 3, baseDelayMS: 1000 },
   readArtifact = readContainerArtifact,
+  pushVerificationPipeline,
 } = {}) {
   const before = checkout(environment.TANGLED_SHA);
   const kind = environment.TANGLED_PIPELINE_KIND;
@@ -193,7 +194,22 @@ export async function detect({
     const pipeline = await fetchSpindle(context, { retries: 2 });
     const verified = verifyWorkflowProvenance(pipeline, context, workflowId);
     trigger = verified.trigger;
-    if (branch === 'main') parity(environment, cwd, runClean, { readGit, requireDevelopmentAncestry: true });
+    if (branch === 'main' && pushVerificationPipeline) {
+      // A manual release of a verified push inherits that push's patch-parity base.
+      const push = await fetchSpindle({ ...context, verificationPipeline: pushVerificationPipeline }, { retries: 2 });
+      const pushTrigger = push?.trigger;
+      const pushBase = pushTrigger?.oldSha;
+      if (push?.id !== pushVerificationPipeline || push.repo !== context.repo || push.commit !== before.commit ||
+        pushTrigger?.$type !== 'org.tangled.event.push' || pushTrigger.repo !== context.repo || pushTrigger.ref !== 'refs/heads/main' ||
+        pushTrigger.newSha !== before.commit || typeof pushBase !== 'string' || !shaPattern.test(pushBase) ||
+        pushBase.length !== before.commit.length || /^0+$/.test(pushBase) || pushBase === before.commit) {
+        throw new Error('Manual Production release requires the protected push verification of this exact revision.');
+      }
+      await ensureCommitAvailable(pushBase, { readGit, fetchGit });
+      parity(environment, cwd, runClean, { readGit, pushBase });
+    } else if (branch === 'main') {
+      parity(environment, cwd, runClean, { readGit, requireDevelopmentAncestry: true });
+    }
     forceMatchAll = true;
   }
 
@@ -509,11 +525,15 @@ export async function main(args = process.argv.slice(2), environment = process.e
     return;
   }
   if (args.length === 1 && subcommand === 'release') {
-    await detect({ environment, workflowId: releaseWorkflow });
     // A manual release runs after its push shards and verifies that push pipeline.
     const releaseEnvironment = environment.TANGLED_PIPELINE_KIND === 'manual' && !environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID
       ? { ...environment, TANGLED_INPUT_VERIFICATION_PIPELINE_ID: await findPushVerificationPipeline(environment) }
       : environment;
+    await detect({
+      environment,
+      workflowId: releaseWorkflow,
+      pushVerificationPipeline: environment.TANGLED_PIPELINE_KIND === 'manual' ? releaseEnvironment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID : undefined,
+    });
     const receipt = await runDeployment({ environment: releaseEnvironment, hostedShards: true });
     console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`);
     return;

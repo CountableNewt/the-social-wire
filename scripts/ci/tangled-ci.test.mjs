@@ -631,3 +631,46 @@ test('manual protected releases verify and migrate against their push verificati
     fixture.cleanup();
   }
 });
+
+test('manual Production releases inherit patch parity from their protected push verification', async () => {
+  const fixture = createGitFixture();
+  const externalTmp = mkdtempSync(join(tmpdir(), 'tangled-ci-plans-'));
+  rmSync(fixture.tmp, { recursive: true, force: true });
+  try {
+    const head = fixture.commitFiles({ 'apps/web/src/Promote.tsx': 'export const Promote = 1;\n' }, 'promote');
+    const env = fixture.envFor(head, {
+      TMPDIR: externalTmp, TANGLED_PIPELINE_KIND: 'manual', TANGLED_PIPELINE_ID: 'pipe-release',
+      TANGLED_REF_NAME: 'main', TANGLED_REF: 'refs/heads/main',
+    });
+    const manual = fixture.pipelineFor(head, { branch: 'main', kind: 'manual', id: 'pipe-release' });
+    const run = (pushPipeline, pushVerificationPipeline) => {
+      const parityCalls = [];
+      return detect({
+        cwd: fixture.cwd,
+        environment: env,
+        execute: (tool, args, opts) => {
+          if (tool === 'git' && args[0] === 'fetch') return '';
+          return execFileSync(tool, args, { cwd: opts.cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+        },
+        fetchSpindle: async context => context.verificationPipeline === 'pipe-release' ? manual : pushPipeline,
+        parity: (_env, _cwd, _run, opts) => parityCalls.push(opts),
+        pushVerificationPipeline,
+        retryOptions: { attempts: 1, baseDelayMS: 0 },
+      }).then(() => parityCalls);
+    };
+
+    const push = fixture.pipelineFor(head, { branch: 'main', id: 'pipe-push', oldSha: fixture.base });
+    const [inherited] = await run(push, 'pipe-push');
+    assert.equal(inherited.pushBase, fixture.base);
+    assert.equal(inherited.requireDevelopmentAncestry, undefined);
+
+    await assert.rejects(run(fixture.pipelineFor(fixture.base, { branch: 'main', id: 'pipe-push' }), 'pipe-push'), /protected push verification/);
+    await assert.rejects(run(fixture.pipelineFor(head, { branch: 'dev', id: 'pipe-push' }), 'pipe-push'), /protected push verification/);
+
+    const [selfVerified] = await run(undefined, undefined);
+    assert.equal(selfVerified.requireDevelopmentAncestry, true);
+  } finally {
+    rmSync(externalTmp, { recursive: true, force: true });
+    fixture.cleanup();
+  }
+});
