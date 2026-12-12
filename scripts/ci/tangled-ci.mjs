@@ -11,6 +11,7 @@ import {
   deploy as runDeploy,
   deploymentContext,
   fetchPipeline,
+  findPushVerificationPipeline,
   unifiedWorkflow,
   verificationShards,
   releaseWorkflow,
@@ -399,7 +400,9 @@ export async function runDeployment({
     pipeline: environment.TANGLED_PIPELINE_ID,
   });
   if (!hostedShards && plan.verified !== true) throw new Error('Deployment blocked: verification step has not completed for this exact revision.');
-  if (hostedShards && plan.kind !== 'push') throw new Error('Sharded release requires a protected push.');
+  if (hostedShards && plan.kind !== 'push' && plan.kind !== 'manual') throw new Error('Sharded release requires a protected push or manual release.');
+  // Manual releases verify a separate push pipeline; a self-verified manual run has no shard receipts.
+  if (hostedShards && plan.kind === 'manual' && !environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID) throw new Error('Manual release requires its push verification pipeline.');
   if (plan.branch !== environment.TANGLED_REF_NAME) throw new Error('Deployment plan branch differs from current ref.');
 
   const context = deploymentContext(environment, { allowPush: true, allowSelfManual: true });
@@ -442,7 +445,7 @@ export async function runDeployment({
   // Passing this through `wait` lets local image/Vercel builds overlap with
   // sibling verification shards while keeping remote schema migration and
   // deployment strictly gated on verified shards.
-  const shouldMigrateOnPush = hostedShards && context.kind === 'push' && context.topology === 'consolidated';
+  const shouldMigrateOnPush = hostedShards && (context.kind === 'push' || context.kind === 'manual') && context.topology === 'consolidated';
   let verifiedAndMigrated;
   const ensureVerifiedAndMigrated = async targetContext => {
     if (!verifiedAndMigrated) {
@@ -507,7 +510,11 @@ export async function main(args = process.argv.slice(2), environment = process.e
   }
   if (args.length === 1 && subcommand === 'release') {
     await detect({ environment, workflowId: releaseWorkflow });
-    const receipt = await runDeployment({ environment, hostedShards: true });
+    // A manual release runs after its push shards and verifies that push pipeline.
+    const releaseEnvironment = environment.TANGLED_PIPELINE_KIND === 'manual' && !environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID
+      ? { ...environment, TANGLED_INPUT_VERIFICATION_PIPELINE_ID: await findPushVerificationPipeline(environment) }
+      : environment;
+    const receipt = await runDeployment({ environment: releaseEnvironment, hostedShards: true });
     console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`);
     return;
   }

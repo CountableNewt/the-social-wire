@@ -139,6 +139,40 @@ export async function fetchPipeline(context, { request = fetch, sleep = delay, r
   return JSON.parse(body);
 }
 
+/**
+ * Finds the push verification pipeline for a manual protected release.
+ * Single-slot Spindle cannot run the release beside its own push shards, so a
+ * later manual release verifies the newest push of this exact branch revision.
+ */
+export async function findPushVerificationPipeline(environment, { request = fetch, pages = 5 } = {}) {
+  const branch = environment.TANGLED_REF_NAME, sha = environment.TANGLED_SHA, repo = environment.TANGLED_REPO_REPO_DID;
+  if (!['main', 'dev'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}`) throw new Error('Deployments require an explicit main or dev branch.');
+  if (!shaPattern.test(sha ?? '')) throw new Error('A full immutable deployment commit is required.');
+  const spindle = httpsOrigin(environment.TANGLED_SPINDLE_URL);
+  if (repo !== canonicalRepo || spindle !== 'https://spindle.samclemente.me') throw new Error('Manual releases require the canonical repository and spindle.');
+  let cursor;
+  for (let page = 0; page < pages; page++) {
+    const url = new URL('/xrpc/org.tangled.ci.queryPipelines', spindle);
+    url.searchParams.set('repo', repo); url.searchParams.set('limit', '50');
+    if (cursor) url.searchParams.set('cursor', cursor);
+    const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json', Connection: 'close' } });
+    if (!response.ok) throw new Error(`Spindle pipeline query failed (${response.status}).`);
+    const body = await response.text();
+    if (Buffer.byteLength(body) > 4 * 1024 * 1024) throw new Error('Spindle pipeline response is too large.');
+    const { pipelines, cursor: next } = JSON.parse(body);
+    if (!Array.isArray(pipelines)) throw new Error('Invalid Spindle pipeline response.');
+    const match = pipelines.find(pipeline => pipeline?.repo === repo && pipeline.commit === sha &&
+      pipeline.trigger?.$type === pushType && pipeline.trigger.ref === `refs/heads/${branch}` && pipeline.trigger.newSha === sha);
+    if (match) {
+      if (!/^[A-Za-z0-9._~-]{1,128}$/.test(match.id ?? '')) throw new Error('Invalid verification pipeline ID.');
+      return match.id;
+    }
+    if (typeof next !== 'string' || !next || next === cursor) break;
+    cursor = next;
+  }
+  throw new Error('No push verification pipeline exists for this protected revision.');
+}
+
 async function verificationStatus(context, { request = fetch, sleep = delay } = {}) {
   const pipeline = await fetchPipeline(context, { request, sleep });
   return { complete: pipelineVerified(pipeline, context), trigger: pipeline.trigger };

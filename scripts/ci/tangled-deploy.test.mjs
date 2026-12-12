@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, unifiedWorkflow, verificationShards, releaseWorkflow, verifyCandidate, verifyPreviewDomainStaging, verifyWorkflowProvenance, waitForVerification } from './tangled-deploy.mjs';
+import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, findPushVerificationPipeline, pipelineVerified, prepareSourceArchive, requiredWorkflows, unifiedWorkflow, verificationShards, releaseWorkflow, verifyCandidate, verifyPreviewDomainStaging, verifyWorkflowProvenance, waitForVerification } from './tangled-deploy.mjs';
 
 const sha = 'a'.repeat(40), repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
 const environment = {
@@ -939,4 +939,27 @@ for (const operation of ['build', 'deploy']) test(`captured Vercel ${operation} 
     if (diagnostic) rmSync(diagnostic, { recursive: true, force: true });
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('manual releases locate the push verification pipeline for their exact protected revision', async () => {
+  const push = (id, overrides = {}) => ({ id, repo, commit: sha, trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', oldSha: 'b'.repeat(40), newSha: sha }, ...overrides });
+  const pages = [
+    { cursor: 'next', pipelines: [
+      { id: '3mmanual', repo, commit: sha, trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: 'refs/heads/dev', commit: sha } },
+      push('3mmain', { trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/main', oldSha: 'b'.repeat(40), newSha: sha } }),
+      push('3mother', { commit: 'c'.repeat(40) }),
+    ] },
+    { cursor: 'next', pipelines: [push('3mpush')] },
+  ];
+  const requested = [];
+  const request = async url => {
+    requested.push(url.searchParams.get('cursor'));
+    assert.equal(url.origin + url.pathname, 'https://spindle.samclemente.me/xrpc/org.tangled.ci.queryPipelines');
+    return new Response(JSON.stringify(pages.shift()));
+  };
+  assert.equal(await findPushVerificationPipeline(environment, { request }), '3mpush');
+  assert.deepEqual(requested, [null, 'next']);
+  await assert.rejects(findPushVerificationPipeline(environment, { request: async () => new Response(JSON.stringify({ pipelines: [] })) }), /No push verification pipeline/);
+  await assert.rejects(findPushVerificationPipeline({ ...environment, TANGLED_REPO_REPO_DID: 'did:plc:other' }, { request }), /canonical repository/);
+  await assert.rejects(findPushVerificationPipeline({ ...environment, TANGLED_REF: 'refs/heads/feature' }, { request }), /main or dev branch/);
 });
