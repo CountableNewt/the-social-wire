@@ -1,0 +1,45 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.getChapters",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Load a Podcasting 2.0 chapters document when an episode is opened.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "durationSeconds": {
+            "type": "string",
+            "description": "Decimal seconds."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "chapters"
+          ],
+          "properties": {
+            "chapters": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#chapter"
+              },
+              "maxLength": 1000
+            }
+          }
+        }
+      }
+    }
+  }
+}

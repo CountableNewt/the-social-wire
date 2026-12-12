@@ -7,6 +7,7 @@ import {
   AT_PROTO_OAUTH_METADATA_SCOPES,
   LEGACY_WEB_OAUTH_SCOPES,
   LEGACY_READER_OAUTH_SCOPES,
+  LEGACY_APPVIEW_BOUND_RPC_SCOPES,
   HISTORICAL_WEB_OAUTH_SCOPES,
   BLUESKY_DRAFT_RPC_SCOPES,
   BLUESKY_VIDEO_SCOPES,
@@ -104,12 +105,15 @@ describe("atprotoOAuthScopes", () => {
     expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain("rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler");
     expect(AT_PROTO_OAUTH_SCOPES).not.toContain("include:chat.bsky.authFull");
   });
-  it("grants viewer-aware Social reads at the AppView audience without generic permissions", () => {
+  it("grants viewer-aware Social reads across swappable AppViews without generic permissions", () => {
     for (const method of ["app.bsky.feed.getQuotes", "app.bsky.feed.getTimeline", "app.bsky.feed.getFeed", "app.bsky.feed.getFeedSkeleton", "app.bsky.feed.getFeedGenerators", "app.bsky.feed.getListFeed", "app.bsky.labeler.getServices"]) {
-      const scope = `rpc:${method}?aud=did:web:api.bsky.app%23bsky_appview`;
+      const scope = `rpc:${method}?aud=*`;
       expect([...BLUESKY_SOCIAL_RPC_SCOPES] as string[]).toContain(scope);
       expect(AT_PROTO_OAUTH_SCOPES.split(" ")).toContain(scope);
     }
+    const permissions = new ScopePermissions(AT_PROTO_OAUTH_SCOPES.split(" ").filter(isAtprotoOauthScope));
+    expect(permissions.allowsRpc({ aud: "did:web:api.bsky.app#bsky_appview", lxm: "app.bsky.feed.getTimeline" })).toBe(true);
+    expect(permissions.allowsRpc({ aud: "did:web:api.blacksky.community#bsky_appview", lxm: "app.bsky.feed.getTimeline" })).toBe(true);
   });
   it("matches public client-metadata.json scope string", () => {
     const metadataPath = join(
@@ -193,12 +197,12 @@ describe("atprotoOAuthScopes", () => {
     expect(AT_PROTO_OAUTH_SCOPES).not.toContain("include:app.userinput.authFull");
     expect(USER_INPUT_BLOB_OAUTH_SCOPE).toBe("blob:image/*");
     expect(BLUESKY_MODERATION_RPC_SCOPES).toEqual([
-      "rpc:app.bsky.actor.getPreferences?aud=did:web:api.bsky.app%23bsky_appview",
-      "rpc:app.bsky.graph.getBlocks?aud=did:web:api.bsky.app%23bsky_appview",
-      "rpc:app.bsky.graph.getMutes?aud=did:web:api.bsky.app%23bsky_appview",
-      "rpc:app.bsky.graph.getListMutes?aud=did:web:api.bsky.app%23bsky_appview",
-      "rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview",
-      "rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview",
+      "rpc:app.bsky.actor.getPreferences?aud=*",
+      "rpc:app.bsky.graph.getBlocks?aud=*",
+      "rpc:app.bsky.graph.getMutes?aud=*",
+      "rpc:app.bsky.graph.getListMutes?aud=*",
+      "rpc:app.bsky.graph.getListBlocks?aud=*",
+      "rpc:app.bsky.graph.getList?aud=*",
     ]);
   });
 
@@ -226,7 +230,7 @@ it("declares both installed and new native clients during the scope transition",
   expect(legacyScopes).toHaveLength(93);
   expect(legacyScopes).toContain("blob:*/*");
   expect(legacyScopes).toContain("include:app.userinput.authFull");
-  expect(metadata.scope.split(" ")).toEqual([...new Set([...AT_PROTO_OAUTH_SCOPES.split(" "), ...legacyScopes, ...LEGACY_READER_OAUTH_SCOPES, ...HISTORICAL_WEB_OAUTH_SCOPES])]);
+  expect(metadata.scope.split(" ")).toEqual([...new Set([...AT_PROTO_OAUTH_SCOPES.split(" "), ...legacyScopes, ...LEGACY_READER_OAUTH_SCOPES, ...HISTORICAL_WEB_OAUTH_SCOPES, ...LEGACY_APPVIEW_BOUND_RPC_SCOPES])]);
   for (const scope of legacyScopes) expect(metadata.scope.split(" ")).toContain(scope);
   const metadataPermissions = new ScopePermissions(metadata.scope.split(" ").filter(isAtprotoOauthScope));
   for (const scope of nativeScopes.filter(scope => scope.startsWith("repo:"))) {

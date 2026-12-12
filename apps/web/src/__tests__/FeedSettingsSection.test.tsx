@@ -53,14 +53,13 @@ afterEach(() => {
 test("active feeds expose independent visibility controls without retired products", () => {
   render(<FeedSettingsSection />);
   expect(screen.queryByText("Always Visible")).toBeNull();
-  for (const label of ["Social", "Subscribed", "Following"]) {
+  for (const label of ["Social", "Podcasts", "Subscribed", "Following"]) {
     expect(screen.getByRole("switch", { name: `Show ${label}` })).toBeDefined();
   }
   expect(screen.queryByRole("switch", { name: "Show The Wire" })).toBeNull();
   expect(screen.queryByRole("switch", { name: "Show Your Circle" })).toBeNull();
   expect(screen.queryByRole("switch", { name: "Show Finance" })).toBeNull();
   expect(screen.queryByRole("switch", { name: "Show Sports" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Show Podcasts" })).toBeNull();
   expect(screen.queryByText("Finance")).toBeNull();
   expect(screen.queryByText("Sports")).toBeNull();
   expect(screen.queryByText("The Wire")).toBeNull();

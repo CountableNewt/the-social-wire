@@ -1,5 +1,5 @@
 import { jsonToLex, RichText } from "@atproto/api";
-import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
+import { getAtprotoNetwork, isIsolatedAtprotoNetwork } from "@/lib/atprotoNetwork";
 
 const PROFILE = "app.bsky.actor.profile";
 const LINK = "app.bsky.actor.link";
@@ -41,7 +41,7 @@ async function publicJSON(url: string, signal?: AbortSignal): Promise<unknown> {
 
 export async function resolveProfilePDS(did: string, signal?: AbortSignal): Promise<URL> {
   const network = getAtprotoNetwork();
-  const isolated = network.plcDirectory !== "https://plc.directory" || network.publicAppView !== "https://public.api.bsky.app" || network.appViewDid !== "did:web:api.bsky.app";
+  const isolated = isIsolatedAtprotoNetwork(network);
   let didURL: string;
   if (/^did:plc:[a-z2-7]{24}$/.test(did)) didURL = `${network.plcDirectory}/${encodeURIComponent(did)}`;
   else if (/^did:web:[^\s/?#\\]+$/.test(did)) {

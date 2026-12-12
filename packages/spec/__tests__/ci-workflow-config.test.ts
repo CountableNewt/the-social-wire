@@ -62,12 +62,13 @@ describe("standalone reader CI", () => {
   });
 
   it("preserves read-only merge verification and Development-first promotion", () => {
+    const triggers = parsed.on ?? parsed.true;
     expect(parsed.permissions).toEqual({ contents: "read" });
-    expect(parsed.on).toHaveProperty("pull_request");
-    expect(parsed.on).toHaveProperty("merge_group");
-    expect(parsed.on).toHaveProperty("workflow_dispatch");
+    expect(triggers).toHaveProperty("pull_request");
+    expect(triggers).toHaveProperty("merge_group");
+    expect(triggers).toHaveProperty("workflow_dispatch");
     // Required release proof also covers the merged branch SHA.
-    expect(parsed.on.push).toEqual({ branches: ["main", "dev"] });
+    expect(triggers.push).toEqual({ branches: ["main", "dev"] });
     const steps = parsed.jobs.changes.steps;
     expect(steps.some((step: any) => step.run === "node scripts/ci/validated-merge.mjs --receipt")).toBe(true);
     expect(steps.some((step: any) => step.run === "node --test scripts/ci/validated-merge.test.mjs")).toBe(true);

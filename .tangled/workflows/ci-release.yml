@@ -1,17 +1,22 @@
 # Build locally while sibling checks run. Remote publication waits for verified Spindle receipts.
 when:
-  - event: push
+  - event: manual
     branch: [main, dev]
 
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, bun, git, openssh, docker, docker-buildx, python3]
-virtualisation:
-  docker: true
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - bun
+    - go
+    - git
+    - openssh
+    - python3
 
 environment:
   ATCR_PUBLISH_HANDLE: samclemente.me
-  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  TANGLED_DOCKER_AVAILABLE: "false"
+  TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated
   VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR

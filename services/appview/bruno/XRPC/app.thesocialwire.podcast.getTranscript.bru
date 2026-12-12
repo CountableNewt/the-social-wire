@@ -1,0 +1,16 @@
+meta {
+  name: Get Podcast Transcript
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.podcast.getTranscript?url={{podcastTranscriptUrl}}&type=text/vtt
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+}

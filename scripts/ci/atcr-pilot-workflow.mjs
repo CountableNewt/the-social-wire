@@ -28,7 +28,7 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   const readGit = args => execute('git', args, { env: clean }).trim();
   const remote = readGit(['remote', 'get-url', 'origin']);
   if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-    'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n'].includes(remote)) throw new Error('Pilot requires canonical Tangled origin.');
+    'https://knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn', 'ssh://git@knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn', 'https://knot.samclemente.me/samclemente.me/the-social-wire', 'https://knot.samclemente.me/repo/6zi47dofq7spv7umyd6tyaqubq'].includes(remote)) throw new Error('Pilot requires canonical Tangled origin.');
   assertCurrentBranch(context, readGit);
   const pinned = readArtifact(cwd);
   if (pinned) {

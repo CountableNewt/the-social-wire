@@ -21,6 +21,7 @@ export const TOP_LEVEL_FEED_LABELS: Record<TopLevelFeed, string> = {
 
 export type FeedDisplayPreferences = {
   showSocial: boolean;
+  showPodcasts: boolean;
   showToolsSection: boolean;
   hiddenTools: string[];
   visibleFeeds: TopLevelFeed[];
@@ -31,6 +32,7 @@ export type FeedDisplayPreferences = {
 
 export const DEFAULT_FEED_DISPLAY_PREFERENCES: FeedDisplayPreferences = {
   showSocial: true,
+  showPodcasts: true,
   showToolsSection: true,
   hiddenTools: [],
   visibleFeeds: [...TOP_LEVEL_FEEDS],
@@ -60,6 +62,7 @@ export function normalizeFeedDisplayPreferences(
         PreferencesRecord,
         | "visibleFeeds"
         | "showSocial"
+        | "showPodcasts"
         | "showToolsSection"
         | "hiddenTools"
         | "showTopLevelFeedUnreadCounts"
@@ -88,6 +91,7 @@ export function normalizeFeedDisplayPreferences(
     showToolsSection: value?.showToolsSection !== false,
     hiddenTools: Array.isArray(value?.hiddenTools) ? Array.from(new Set(value.hiddenTools.filter(id => typeof id === "string"))) : [],
     showSocial: value?.showSocial !== false,
+    showPodcasts: value?.showPodcasts !== false,
     visibleFeeds,
     feedsWithUnreadCounts: TOP_LEVEL_FEEDS.filter(
       (feed) =>

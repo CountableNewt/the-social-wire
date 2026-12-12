@@ -210,6 +210,15 @@ struct SettingsView: View {
                         )
                     )
                 }
+#if os(iOS)
+                if SocialWireAPIEnvironment.podcastsEnabled {
+                    Toggle("Podcasts", isOn: Binding(
+                        get: { appModel.feedPreferences.showPodcasts },
+                        set: { visible in Task { await appModel.setPodcastsVisible(visible) } }
+                    ))
+                    .disabled(appModel.isSavingDiscoveryFeedVisibility)
+                }
+#endif
             }
 
             Section("Account") {

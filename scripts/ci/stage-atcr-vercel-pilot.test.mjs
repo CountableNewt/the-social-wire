@@ -6,13 +6,13 @@ import { prebuiltPilotConfiguration, stagePilot } from './stage-atcr-vercel-pilo
 
 const sha = 'a'.repeat(40), tree = 'b'.repeat(40), digest = `sha256:${'c'.repeat(64)}`;
 const team = 'team_bkhdFggoSZpUiLHe0aLuShOR', project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
-const repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
 const surfaces = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
 const receipt = { version: 2, service: 'appview', environment: 'development', repository: repo, pipeline: 'pilot', commit: sha, tree, digest, imageID: digest, image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, deployment: 'not-deployed', vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`, vcrDigest: digest, vcrRepository: 'social-wire-appview', vcrRuntimeVerified: true };
 const context = { branch: 'dev', target: 'preview', appEnv: 'dev', sha };
 const goService = surface => ({ root: 'services/appview', framework: 'go', entrypoint: `cmd/${surface}/main.go`, buildCommand: 'native build', functions: { [`cmd/${surface}/main.go`]: { maxDuration: 300, regions: ['sfo1'] } } });
 const native = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' }, services: { web: { framework: 'nextjs' }, ...Object.fromEntries(surfaces.map(surface => [surface, goService(surface)])) }, rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'integrations' } }], schedules: { maintenance: { schedule: '0 * * * *' } } };
-const environment = { PATH: '/bin', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: repo, TANGLED_PIPELINE_ID: 'pilot', TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'checks', TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_ORG_ID: team, VERCEL_WEB_PROJECT_ID: project, VERCEL_WEB_TOKEN: 'platform-secret', ATCR_APP_PASSWORD: 'registry-secret', LICHEN_GIT_SSH_KEY: 'unrelated-secret', RELEASE_GIT_SSH_KEY: 'release-secret' };
+const environment = { PATH: '/bin', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: repo, TANGLED_PIPELINE_ID: 'pilot', TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'checks', TANGLED_SPINDLE_URL: 'https://spindle.samclemente.me', TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_ORG_ID: team, VERCEL_WEB_PROJECT_ID: project, VERCEL_WEB_TOKEN: 'platform-secret', ATCR_APP_PASSWORD: 'registry-secret', LICHEN_GIT_SSH_KEY: 'unrelated-secret', RELEASE_GIT_SSH_KEY: 'release-secret' };
 const platformImages = Object.fromEntries(surfaces.map((surface, index) => [surface, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/${surface}@sha256:${String(index).repeat(64)}`]));
 function writeOutput(directory) {
   for (const surface of surfaces) {
@@ -116,7 +116,7 @@ test('incomplete verification, changed source, unverified import or unexpected V
 test('accepts the canonical knot checkout origin used by Tangled runners', async () => {
   const { options } = fixture(), execute = options.execute;
   options.execute = (tool, args, opts) => tool === 'git' && args[0] === 'remote'
-    ? 'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n' : execute(tool, args, opts);
+    ? 'https://knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn' : execute(tool, args, opts);
   assert.equal((await stagePilot(receipt, options)).aliasesActivated, false);
 });
 

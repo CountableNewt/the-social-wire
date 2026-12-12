@@ -726,8 +726,16 @@ html.dark[data-accent="pink"] {
   margin-top: calc(-1 * var(--floating-glass-top-extent, 0px));
 }
 
+[data-floating-glass-shell-top] [data-feed-position-control] {
+  padding-top: calc(var(--floating-glass-top-extent, 0px) + 0.5rem);
+}
+
 [data-floating-glass-shell-top] [data-entry-list-scroll] {
   padding-top: calc(var(--floating-glass-top-extent, 0px) + 0.5rem);
+}
+
+[data-floating-glass-shell-top] [data-feed-position-control] + [data-entry-list-scroll] {
+  padding-top: 0.5rem;
 }
 
 [data-floating-glass-shell-top] [data-account-scroll] {

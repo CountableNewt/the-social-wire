@@ -216,7 +216,7 @@ async function resolveRepoDid(handleOrDid: string): Promise<string | null> {
 
   try {
     const params = new URLSearchParams({ handle: trimmed });
-    const url = `${BSKY_APPVIEW_PUBLIC}/xrpc/com.atproto.identity.resolveHandle?${params}`;
+    const url = `${getAtprotoNetwork().publicAppView}/xrpc/com.atproto.identity.resolveHandle?${params}`;
     const res = await fetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) return null;
     const json = (await res.json()) as { did?: string };
@@ -373,7 +373,7 @@ export function createOAuthAgent(session: OAuthSession): Agent {
 
 /** Unauthenticated App View — use for `app.bsky.*` lexicons (e.g. `getPosts`) that must not hit the user PDS. */
 export function createPublicAppViewAgent(): Agent {
-  return new Agent(BSKY_APPVIEW_PUBLIC);
+  return new Agent(getAtprotoNetwork().publicAppView);
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

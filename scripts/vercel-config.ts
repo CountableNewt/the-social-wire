@@ -89,7 +89,7 @@ export function socialWireVercelConfig(appEnv?: string, vercelEnv?: string, gitB
         destination: { service: rule.surface },
       })),
       ...["/v1/", "/xrpc/", "/.well-known/"].map(prefix => ({ source: `${prefix}(.*)`, destination: { service: "reader" } })),
-      ...["/health", "/healthz", "/livez", "/ready", "/readyz", "/freshness"].map(path => ({ source: path, destination: { service: "reader" } })),
+      ...["/health", "/healthz", "/livez", "/ready", "/readyz", "/schemaz", "/freshness"].map(path => ({ source: path, destination: { service: "reader" } })),
       ...nativeOAuthMetadata.map(({ host }) => ({
         source: "/(.*)", has: [{ type: "host", value: { eq: host } }], destination: { service: "reader" },
       })),

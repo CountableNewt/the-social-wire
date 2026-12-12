@@ -9,8 +9,9 @@ import { socialHttpsUrl } from "@/components/Social/socialUrls";
 import type { ReactNode } from "react";
 import { ProfileLinks } from "./ProfileLinks";
 import { ProfileBio } from "./ProfileBio";
+import { ProfileTealListeningChip } from "./ProfileTealListeningChip";
 
-export function ProfileHeader({ viewer, loading = false, onRetry, actions, showLinks = true }: { viewer?: ViewerProfileSlice | null; loading?: boolean; onRetry: () => void; actions?: ReactNode; showLinks?: boolean }) {
+export function ProfileHeader({ viewer, loading = false, onRetry, actions, labels, showLinks = true }: { viewer?: ViewerProfileSlice | null; loading?: boolean; onRetry: () => void; actions?: ReactNode; labels?: ReactNode; showLinks?: boolean }) {
   const name = viewer?.displayName?.trim() || viewer?.handle || "Your Profile";
   const banner = socialHttpsUrl(viewer?.banner);
   const counts = [
@@ -34,6 +35,8 @@ export function ProfileHeader({ viewer, loading = false, onRetry, actions, showL
           <h2 id="profile-heading" className="break-words text-2xl font-bold"><ProfileDisplayName name={name} pronouns={viewer.pronouns} subject={viewer.handle ? viewer : undefined} wrap /></h2>
           {viewer.handle ? <p className="break-all text-sm text-muted-foreground">{viewer.handle.startsWith("did:") ? viewer.handle : `@${viewer.handle}`}</p> : null}
         </div>
+        {labels}
+        {showLinks ? <ProfileTealListeningChip did={viewer.did} /> : null}
         {actions ? <div className="flex w-full max-w-xl flex-col items-center justify-center gap-2 px-4 sm:flex-row sm:flex-wrap">{actions}</div> : null}
         {viewer.description ? <ProfileBio did={viewer.did} text={viewer.description} /> : null}
         {showLinks ? <ProfileLinks did={viewer.did} /> : null}

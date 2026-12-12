@@ -5,14 +5,18 @@ when:
   - event: pull_request
     branch: [main, dev]
 
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, git, docker, docker-buildx, python3]
-virtualisation:
-  docker: true
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - bun
+    - git
+    - python3
 
 environment:
-  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  NODE_OPTIONS: "--max-old-space-size=2048"
+  TANGLED_DOCKER_AVAILABLE: "false"
+  TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated
   VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR

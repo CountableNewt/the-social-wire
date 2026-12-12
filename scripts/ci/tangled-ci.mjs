@@ -5,7 +5,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectChangedSections } from './tangled-changes.mjs';
 import { verificationCommands, verificationEnvironment, verifyCheckout, verifyProductionParity } from './tangled-verify.mjs';
-import { webVerificationCommand } from './verify-runtime-images.mjs';
+import { webStaticVerificationCommand, webVerificationCommand } from './verify-runtime-images.mjs';
 import {
   assertCurrentBranch,
   deploy as runDeploy,
@@ -20,11 +20,13 @@ import {
 import { containerInputChanges, readContainerArtifact } from './container-artifact.mjs';
 import { pilotWorkflow } from './atcr-pilot-workflow.mjs';
 import { stagePilot } from './stage-atcr-vercel-pilot.mjs';
+import { migrateReleaseSchema } from './release-schema.mjs';
 
 const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const pipelineIdPattern = /^[A-Za-z0-9._~-]{1,128}$/;
 const pinnedVercelVersion = '65.16.0';
 const waitMs = ms => new Promise(done => setTimeout(done, ms));
+const dockerAvailable = environment => environment?.TANGLED_DOCKER_AVAILABLE !== 'false';
 
 export function planPath(environment = process.env) {
   const pipelineId = environment.TANGLED_PIPELINE_ID;
@@ -202,8 +204,15 @@ export async function detect({
     readGit,
   });
 
+  if (!dockerAvailable(environment) && detected.sections.web) {
+    detected.sections.appviewImage = true;
+    if (!detected.verificationSteps.includes('appviewImage')) {
+      detected.verificationSteps.push('appviewImage');
+    }
+  }
+
   let containerPinOutdated = false;
-  if (branch === 'dev' && (kind === 'push' || kind === 'manual') && environment.TANGLED_VERCEL_TOPOLOGY === 'consolidated') {
+  if (branch === 'dev' && (kind === 'push' || kind === 'manual') && environment.TANGLED_VERCEL_TOPOLOGY === 'consolidated' && dockerAvailable(environment)) {
     const artifact = readArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT);
     if (!artifact) {
       containerPinOutdated = true;
@@ -246,7 +255,7 @@ export function ciTestFiles(cwd) {
     .map(name => join('scripts/ci', name));
 }
 
-export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join(cwd, 'node_modules')) } = {}) {
+export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join(cwd, 'node_modules')), environment = {} } = {}) {
   switch (section) {
     case 'ci':
       return [[process.execPath, ['--test', ...ciTestFiles(cwd)]]];
@@ -262,16 +271,29 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
         ['bun', ['--cwd', 'packages/spec', 'test', '--timeout', '30000']],
       ];
     case 'go':
-      return verificationCommands('go', cwd);
+      return verificationCommands('go', cwd, environment);
     case 'appviewImage':
-      return verificationCommands('appview-image', cwd);
+      return dockerAvailable(environment)
+        ? verificationCommands('appview-image', cwd, environment)
+        : [
+          ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', 'bun --cwd packages/read-state build && node scripts/ci/run-web-coverage-batched.mjs --shard=1/2']],
+        ];
     case 'web':
       return [
         ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
-        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', webVerificationCommand()]],
+        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc',
+          dockerAvailable(environment)
+            ? webVerificationCommand()
+            : `${webStaticVerificationCommand()} && bun --cwd packages/read-state typecheck && bun --cwd packages/read-state build && bun --cwd packages/read-state test && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)`]],
       ];
     case 'webImage':
-      return verificationCommands('web-image', cwd);
+      return dockerAvailable(environment)
+        ? verificationCommands('web-image', cwd, environment)
+        : [
+          ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', 'bun --cwd packages/read-state build && node scripts/ci/run-web-coverage-batched.mjs --shard=2/2']],
+        ];
     default:
       throw new Error(`Unknown verification section: ${section}`);
   }
@@ -282,7 +304,7 @@ export function runTests({
   environment = process.env,
   execute = defaultExecute,
   checkout = expected => verifyCheckout(expected, { cwd }),
-  commandsForSection = section => sectionCommands(section, cwd),
+  commandsForSection = section => sectionCommands(section, cwd, { environment }),
   selectedSections,
   now = Date.now,
 } = {}) {
@@ -360,6 +382,8 @@ export async function runDeployment({
   stageContainerPilot = stagePilot,
   readArtifact = readContainerArtifact,
   retryOptions = { attempts: 3, baseDelayMS: 1000 },
+  migrateSchema = migrateReleaseSchema,
+  waitVerified = waitForVerification,
 } = {}) {
   if (environment.TANGLED_PIPELINE_KIND === 'pull_request') {
     return { version: 1, skipped: true, reason: 'Pull request checks passed; skipping Vercel deployment.' };
@@ -386,7 +410,7 @@ export async function runDeployment({
   assertCurrentBranch(context, () => remoteCheck);
 
   let needsContainerPilot = false;
-  if (context.branch === 'dev' && context.topology === 'consolidated') {
+  if (context.branch === 'dev' && context.topology === 'consolidated' && dockerAvailable(environment)) {
     const artifact = readArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT);
     if (!artifact) {
       needsContainerPilot = true;
@@ -413,11 +437,32 @@ export async function runDeployment({
     PATH: `${vercelBinDir}${delimiter}${environment.PATH ?? ''}`,
   };
 
+  // Protected pushes migrate their environment before the new release serves,
+  // and only after every verification shard passed for this exact revision.
+  // Passing this through `wait` lets local image/Vercel builds overlap with
+  // sibling verification shards while keeping remote schema migration and
+  // deployment strictly gated on verified shards.
+  const shouldMigrateOnPush = hostedShards && context.kind === 'push' && context.topology === 'consolidated';
+  let verifiedAndMigrated;
+  const ensureVerifiedAndMigrated = async targetContext => {
+    if (!verifiedAndMigrated) {
+      verifiedAndMigrated = (async () => {
+        const result = await waitVerified(targetContext);
+        const schemaReceipt = await migrateSchema({ context: targetContext, cwd, environment: withVercelPath });
+        console.log(`CI_SCHEMA_RECEIPT ${JSON.stringify(schemaReceipt)}`);
+        return result;
+      })();
+    }
+    return verifiedAndMigrated;
+  };
+
   if (needsContainerPilot) {
     const pilotEnv = context.kind === 'manual'
       ? { ...withVercelPath, TANGLED_INPUT_STAGE_CONTAINER: 'true' }
       : withVercelPath;
-    const verifiedWait = hostedShards ? waitForVerification : async () => ({ complete: true, trigger: plan.trigger });
+    const verifiedWait = shouldMigrateOnPush
+      ? ensureVerifiedAndMigrated
+      : hostedShards ? waitVerified : async () => ({ complete: true, trigger: plan.trigger });
     const receipt = await runContainerPilot({
       cwd,
       environment: pilotEnv,
@@ -437,11 +482,16 @@ export async function runDeployment({
   // Standard consolidated release never receives the release SSH pinning key.
   const deployEnv = { ...withVercelPath };
   delete deployEnv.RELEASE_GIT_SSH_KEY;
+  if (!hostedShards && context.kind === 'push' && context.topology === 'consolidated') {
+    const schemaReceipt = await migrateSchema({ context, cwd, environment: deployEnv });
+    console.log(`CI_SCHEMA_RECEIPT ${JSON.stringify(schemaReceipt)}`);
+  }
   return deployRelease({
     cwd,
     environment: deployEnv,
     verifiedLocally: !hostedShards,
     verifiedTrigger: plan.trigger,
+    ...(shouldMigrateOnPush ? { wait: ensureVerifiedAndMigrated } : {}),
   });
 }
 

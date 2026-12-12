@@ -1440,6 +1440,10 @@ final class SocialWireAppModel {
         await setDiscoveryFeedVisible(visible, keyPath: \.showSocial)
     }
 
+    func setPodcastsVisible(_ visible: Bool) async {
+        await setDiscoveryFeedVisible(visible, keyPath: \.showPodcasts)
+    }
+
     func setFeedDisplayOption(_ option: FeedDisplayOption, for source: ReaderListSource) async {
         var visibleFeeds = feedPreferences.visibleFeeds
         var feedsWithUnreadCounts = feedPreferences.feedsWithUnreadCounts
@@ -1471,6 +1475,7 @@ final class SocialWireAppModel {
             visibleFeeds: visibleFeeds,
             feedsWithUnreadCounts: feedsWithUnreadCounts,
             showSocial: feedPreferences.showSocial,
+            showPodcasts: feedPreferences.showPodcasts,
             articleOpenMode: feedPreferences.articleOpenMode
         )
         if let viewerDID {
@@ -1528,6 +1533,7 @@ final class SocialWireAppModel {
                 ? feedPreferences.feedsWithUnreadCounts
                 : feedPreferences.feedsWithUnreadCounts.filter { $0 != source },
             showSocial: feedPreferences.showSocial,
+            showPodcasts: feedPreferences.showPodcasts,
             articleOpenMode: feedPreferences.articleOpenMode
         )
         if let viewerDID {
@@ -1551,6 +1557,7 @@ final class SocialWireAppModel {
             visibleFeeds: feedPreferences.visibleFeeds,
             feedsWithUnreadCounts: feedsWithUnreadCounts,
             showSocial: feedPreferences.showSocial,
+            showPodcasts: feedPreferences.showPodcasts,
             articleOpenMode: feedPreferences.articleOpenMode
         )
         if let viewerDID {

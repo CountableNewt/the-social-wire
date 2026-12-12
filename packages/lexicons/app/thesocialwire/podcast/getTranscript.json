@@ -1,0 +1,48 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.getTranscript",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Load and parse a published transcript.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "text",
+            "cues"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "cues": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#transcriptCue"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

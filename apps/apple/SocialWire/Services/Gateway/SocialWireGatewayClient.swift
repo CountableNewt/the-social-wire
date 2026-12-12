@@ -706,6 +706,13 @@ final class SocialWireGatewayClient {
         return try JSONDecoder().decode(Value.self, from: response.body)
     }
 
+    /// Podcast catalog XRPC calls. Returns the raw status and body so callers can map XRPC error names.
+    func podcastRequest(method: String = "GET", nsid: String, query: [String: String] = [:],
+                        repeatedQuery: [String: [String]] = [:], body: Data? = nil, expectedViewer: String) async throws -> GatewayHTTPResult {
+        try await authorizedRequest(method: method, path: "/xrpc/app.thesocialwire.podcast." + nsid, query: query,
+            repeatedQuery: repeatedQuery, body: body, contentType: body == nil ? nil : "application/json", expectedViewer: expectedViewer)
+    }
+
     nonisolated static func needsConfigurationDelegation(path: String) -> Bool {
         let recovery = [SocialWireXRPCMethod.getReadStateStatus, SocialWireXRPCMethod.exportReadState,
                         SocialWireXRPCMethod.confirmReadState, SocialWireXRPCMethod.beginSpaceReadState,

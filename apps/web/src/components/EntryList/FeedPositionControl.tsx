@@ -134,7 +134,7 @@ export function FeedPositionControl({ did, positionKey, rootRef, entries, virtua
 
   if (!resume || entries[0]?.entryId === resume.entryId) return null;
   return (
-    <div className="flex shrink-0 flex-col items-center gap-1 py-1">
+    <div data-feed-position-control className="flex shrink-0 flex-col items-center gap-1 py-1">
       <Button type="button" variant="outline" size="sm" disabled={jumping} onClick={() => {
         requestedCursors.current.clear();
         setCompletedCursor(undefined);

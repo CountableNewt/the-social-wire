@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { detect, ensurePinnedVercelCli, planPath, readPlan, retryOperation, runDeployment, runTests, sectionCommands } from './tangled-ci.mjs';
 import { unifiedWorkflow } from './tangled-deploy.mjs';
 
-const repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
 
 function createGitFixture() {
   const cwd = mkdtempSync(join(tmpdir(), 'tangled-ci-fixture-'));
@@ -63,7 +63,7 @@ function createGitFixture() {
     TANGLED_REF: 'refs/heads/dev',
     TANGLED_SHA: sha,
     TANGLED_REPO_REPO_DID: repo,
-    TANGLED_SPINDLE_URL: 'https://spindle.tangled.network',
+    TANGLED_SPINDLE_URL: 'https://spindle.samclemente.me',
     TANGLED_VERCEL_TOPOLOGY: 'consolidated',
     VERCEL_WEB_PROJECT_ID: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV',
     VERCEL_ORG_ID: 'team_bkhdFggoSZpUiLHe0aLuShOR',
@@ -339,6 +339,7 @@ test('runDeployment dispatches standard deploy for web changes and container pil
       },
       readArtifact: () => ({ source: { commit: fixture.base } }),
       installVercel: () => '/mock/vercel/bin',
+      migrateSchema: async () => ({ migrated: false, reason: 'schema-unchanged' }),
       deployRelease: async options => {
         deployedArgs = options;
         return { version: 1, deployments: [{ id: 'dpl_web' }] };
@@ -513,4 +514,72 @@ test('sectionCommands maps each section cleanly and retryOperation handles trans
   assert.equal(value, 'ok');
   assert.equal(tries, 3);
   await assert.rejects(retryOperation(() => { throw new Error('permanent'); }, { attempts: 2, baseDelayMS: 0 }), /permanent/);
+});
+
+test('hosted protected releases migrate the schema after verification and before deploying', async () => {
+  const fixture = createGitFixture();
+  const externalTmp = mkdtempSync(join(tmpdir(), 'tangled-ci-plans-'));
+  rmSync(fixture.tmp, { recursive: true, force: true });
+  try {
+    const head = fixture.commitFiles({ 'apps/web/src/Schema.tsx': 'export const Schema = 1;\n' }, 'web');
+    const env = fixture.envFor(head, { TMPDIR: externalTmp, TANGLED_PIPELINE_ID: 'pipe-schema' });
+    await detect({
+      cwd: fixture.cwd,
+      environment: env,
+      fetchSpindle: async () => fixture.pipelineFor(head, { oldSha: fixture.base, id: 'pipe-schema' }),
+      readArtifact: () => ({ source: { commit: fixture.base } }),
+      retryOptions: { attempts: 1, baseDelayMS: 0 },
+    });
+    const release = (overrides) => runDeployment({
+      cwd: fixture.cwd,
+      environment: { ...env, TMPDIR: mkdtempSync(join(externalTmp, 'deploy-')) },
+      hostedShards: true,
+      execute: (tool, args) => {
+        if (tool === 'git' && args[0] === 'ls-remote') return `${head}\trefs/heads/dev`;
+        return execFileSync(tool, args, { cwd: fixture.cwd, encoding: 'utf8' }).trim();
+      },
+      readArtifact: () => ({ source: { commit: fixture.base } }),
+      installVercel: () => '/mock/vercel/bin',
+      runContainerPilot: async () => assert.fail('current pin must not run container pilot'),
+      retryOptions: { attempts: 1, baseDelayMS: 0 },
+      ...overrides,
+    });
+    const order = [];
+    await release({
+      waitVerified: async context => { order.push(`verified:${context.sha}`); return { complete: true }; },
+      migrateSchema: async ({ context, environment }) => {
+        assert.ok(environment.PATH.startsWith('/mock/vercel/bin'));
+        order.push(`migrate:${context.branch}`);
+        return { migrated: false, reason: 'schema-unchanged' };
+      },
+      deployRelease: async ({ wait }) => {
+        order.push('build-local');
+        await wait({ sha: head, branch: 'dev' });
+        order.push('deploy');
+        return { version: 1 };
+      },
+    });
+    assert.deepEqual(order, ['build-local', `verified:${head}`, 'migrate:dev', 'deploy']);
+
+    await assert.rejects(release({
+      waitVerified: async () => ({ complete: true }),
+      migrateSchema: async () => { throw new Error('schema guard failed'); },
+      deployRelease: async ({ wait }) => {
+        await wait({ sha: head, branch: 'dev' });
+        assert.fail('a failed migration must keep the previous release serving');
+      },
+    }), /schema guard failed/);
+
+    await assert.rejects(release({
+      waitVerified: async () => { throw new Error('verification failed'); },
+      migrateSchema: async () => assert.fail('unverified revisions must never migrate'),
+      deployRelease: async ({ wait }) => {
+        await wait({ sha: head, branch: 'dev' });
+        assert.fail('unverified revisions must never deploy');
+      },
+    }), /verification failed/);
+  } finally {
+    rmSync(externalTmp, { recursive: true, force: true });
+    fixture.cleanup();
+  }
 });

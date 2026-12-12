@@ -15,6 +15,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/ingest"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/isotime"
 	jobrunner "github.com/CountableNewt/the-social-wire/services/appview/internal/jobs"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/podcasts"
 	scheduler "github.com/CountableNewt/the-social-wire/services/appview/internal/scheduling/backend"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"golang.org/x/sync/errgroup"
@@ -114,6 +115,7 @@ type maintenanceOptions struct {
 	recovery    func(context.Context) error
 	ingestion   *ingest.Service
 	analytics   *analytics.Store
+	podcasts    *podcasts.Service
 	environment string
 	env         config.Env
 }
@@ -161,6 +163,9 @@ func newMaintenanceRunner(db *sqlitedb.DB, secret string, schedulingService *sch
 				}
 				return group.Wait()
 			}, Timeout: 60 * time.Second}
+		}
+		if option.podcasts != nil {
+			actions["podcast-poll"] = jobrunner.Action{Run: option.podcasts.RefreshDue, Timeout: 120 * time.Second}
 		}
 		if option.analytics != nil {
 			actions["analytics-cleanup"] = jobrunner.Action{Run: func(ctx context.Context) error { return option.analytics.Cleanup(ctx, time.Now()) }, Timeout: 45 * time.Second}

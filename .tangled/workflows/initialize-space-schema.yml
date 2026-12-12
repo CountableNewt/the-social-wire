@@ -8,12 +8,14 @@
 when:
   - event: manual
     branch: [dev, main]
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, git]
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - git
 environment:
   CI: "true"
-  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated
   TANGLED_SCHEMA_TASK_WORKFLOW: initialize-space-schema.yml
   VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV

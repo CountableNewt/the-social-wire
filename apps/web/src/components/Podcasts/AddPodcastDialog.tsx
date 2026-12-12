@@ -1,0 +1,103 @@
+"use client";
+
+import { useId, useState } from "react";
+import { CirclePlus, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useAuth } from "@/hooks/useAuth";
+import { PrivatePodcastFeedError, usePodcastLibrary } from "@/hooks/usePodcastLibrary";
+import { searchPodcastDirectory } from "@/lib/podcasts/catalogClient";
+import type { PodcastDirectoryCandidate } from "@/lib/podcasts/types";
+import { PodcastArtwork } from "./PodcastArtwork";
+
+/** Find a podcast by name, or add one from a feed URL, ATProto URI or handle. */
+export function AddPodcastDialog({ onAdded }: { onAdded?: (showId: string) => void }) {
+  const { getOAuthSession } = useAuth();
+  const { subscribe } = usePodcastLibrary();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<PodcastDirectoryCandidate[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [url, setUrl] = useState("");
+  const [privateFeed, setPrivateFeed] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+
+  const onOpenChange = (next: boolean) => {
+    if (next) { setQuery(""); setResults(null); setUrl(""); setPrivateFeed(null); setError(null); subscribe.reset(); }
+    setOpen(next);
+  };
+
+  const add = async (target: string, asPrivate = false) => {
+    setError(null);
+    try {
+      const page = await subscribe.mutateAsync({ url: target, asPrivate });
+      onAdded?.(page.show.id);
+      setOpen(false);
+    } catch (failure) {
+      if (failure instanceof PrivatePodcastFeedError) { setPrivateFeed(target); return; }
+      setError(failure instanceof Error ? failure.message : "This Podcast Could Not Be Added.");
+    }
+  };
+
+  const search = async () => {
+    const oauth = getOAuthSession();
+    if (!oauth || query.trim().length < 2) return;
+    setSearching(true); setError(null);
+    try { setResults(await searchPodcastDirectory(oauth, query.trim())); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : "Podcast Search Is Unavailable."); }
+    finally { setSearching(false); }
+  };
+
+  return <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogTrigger render={<Button variant="outline" size="sm" />}><CirclePlus aria-hidden="true" />Add Podcast</DialogTrigger>
+    <DialogContent aria-describedby={`${id}-description`} className="max-h-[85svh] overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle>Add Podcast</DialogTitle>
+        <DialogDescription id={`${id}-description`}>
+          Subscriptions are saved privately in your personal Space. Episodes play straight from each publisher.
+        </DialogDescription>
+      </DialogHeader>
+      {privateFeed ? <div className="flex flex-col gap-3 text-sm">
+        <p>This feed looks private, for example a supporter feed with a personal link. It will be saved only in your personal Space and read on demand, never stored by Social Wire.</p>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => setPrivateFeed(null)}>Back</Button>
+          <Button type="button" disabled={subscribe.isPending} onClick={() => void add(privateFeed, true)}>Add Private Podcast</Button>
+        </DialogFooter>
+      </div> : <div className="flex flex-col gap-4">
+        <form className="flex flex-col gap-1.5" onSubmit={event => { event.preventDefault(); void search(); }}>
+          <Label htmlFor={`${id}-search`}>Search</Label>
+          <div className="flex gap-2">
+            <Input id={`${id}-search`} value={query} placeholder="Podcast Name Or Topic" onChange={event => setQuery(event.currentTarget.value)} />
+            <Button type="submit" variant="secondary" disabled={searching || query.trim().length < 2} aria-label="Search Podcasts"><Search aria-hidden="true" /></Button>
+          </div>
+        </form>
+        {searching ? <p role="status" className="text-sm text-muted-foreground">Searching…</p> : null}
+        {results ? results.length ? <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto" aria-label="Search Results">
+          {results.map(candidate => <li key={`${candidate.provider}-${candidate.id}`}>
+            <button type="button" disabled={subscribe.isPending} onClick={() => void add(candidate.feedUrl)}
+              className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+              <PodcastArtwork src={candidate.artworkUrl} className="size-12" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{candidate.title}</span>
+                {candidate.description ? <span className="line-clamp-2 text-xs text-muted-foreground">{candidate.description}</span> : null}
+              </span>
+            </button>
+          </li>)}
+        </ul> : <p className="text-sm text-muted-foreground">No Podcasts Found.</p> : null}
+        <form className="flex flex-col gap-1.5" onSubmit={event => { event.preventDefault(); if (url.trim()) void add(url.trim()); }}>
+          <Label htmlFor={`${id}-url`}>Feed URL, AT-URI Or Handle</Label>
+          <div className="flex gap-2">
+            <Input id={`${id}-url`} value={url} placeholder="https://example.com/feed.xml" onChange={event => setUrl(event.currentTarget.value)} />
+            <Button type="submit" disabled={subscribe.isPending || !url.trim()}>Add</Button>
+          </div>
+        </form>
+        {subscribe.isPending ? <p role="status" className="text-sm text-muted-foreground">Adding Podcast…</p> : null}
+        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+        <DialogFooter><DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose></DialogFooter>
+      </div>}
+    </DialogContent>
+  </Dialog>;
+}

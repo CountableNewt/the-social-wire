@@ -10,7 +10,7 @@ import { applyContainerArtifact, artifactPath, containerArtifactManifest, contai
 const commit = 'a'.repeat(40), tree = 'b'.repeat(40), digest = `sha256:${'c'.repeat(64)}`;
 const vcrImage = `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`;
 function artifact() {
-  return { version: 2, service: 'appview', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', surfaces: [...containerSurfaces],
+  return { version: 2, service: 'appview', repository: 'did:plc:xghnhpt5boypce72rghkjuzn', surfaces: [...containerSurfaces],
     source: { commit, tree, pipeline: '3npilot' },
     atcr: { image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest },
     vcr: { image: vcrImage, digest },
@@ -117,7 +117,7 @@ test('wrappers are written once per surface and never overwrite an existing file
 });
 
 test('manifest generation requires a healthy staged candidate for the exact source', () => {
-  const staged = { repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', commit, tree, pipeline: '3npilot', image: artifact().atcr.image, digest,
+  const staged = { repository: 'did:plc:xghnhpt5boypce72rghkjuzn', commit, tree, pipeline: '3npilot', image: artifact().atcr.image, digest,
     vcrImage, vcrDigest: digest, surfacesHealthy: true,
     deployment: { id: 'dpl_accepted', url: 'https://accepted.vercel.app', project: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV' } };
   assert.deepEqual(containerArtifactManifest(staged), artifact());

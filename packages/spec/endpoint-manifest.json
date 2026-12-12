@@ -64,6 +64,12 @@
     },
     {
       "surface": "openapi",
+      "method": "POST",
+      "path": "/internal/jobs/podcast-poll",
+      "classification": "operational"
+    },
+    {
+      "surface": "openapi",
       "method": "GET",
       "path": "/internal/cron/scheduling",
       "classification": "operational"
@@ -113,6 +119,12 @@
     {
       "surface": "openapi",
       "method": "GET",
+      "path": "/internal/cron/podcast-poll",
+      "classification": "operational"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
       "path": "/health",
       "classification": "operational"
     },
@@ -120,6 +132,12 @@
       "surface": "openapi",
       "method": "GET",
       "path": "/livez",
+      "classification": "operational"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/schemaz",
       "classification": "operational"
     },
     {
@@ -765,6 +783,69 @@
       "path": "/xrpc/app.thesocialwire.market.searchSymbols",
       "classification": "first-party-xrpc",
       "xrpcNsid": "app.thesocialwire.market.searchSymbols"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/app.thesocialwire.podcast.resolveShow",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.resolveShow"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/app.thesocialwire.podcast.resolvePrivateShow",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.resolvePrivateShow"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/app.thesocialwire.podcast.putSubscriptions",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.putSubscriptions"
+    },
+    {
+      "surface": "openapi",
+      "method": "POST",
+      "path": "/xrpc/app.thesocialwire.podcast.findPodcasts",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.findPodcasts"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.podcast.getEpisodes",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.getEpisodes"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.podcast.getChapters",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.getChapters"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.podcast.getTranscript",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.getTranscript"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.podcast.getClipSource",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.getClipSource"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.podcast.getPublicClip",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.podcast.getPublicClip"
     }
   ]
 }

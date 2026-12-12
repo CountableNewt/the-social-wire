@@ -8,7 +8,7 @@ import { pinContainerArtifact, pinMessage, pinRemote, reviewedKnownHosts } from 
 import { validateContainerArtifact } from './container-artifact.mjs';
 
 const key = '-----BEGIN OPENSSH PRIVATE KEY-----\nrelease-private-key\n-----END OPENSSH PRIVATE KEY-----';
-const hosts = 'tangled.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII2UShEm/FFPmYZUizaPnIqOJuynoCQpcLhl5PPHd02n\n';
+const hosts = '[hayabusa.proxy.rlwy.net]:25838 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGeyckcRgkbujxlbYBLkFHxZyxqkazv0Z2KLtP3K3H2B\n';
 const digest = `sha256:${'c'.repeat(64)}`;
 
 function repository() {
@@ -19,7 +19,7 @@ function repository() {
   writeFileSync(join(cwd, 'source.go'), 'image source\n');
   git(['add', '.']); git(['commit', '-qm', 'staged source']);
   const commit = git(['rev-parse', 'HEAD']), tree = git(['rev-parse', 'HEAD^{tree}']);
-  const staged = { repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', commit, tree, pipeline: 'pilot', image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest,
+  const staged = { repository: 'did:plc:xghnhpt5boypce72rghkjuzn', commit, tree, pipeline: 'pilot', image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, digest,
     vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`, vcrDigest: digest, surfacesHealthy: true,
     deployment: { id: 'dpl_staged', url: 'https://staged.vercel.app', project: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV' } };
   const environment = { PATH: process.env.PATH, HOME: process.env.HOME, TANGLED_PIPELINE_KIND: 'push', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: commit,
@@ -79,8 +79,8 @@ test('refuses unhealthy, foreign or unclean staging and missing release credenti
   }
 });
 
-test('known hosts must be reviewed tangled.org keys', () => {
+test('known hosts must be reviewed knot SSH keys', () => {
   assert.equal(reviewedKnownHosts(hosts), hosts);
-  for (const raw of ['', 'tangled.org ssh-dss AAAA\n', 'attacker.example ssh-ed25519 AAAA\n']) assert.throws(() => reviewedKnownHosts(raw));
+  for (const raw of ['', '[hayabusa.proxy.rlwy.net]:25838 ssh-dss AAAA\n', 'attacker.example ssh-ed25519 AAAA\n']) assert.throws(() => reviewedKnownHosts(raw));
   assert.equal(reviewedKnownHosts(readFileSync('config/tangled-known-hosts', 'utf8')), hosts);
 });

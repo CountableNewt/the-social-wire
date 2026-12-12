@@ -6,15 +6,19 @@ when:
   - event: manual
     branch: [dev]
 
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, bun, git, openssh, docker, docker-buildx]
-virtualisation:
-  docker: true
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - bun
+    - git
+    - openssh
+    - docker
+    - docker-buildx
 
 environment:
   ATCR_PUBLISH_HANDLE: samclemente.me
-  TANGLED_SPINDLE_URL: https://spindle.tangled.network
+  TANGLED_SPINDLE_URL: https://spindle.samclemente.me
   TANGLED_VERCEL_TOPOLOGY: consolidated
   VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
   VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR

@@ -4,6 +4,7 @@ struct ReaderFeedPreferences: Codable, Equatable, Sendable {
     var visibleFeeds: [ReaderListSource]
     var feedsWithUnreadCounts: [ReaderListSource]
     var showSocial: Bool
+    var showPodcasts: Bool
     var articleOpenMode: ArticleOpenMode
 
     static let defaults = ReaderFeedPreferences(
@@ -16,6 +17,7 @@ struct ReaderFeedPreferences: Codable, Equatable, Sendable {
         visibleFeeds: [ReaderListSource],
         feedsWithUnreadCounts: [ReaderListSource],
         showSocial: Bool = true,
+        showPodcasts: Bool = true,
         articleOpenMode: ArticleOpenMode = .original
     ) {
         let unique = visibleFeeds.reduce(into: [ReaderListSource]()) { result, source in
@@ -29,6 +31,7 @@ struct ReaderFeedPreferences: Codable, Equatable, Sendable {
         }
         self.articleOpenMode = articleOpenMode
         self.showSocial = showSocial
+        self.showPodcasts = showPodcasts
     }
 
     init(record: PreferencesRecord?) {
@@ -46,6 +49,7 @@ struct ReaderFeedPreferences: Codable, Equatable, Sendable {
             visibleFeeds: visibleFeeds,
             feedsWithUnreadCounts: feedsWithUnreadCounts,
             showSocial: record?.showSocial ?? true,
+            showPodcasts: record?.showPodcasts ?? true,
             articleOpenMode: record?.rssArticleOpenMode.flatMap(ArticleOpenMode.init(rawValue:))
                 ?? .original
         )
@@ -59,6 +63,7 @@ struct ReaderFeedPreferences: Codable, Equatable, Sendable {
         case visibleFeeds
         case feedsWithUnreadCounts
         case showSocial
+        case showPodcasts
         case showTopLevelFeedUnreadCounts
         case articleOpenMode
         case rssArticleOpenMode
@@ -93,6 +98,7 @@ struct ReaderFeedPreferences: Codable, Equatable, Sendable {
             visibleFeeds: visibleFeeds,
             feedsWithUnreadCounts: feedsWithUnreadCounts,
             showSocial: try container.decodeIfPresent(Bool.self, forKey: .showSocial) ?? true,
+            showPodcasts: try container.decodeIfPresent(Bool.self, forKey: .showPodcasts) ?? true,
             articleOpenMode: cachedArticleOpenMode ?? legacyArticleOpenMode ?? .original
         )
     }
@@ -102,6 +108,7 @@ struct ReaderFeedPreferences: Codable, Equatable, Sendable {
         try container.encode(visibleFeeds, forKey: .visibleFeeds)
         try container.encode(feedsWithUnreadCounts, forKey: .feedsWithUnreadCounts)
         try container.encode(showSocial, forKey: .showSocial)
+        try container.encode(showPodcasts, forKey: .showPodcasts)
         try container.encode(!feedsWithUnreadCounts.isEmpty, forKey: .showTopLevelFeedUnreadCounts)
         try container.encode(articleOpenMode, forKey: .articleOpenMode)
     }

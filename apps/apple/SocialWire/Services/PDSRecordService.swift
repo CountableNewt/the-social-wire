@@ -258,7 +258,7 @@ final class PDSRecordService {
             showToolsSection: prev?.showToolsSection,
             hiddenTools: prev?.hiddenTools,
             showSocial: preferences.showSocial,
-            showPodcasts: prev?.showPodcasts,
+            showPodcasts: preferences.showPodcasts,
             showTopLevelFeedUnreadCounts: !preferences.feedsWithUnreadCounts.isEmpty,
             feedsWithUnreadCounts: preferences.feedsWithUnreadCounts.map(\.preferenceKey),
             rssArticleOpenMode: preferences.articleOpenMode.rawValue,

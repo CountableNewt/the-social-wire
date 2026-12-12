@@ -79,7 +79,7 @@ func New(db *sqlitedb.DB, secret string, actions map[string]Action) (*Runner, er
 // Known limits job names to the server-defined actions, never arbitrary SQL or paths.
 func Known(name string) bool {
 	switch name {
-	case "scheduling", "drafts-cleanup", "discovery", "ttl-cleanup", "rss-poll", "analytics-cleanup", "author-history", "read-state-recovery":
+	case "scheduling", "drafts-cleanup", "discovery", "ttl-cleanup", "rss-poll", "analytics-cleanup", "author-history", "read-state-recovery", "podcast-poll":
 		return true
 	}
 	return false

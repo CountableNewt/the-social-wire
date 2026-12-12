@@ -40,36 +40,36 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"repo:place.stream.key?action=create " +
 	"repo:place.stream.livestream?action=create&action=update " +
 	"repo:place.stream.chat.message?action=create " +
-	"rpc:app.bsky.actor.getProfile?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.bookmark.getBookmarks?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.bookmark.createBookmark?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.bookmark.deleteBookmark?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.searchPosts?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.actor.searchActors?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.actor.getSuggestions?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.notification.listNotifications?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.notification.getUnreadCount?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.notification.updateSeen?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getPosts?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.graph.getLists?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.actor.putPreferences?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getSuggestedFeeds?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getPostThread?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getQuotes?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getAuthorFeed?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getFeed?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getFeedSkeleton?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getListFeed?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.labeler.getServices?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.getFeedGenerator?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.feed.searchFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.graph.getFollows?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.graph.getActorStarterPacks?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.unspecced.getTrends?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.actor.getProfile?aud=* " +
+	"rpc:app.bsky.bookmark.getBookmarks?aud=* " +
+	"rpc:app.bsky.bookmark.createBookmark?aud=* " +
+	"rpc:app.bsky.bookmark.deleteBookmark?aud=* " +
+	"rpc:app.bsky.feed.searchPosts?aud=* " +
+	"rpc:app.bsky.actor.searchActors?aud=* " +
+	"rpc:app.bsky.actor.getSuggestions?aud=* " +
+	"rpc:app.bsky.notification.listNotifications?aud=* " +
+	"rpc:app.bsky.notification.getUnreadCount?aud=* " +
+	"rpc:app.bsky.notification.updateSeen?aud=* " +
+	"rpc:app.bsky.feed.getPosts?aud=* " +
+	"rpc:app.bsky.graph.getLists?aud=* " +
+	"rpc:app.bsky.actor.putPreferences?aud=* " +
+	"rpc:app.bsky.feed.getSuggestedFeeds?aud=* " +
+	"rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=* " +
+	"rpc:app.bsky.feed.getPostThread?aud=* " +
+	"rpc:app.bsky.feed.getQuotes?aud=* " +
+	"rpc:app.bsky.feed.getAuthorFeed?aud=* " +
+	"rpc:app.bsky.feed.getActorLikes?aud=* " +
+	"rpc:app.bsky.feed.getTimeline?aud=* " +
+	"rpc:app.bsky.feed.getFeed?aud=* " +
+	"rpc:app.bsky.feed.getFeedSkeleton?aud=* " +
+	"rpc:app.bsky.feed.getFeedGenerators?aud=* " +
+	"rpc:app.bsky.feed.getListFeed?aud=* " +
+	"rpc:app.bsky.labeler.getServices?aud=* " +
+	"rpc:app.bsky.feed.getFeedGenerator?aud=* " +
+	"rpc:app.bsky.feed.searchFeedGenerators?aud=* " +
+	"rpc:app.bsky.graph.getFollows?aud=* " +
+	"rpc:app.bsky.graph.getActorStarterPacks?aud=* " +
+	"rpc:app.bsky.unspecced.getTrends?aud=* " +
 	"rpc:app.bsky.draft.createDraft?aud=did:web:api.bsky.app%23bsky_appview " +
 	"rpc:app.bsky.draft.getDrafts?aud=did:web:api.bsky.app%23bsky_appview " +
 	"rpc:app.bsky.draft.updateDraft?aud=did:web:api.bsky.app%23bsky_appview " +
@@ -88,12 +88,12 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"rpc:chat.bsky.convo.leaveConvo?aud=did:web:api.bsky.chat%23bsky_chat " +
 	"rpc:chat.bsky.convo.getConvo?aud=did:web:api.bsky.chat%23bsky_chat " +
 	"rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler " +
-	"rpc:app.bsky.actor.getPreferences?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.graph.getBlocks?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.graph.getMutes?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.graph.getListMutes?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview " +
-	"rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.actor.getPreferences?aud=* " +
+	"rpc:app.bsky.graph.getBlocks?aud=* " +
+	"rpc:app.bsky.graph.getMutes?aud=* " +
+	"rpc:app.bsky.graph.getListMutes?aud=* " +
+	"rpc:app.bsky.graph.getListBlocks?aud=* " +
+	"rpc:app.bsky.graph.getList?aud=* " +
 	"repo:app.bsky.actor.profile?action=create&action=update " +
 	"repo:app.bsky.feed.post?action=create&action=delete " +
 	"repo:app.bsky.graph.list?action=create&action=update&action=delete " +
@@ -125,15 +125,57 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"blob:image/* " +
 	"blob:video/mp4 " +
 	"rpc:com.atproto.repo.uploadBlob?aud=* " +
-	"rpc:app.bsky.video.getUploadLimits?aud=*"
+	"rpc:app.bsky.video.getUploadLimits?aud=* " +
+	"space:app.thesocialwire.personal?collection=app.thesocialwire.podcast.subscription&collection=app.thesocialwire.podcast.progress&collection=app.thesocialwire.podcast.settings " +
+	"repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete " +
+	"blob:audio/*"
 
 // Exact pre-Spaces reader literals must remain declared for existing-grant unions.
 const legacyReaderScopes = "repo:app.thesocialwire.readState?action=create&action=update " +
 	"repo:app.thesocialwire.preferences?action=create&action=update"
 
+// Previously published Bluesky-AppView-bound RPC grants retained for existing-session upgrades.
+const legacyAppViewBoundRpcScopes = "rpc:app.bsky.actor.getProfile?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.bookmark.getBookmarks?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.bookmark.createBookmark?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.bookmark.deleteBookmark?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.searchPosts?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.actor.searchActors?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.actor.getSuggestions?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.notification.listNotifications?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.notification.getUnreadCount?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.notification.updateSeen?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getPosts?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.graph.getLists?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.actor.putPreferences?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getSuggestedFeeds?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getPostThread?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getQuotes?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getAuthorFeed?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getFeed?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getFeedSkeleton?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getListFeed?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.labeler.getServices?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.getFeedGenerator?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.feed.searchFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.graph.getFollows?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.graph.getActorStarterPacks?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.unspecced.getTrends?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.actor.getPreferences?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.graph.getBlocks?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.graph.getMutes?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.graph.getListMutes?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview " +
+	"rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview"
+
 // Retain previous published Web grants for existing-session upgrades.
 var webScopes = func() string {
 	scopes := webRequestScopes + " repo:app.bsky.feed.post?action=create " + legacyReaderScopes + " " + historicalWebScopeDeclaration + " " +
+		legacyAppViewBoundRpcScopes + " " +
 		"repo:app.bsky.graph.follow?action=create " +
 		"repo:network.cosmik.connection?action=create&action=update " +
 		"rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler " +

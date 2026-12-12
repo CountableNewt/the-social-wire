@@ -20,6 +20,8 @@ struct NewsShellView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// One viewer's Social state, shared by the Social and DMs tabs.
     @State private var socialEnvironments = SocialEnvironmentCache()
+    /// One viewer's podcast library; playback continues while other tabs are open.
+    @State private var podcastLibrary: PodcastLibraryModel?
 #endif
     private var availableTabs: [NewsTab] {
         NewsTab.available
@@ -238,6 +240,15 @@ struct NewsShellView: View {
                         .socialEnvironment(environment)
                 }
             }
+            if showsPodcastsTab {
+                Tab("Podcasts", systemImage: NewsRootSection.podcasts.systemImage, value: NewsRootSection.podcasts) {
+                    if let library = currentPodcastLibrary() {
+                        PodcastsRootView(library: library, isProfilePresented: $isProfilePresented)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
 #endif
         }
     }
@@ -282,6 +293,28 @@ struct NewsShellView: View {
                 auth: appModel.authService,
                 delegatedAccounts: appModel.delegatedAccounts(for: viewerDID)
             )
+        }
+    }
+#endif
+
+#if os(iOS)
+    private var showsPodcastsTab: Bool {
+        SocialWireAPIEnvironment.podcastsEnabled && appModel.feedPreferences.showPodcasts
+    }
+
+    private func currentPodcastLibrary() -> PodcastLibraryModel? {
+        guard let library = podcastLibrary, library.viewer == appModel.viewerDID else { return nil }
+        return library
+    }
+
+    /// Replaces the podcast library, stopping playback, when the account changes so no
+    /// listening state crosses accounts.
+    private func preparePodcastLibrary() {
+        guard SocialWireAPIEnvironment.podcastsEnabled else { return }
+        guard podcastLibrary?.viewer != appModel.viewerDID else { return }
+        podcastLibrary?.tearDown(removingDownloads: false)
+        podcastLibrary = appModel.viewerDID.map {
+            PodcastLibraryModel(viewer: $0, gateway: appModel.gateway, xrpc: appModel.xrpc, auth: appModel.authService)
         }
     }
 #endif
@@ -353,7 +386,7 @@ struct NewsShellView: View {
             feedDestinations.map(NewsNavigationItem.init(feed:))
         case .lists:
             standardListNavigationItems
-        case .social, .messages:
+        case .social, .messages, .podcasts:
             []
         }
     }
@@ -388,6 +421,9 @@ struct NewsShellView: View {
 
         applyStartupDestination()
         isTabConfigurationLoaded = true
+#if os(iOS)
+        preparePodcastLibrary()
+#endif
     }
 
 
@@ -475,6 +511,9 @@ struct NewsShellView: View {
         slotFeeds = appModel.primaryTabFeeds
         applyStartupDestination()
         isTabConfigurationLoaded = true
+#if os(iOS)
+        preparePodcastLibrary()
+#endif
     }
 
     private func primaryTabFeedsChanged(

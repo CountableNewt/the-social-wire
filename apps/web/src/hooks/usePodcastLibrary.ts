@@ -1,0 +1,127 @@
+"use client";
+
+import { useCallback, useMemo } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  fetchShowEpisodes, PrivatePodcastFeedError, putPodcastSubscriptions, resolvePodcast, resolvePrivatePodcast,
+} from "@/lib/podcasts/catalogClient";
+import { rememberEpisodes } from "@/lib/podcasts/episodeCache";
+import {
+  deletePodcastSubscription, listPodcastProgress, listPodcastSubscriptions, savePodcastSubscription,
+} from "@/lib/podcasts/spaceState";
+import type { PodcastEpisode, PodcastProgressRecord, PodcastShow, PodcastSubscription } from "@/lib/podcasts/types";
+
+export const podcastSubscriptionsQueryKey = (did: string) => ["podcasts", did, "subscriptions"] as const;
+export const podcastProgressQueryKey = (did: string) => ["podcasts", did, "progress"] as const;
+export const podcastEpisodesQueryKey = (did: string, rkey: string) => ["podcasts", did, "episodes", rkey] as const;
+
+/** A subscription with its catalog show once known. Private shows only ever exist in this browser. */
+export type LibraryShow = { subscription: PodcastSubscription; show?: PodcastShow };
+
+/**
+ * The viewer's podcast library. Subscriptions are read from the personal
+ * Space; public shows are kept fresh by the AppView and private feeds are
+ * read per request without being stored.
+ */
+export function usePodcastLibrary() {
+  const { session, getOAuthSession } = useAuth();
+  const did = session?.did ?? "";
+  const queryClient = useQueryClient();
+
+  const subscriptions = useQuery({
+    queryKey: podcastSubscriptionsQueryKey(did),
+    enabled: !!did,
+    staleTime: 5 * 60_000,
+    queryFn: async ({ signal }): Promise<LibraryShow[]> => {
+      const oauth = getOAuthSession();
+      if (!oauth) throw new Error("Sign In To Use Podcasts.");
+      const rows = await listPodcastSubscriptions(oauth);
+      const publicRows = rows.filter(row => row.kind === "public" && row.showId);
+      const catalog = publicRows.length ? await putPodcastSubscriptions(oauth, publicRows.map(row => row.showId!), signal) : { shows: [], missing: [] };
+      const byId = new Map(catalog.shows.map(show => [show.id, show]));
+      // A fresh catalog (or a new environment) may not know a show yet; resolve it from the stored feed.
+      for (const id of catalog.missing.slice(0, 10)) {
+        const row = publicRows.find(item => item.showId === id);
+        if (!row) continue;
+        try {
+          const page = await resolvePodcast(oauth, row.feedUrl, signal);
+          byId.set(id, page.show);
+        } catch { /* the show stays listed from its Space record */ }
+      }
+      return rows.map(subscription => ({ subscription, show: subscription.showId ? byId.get(subscription.showId) : undefined }));
+    },
+  });
+
+  const progress = useQuery({
+    queryKey: podcastProgressQueryKey(did),
+    enabled: !!did,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const oauth = getOAuthSession();
+      if (!oauth) return new Map<string, PodcastProgressRecord>();
+      const rows = await listPodcastProgress(oauth);
+      return new Map(rows.map(row => [row.episodeId, row]));
+    },
+  });
+
+  const refreshSubscriptions = useCallback(() => queryClient.invalidateQueries({ queryKey: podcastSubscriptionsQueryKey(did) }), [did, queryClient]);
+
+  const subscribe = useMutation({
+    mutationFn: async ({ url, asPrivate }: { url: string; asPrivate?: boolean }) => {
+      const oauth = getOAuthSession();
+      if (!oauth) throw new Error("Sign In To Add Podcasts.");
+      if (asPrivate) {
+        const page = await resolvePrivatePodcast(oauth, url);
+        await savePodcastSubscription(oauth, { kind: "private", feedUrl: url, title: page.show.title, ...(page.show.artworkUrl ? { artworkUrl: page.show.artworkUrl } : {}) });
+        return page;
+      }
+      const page = await resolvePodcast(oauth, url);
+      await savePodcastSubscription(oauth, {
+        kind: "public", showId: page.show.id, feedUrl: page.show.feedUrl ?? page.show.sourceUri ?? url,
+        title: page.show.title, ...(page.show.artworkUrl ? { artworkUrl: page.show.artworkUrl } : {}),
+      });
+      return page;
+    },
+    onSuccess: () => void refreshSubscriptions(),
+  });
+
+  const unsubscribe = useMutation({
+    mutationFn: async (subscription: PodcastSubscription) => {
+      const oauth = getOAuthSession();
+      if (!oauth) throw new Error("Sign In To Manage Podcasts.");
+      await deletePodcastSubscription(oauth, subscription.rkey);
+    },
+    onSuccess: () => void refreshSubscriptions(),
+  });
+
+  const shows = useMemo(() => subscriptions.data ?? [], [subscriptions.data]);
+  return { did, shows, subscriptions, progress: progress.data ?? new Map<string, PodcastProgressRecord>(), subscribe, unsubscribe, refreshSubscriptions };
+}
+
+export { PrivatePodcastFeedError };
+
+/** Episodes for one subscribed show, newest first. */
+export function useShowEpisodes(item: LibraryShow | null) {
+  const { session, getOAuthSession } = useAuth();
+  const did = session?.did ?? "";
+  return useInfiniteQuery({
+    queryKey: podcastEpisodesQueryKey(did, item?.subscription.rkey ?? "none"),
+    enabled: !!did && !!item,
+    staleTime: 10 * 60_000,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: { cursor?: string }) => last.cursor,
+    queryFn: async ({ pageParam, signal }): Promise<{ episodes: PodcastEpisode[]; cursor?: string; show?: PodcastShow }> => {
+      const oauth = getOAuthSession();
+      if (!oauth || !item) return { episodes: [] };
+      const { subscription } = item;
+      if (subscription.kind === "private") {
+        const page = await resolvePrivatePodcast(oauth, subscription.feedUrl, pageParam, signal);
+        rememberEpisodes(did, page.episodes, page.show.title);
+        return { episodes: page.episodes, cursor: page.cursor, show: page.show };
+      }
+      const page = await fetchShowEpisodes(oauth, item.show?.id ?? subscription.showId!, pageParam, signal);
+      return page;
+    },
+  });
+}

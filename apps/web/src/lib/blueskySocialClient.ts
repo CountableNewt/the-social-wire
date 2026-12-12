@@ -1,6 +1,7 @@
 import { Agent, AppBskyFeedDefs, AppBskyLabelerDefs, interpretLabelValueDefinitions, moderateFeedGenerator, moderateProfile, moderateUserList, type ModerationDecision, type AppBskyActorDefs, type ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
+import { getAtprotoNetwork, isIsolatedAtprotoNetwork } from "@/lib/atprotoNetwork";
+import { BLUESKY_APPVIEW } from "@/lib/appViewSelection";
 import { LocalAppViewAgent } from "@/lib/localAppViewAgent";
 import { isMissingOAuthScope, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import type { SocialModerationOpts } from "@/lib/socialModerationTypes";
@@ -32,10 +33,13 @@ export type BlueskySocialPage = {
 };
 
 /** OAuth stays bound to the viewer PDS; its AppView proxy supplies viewer state. */
-export function createAuthenticatedAppViewAgent(session: OAuthSession): Agent {
+export function createAuthenticatedAppViewAgent(session: OAuthSession, options?: { defaultOnly?: boolean }): Agent {
   const network = getAtprotoNetwork();
   const agent = network.appLabelers === undefined ? new Agent(session) : new LocalAppViewAgent(session, network.appLabelers);
-  const proxied = agent.withProxy("bsky_appview", network.appViewDid);
+  const appViewDid = options?.defaultOnly && !isIsolatedAtprotoNetwork(network)
+    ? BLUESKY_APPVIEW.appViewDid
+    : network.appViewDid;
+  const proxied = agent.withProxy("bsky_appview", appViewDid);
   configureSocialVideoViewValidation(proxied);
   return proxied;
 }

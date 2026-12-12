@@ -22,7 +22,7 @@ const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const failureStates = new Set(['failed', 'timeout', 'cancelled', 'blocked']);
 const pushType = 'org.tangled.event.push';
 const manualType = 'org.tangled.ci.trigger.manual';
-const canonicalRepo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const canonicalRepo = 'did:plc:xghnhpt5boypce72rghkjuzn';
 const developmentAliasBranch = 'chore/remove-editorial-feeds';
 
 function httpsOrigin(raw) {
@@ -44,11 +44,11 @@ export function deploymentContext(environment, { allowPush = false, allowSelfMan
   const selected = environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
   let verificationPipeline;
   if (kind === 'push') {
-    if (environment.TANGLED_REPO_REPO_DID !== canonicalRepo || spindle !== 'https://spindle.tangled.network') throw new Error('Push deployments require the canonical repository and spindle.');
+    if (environment.TANGLED_REPO_REPO_DID !== canonicalRepo || spindle !== 'https://spindle.samclemente.me') throw new Error('Push deployments require the canonical repository and spindle.');
     if (selected !== undefined) throw new Error('Push deployments verify their own pipeline.');
     verificationPipeline = pipeline;
   } else if (allowSelfManual && selected === undefined) {
-    if (environment.TANGLED_REPO_REPO_DID !== canonicalRepo || spindle !== 'https://spindle.tangled.network') throw new Error('Self-verified manual deployments require the canonical repository and spindle.');
+    if (environment.TANGLED_REPO_REPO_DID !== canonicalRepo || spindle !== 'https://spindle.samclemente.me') throw new Error('Self-verified manual deployments require the canonical repository and spindle.');
     verificationPipeline = pipeline;
   } else if (!/^[A-Za-z0-9._~-]{1,128}$/.test(selected ?? '')) {
     throw new Error('An explicit verification pipeline ID is required.');
@@ -443,10 +443,12 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   const clean = verificationEnvironment(environment);
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   assertCurrentBranch(context, readGit);
-  // Every Go service runs the accepted container. Development waits for the
-  // pilot to pin a new image; Production never releases without a current pin.
-  const artifact = context.topology === 'consolidated' ? readContainerArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT) : null;
-  if (context.topology === 'consolidated') {
+  // Every Go service runs the accepted container when Docker is available.
+  // Development waits for the pilot to pin a new image; Production never releases without a current pin.
+  // When TANGLED_DOCKER_AVAILABLE=false (Nixery without Docker), consolidated releases deploy native Vercel Go services.
+  const dockerOk = environment.TANGLED_DOCKER_AVAILABLE !== 'false';
+  const artifact = context.topology === 'consolidated' && dockerOk ? readContainerArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT) : null;
+  if (context.topology === 'consolidated' && dockerOk) {
     if (artifact) {
       try { readGit(['rev-parse', '--verify', `${artifact.source.commit}^{commit}`]); }
       catch { execute('git', ['fetch', '--no-tags', 'origin', artifact.source.commit], { cwd, environment: clean }); }
@@ -482,7 +484,7 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       environment.VERCEL_WEB_PROJECT_ID !== artifact.development.projectId) throw new Error('Container artifact requires the canonical consolidated project.');
     const remote = readGit(['remote', 'get-url', 'origin']).trim();
     if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-      'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n'].includes(remote)) throw new Error('Container artifact requires canonical Tangled origin.');
+      'https://knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn', 'ssh://git@knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn', 'https://knot.samclemente.me/samclemente.me/the-social-wire', 'https://knot.samclemente.me/repo/6zi47dofq7spv7umyd6tyaqubq'].includes(remote)) throw new Error('Container artifact requires canonical Tangled origin.');
     artifactSource = verifyContainerArtifactSource(artifact, { cwd, readGit });
     if (artifactSource.releaseCommit !== context.sha) throw new Error('Artifact release checkout differs from the verified revision.');
     verifyDevelopmentArtifact(artifact, { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: environment.VERCEL_ORG_ID,

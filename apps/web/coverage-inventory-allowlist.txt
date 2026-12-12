@@ -7,6 +7,8 @@ src/app/archive/layout.tsx
 src/app/archive/page.tsx
 src/app/layout.tsx
 src/app/me/publications/page.tsx
+src/app/podcasts/layout.tsx
+src/app/podcasts/page.tsx
 src/app/read/ClosePublicationsSheetOnMobilePubRoute.tsx
 src/app/read/[...pubId]/page.tsx
 src/app/read/layout.tsx
@@ -52,3 +54,6 @@ src/lib/livestream/livestreamTypes.ts
 
 # Forge embed contracts contain only erased TypeScript declarations.
 src/lib/forgeEmbed/forgeEmbedTypes.ts
+
+# Podcast contracts contain only erased TypeScript declarations.
+src/lib/podcasts/types.ts

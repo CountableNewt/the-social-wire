@@ -14,6 +14,7 @@ import (
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/config"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/podcasts"
 	scheduler "github.com/CountableNewt/the-social-wire/services/appview/internal/scheduling/backend"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 )
@@ -44,8 +45,9 @@ func TestStandaloneRouterMountsDocumentedProtectedRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer embedded.Close()
+	repo := atproto.NewRepoClient(client, core.PLCURL, logger)
 	router, err := buildRouter(core, env, runtimeServices{
-		db: db, repo: atproto.NewRepoClient(client, core.PLCURL, logger),
+		db: db, repo: repo, podcasts: podcasts.New(db, repo),
 		scheduling: embedded, context: t.Context(), logger: logger,
 	})
 	if err != nil {
@@ -89,11 +91,15 @@ func TestStandaloneRouterMountsDocumentedProtectedRoutes(t *testing.T) {
 }
 
 func activeProtectedRoute(path string) bool {
+	if path == "/xrpc/app.thesocialwire.podcast.getPublicClip" {
+		return false
+	}
 	for _, prefix := range []string{
 		"/v1/auth/", "/v1/appview/", "/v1/publications/", "/v1/media/", "/v1/lists", "/v1/sync/", "/v1/pds/cache/",
 		"/v1/semble/", "/v1/subscription/", "/xrpc/at.skej.",
 		"/xrpc/app.thesocialwire.appview.", "/xrpc/app.thesocialwire.articleDraft.",
 		"/xrpc/app.thesocialwire.socialDraft.", "/xrpc/app.thesocialwire.market.",
+		"/xrpc/app.thesocialwire.podcast.",
 	} {
 		if strings.HasPrefix(path, prefix) {
 			return true

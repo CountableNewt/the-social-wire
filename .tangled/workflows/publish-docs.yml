@@ -6,11 +6,13 @@ when:
   - event: manual
     branch: [main]
 
-engine: microvm
-image: nixos
-dependencies: [nodejs_24, git, docker, openssh]
-virtualisation:
-  docker: true
+engine: nixery
+dependencies:
+  nixpkgs:
+    - nodejs_24
+    - git
+    - docker
+    - openssh
 
 steps:
   - name: Verify and publish both public guides from the protected Production revision

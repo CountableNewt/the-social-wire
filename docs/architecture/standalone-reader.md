@@ -62,6 +62,9 @@ All eight actions use durable leases and bounded runs. Manual `POST /internal/jo
 | `analytics-cleanup` | 24 hours | 45 seconds |
 | `author-history` | Each dispatcher window | 90 seconds |
 | `read-state-recovery` | Each dispatcher window | 60 seconds |
+| `podcast-poll` | 30 minutes | 120 seconds, at most 24 enrolled public feeds |
+
+Podcasts (`PODCASTS_ENABLED=true`, reader surface) keep only public catalog projections and the public show IDs viewers enroll in `podcast_catalog_*` tables; the routes stay off until AppView `--initialize-only` has created those tables. Clients play audio from each publisher, keep subscriptions (including private tokenized feed URLs), progress and settings in the personal Space, and render clips on device; published clips are `app.thesocialwire.podcast.clip` records with a PDS audio blob. There is no media worker, audio proxy or bucket. `getClipSource` returns at most 16 MiB of an MP3 around a browser clip.
 
 Root `vercel.ts` declares one Production dispatcher every 15 minutes only for `APP_ENV=prod`, Production target, branch `main` and one hourly Development dispatcher only for `APP_ENV=dev`, Preview target, branch `dev`. Other previews/local declare no schedules. Together these use at most 3,720 scheduled runs in a 31-day month against Hobby's shared 5,000-run allowance. Delivery can arrive up to 15 minutes late, and failures can delay work further. New/edited posts use quarter-hour times and visible approximate-publishing copy; existing off-grid queued posts remain publishable.
 

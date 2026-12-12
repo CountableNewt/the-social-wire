@@ -17,7 +17,7 @@ var nativeScopes = nativeScopeDeclaration()
 func nativeScopeDeclaration() string {
 	seen := make(map[string]bool)
 	var scopes []string
-	for _, scope := range strings.Fields(webRequestScopes + " " + legacyNativeScopes + " " + legacyReaderScopes + " " + historicalWebScopeDeclaration) {
+	for _, scope := range strings.Fields(webRequestScopes + " " + legacyNativeScopes + " " + legacyReaderScopes + " " + historicalWebScopeDeclaration + " " + legacyAppViewBoundRpcScopes) {
 		if !seen[scope] {
 			seen[scope] = true
 			scopes = append(scopes, scope)

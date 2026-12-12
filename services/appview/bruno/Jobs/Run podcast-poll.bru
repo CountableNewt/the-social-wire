@@ -1,0 +1,20 @@
+meta {
+  name: Run Refresh Podcast Feeds
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/internal/jobs/podcast-poll
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{jobsSecret}}
+}
+
+docs {
+  Dedicated server-only secret; viewer credentials are not accepted.
+  Runs bounded leased maintenance. Use Development before Production.
+}

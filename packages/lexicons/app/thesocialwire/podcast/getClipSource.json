@@ -1,0 +1,40 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.getClipSource",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Return at most 16 MiB of an MP3 episode around a clip of at most ten minutes so a browser can render it. X-Clip-Source-Start-Seconds reports where the slice begins.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "url",
+          "startSeconds",
+          "endSeconds",
+          "durationSeconds"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "startSeconds": {
+            "type": "string",
+            "description": "Decimal seconds."
+          },
+          "endSeconds": {
+            "type": "string",
+            "description": "Decimal seconds."
+          },
+          "durationSeconds": {
+            "type": "string",
+            "description": "Decimal seconds."
+          }
+        }
+      },
+      "output": {
+        "encoding": "audio/mpeg"
+      }
+    }
+  }
+}

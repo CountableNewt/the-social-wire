@@ -19,6 +19,8 @@ var requestHeaders = strings.Join([]string{
 
 var exposedHeaders = strings.Join([]string{
 	auth.SessionNonceHeader, auth.ReceiptHeader, auth.RequiredHeader, auth.PreparedHeader,
+	// Podcast clip extraction reports where its bounded audio slice begins.
+	"X-Clip-Source-Start-Seconds",
 }, ", ")
 
 // CORS lets configured web origins present OAuth and read session nonce headers.

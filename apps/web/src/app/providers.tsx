@@ -1,5 +1,6 @@
 "use client";
 
+import { StreamPlayerProvider } from "@/components/media/StreamPlayerProvider";
 import { PostAuthMigrationGate } from "@/components/PostAuthMigrationGate";
 import { WorkspaceBoundary } from "@/components/WorkspaceBoundary";
 import { PortableAppearanceSync } from "@/components/PortableAppearanceSync";
@@ -14,6 +15,7 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import { ArticleModerationProvider } from "@/contexts/ArticleModerationContext";
 import { SocialVerificationProvider } from "@/contexts/SocialVerificationContext";
 import { AuthProvider } from "@/hooks/useAuth";
+import { PodcastPlayerProvider } from "@/components/Podcasts/PodcastPlayerProvider";
 import { AppearanceProvider } from "@/hooks/useAppearance";
 import { createIndexedDbQueryPersister } from "@/lib/indexedDbQueryPersister";
 import type { PublicationSidebarProjection } from "@/lib/publicationProjectionClient";
@@ -84,13 +86,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
         }}
       >
         <AuthProvider>
-          <SocialViewerCacheCleanup />
-          <PostAuthMigrationGate publicContent={children}>
-            <AnalyticsTrafficObserver />
-            <Suspense fallback={null}><TabUsageObserver /></Suspense>
-            <PortableAppearanceSync />
-            <ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider>
-          </PostAuthMigrationGate>
+          <StreamPlayerProvider>
+            <SocialViewerCacheCleanup />
+            <PostAuthMigrationGate publicContent={children}>
+              <AnalyticsTrafficObserver />
+              <Suspense fallback={null}><TabUsageObserver /></Suspense>
+              <PortableAppearanceSync />
+              <PodcastPlayerProvider><ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider></PodcastPlayerProvider>
+            </PostAuthMigrationGate>
+          </StreamPlayerProvider>
         </AuthProvider>
       </PersistQueryClientProvider>
     </AppearanceProvider>

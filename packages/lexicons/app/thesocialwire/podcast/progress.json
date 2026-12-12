@@ -1,0 +1,46 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.progress",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "Listening position for one episode in the viewer's personal Space, keyed by base32(SHA-256(episode ID)).",
+      "record": {
+        "type": "object",
+        "required": [
+          "episodeId",
+          "showId",
+          "positionMs",
+          "completed",
+          "updatedAt"
+        ],
+        "properties": {
+          "episodeId": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "showId": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "positionMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completed": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

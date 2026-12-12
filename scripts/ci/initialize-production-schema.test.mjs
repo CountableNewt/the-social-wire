@@ -4,7 +4,7 @@ import { migrateAndVerify, schema, verifyBuild, verifyHeads } from './production
 import { productionTaskContext, taskConfig, verifyTaskPipeline } from './initialize-production-schema.mjs';
 
 const main = 'a'.repeat(40), dev = 'b'.repeat(40), tree = 'c'.repeat(40);
-const repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
 const workflow = 'initialize-production-schema.yml';
 const plan = () => ({ main, dev, tree, pipeline:'migration', binary:'0'.repeat(64), expires:Date.now()+60_000 });
 const env = { VERCEL:'1', VERCEL_ENV:'production', VERCEL_GIT_COMMIT_REF:'main', APP_ENV:'prod', DATABASE_BACKEND:'turso', RUNTIME_MODE:'serverless',
@@ -14,7 +14,7 @@ const env = { VERCEL:'1', VERCEL_ENV:'production', VERCEL_GIT_COMMIT_REF:'main',
   JOBS_SECRET:'test', CRON_SECRET:'test-cron', BLOB_READ_WRITE_TOKEN:'test', PDS_ATTESTATION_RECEIPT_SECRET:'test' };
 const ci = { CI:'true',TANGLED_SCHEMA_TASK_WORKFLOW:workflow,TANGLED_REF_NAME:'main',TANGLED_REF:'refs/heads/main',TANGLED_PIPELINE_KIND:'manual',
   TANGLED_SHA:main,TANGLED_PIPELINE_ID:'migration',TANGLED_REPO_REPO_DID:repo,TANGLED_INPUT_VERIFICATION_PIPELINE_ID:'mainproof',
-  TANGLED_SPINDLE_URL:'https://spindle.tangled.network',TANGLED_VERCEL_TOPOLOGY:'consolidated',VERCEL_ORG_ID:'team_bkhdFggoSZpUiLHe0aLuShOR',
+  TANGLED_SPINDLE_URL:'https://spindle.samclemente.me',TANGLED_VERCEL_TOPOLOGY:'consolidated',VERCEL_ORG_ID:'team_bkhdFggoSZpUiLHe0aLuShOR',
   VERCEL_WEB_PROJECT_ID:'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV',VERCEL_WEB_TOKEN:'test',TANGLED_INPUT_DEVELOPMENT_REVISION:dev,
   TANGLED_INPUT_DEVELOPMENT_VERIFICATION_PIPELINE_ID:'devproof',TANGLED_INPUT_CONFIRM_SCHEMA:schema };
 

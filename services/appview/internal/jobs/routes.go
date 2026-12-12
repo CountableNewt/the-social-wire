@@ -26,6 +26,7 @@ func Register(router *httpx.Router, runner *Runner, cronSecrets ...string) {
 	group.Post("/internal/jobs/analytics-cleanup", handler(runner, "analytics-cleanup"))
 	group.Post("/internal/jobs/author-history", handler(runner, "author-history"))
 	group.Post("/internal/jobs/read-state-recovery", handler(runner, "read-state-recovery"))
+	group.Post("/internal/jobs/podcast-poll", handler(runner, "podcast-poll"))
 	group.Get("/internal/cron/scheduling", cronHandler(runner, "scheduling", cronSecret))
 	group.Get("/internal/cron/drafts-cleanup", cronHandler(runner, "drafts-cleanup", cronSecret))
 	group.Get("/internal/cron/discovery", cronHandler(runner, "discovery", cronSecret))
@@ -34,6 +35,7 @@ func Register(router *httpx.Router, runner *Runner, cronSecrets ...string) {
 	group.Get("/internal/cron/analytics-cleanup", cronHandler(runner, "analytics-cleanup", cronSecret))
 	group.Get("/internal/cron/author-history", cronHandler(runner, "author-history", cronSecret))
 	group.Get("/internal/cron/read-state-recovery", cronHandler(runner, "read-state-recovery", cronSecret))
+	group.Get("/internal/cron/podcast-poll", cronHandler(runner, "podcast-poll", cronSecret))
 	group.Get("/internal/schedules/maintenance", cronHandler(runner, "maintenance", cronSecret))
 }
 

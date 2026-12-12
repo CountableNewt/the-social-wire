@@ -1,0 +1,21 @@
+meta {
+  name: Keep Subscribed Podcasts Fresh
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.podcast.putSubscriptions
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+  Content-Type: application/json
+}
+
+body:json {
+  {"subscriptions": [{"showId": "{{podcastShowId}}"}]}
+}

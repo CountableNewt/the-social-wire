@@ -9,7 +9,7 @@ import { DEVELOPMENT_TEAM_ID, DEVELOPMENT_PROJECT_ID, DevelopmentScheduleError, 
 
 export const team = DEVELOPMENT_TEAM_ID;
 export const projectID = DEVELOPMENT_PROJECT_ID;
-export const repository = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+export const repository = 'did:plc:xghnhpt5boypce72rghkjuzn';
 export const workflow = 'initialize-development-schema.yml';
 export const schema = 'scheduling-turso-v2-calendar-mirrors';
 const task = 'development-schema-initialization';
@@ -225,7 +225,7 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
   const before = verifySource(context.sha);
   const remote = readGit(['remote', 'get-url', 'origin']).trim();
   if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-    `https://knot1.tangled.sh/${repository}`].includes(remote)) throw new Error('Canonical Tangled source is required.');
+    `https://knot.samclemente.me/${repository}`, `ssh://git@knot.samclemente.me/${repository}`, 'https://knot.samclemente.me/samclemente.me/the-social-wire', 'https://knot.samclemente.me/repo/6zi47dofq7spv7umyd6tyaqubq'].includes(remote)) throw new Error('Canonical Tangled source is required.');
   assertCurrentBranch(context, readGit);
   await wait(context, { attempts: 1, intervalMS: 0 });
   await verifyWorkflow(context, request);

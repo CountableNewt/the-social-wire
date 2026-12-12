@@ -1,0 +1,65 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.podcast.resolveShow",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Resolve a public HTTPS feed, ATProto podcast record or podcast-owning account into the shared public catalog. Feeds that may carry credentials fail with PrivateFeed.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "show",
+            "episodes"
+          ],
+          "properties": {
+            "show": {
+              "type": "ref",
+              "ref": "app.thesocialwire.podcast.defs#show"
+            },
+            "episodes": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#episode"
+              },
+              "maxLength": 100
+            },
+            "shows": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "app.thesocialwire.podcast.defs#show"
+              }
+            },
+            "cursor": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "PrivateFeed",
+          "description": "The feed may carry a credential; use resolvePrivateShow."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+meta {
+  name: Read Private Podcast Feed
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.podcast.resolvePrivateShow
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+  Content-Type: application/json
+}
+
+body:json {
+  {"feedUrl": "{{privatePodcastFeedUrl}}"}
+}
