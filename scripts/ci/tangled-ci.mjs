@@ -5,7 +5,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectChangedSections } from './tangled-changes.mjs';
 import { verificationCommands, verificationEnvironment, verifyCheckout, verifyProductionParity } from './tangled-verify.mjs';
-import { webVerificationCommand } from './verify-runtime-images.mjs';
+import { webStaticVerificationCommand, webTestsCommand, webVerificationCommand } from './verify-runtime-images.mjs';
 import {
   assertCurrentBranch,
   deploy as runDeploy,
@@ -270,10 +270,15 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
     case 'web':
       return [
         ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
-        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', webVerificationCommand()]],
+        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', dockerAvailable(environment) ? webVerificationCommand() : webStaticVerificationCommand()]],
       ];
     case 'webImage':
-      return dockerAvailable(environment) ? verificationCommands('web-image', cwd, environment) : [];
+      return dockerAvailable(environment)
+        ? verificationCommands('web-image', cwd, environment)
+        : [
+          ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', webTestsCommand()]],
+        ];
     default:
       throw new Error(`Unknown verification section: ${section}`);
   }
