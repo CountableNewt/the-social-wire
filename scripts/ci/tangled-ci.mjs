@@ -270,15 +270,17 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
     case 'web':
       return [
         ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
-        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', dockerAvailable(environment) ? webVerificationCommand() : webStaticVerificationCommand()]],
+        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc',
+          dockerAvailable(environment)
+            ? webVerificationCommand()
+            : `${webStaticVerificationCommand()} && bun --cwd packages/read-state typecheck && bun --cwd packages/read-state build && bun --cwd packages/read-state test && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)`]],
       ];
     case 'webImage':
       return dockerAvailable(environment)
         ? verificationCommands('web-image', cwd, environment)
         : [
           ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
-          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc',
-            'bun --cwd packages/read-state typecheck && bun --cwd packages/read-state build && bun --cwd packages/read-state test && node scripts/ci/run-web-coverage-batched.mjs && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)']],
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', 'bun --cwd packages/read-state build && node scripts/ci/run-web-coverage-batched.mjs']],
         ];
     default:
       throw new Error(`Unknown verification section: ${section}`);
