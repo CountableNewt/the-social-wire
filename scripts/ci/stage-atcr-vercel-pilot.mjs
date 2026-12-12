@@ -23,7 +23,7 @@ export function prebuiltPilotConfiguration(configuration, receipt, context) {
   if (!match || receipt.vcrDigest !== match[3] || receipt.vcrRepository !== 'social-wire-appview' || receipt.vcrRuntimeVerified !== true) throw new Error('A verified immutable VCR mirror is required.');
   if (context.branch !== 'dev' || context.target !== 'preview' || context.appEnv !== 'dev') throw new Error('Container pilot is Development-only.');
   if (receipt.version !== 2 || receipt.service !== 'appview' || receipt.environment !== 'development' ||
-    receipt.repository !== 'did:plc:xghnhpt5boypce72rghkjuzn' || !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || receipt.commit !== context.sha ||
+    receipt.repository !== 'did:plc:idrvludykaakaxrldw47wbv7' || !/^[a-f0-9]{40}$/.test(receipt.commit ?? '') || receipt.commit !== context.sha ||
     !/^[a-f0-9]{40}$/.test(receipt.tree ?? '') || !/^[A-Za-z0-9._~-]{1,128}$/.test(receipt.pipeline ?? '') ||
     !/^sha256:[a-f0-9]{64}$/.test(receipt.imageID ?? '') || !receiptPattern.test(receipt.image ?? '') ||
     receipt.image.split('@')[1] !== receipt.digest || receipt.deployment !== 'not-deployed') throw new Error('An exact-revision accepted ATCR receipt is required.');
@@ -42,7 +42,7 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
 } = {}) {
   const context = deploymentContext(environment, { allowPush: true, allowSelfManual });
   if (context.branch !== 'dev' || context.target !== 'preview' || context.topology !== 'consolidated' ||
-    context.repo !== 'did:plc:xghnhpt5boypce72rghkjuzn' || environment.VERCEL_ORG_ID !== teamID ||
+    context.repo !== 'did:plc:idrvludykaakaxrldw47wbv7' || environment.VERCEL_ORG_ID !== teamID ||
     environment.VERCEL_WEB_PROJECT_ID !== projectID || !environment.VERCEL_WEB_TOKEN) throw new Error('Pilot staging requires the existing canonical Development project.');
   if (receipt?.commit !== context.sha) throw new Error('Pilot image belongs to another source revision.');
   const before = checkout(context.sha);
@@ -53,7 +53,7 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   const remote = readGit(['remote', 'get-url', 'origin']).trim();
   if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-    'https://knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn', 'ssh://git@knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn', 'https://knot.samclemente.me/samclemente.me/the-social-wire', 'https://knot.samclemente.me/repo/6zi47dofq7spv7umyd6tyaqubq'].includes(remote)) throw new Error('Pilot staging requires canonical Tangled origin.');
+    'https://knot1.tangled.sh/did:plc:idrvludykaakaxrldw47wbv7', 'ssh://git@knot1.tangled.sh/did:plc:idrvludykaakaxrldw47wbv7', 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/ns26hqoi5vigzzvm5lmiwifegq'].includes(remote)) throw new Error('Pilot staging requires canonical Tangled origin.');
   assertCurrentBranch(context, readGit);
   // A push pilot shares its pipeline with the verification workflows.
   await (context.kind === 'push' ? wait(context) : wait(context, { attempts: 1, intervalMS: 0 }));

@@ -20,7 +20,7 @@ export function developmentPilotRun(environment) {
 export function pilotContext(environment) {
   if (!developmentPilotRun(environment)) throw new Error('ATCR publication requires a protected Development push or manual run.');
   if (!shaPattern.test(environment.TANGLED_SHA ?? '')) throw new Error('A full immutable commit is required.');
-  if (environment.TANGLED_REPO_REPO_DID !== 'did:plc:xghnhpt5boypce72rghkjuzn' ||
+  if (environment.TANGLED_REPO_REPO_DID !== 'did:plc:idrvludykaakaxrldw47wbv7' ||
     (environment.TANGLED_PIPELINE_SOURCE && environment.TANGLED_PIPELINE_SOURCE !== environment.TANGLED_REPO_REPO_DID)) throw new Error('A non-fork repository identity is required.');
   if (!/^[A-Za-z0-9._~-]{1,128}$/.test(environment.TANGLED_PIPELINE_ID ?? '')) throw new Error('A pipeline identity is required.');
   if (environment.ATCR_PUBLISH_HANDLE !== 'samclemente.me') throw new Error('ATCR publication requires the approved samclemente.me namespace.');

@@ -12,7 +12,7 @@ import { schema } from './production-schema-build.mjs';
 const workflow = 'initialize-production-schema.yml';
 const sha = /^[a-f0-9]{40}$/;
 const pipelineID = /^[A-Za-z0-9._~-]{1,128}$/;
-const spindle = 'https://spindle.samclemente.me';
+const spindle = 'https://spindle.tangled.network';
 
 export function productionTaskContext(env) {
   const context = deploymentContext(env);
@@ -44,7 +44,7 @@ export async function initializeProduction(cwd = process.cwd(), env = process.en
   const clean = Object.fromEntries(['PATH','HOME','TMPDIR','SSH_AUTH_SOCK'].filter(k => env[k]).map(k => [k,env[k]]));
   const readGit = args => command('git', args, { cwd, environment: clean, capture: true });
   const checked = verifyCheckout(context.sha, {cwd, readGit});
-  if (!['git@tangled.org:samclemente.me/the-social-wire','https://tangled.org/samclemente.me/the-social-wire',`https://knot.samclemente.me/${repo}`, `ssh://git@knot.samclemente.me/${repo}`, 'https://knot.samclemente.me/samclemente.me/the-social-wire', 'https://knot.samclemente.me/repo/6zi47dofq7spv7umyd6tyaqubq'].includes(readGit(['remote','get-url','origin']))) throw new Error('Canonical repository required.');
+  if (!['git@tangled.org:samclemente.me/the-social-wire','https://tangled.org/samclemente.me/the-social-wire',`https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/ns26hqoi5vigzzvm5lmiwifegq'].includes(readGit(['remote','get-url','origin']))) throw new Error('Canonical repository required.');
   const checkBranches = () => { assertCurrentBranch(context, readGit); assertCurrentBranch(development, readGit); };
   checkBranches();
   readGit(['fetch','--no-tags','origin',development.sha]);
