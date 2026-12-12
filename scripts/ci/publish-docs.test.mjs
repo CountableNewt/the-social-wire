@@ -9,7 +9,7 @@ const archive = Buffer.from('reviewed immutable publisher archive');
 const environment = {
   PATH: '/usr/bin', HOME: '/private/home',
   TANGLED_REF_NAME: 'main', TANGLED_REF: 'refs/heads/main', TANGLED_PIPELINE_KIND: 'push',
-  TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: 'did:plc:xghnhpt5boypce72rghkjuzn', TANGLED_PIPELINE_ID: 'pipeline-42',
+  TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: 'did:plc:k5ntnrs3u7ttf2zzdod4bdln', TANGLED_PIPELINE_ID: 'pipeline-42',
   LICHEN_STATE_KEY: Buffer.alloc(32, 7).toString('base64'),
   LICHEN_GIT_SSH_KEY: '-----BEGIN OPENSSH PRIVATE KEY-----\nsecret-private-key\n-----END OPENSSH PRIVATE KEY-----',
   GITHUB_TOKEN: 'secret-github', VERCEL_WEB_TOKEN: 'secret-vercel', CUSTOM_SECRET: 'secret-custom',
@@ -81,7 +81,7 @@ test('protected main publishes only after integrity, clean build, parity and cur
   assert.equal(build.args.at(-1), 'go test ./...\ngo vet ./...\ngo build -buildvcs=false -trimpath -o /out/lichen-publish .');
   assert.ok(!build.args.some(arg => arg.includes('LICHEN_')), 'runtime secrets must not enter Docker');
   assert.ok(build.args.includes('-euxc'), 'build-stage commands should be visible without runtime secrets');
-  assert.equal(setup({ selectedOrigin: 'https://knot.samclemente.me/did:plc:xghnhpt5boypce72rghkjuzn' }).run().commit, sha);
+  assert.equal(setup({ selectedOrigin: 'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln' }).run().commit, sha);
 });
 
 test('untrusted, non-main and malformed contexts cannot run children', () => {
@@ -96,7 +96,7 @@ test('untrusted, non-main and malformed contexts cannot run children', () => {
     assert.throws(run); assert.equal(calls.length, 0);
   }
   assert.equal(publishingContext({ ...environment, TANGLED_PIPELINE_KIND: 'manual' }).sha, sha);
-  assert.throws(setup({ selectedOrigin: 'https://knot.samclemente.me/did:plc:other' }).run, /canonical/);
+  assert.throws(setup({ selectedOrigin: 'https://knot1.tangled.sh/did:plc:other' }).run, /canonical/);
 });
 
 test('integrity failure stops before checkout or building publisher code', () => {

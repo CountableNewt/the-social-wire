@@ -13,7 +13,7 @@ const url = 'https://the-social-wire-web-abc123456-sam-clemente-s-team.vercel.ap
 const environment = { CI: 'true', PATH: '/usr/bin', HOME: '/tmp/ci-home', TMPDIR: '/tmp', TANGLED_SCHEMA_TASK_WORKFLOW: workflow,
   TANGLED_REF: 'refs/heads/dev', TANGLED_REF_NAME: 'dev', TANGLED_SHA: sha, TANGLED_PIPELINE_KIND: 'manual',
   TANGLED_PIPELINE_ID: 'initialize', TANGLED_REPO_REPO_DID: repository, TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'verified',
-  TANGLED_SPINDLE_URL: 'https://spindle.samclemente.me', TANGLED_VERCEL_TOPOLOGY: 'consolidated',
+  TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'consolidated',
   VERCEL_ORG_ID: team, VERCEL_WEB_PROJECT_ID: projectID, VERCEL_WEB_TOKEN: 'existing-token', TURSO_AUTH_TOKEN: 'must-never-reach-ci-children' };
 const context = schemaTaskContext(environment);
 const project = { id: projectID, accountId: team, name: 'the-social-wire-web', rootDirectory: null, ssoProtection: { deploymentType: 'all_except_custom_domains' } };

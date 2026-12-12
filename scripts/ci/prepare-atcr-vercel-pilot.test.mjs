@@ -3,7 +3,7 @@ import test from 'node:test';
 import { assertSurfaceIdentity, imageIdentity, verifyStagingWrapper } from './prepare-atcr-vercel-pilot.mjs';
 
 const sha = 'a'.repeat(40), digest = `sha256:${'b'.repeat(64)}`;
-const receipt = { version: 2, service: 'appview', environment: 'development', repository: 'did:plc:xghnhpt5boypce72rghkjuzn', pipeline: 'pipeline-1', commit: sha, tree: 'c'.repeat(40), imageID: digest, digest, image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, deployment: 'not-deployed' };
+const receipt = { version: 2, service: 'appview', environment: 'development', repository: 'did:plc:k5ntnrs3u7ttf2zzdod4bdln', pipeline: 'pipeline-1', commit: sha, tree: 'c'.repeat(40), imageID: digest, digest, image: `atcr.io/samclemente.me/social-wire-appview@${digest}`, deployment: 'not-deployed' };
 const image = { Id: digest, Os: 'linux', Architecture: 'amd64', Config: { Entrypoint: ['/appview'], User: '65532:65532', Env: ['PORT=8081'] }, RootFS: { Type: 'layers', Layers: [digest] } };
 const wrapped = surface => ({ ...image, Id: `sha256:${'d'.repeat(64)}`, Config: { ...image.Config, Env: [...image.Config.Env, `APPVIEW_SURFACE=${surface}`] } });
 const identity = value => imageIdentity(JSON.stringify([value]));
