@@ -32,6 +32,8 @@ func Migrate(ctx context.Context, db *sqlitedb.DB) error {
 			CREATE TABLE IF NOT EXISTS appview_pds_read_state_exact(
 				viewer_did TEXT NOT NULL, subject_uri TEXT NOT NULL, sequence INTEGER NOT NULL,
 				is_read INTEGER NOT NULL, acted_at TEXT NOT NULL, PRIMARY KEY(viewer_did,subject_uri));
+			CREATE INDEX IF NOT EXISTS appview_pds_exact_read_subject
+                ON appview_pds_read_state_exact(subject_uri,viewer_did) WHERE is_read=1;
 			CREATE TABLE IF NOT EXISTS appview_pds_read_state_boundaries(
 				viewer_did TEXT NOT NULL, sequence INTEGER NOT NULL, rule_key TEXT NOT NULL,
 				is_read INTEGER NOT NULL, acted_at TEXT NOT NULL, author_did TEXT NOT NULL,
