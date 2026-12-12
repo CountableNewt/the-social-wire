@@ -5,7 +5,17 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 )
+
+// CanForceRefreshPDS reports whether a strict fresh PLC lookup for repoDID
+// would bypass the cache under minAge.
+func (r *Resolver) CanForceRefreshPDS(repoDID string, minAge time.Duration) bool {
+	if !strings.HasPrefix(repoDID, "did:") {
+		return false
+	}
+	return r.cache.NeedsRefresh(repoDID, minAge)
+}
 
 // ResolvePDSBaseStrict is ThinAppViewPdsResolution.resolvePdsBase: endpoints
 // (cached or fresh) must pass ValidatedPDSBase under policy or the call fails
@@ -24,19 +34,62 @@ func (r *Resolver) ResolvePDSBaseStrict(ctx context.Context, repoDID string, pol
 		return "", err
 	}
 	if hit {
-		if endpoint == "" {
-			return "", nil
-		}
-		validated, ok := ValidatedPDSBase(endpoint, policy)
-		if !ok {
-			return "", ErrUnsafeServiceEndpoint
-		}
-		return validated, nil
+		return validateStrictCachedEndpoint(endpoint, policy)
 	}
 	if lease != nil {
 		defer r.cache.ReleaseLease(*lease)
 	}
+	return r.fetchAndStoreStrict(ctx, repoDID, policy)
+}
 
+// ResolvePDSBaseStrictFresh bypasses the 30-minute fresh cache window when the
+// cached entry for repoDID is at least minAge old (e.g. after a PDS migration),
+// while preserving lease deduplication and strict endpoint validation.
+func (r *Resolver) ResolvePDSBaseStrictFresh(ctx context.Context, repoDID string, policy EndpointPolicy, minAge time.Duration) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(repoDID, "did:") {
+		return "", nil
+	}
+	if !r.cache.NeedsRefresh(repoDID, minAge) {
+		return r.ResolvePDSBaseStrict(ctx, repoDID, policy)
+	}
+	before, hadBefore := r.cache.StoredAt(repoDID)
+	if held, ok := r.cache.AcquireLease(repoDID, resolutionLease); ok {
+		defer r.cache.ReleaseLease(held)
+		if after, ok := r.cache.StoredAt(repoDID); ok && (!hadBefore || !after.Equal(before)) && !r.cache.NeedsRefresh(repoDID, minAge) {
+			return r.ResolvePDSBaseStrict(ctx, repoDID, policy)
+		}
+		return r.fetchAndStoreStrict(ctx, repoDID, policy)
+	}
+	for range 5 {
+		timer := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", ctx.Err()
+		case <-timer.C:
+		}
+		if after, ok := r.cache.StoredAt(repoDID); ok && (!hadBefore || !after.Equal(before)) {
+			return r.ResolvePDSBaseStrict(ctx, repoDID, policy)
+		}
+	}
+	return r.fetchAndStoreStrict(ctx, repoDID, policy)
+}
+
+func validateStrictCachedEndpoint(endpoint string, policy EndpointPolicy) (string, error) {
+	if endpoint == "" {
+		return "", nil
+	}
+	validated, ok := ValidatedPDSBase(endpoint, policy)
+	if !ok {
+		return "", ErrUnsafeServiceEndpoint
+	}
+	return validated, nil
+}
+
+func (r *Resolver) fetchAndStoreStrict(ctx context.Context, repoDID string, policy EndpointPolicy) (string, error) {
 	response, err := r.fetchPLC(ctx, repoDID)
 	if err != nil {
 		return "", err

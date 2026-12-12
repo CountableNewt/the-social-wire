@@ -30,6 +30,7 @@ type PDSResolutionCache struct {
 
 type pdsCacheEntry struct {
 	endpoint     string
+	storedAt     time.Time
 	freshUntil   time.Time
 	hardExpireAt time.Time
 }
@@ -77,12 +78,39 @@ func (c *PDSResolutionCache) Lookup(did string) (PDSCacheState, string) {
 	return PDSCacheStale, entry.endpoint
 }
 
+// StoredAt returns when the current unexpired cache entry for did was stored.
+func (c *PDSResolutionCache) StoredAt(did string) (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, found := c.entries[did]
+	if !found {
+		return time.Time{}, false
+	}
+	if !c.now().Before(entry.hardExpireAt) {
+		delete(c.entries, did)
+		return time.Time{}, false
+	}
+	return entry.storedAt, true
+}
+
+// NeedsRefresh reports whether did has no unexpired entry stored within minAge.
+func (c *PDSResolutionCache) NeedsRefresh(did string, minAge time.Duration) bool {
+	storedAt, found := c.StoredAt(did)
+	if !found {
+		return true
+	}
+	if minAge <= 0 {
+		return true
+	}
+	return c.now().Sub(storedAt) >= minAge
+}
+
 // StoreResolved caches a positive resolution.
 func (c *PDSResolutionCache) StoreResolved(did, endpoint string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
-	c.entries[did] = pdsCacheEntry{endpoint: endpoint,
+	c.entries[did] = pdsCacheEntry{endpoint: endpoint, storedAt: now,
 		freshUntil: now.Add(30 * time.Minute), hardExpireAt: now.Add(6 * time.Hour)}
 }
 
@@ -91,7 +119,8 @@ func (c *PDSResolutionCache) StoreUnresolved(did string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
-	c.entries[did] = pdsCacheEntry{freshUntil: now.Add(time.Minute), hardExpireAt: now.Add(5 * time.Minute)}
+	c.entries[did] = pdsCacheEntry{storedAt: now,
+		freshUntil: now.Add(time.Minute), hardExpireAt: now.Add(5 * time.Minute)}
 }
 
 // AcquireLease grants a refresh lease for did unless an unexpired one is held.

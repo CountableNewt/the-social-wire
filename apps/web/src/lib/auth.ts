@@ -460,7 +460,7 @@ export async function redirectWithOptionalSkyreaderScope(client: BrowserOAuthCli
 
 /** Both personal and linked accounts authorize against the target account's own PDS. */
 export async function resolveSignInGrant(client: BrowserOAuthClient, identifier: string) {
-  const { pds, identityInfo } = await client.oauthResolver.resolveFromIdentity(identifier);
+  const { pds, identityInfo } = await client.oauthResolver.resolveFromIdentity(identifier, { noCache: true, allowStale: false });
   const supportsSpaces = await pdsSupportsPersonalSpaces(pds);
   return { did: identityInfo.did, scope: personalSpaceAwareScopes(initialOAuthScopesForClient(client.clientMetadata.client_id), supportsSpaces) };
 }
