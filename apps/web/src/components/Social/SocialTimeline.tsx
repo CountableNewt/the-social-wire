@@ -177,7 +177,7 @@ export function SocialTimeline() {
         <h2 className="text-lg font-semibold">Social Feed Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
         <div className="flex flex-wrap gap-2">
           {!routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
-          {appView.id !== "bluesky" ? <Button variant="outline" onClick={() => setSelectedAppView(BLUESKY_APPVIEW)}>Switch to Bluesky</Button> : null}
+          {appView.id !== "bluesky" ? <Button variant="outline" onClick={() => { setSelectedAppView(BLUESKY_APPVIEW); window.location.reload(); }}>Switch to Bluesky</Button> : null}
         </div>
       </section> : loading ? <SocialTimelineSkeleton /> : moderation ? <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
         <SocialFeedViewportBoundary container={scrollContainer} scope={`${session?.did}:${feed.kind}:${feed.uri ?? ""}`} resetKey={scrollReset}>

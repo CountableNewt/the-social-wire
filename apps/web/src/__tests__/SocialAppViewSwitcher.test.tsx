@@ -125,7 +125,8 @@ describe("appViewSelection and network routing", () => {
 describe("SocialAppViewSwitcher", () => {
   it("swaps to Blacksky with one click and allows configuring a custom AppView", async () => {
     const onSelect = mock(() => {});
-    render(<SocialAppViewSwitcher compact onSelect={onSelect} />);
+    const reload = mock(() => {});
+    render(<SocialAppViewSwitcher compact onSelect={onSelect} reload={reload} />);
 
     const blueskyButton = screen.getByRole("button", { name: "Bluesky" });
     const blackskyButton = screen.getByRole("button", { name: "Blacksky" });
@@ -136,6 +137,10 @@ describe("SocialAppViewSwitcher", () => {
     expect(getSelectedAppView()).toEqual(BLACKSKY_APPVIEW);
     expect(blackskyButton.getAttribute("aria-pressed")).toBe("true");
     expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(blackskyButton);
+    expect(reload).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Custom" }));
     const dialog = await screen.findByRole("dialog", { name: "Custom AppView" });
@@ -154,6 +159,7 @@ describe("SocialAppViewSwitcher", () => {
       appViewDid: "did:web:api.custom-appview.example",
       publicAppView: "https://api.custom-appview.example",
     });
+    expect(reload).toHaveBeenCalledTimes(2);
   });
 
   it("prompts for re-authorization when an existing session lacks scope for Blacksky", async () => {
@@ -174,7 +180,7 @@ describe("SocialAppViewSwitcher", () => {
       signOut: async () => {},
     });
 
-    render(<SocialAppViewSwitcher />);
+    render(<SocialAppViewSwitcher reload={() => {}} />);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Blacksky" }));
     });

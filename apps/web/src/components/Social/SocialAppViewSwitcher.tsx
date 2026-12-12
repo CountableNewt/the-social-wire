@@ -23,12 +23,19 @@ import {
   type AppViewConfig,
 } from "@/lib/appViewSelection";
 
+function reloadApp() {
+  window.location.reload();
+}
+
 export function SocialAppViewSwitcher({
   compact = false,
   onSelect,
+  reload = reloadApp,
 }: {
   compact?: boolean;
   onSelect?: () => void;
+  /** Runs after the AppView changes; agents, scopes, and caches are rebuilt from a fresh load. */
+  reload?: () => void;
 }) {
   const appView = useSelectedAppView();
   const auth = useOptionalAuth();
@@ -68,10 +75,16 @@ export function SocialAppViewSwitcher({
     return () => { active = false; };
   }, [auth, sessionDid, reloadSeq, appView.id, appView.appViewDid]);
 
+  const selectAppView = (next: AppViewConfig) => {
+    const changed = next.appViewDid !== appView.appViewDid || next.publicAppView !== appView.publicAppView;
+    setSelectedAppView(next);
+    onSelect?.();
+    if (changed) reload();
+  };
+
   const applyPreset = (preset: AppViewConfig) => {
     setReauthError(null);
-    setSelectedAppView(preset);
-    onSelect?.();
+    selectAppView(preset);
   };
 
   const openCustomDialog = () => {
@@ -91,9 +104,8 @@ export function SocialAppViewSwitcher({
         label: labelInput || undefined,
       });
       setReauthError(null);
-      setSelectedAppView(parsed);
       setCustomOpen(false);
-      onSelect?.();
+      selectAppView(parsed);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Enter a valid AppView URL or DID.");
     }
