@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deploymentContext, deploymentTargets, assertCurrentBranch, prepareSourceArchive, verifyPreviewDomainStaging, deploymentArguments, waitForVerification, command } from './tangled-deploy.mjs';
+import { acceptedRuntimeLayout } from './schema-runtime.mjs';
 import { verifyCheckout } from './tangled-verify.mjs';
 import { DEVELOPMENT_TEAM_ID, DEVELOPMENT_PROJECT_ID, DevelopmentScheduleError, requestDevelopmentSchedule } from './development-schedules.mjs';
 
@@ -136,13 +137,7 @@ export function verifyOldDevelopmentRuntime(deployment) {
     (deployment.teamId ?? deployment.ownerId) !== team || deployment.readyState !== 'READY' ||
     (deployment.target != null && deployment.target !== 'preview') || branch !== 'dev' || !/^[a-f0-9]{40}$/.test(commit ?? '') ||
     !/^[A-Za-z0-9_-]{1,128}$/.test(deployment.creator?.uid ?? '') || !Array.isArray(deployment.services)) throw new Error('Old Development runtime identity is not verified.');
-  const services = deployment.services.filter(service => service.name !== 'web');
-  const names = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
-  if (services.length !== names.length || names.some(name => services.filter(service => service.name === name).length !== 1) ||
-    services.some(service => service.root !== 'services/appview' || !service.entrypoint ||
-      !service.functions || Object.keys(service.functions).length !== 1 || service.functions[service.entrypoint]?.maxDuration !== 300) ||
-    services.filter(service => service.name === 'maintenance' || service.name === 'scheduling').some(service =>
-      service.framework !== 'go' || service.entrypoint !== `cmd/${service.name}/main.go`)) throw new Error('Old Development function duration limits must all be exactly 300 seconds.');
+  acceptedRuntimeLayout(deployment.services);
   return { deploymentID: deployment.id, creatorUID: deployment.creator.uid };
 }
 

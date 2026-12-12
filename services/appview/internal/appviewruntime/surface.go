@@ -12,7 +12,7 @@ import (
 type Surface string
 
 const (
-	All          Surface = "all"
+	All          Surface = "appview"
 	Reader       Surface = "reader"
 	Publishing   Surface = "publishing"
 	Scheduling   Surface = "scheduling"

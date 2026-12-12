@@ -1,6 +1,6 @@
 # Deployment and Environments
 
-Development tracks `dev`; Production tracks `main`. Required CI enforces Development-first patch parity. Root Vercel Services configuration targets the retained Web project with Next.js Web and six Go AppView services shipping and rolling back together. Issue #992 tracks hosted consolidation acceptance; source changes alone do not reassign domains or retire projects.
+Development tracks `dev`; Production tracks `main`. Required CI enforces Development-first patch parity. Root Vercel Services configuration targets the retained Web project with Next.js Web and one Go AppView service shipping and rolling back together. Issue #992 tracks hosted consolidation acceptance; source changes alone do not reassign domains or retire projects.
 
 | Environment | Web | Go AppView |
 |-------------|-----|------------|

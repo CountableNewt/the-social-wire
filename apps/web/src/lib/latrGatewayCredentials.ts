@@ -30,7 +30,7 @@ export function isLatrGatewayInvalidClientCredentialResponse(
 
 export function latrGatewayCredentialsHelpText(): string {
   return (
-    "L@tr gateway credentials must be configured on the web server " +
+    "L@tr gateway credentials must be configured on AppView " +
     "(LATR_GATEWAY_CLIENT_ID + LATR_GATEWAY_API_KEY, or LATR_GATEWAY_CLIENT_CREDENTIAL). " +
     "Contact the site operator if save/archive actions fail."
   );

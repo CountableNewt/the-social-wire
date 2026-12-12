@@ -143,8 +143,7 @@ test('cleanup refuses a deployment that acquired any alias', async () => {
     const h = harness(patch); try { await assert.rejects(h.run()); assert.deepEqual(h.counts(), { initialized: 1, deleted: 0 }); assert.equal(h.reports.at(-1).phase, 'cleanup'); } finally { h.clean(); }
   }
 });
-function oldRuntime() {
-  const names = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
+function oldRuntime(names = ['appview']) {
   return { id: 'dpl_old', projectId: projectID, ownerId: team, readyState: 'READY', target: null, meta: { gitCommitRef: 'dev', gitCommitSha: 'd'.repeat(40) }, creator: { uid: 'creatorUID' },
     services: [{ name: 'web', root: 'apps/web' }, ...names.map(name => ({ name, root: 'services/appview', framework: 'go', entrypoint: `cmd/${name}/main.go`, functions: { [`cmd/${name}/main.go`]: { maxDuration: 300 } } }))] };
 }
@@ -152,12 +151,28 @@ function dispatcher() { return { scheduleId: 'schedule_known', ownerId: team, pr
   target: { type: 'path', path: '/internal/schedules/maintenance', requestMethod: 'GET' }, source: 'static', state: 'active' }; }
 test('old accepted runtime and exact dispatcher policy fail closed', () => {
   assert.deepEqual(verifyOldDevelopmentRuntime(oldRuntime()), { deploymentID: 'dpl_old', creatorUID: 'creatorUID' });
-  const old = oldRuntime(); old.services[1].functions['cmd/reader/main.go'].maxDuration = 301;
+  const old = oldRuntime(); old.services[1].functions['cmd/appview/main.go'].maxDuration = 301;
   assert.throws(() => verifyOldDevelopmentRuntime(old));
   for (const patch of [{ meta: { gitCommitRef: 'main', gitCommitSha: sha } }, { projectId: 'prj_other' }, { creator: {} }, { services: [] }]) assert.throws(() => verifyOldDevelopmentRuntime({ ...oldRuntime(), ...patch }));
   verifyMaintenanceSchedule({ status: 'ok', schedule: dispatcher() });
   for (const patch of [{ projectId: 'prj_other' }, { namespace: 'production' }, { name: 'other' }, { source: 'dynamic' }, { jitter: 16 }, { expression: { type: 'cron', cron: '*/15 * * * *' } }, { target: { type: 'path', path: '/other', requestMethod: 'GET' } }]) assert.throws(() => verifyMaintenanceSchedule({ ...dispatcher(), ...patch }));
   assert.throws(() => verifyMaintenanceSchedule(dispatcher(), { inactive: true }));
+});
+test('schema drain verifies the exact consolidated native or container runtime, or the previous native topology', () => {
+  const legacy = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
+  verifyOldDevelopmentRuntime(oldRuntime(legacy));
+  const accepted = oldRuntime();
+  const entrypoint = 'Dockerfile.appview.accepted';
+  accepted.services[1] = { name: 'appview', root: 'services/appview', runtime: 'container', entrypoint, functions: { [entrypoint]: { maxDuration: 300 } } };
+  verifyOldDevelopmentRuntime(accepted);
+  for (const names of [['appview', 'reader'], ['reader'], ['appview', 'appview'], [...legacy, 'appview'], legacy.slice(1)]) {
+    assert.throws(() => verifyOldDevelopmentRuntime(oldRuntime(names)));
+  }
+  for (const patch of [{ root: 'apps/web' }, { entrypoint: 'Dockerfile.other' }, { functions: { [entrypoint]: { maxDuration: 301 } } }, { runtime: 'go' }]) {
+    const changed = structuredClone(accepted);
+    Object.assign(changed.services[1], patch);
+    assert.throws(() => verifyOldDevelopmentRuntime(changed));
+  }
 });
 test('maintenance disables only the old creator track, proves removal, and waits the full bounded 300 seconds', async () => {
   let clock = 0, disabled = false, removed = false;

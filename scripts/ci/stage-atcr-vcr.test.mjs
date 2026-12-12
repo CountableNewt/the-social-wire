@@ -154,17 +154,17 @@ test('platform import verifies every surface manifest and fresh-pulled wrapper i
 
 test('platform import rejects a swapped surface, changed contents or a manifest that differs from its pinned reference', () => {
   const inspect = (reference, value) => (tool, args) => args[0] === 'image' && args[1] === 'inspect' && args.at(-1) === reference ? JSON.stringify([value]) : undefined;
-  for (const value of [wrapped('analytics'), image, { ...wrapped('reader'), Config: { ...wrapped('reader').Config, User: '0' } }, { ...wrapped('reader'), RootFS: { Layers: ['another-layer'] } }]) {
-    assert.throws(() => verifyPlatformImport(mirrored, platformImages, { environment, execute: importFixture(inspect(platformImages.reader, value)).execute }), /reader wrapper/);
+  for (const value of [wrapped('analytics'), image, { ...wrapped('appview'), Config: { ...wrapped('appview').Config, User: '0' } }, { ...wrapped('appview'), RootFS: { Layers: ['another-layer'] } }]) {
+    assert.throws(() => verifyPlatformImport(mirrored, platformImages, { environment, execute: importFixture(inspect(platformImages.appview, value)).execute }), /appview wrapper/);
   }
-  const { execute } = importFixture((tool, args) => args.includes('--raw') && args.at(-1) === platformImages.maintenance ? `${platform.maintenance.raw}\n` : undefined);
+  const { execute } = importFixture((tool, args) => args.includes('--raw') && args.at(-1) === platformImages.appview ? `${platform.appview.raw}\n` : undefined);
   assert.throws(() => verifyPlatformImport(mirrored, platformImages, { environment, execute }), /manifest digest/);
 });
 
 test('platform import requires exactly one platform image per surface', () => {
   const never = () => assert.fail('no registry request');
-  const { reader: _reader, ...missing } = platformImages;
-  for (const images of [missing, { ...platformImages, extra: platformImages.reader }, { ...platformImages, reader: platformImages.analytics }, { ...platformImages, reader: 'mutable:latest' }]) {
+  const { appview: _appview, ...missing } = platformImages;
+  for (const images of [missing, { ...platformImages, extra: platformImages.appview }, { ...platformImages, appview: platformImages.appview.replace('/appview@', '/analytics@') }, { ...platformImages, appview: 'mutable:latest' }]) {
     assert.throws(() => verifyPlatformImport(mirrored, images, { environment, execute: never }), /artifact references/);
   }
   assert.throws(() => verifyPlatformImport({ ...mirrored, version: 1, service: 'integrations' }, platformImages, { environment, execute: never }), /artifact references/);
@@ -197,28 +197,28 @@ test('canonical protected pushes verify the platform import against the exact re
   assert.equal(verifyPlatformImport(mirrored, platformImages, { environment: pilotPush, execute: importFixture().execute }).platformImportVerified, true);
 });
 
-function indexFixture({ entries, childRaw = platform.reader.raw } = {}) {
-  const runtime = { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: platform.reader.digest, platform: { os: 'linux', architecture: 'amd64' } };
+function indexFixture({ entries, childRaw = platform.appview.raw } = {}) {
+  const runtime = { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: platform.appview.digest, platform: { os: 'linux', architecture: 'amd64' } };
   const index = JSON.stringify({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.index.v1+json', manifests: entries ?? [runtime,
     { mediaType: 'application/vnd.oci.image.manifest.v1+json', digest: `sha256:${'f'.repeat(64)}`, platform: { os: 'unknown', architecture: 'unknown' } }] });
   const indexDigest = `sha256:${createHash('sha256').update(index).digest('hex')}`;
-  const indexedImage = platform.reader.image.replace(platform.reader.digest, indexDigest);
+  const indexedImage = platform.appview.image.replace(platform.appview.digest, indexDigest);
   const fixture = importFixture((tool, args) => {
     if (args.at(-1) === indexedImage && args.includes('--raw')) return index;
     if (args.at(-1) === indexedImage && args.includes('{{json .Manifest}}')) return JSON.stringify({ digest: indexDigest });
-    if (args.at(-1) === indexedImage && args[0] === 'image') return JSON.stringify([wrapped('reader')]);
-    if (args.at(-1) === platform.reader.image && args.includes('--raw')) return childRaw;
+    if (args.at(-1) === indexedImage && args[0] === 'image') return JSON.stringify([wrapped('appview')]);
+    if (args.at(-1) === platform.appview.image && args.includes('--raw')) return childRaw;
     return undefined;
   });
-  return { indexedImage, images: { ...platformImages, reader: indexedImage }, calls: fixture.calls, runtime, execute: fixture.execute };
+  return { indexedImage, images: { ...platformImages, appview: indexedImage }, calls: fixture.calls, runtime, execute: fixture.execute };
 }
 
 test('platform import verifies OCI index root and exactly one same-repository amd64 child before acceptance', () => {
   const fixture = indexFixture();
   const proof = verifyPlatformImport(mirrored, fixture.images, { environment, execute: fixture.execute });
-  assert.equal(proof.platformImages.reader, fixture.indexedImage);
+  assert.equal(proof.platformImages.appview, fixture.indexedImage);
   assert.equal(proof.platformImportVerified, true);
-  assert.ok(fixture.calls.some(call => call.args.includes('--raw') && call.args.at(-1) === platform.reader.image));
+  assert.ok(fixture.calls.some(call => call.args.includes('--raw') && call.args.at(-1) === platform.appview.image));
 });
 
 test('platform import rejects ambiguous, missing, excessive or invalid index platform descriptors and bad child bytes', () => {
@@ -228,6 +228,6 @@ test('platform import rejects ambiguous, missing, excessive or invalid index pla
     const fixture = indexFixture({ entries });
     assert.throws(() => verifyPlatformImport(mirrored, fixture.images, { environment, execute: fixture.execute }), /image index/);
   }
-  const fixture = indexFixture({ childRaw: `${platform.reader.raw}\n` });
+  const fixture = indexFixture({ childRaw: `${platform.appview.raw}\n` });
   assert.throws(() => verifyPlatformImport(mirrored, fixture.images, { environment, execute: fixture.execute }), /child manifest digest/);
 });

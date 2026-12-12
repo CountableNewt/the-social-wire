@@ -447,64 +447,76 @@
       "xrpcNsid": "link.latr.bookmarks.migrateLegacy"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "GET",
       "path": "/api/rss-feed",
       "classification": "media-proxy"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "GET",
       "path": "/api/oembed",
       "classification": "media-proxy"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "GET",
       "path": "/api/embed-frame",
       "classification": "media-proxy"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "GET",
       "path": "/api/bluesky-card-thumb",
       "classification": "media-proxy"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "GET",
       "path": "/api/latr-gateway/{path}",
       "classification": "foreign-rest"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "POST",
       "path": "/api/latr-gateway/{path}",
       "classification": "foreign-rest"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "PATCH",
       "path": "/api/latr-gateway/{path}",
       "classification": "foreign-rest"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "DELETE",
       "path": "/api/latr-gateway/{path}",
       "classification": "foreign-rest"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "GET",
       "path": "/api/latr-gateway/debug/credentials",
       "classification": "development-only"
     },
     {
-      "surface": "nextjs",
+      "surface": "openapi",
       "method": "GET",
       "path": "/api/oauth/web-client-metadata",
       "classification": "oauth-metadata"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/client-metadata.json",
+      "classification": "oauth-metadata"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/podcast-clips/{path}",
+      "classification": "operational"
     },
     {
       "surface": "openapi",

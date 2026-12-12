@@ -17,7 +17,7 @@ Web Frontend (Next.js)       iOS/iPadOS (SwiftUI)
                                  Bounded RSS + leased scheduling
 ```
 
-The source target is one Vercel Services project containing Web and six Go AppView services. AppView
+The source target is one Vercel Services project containing Web and one Go AppView service. AppView
 retains the public XRPC and `/v1/*` compatibility contracts on the existing API
 domains. See the [standalone cutover runbook](docs/architecture/standalone-reader.md)
 for data import, key preservation, backups, and Development-first acceptance.
@@ -127,7 +127,7 @@ bash scripts/ci/verify-runtime-images.sh appview
 | Component | Where |
 |-----------|-------|
 | Frontend | Retained Vercel project at repository root, Web service `apps/web` |
-| AppView | Same project, six Go services rooted at `services/appview` |
+| AppView | Same project, one Go service rooted at `services/appview` |
 | Data | Separate US Turso AppView/scheduling databases and private Blob storage per environment |
 | Required CI | Tangled Spindle: Web, Go, source contracts and portable images; Apple CI/CD deferred to Xcode Cloud |
 | Releases | `dev` branch Preview before `main` Production in the retained project |

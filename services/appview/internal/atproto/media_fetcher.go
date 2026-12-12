@@ -45,6 +45,14 @@ func resolveLocation(base *url.URL, location string) (string, bool) {
 // following. The caller owns body bounds and must close the body, which also
 // shuts down the one-off client.
 func (f *MediaFetcher) Open(ctx context.Context, rawURL string, timeout time.Duration, headers map[string]string) (*http.Response, error) {
+	return f.OpenMethod(ctx, http.MethodGet, rawURL, timeout, headers)
+}
+
+// OpenMethod supports header-only frame probes with the same DNS pinning as Open.
+func (f *MediaFetcher) OpenMethod(ctx context.Context, method, rawURL string, timeout time.Duration, headers map[string]string) (*http.Response, error) {
+	if method != http.MethodGet && method != http.MethodHead {
+		return nil, ErrPublicTargetInvalid
+	}
 	if _, err := publicHop(rawURL); err != nil {
 		return nil, err
 	}
@@ -53,7 +61,7 @@ func (f *MediaFetcher) Open(ctx context.Context, rawURL string, timeout time.Dur
 		return nil, err
 	}
 	client := NewPinnedHTTPClient(address, 10*time.Second, timeout)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	request, err := http.NewRequestWithContext(ctx, method, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}

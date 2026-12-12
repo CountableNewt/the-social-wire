@@ -18,7 +18,7 @@ info:
     **AppView** maintains a data-minimized SQLite projection of PDS records and
     subscribed RSS feeds. User-authored PDS records remain authoritative.
 
-    Native L@tr bookmark XRPC proxy routes are documented here. The web app's same-origin Next.js `/api/latr-gateway` proxy is a separate surface.
+    The native L@tr XRPC proxy and the same-origin browser gateway use distinct credentials.
   version: "1.0.0"
   contact:
     name: Sam Clemente
@@ -1117,6 +1117,84 @@ security:
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
 paths:
+  /api/rss-feed:
+    get:
+      summary: Fetch RSS or Atom site branding
+      security: []
+      parameters:
+        - { in: query, name: url, required: true, schema: { type: string, format: uri } }
+        - { in: query, name: brandingOnly, required: true, schema: { type: string, const: '1' } }
+      responses:
+        '200':
+          description: Normalized feed URL and publisher artwork
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [normalizedUrl, siteUrl, faviconFallbackUrl]
+                properties:
+                  normalizedUrl: { type: string, format: uri }
+                  siteUrl: { type: string, format: uri }
+                  feedIconUrl: { type: string, format: uri }
+                  faviconFallbackUrl: { type: string, format: uri }
+        '400': { description: Invalid URL or missing brandingOnly flag }
+        '502': { description: Feed unavailable or invalid }
+  /api/oembed:
+    get:
+      summary: Discover publisher oEmbed content and article identity
+      security: []
+      parameters:
+        - { in: query, name: url, required: true, schema: { type: string, format: uri } }
+      responses:
+        '200':
+          description: Publisher lookup result including any standard.site article URI
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  reason: { type: string, const: not_found }
+                  pageAtUri: { type: string }
+                  canonicalUrl: { type: string, format: uri }
+                  oembed: { type: object }
+        '400': { description: Invalid public HTTPS URL }
+  /api/embed-frame:
+    get:
+      summary: Probe publisher framing policy
+      security: []
+      parameters:
+        - { in: query, name: url, required: true, schema: { type: string, format: uri } }
+      responses:
+        '200':
+          description: Whether the web reader should attempt an iframe
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [frameable, canonicalUrl]
+                properties:
+                  frameable: { type: boolean }
+                  canonicalUrl: { type: string, format: uri }
+        '400': { description: Invalid public HTTPS URL }
+  /api/bluesky-card-thumb:
+    get:
+      summary: Fetch a public image without transcoding
+      security: []
+      parameters:
+        - { in: query, name: url, required: true, schema: { type: string, format: uri } }
+        - { in: query, name: purpose, schema: { type: string, enum: [original] } }
+      responses:
+        '200':
+          description: Image bytes up to 1 MB for cards or 10 MB for originals
+          content:
+            'image/*':
+              schema: { type: string, format: binary }
+        '400': { description: Invalid public HTTPS URL or redirect }
+        '413': { description: Image exceeds the requested size limit }
+        '415': { description: Upstream response is not an image }
+        '502': { description: Image unavailable }
   /internal/jobs/scheduling:
     post:
       summary: Run Due Scheduling Work
@@ -2668,6 +2746,90 @@ paths:
       tags: [Health]
       responses:
         "200": { description: Freshness state; degradation does not necessarily remove AppView from rotation. }
+
+  /api/oauth/web-client-metadata:
+    get:
+      operationId: getWebClientMetadata
+      summary: Get Web OAuth metadata
+      tags: [OAuth]
+      security: []
+      responses:
+        "200": { description: Web OAuth metadata. }
+
+  /client-metadata.json:
+    get:
+      operationId: getLegacyClientMetadata
+      summary: Get Legacy Web OAuth metadata
+      tags: [OAuth]
+      security: []
+      responses:
+        "200": { description: Legacy Web OAuth metadata. }
+
+  /podcast-clips/{path}:
+    parameters:
+      - name: path
+        in: path
+        required: true
+        description: Remaining path including any nested segments.
+        schema: { type: string }
+    get:
+      operationId: retiredPodcastClip
+      summary: Get Retired podcast clip
+      tags: [Media]
+      security: []
+      responses:
+        "410": { description: Retired podcast clip. }
+
+  /api/latr-gateway/debug/credentials:
+    get:
+      operationId: getWebLatrCredentials
+      summary: Check Web L@tr credentials in Development
+      tags: [Latr]
+      security: []
+      responses:
+        "200": { description: Check Web L@tr credentials in Development. }
+        "503": { description: Gateway credentials missing or unavailable. }
+        "404": { description: Diagnostics disabled in Production. }
+
+  /api/latr-gateway/{path}:
+    parameters:
+      - name: path
+        in: path
+        required: true
+        description: Remaining path including any nested segments.
+        schema: { type: string }
+    get:
+      operationId: getWebLatrGateway
+      summary: Get Web L@tr gateway
+      tags: [Latr]
+      description: Forwards the viewer Authorization and browser DPoP proof, the gateway-bound X-Latr-Gateway-DPoP proof and optional X-ATProto-Upstream-DPoP proof. AppView supplies the web client credential.
+      responses:
+        "200": { description: Web L@tr gateway. }
+        "503": { description: Gateway credentials missing or unavailable. }
+    post:
+      operationId: postWebLatrGateway
+      summary: Post Web L@tr gateway
+      tags: [Latr]
+      description: Forwards the viewer Authorization and browser DPoP proof, the gateway-bound X-Latr-Gateway-DPoP proof and optional X-ATProto-Upstream-DPoP proof. AppView supplies the web client credential.
+      responses:
+        "200": { description: Web L@tr gateway. }
+        "503": { description: Gateway credentials missing or unavailable. }
+    patch:
+      operationId: patchWebLatrGateway
+      summary: Patch Web L@tr gateway
+      tags: [Latr]
+      description: Forwards the viewer Authorization and browser DPoP proof, the gateway-bound X-Latr-Gateway-DPoP proof and optional X-ATProto-Upstream-DPoP proof. AppView supplies the web client credential.
+      responses:
+        "200": { description: Web L@tr gateway. }
+        "503": { description: Gateway credentials missing or unavailable. }
+    delete:
+      operationId: deleteWebLatrGateway
+      summary: Delete Web L@tr gateway
+      tags: [Latr]
+      description: Forwards the viewer Authorization and browser DPoP proof, the gateway-bound X-Latr-Gateway-DPoP proof and optional X-ATProto-Upstream-DPoP proof. AppView supplies the web client credential.
+      responses:
+        "200": { description: Web L@tr gateway. }
+        "503": { description: Gateway credentials missing or unavailable. }
 
   /oauth-client-metadata.json:
     get:
