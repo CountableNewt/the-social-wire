@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pilotWorkflow } from './atcr-pilot-workflow.mjs';
-const sha = 'a'.repeat(40), repo = 'did:plc:xghnhpt5boypce72rghkjuzn';
-const environment = { PATH: '/bin', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: repo, TANGLED_PIPELINE_ID: 'pilot', TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'verify', TANGLED_SPINDLE_URL: 'https://spindle.samclemente.me', TANGLED_VERCEL_TOPOLOGY: 'consolidated', ATCR_PUBLISH_HANDLE: 'samclemente.me', ATCR_APP_PASSWORD: 'secret', RELEASE_GIT_SSH_KEY: 'release-secret' };
+const sha = 'a'.repeat(40), repo = 'did:plc:idrvludykaakaxrldw47wbv7';
+const environment = { PATH: '/bin', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: repo, TANGLED_PIPELINE_ID: 'pilot', TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'verify', TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'consolidated', ATCR_PUBLISH_HANDLE: 'samclemente.me', ATCR_APP_PASSWORD: 'secret', RELEASE_GIT_SSH_KEY: 'release-secret' };
 const push = { ...environment, TANGLED_PIPELINE_KIND: 'push' };
 delete push.TANGLED_INPUT_VERIFICATION_PIPELINE_ID;
 const digest = `sha256:${'b'.repeat(64)}`;
@@ -30,7 +30,7 @@ test('required exact-commit checks and current remote tip gate publication', asy
   await assert.rejects(pilotWorkflow({ environment, execute, readArtifact: () => null, wait: async () => { throw new Error('verification incomplete'); }, publish: async () => { published = true; } }), /incomplete/);
   assert.equal(published, false);
   await assert.rejects(pilotWorkflow({ environment, readArtifact: () => null, execute: (tool, args) => args[0] === 'remote'
-    ? `https://knot.samclemente.me/${repo}` : `${sha}\trefs/heads/dev`,
+    ? `https://knot1.tangled.sh/${repo}` : `${sha}\trefs/heads/dev`,
     wait: async () => { throw new Error('verified hosted origin'); } }), /verified hosted origin/);
   await assert.rejects(pilotWorkflow({ environment, readArtifact: () => null, execute: () => 'fork', publish: async () => { published = true; } }), /canonical/);
   assert.equal(published, false);
