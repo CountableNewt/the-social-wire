@@ -12,10 +12,13 @@ import * as FeedSettings from "@/components/Account/FeedSettingsSection";
 import * as HistorySettings from "@/components/Account/PDSReadStateSettingsSection";
 import * as ImportSettings from "@/components/Account/OpmlImportSection";
 import * as Navigation from "next/navigation";
+import type { NextRouter } from "next/router";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import { SidebarSettingsLink } from "@/components/AppSidebar/SidebarSettingsLink";
 import { AccountSettingsContent } from "@/components/Account/AccountSettingsContent";
 import { AccountSettingsDialog } from "@/components/Account/AccountSettingsDialog";
 import { AccountHeader } from "@/components/Account/AccountHeader";
-import { SidebarProvider } from "@/components/ui/sidebar";
+import { SidebarMenu, SidebarProvider } from "@/components/ui/sidebar";
 import SettingsPage from "@/app/me/settings/page";
 
 let cache: QueryClient;
@@ -63,6 +66,32 @@ test("settings route renders the existing preferences, import, and account contr
   expect(screen.getByText("@reader.test")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Podcasts" })).toBeNull();
   expect(screen.getByRole("button", { name: "Edit Profile" })).toBeTruthy();
+});
+
+test("the sidebar navigates from the profile to full-page Settings without opening its dialog", async () => {
+  const pathname = spyOn(Navigation, "usePathname").mockImplementation(() => window.location.pathname);
+  const push = mock((href: string) => window.history.pushState(null, "", href));
+  const router = { pathname: "/me", asPath: "/me", push } as unknown as NextRouter;
+  const account = () => (
+    <RouterContext.Provider value={router}>
+      <SidebarProvider>
+        <SidebarMenu><SidebarSettingsLink pathname={window.location.pathname} /></SidebarMenu>
+        <AccountHeader />
+        <main>{window.location.pathname === "/me/settings" && <SettingsPage />}</main>
+      </SidebarProvider>
+    </RouterContext.Provider>
+  );
+  const view = render(account());
+  expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+  expect(push.mock.calls[0][0]).toBe("/me/settings");
+  view.rerender(account());
+  await screen.findByRole("heading", { name: "Settings", level: 1 });
+  expect(within(screen.getByRole("main")).getByRole("navigation", { name: "Settings Categories" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Back to Profile" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+  pathname.mockRestore();
 });
 
 test("direct links select the target category and respond to subsequent hash navigation", async () => {

@@ -12,7 +12,7 @@ export function CollapsibleSidebarSubSection({
   unreadCount = 0,
   subAriaLabel,
   readBulkPublications,
-  readBulkMarkAllReadConfirmation,
+  readBulkScopeName,
   gatewayMarkAllReadScopes,
   children,
 }: {
@@ -21,7 +21,7 @@ export function CollapsibleSidebarSubSection({
   subAriaLabel: string;
   readBulkPublications?: DiscoveredPublication[];
   /** Required when `readBulkPublications` is provided */
-  readBulkMarkAllReadConfirmation?: ReactNode;
+  readBulkScopeName?: string;
   gatewayMarkAllReadScopes?: GatewayMarkAllReadScope[];
   children: ReactNode;
 }) {
@@ -40,10 +40,10 @@ export function CollapsibleSidebarSubSection({
   return (
     <SidebarMenuItem>
       {readBulkPublications !== undefined &&
-      readBulkMarkAllReadConfirmation !== undefined ? (
+      readBulkScopeName !== undefined ? (
         <SidebarReadBulkMenuWrap
           publications={readBulkPublications}
-          markAllReadConfirmation={readBulkMarkAllReadConfirmation}
+          scopeName={readBulkScopeName}
           gatewayScopes={gatewayMarkAllReadScopes}
         >
           {sectionHeader}

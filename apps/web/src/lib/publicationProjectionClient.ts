@@ -77,6 +77,8 @@ export type GatewayMarkAllReadScope =
   | { kind: "subscribed" }
   | { kind: "following" };
 
+export type GatewayBulkSelectionScope = GatewayMarkAllReadScope | { kind: "publications"; publicationIds: string[] };
+
 export type PublicationSidebarPhase = "full" | "priority" | "folderPublications";
 
 export async function fetchPublicationSidebar(
@@ -150,20 +152,41 @@ export async function markAllReadOnGateway(
 ): Promise<GatewayMarkAllReadResponse> {
   return queueReadStateMutation(oauthSession, assertCurrent => markAllReadOrdered(oauthSession, scope, previewSubjectUris, assertCurrent));
 }
+
+export class ReadHistoryNotReadyError extends Error {}
+
+export function markAllUnreadOnGateway(
+  oauthSession: OAuthSession, scope: GatewayBulkSelectionScope, previewSubjectUris: string[]
+): Promise<GatewayMarkAllReadResponse> {
+  return queueReadStateMutation(oauthSession, async assertCurrent => {
+    const canonical = await usesPDSReadState(oauthSession);
+    assertCurrent();
+    // Legacy markAllRead cannot reverse a read boundary. Never send an unread
+    // gesture there or substitute a sequence of per-article writes.
+    if (!canonical) throw new ReadHistoryNotReadyError();
+    return queueBulkSelection(oauthSession, scope, previewSubjectUris, assertCurrent, "unread");
+  });
+}
+
+async function queueBulkSelection(oauthSession: OAuthSession, scope: GatewayBulkSelectionScope,
+  previewSubjectUris: string[] | undefined, assertCurrent: () => void, state: "read" | "unread"): Promise<GatewayMarkAllReadResponse> {
+  const runtime = await loadPDSReadStateSync(oauthSession);
+  assertCurrent();
+  const prepared = state === "unread"
+    ? await runtime.bulk(scope, undefined, previewSubjectUris, state)
+    : await runtime.bulk(scope, undefined, previewSubjectUris);
+  assertCurrent();
+  return { marked: 0, confirmedAt: prepared.actedAt, pendingSync: true,
+    validatedEntryIds: prepared.selection === "exact" ? prepared.subjectUris : prepared.previewSubjectUris,
+    boundaries: (prepared.boundaries ?? []).map(boundary => ({ publicationId: boundary.scope.publicationId,
+      createdAt: boundary.createdAt, ...(boundary.entryId ? { entryId: boundary.entryId } : {}) })), unreadCounts: {} };
+}
+
 async function markAllReadOrdered(oauthSession: OAuthSession, scope: GatewayMarkAllReadScope,
   previewSubjectUris: string[] | undefined, assertCurrent: () => void, canonicalAuthority = false): Promise<GatewayMarkAllReadResponse> {
   const canonical = canonicalAuthority || await usesPDSReadState(oauthSession);
   assertCurrent();
-  if (canonical) {
-    const runtime = await loadPDSReadStateSync(oauthSession);
-    assertCurrent();
-    const prepared = await runtime.bulk(scope, undefined, previewSubjectUris);
-    assertCurrent();
-    return { marked: 0, confirmedAt: prepared.actedAt, pendingSync: true,
-      validatedEntryIds: prepared.selection === "exact" ? prepared.subjectUris : prepared.previewSubjectUris,
-      boundaries: (prepared.boundaries ?? []).map(boundary => ({ publicationId: boundary.scope.publicationId,
-        createdAt: boundary.createdAt, ...(boundary.entryId ? { entryId: boundary.entryId } : {}) })), unreadCounts: {} };
-  }
+  if (canonical) return queueBulkSelection(oauthSession, scope, previewSubjectUris, assertCurrent, "read");
   const res = await gatewayFetch(oauthSession, socialWireXrpc.markAllRead, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -41,23 +41,6 @@ export function countCachedUnreadForPublication(
   );
 }
 
-export function countCachedReadForPublication(
-  queryClient: QueryClient,
-  viewerDid: string,
-  publicationId: string,
-  isEntryRead: (entryId: string) => boolean
-): number {
-  const entries = getCachedEntriesForPublication(queryClient, viewerDid, publicationId);
-  const seen = new Set<string>();
-  let count = 0;
-  for (const entry of entries) {
-    if (seen.has(entry.entryId)) continue;
-    seen.add(entry.entryId);
-    if (isEntryRead(entry.entryId)) count += 1;
-  }
-  return count;
-}
-
 function publicationIdsMatch(a: string, b: string): boolean {
   return normalizeAtRepoParam(a) === normalizeAtRepoParam(b);
 }
@@ -158,16 +141,6 @@ export function applyPublicationUnreadCountDelta(
   );
 }
 
-export function applyBulkPublicationUnreadCountDeltas(
-  queryClient: QueryClient,
-  viewerDid: string,
-  deltas: ReadonlyMap<string, number>
-): void {
-  for (const [publicationId, delta] of deltas) {
-    applyPublicationUnreadCountDelta(queryClient, viewerDid, publicationId, delta);
-  }
-}
-
 /** Clears sidebar unread badges for publications (mark-all-read marks the full AppView scope). */
 export function clearPublicationUnreadCounts(
   queryClient: QueryClient,
@@ -218,27 +191,6 @@ export function bulkReadDeltasForPublications(
     );
     if (unread > 0) {
       deltas.set(pub.publicationId, -unread);
-    }
-  }
-  return deltas;
-}
-
-export function bulkUnreadDeltasForPublications(
-  queryClient: QueryClient,
-  viewerDid: string,
-  publications: DiscoveredPublication[],
-  isEntryRead: (entryId: string) => boolean
-): Map<string, number> {
-  const deltas = new Map<string, number>();
-  for (const pub of publications) {
-    const read = countCachedReadForPublication(
-      queryClient,
-      viewerDid,
-      pub.publicationId,
-      isEntryRead
-    );
-    if (read > 0) {
-      deltas.set(pub.publicationId, read);
     }
   }
   return deltas;

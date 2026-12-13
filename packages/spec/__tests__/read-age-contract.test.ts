@@ -66,3 +66,35 @@ describe("calendar-day feed read contracts", () => {
     }
   });
 });
+
+it("keeps full-scope unread preparation opt-in and disallows age cutoffs", () => {
+  const nsid = "app.thesocialwire.appview.prepareReadState";
+  const path = `/xrpc/${nsid}`;
+  expect(registeredGoRoutes().has(`POST ${path}`)).toBe(true);
+  const operation = document.paths[path].post;
+  const input = operation.requestBody.content["application/json"].schema;
+  const output = operation.responses["200"].content["application/json"].schema;
+  expect(input.required).toEqual(["scope"]);
+  expect(input.properties.state.enum).toEqual(["read", "unread"]);
+  expect(input.properties.state.default).toBe("read");
+  expect(input.if).toEqual({ required: ["state"], properties: { state: { const: "unread" } } });
+  expect(input.then.not.anyOf).toEqual(["before", "timeZone", "referenceDate"].map(field => ({ required: [field] })));
+  expect(output.required).not.toContain("state");
+  expect(output.properties.state.enum).toEqual(["unread"]);
+  expect(output.if.required).toEqual(["state"]);
+  expect(output.then.not.required).toEqual(["calendar"]);
+  const lexicon = JSON.parse(readFileSync(join(root, "packages/lexicons/app/thesocialwire/appview/prepareReadState.json"), "utf8"));
+  expect(lexicon.defs.main.input.schema.properties.state).toEqual(input.properties.state);
+  expect(lexicon.defs.main.output.schema.properties.state).toEqual(output.properties.state);
+  const scope = input.properties.scope;
+  const lexiconScope = lexicon.defs.main.input.schema.properties.scope;
+  expect(scope.properties.kind.enum).toEqual(lexiconScope.properties.kind.knownValues);
+  expect(input.else.properties.scope.properties.kind.not.const).toBe("publications");
+  expect(scope.if.properties.kind.const).toBe("publications");
+  expect(scope.then.required).toEqual(["publicationIds"]);
+  expect(scope.properties.publicationIds.maxItems).toBe(5000);
+  expect(lexiconScope.properties.publicationIds.maxLength).toBe(scope.properties.publicationIds.maxItems);
+  const bruno = readFileSync(join(root, `services/appview/bruno/XRPC/${nsid}.bru`), "utf8");
+  expect(bruno).toContain(path);
+  expect(bruno).toContain('"state": "unread"');
+});

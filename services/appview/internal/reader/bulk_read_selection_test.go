@@ -2,6 +2,7 @@ package reader
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/ingest"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
@@ -43,7 +45,10 @@ func TestBulkSourcesDeduplicatesPrivateMembershipBeforeFetch(t *testing.T) {
 	}
 }
 
-func TestPrepareMixedMarkAllReturnsOnlyUnreadIDs(t *testing.T) {
+const selectionFeed = "https://private.example/feed?token=secret"
+
+func bulkSelectionFixture(t *testing.T) (*service, context.Context, []string) {
+	t.Helper()
 	db := testReaderDB(t)
 	seedFeedSnapshot(t, db)
 	items := seedItems(t, db)
@@ -60,7 +65,7 @@ func TestPrepareMixedMarkAllReturnsOnlyUnreadIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	space := newSpaceReadStateTestRepository()
-	const feed = "https://private.example/feed?token=secret"
+	const feed = selectionFeed
 	space.put(t, atproto.CollectionSkyreaderSubscription, "private", map[string]any{"$type": atproto.CollectionSkyreaderSubscription, "feedUrl": feed})
 	ctx := personalspace.WithReader(reqctx.WithAuth(t.Context(), &reqctx.Auth{DID: testViewer}), testViewer, space)
 	s := service{db: db, publications: publications.New(db, nil), readPrivateRSS: func(_ context.Context, feed string) ([]thinstore.IndexedContentItem, error) {
@@ -69,6 +74,12 @@ func TestPrepareMixedMarkAllReturnsOnlyUnreadIDs(t *testing.T) {
 	if err := changeReadMark(ctx, db, testViewer, items[1], now, true); err != nil {
 		t.Fatal(err)
 	}
+	return &s, ctx, items
+}
+
+func TestPrepareMixedMarkAllReturnsOnlyUnreadIDs(t *testing.T) {
+	s, ctx, items := bulkSelectionFixture(t)
+	const feed = selectionFeed
 	w := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/xrpc/app.thesocialwire.appview.prepareReadState", strings.NewReader(`{"scope":{"kind":"subscribed"}}`))
 	r.Header.Set("Content-Type", "application/json")
@@ -118,5 +129,119 @@ func BenchmarkMixedMarkAllPublicSelection(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func prepareSelectionRequest(t *testing.T, s *service, ctx context.Context, request any) (preparedSelection, error) {
+	t.Helper()
+	raw, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/xrpc/app.thesocialwire.appview.prepareReadState", strings.NewReader(string(raw)))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	var selection preparedSelection
+	if err := s.prepareReadState(w, r); err != nil {
+		return selection, err
+	}
+	if strings.Contains(w.Body.String(), "secret") {
+		t.Fatal("private URL exposed")
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &selection); err != nil {
+		t.Fatal(err)
+	}
+	return selection, nil
+}
+
+func TestPrepareUnreadExactPrivateAndMixed(t *testing.T) {
+	s, ctx, items := bulkSelectionFixture(t)
+	privateID := atproto.RSSPublicationPrefix + atproto.EncodeBase64URL([]byte(selectionFeed))
+	story := ingest.PrivateRSSArticleID(selectionFeed, "story")
+	if err := changeReadMark(ctx, s.db, testViewer, story, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		scope map[string]any
+		want  []string
+	}{
+		{map[string]any{"kind": "publication", "publicationId": privateID}, []string{story}},
+		{map[string]any{"kind": "subscribed"}, []string{story, items[2], items[1]}},
+		{map[string]any{"kind": "publications", "publicationIds": []string{privateID, "publication", privateID}}, []string{story, items[2], items[1]}},
+	} {
+		got, err := prepareSelectionRequest(t, s, ctx, map[string]any{"state": "unread", "scope": tc.scope, "previewSubjectUris": []string{story, story, items[0], "unknown"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.State != readstate.StateUnread || got.Selection != readstate.SelectionExact || got.SubjectURIs == nil || !slices.Equal(*got.SubjectURIs, tc.want) || got.PreviewSubjectURIs == nil || !slices.Equal(*got.PreviewSubjectURIs, []string{story}) {
+			t.Fatalf("unexpected exact selection %+v want %v", got, tc.want)
+		}
+	}
+	s.readPrivateRSS = func(context.Context, string) ([]thinstore.IndexedContentItem, error) {
+		return nil, errors.New("offline")
+	}
+	if _, err := prepareSelectionRequest(t, s, ctx, map[string]any{"state": "unread", "scope": map[string]string{"kind": "subscribed"}}); err == nil {
+		t.Fatal("prepared partial unread selection")
+	}
+}
+
+func TestPrepareUnreadBoundariesOverrideEarlierReads(t *testing.T) {
+	s, ctx, items := bulkSelectionFixture(t)
+	got, err := prepareSelectionRequest(t, s, ctx, map[string]any{"state": "unread", "scope": map[string]any{"kind": "publications", "publicationIds": []string{"publication", "publication"}}, "previewSubjectUris": items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != readstate.StateUnread || got.Selection != readstate.SelectionBoundaries || got.Boundaries == nil || len(*got.Boundaries) != 1 || got.PreviewSubjectURIs == nil || !slices.Equal(*got.PreviewSubjectURIs, items[1:]) {
+		t.Fatalf("unexpected boundary selection %+v", got)
+	}
+	ops := []readstate.Operation{
+		readstate.NewExactOperation("prior", 1, readstate.StateRead, got.ActedAt, items, nil),
+		readstate.NewBoundaryOperation("reopen", 2, got.State, got.ActedAt, *got.Boundaries),
+		readstate.NewExactOperation("later", 3, readstate.StateRead, got.ActedAt, items[2:], nil),
+	}
+	projection, err := readstate.NewProjection(ops, 3, readstate.ProjectionSource{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Write(ctx, func(tx *sql.Tx) error { return installProjection(ctx, tx, testViewer, "{}", "cid", projection, nil) }); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range items {
+		subject := readstate.Subject{URI: id}
+		var created string
+		var marked bool
+		if err := s.db.Reader().QueryRowContext(ctx, `SELECT author_did,publication_site,created_at,EXISTS(SELECT 1 FROM read_marks WHERE viewer_did=? AND subject_uri=ci.uri) FROM content_items ci WHERE ci.uri=?`, testViewer, id).Scan(&subject.AuthorDID, &subject.PublicationSite, &created, &marked); err != nil {
+			t.Fatal(err)
+		}
+		subject.CreatedAt, err = readstate.ParseDate(created)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resolved := projection.Resolve(subject)
+		if marked != (i != 1) || resolved.IsRead != marked {
+			t.Fatalf("id=%s sql=%v journal=%+v", id, marked, resolved)
+		}
+	}
+}
+
+func TestPrepareUnreadRejectsInvalidSelections(t *testing.T) {
+	s, ctx, _ := bulkSelectionFixture(t)
+	for _, req := range []map[string]any{
+		{"state": "other"}, {"state": ""}, {"state": nil}, {"before": "2026-01-01T00:00:00Z"}, {"timeZone": "UTC"}, {"referenceDate": "2026-01-01"},
+		{"previewSubjectUris": []string{"  "}}, {"previewSubjectUris": []string{strings.Repeat("x", 2049)}}, {"previewSubjectUris": strings.Split(strings.Repeat("x,", 1000)+"x", ",")},
+		{"scope": map[string]any{"kind": "publications", "publicationIds": []string{"publication", "unknown"}}},
+		{"scope": map[string]any{"kind": "publications", "publicationIds": []string{}}},
+		{"scope": map[string]any{"kind": "publications", "publicationIds": strings.Split(strings.Repeat("publication,", 5000)+"publication", ",")}},
+		{"state": "read", "scope": map[string]any{"kind": "publications", "publicationIds": []string{"publication"}}},
+	} {
+		if _, ok := req["scope"]; !ok {
+			req["scope"] = map[string]string{"kind": "subscribed"}
+		}
+		if _, ok := req["state"]; !ok {
+			req["state"] = "unread"
+		}
+		if _, err := prepareSelectionRequest(t, s, ctx, req); httpx.StatusOf(err) != 400 {
+			t.Fatalf("unexpected error %v", err)
+		}
 	}
 }

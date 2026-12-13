@@ -8,7 +8,7 @@ import {
   mock,
   spyOn,
 } from "bun:test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 
 import { PublicationTabs } from "@/components/AppSidebar/PublicationTabs";
@@ -19,13 +19,16 @@ import { fetchAppViewUnreadCounts } from "@/lib/thinAppViewClient";
 import { completeUnreadTotalForPublications } from "@/lib/unreadCounts";
 import { rssPublicationIdFromNormalizedFeedUrl } from "@/lib/rssFeedCore";
 
+const markUnread = mock(async () => true);
+
 beforeEach(() => {
+  markUnread.mockReset().mockResolvedValue(true);
   spyOn(BulkReadActions, "useCachedBulkReadActions").mockReturnValue({
     bulkDisabled: false,
     isMarkingRead: false,
     error: null,
     applyMarkAllRead: async () => true,
-    applyMarkAllUnread: () => undefined,
+    applyMarkAllUnread: markUnread,
   });
 });
 
@@ -140,7 +143,7 @@ describe("PublicationTabs", () => {
     expect(within(tab).getByLabelText("20 unread").textContent).toBe("20");
   });
 
-  it("offers only Mark All As Read on top-level feed context menus", async () => {
+  it("asks before marking every Subscribed article unread and allows cancellation", async () => {
     render(
       <SidebarProvider>
         <PublicationTabs activeTab="subscribed" onTabChange={() => undefined} />
@@ -154,6 +157,37 @@ describe("PublicationTabs", () => {
     fireEvent.contextMenu(subscribed);
 
     expect(await screen.findByText("Mark All As Read")).toBeDefined();
-    expect(screen.queryByText("Mark All As Unread")).toBeNull();
+    fireEvent.click(screen.getByText("Mark All As Unread"));
+    const dialog = await screen.findByRole("dialog", { name: "Mark All As Unread?" });
+    expect(dialog.textContent).toContain("every article in Subscribed");
+    expect(dialog.textContent).toContain("articles you haven’t loaded");
+    expect(dialog.textContent).toContain("PDS");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(markUnread).not.toHaveBeenCalled();
+  });
+
+  it("keeps Following confirmation open during sync and allows retry after a failure", async () => {
+    let finish!: (accepted: boolean) => void;
+    markUnread.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve; }));
+    render(
+      <SidebarProvider>
+        <PublicationTabs activeTab="subscribed" onTabChange={() => undefined} />
+      </SidebarProvider>,
+    );
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Following" }));
+    fireEvent.click(await screen.findByText("Mark All As Unread"));
+    const dialog = await screen.findByRole("dialog", { name: "Mark All As Unread?" });
+    expect(dialog.textContent).toContain("every article in Following");
+    const confirm = within(dialog).getByRole("button", { name: "Mark All As Unread" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(confirm.getAttribute("aria-busy")).toBe("true");
+    expect(markUnread).toHaveBeenCalledTimes(1);
+    await act(async () => finish(false));
+    expect(within(dialog).getByRole("alert").textContent).toContain("Please try again");
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(markUnread).toHaveBeenCalledTimes(2);
   });
 });

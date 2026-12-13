@@ -83,27 +83,24 @@ describe("useCachedBulkReadActions", () => {
     restoreHookSpies = undefined;
   });
 
-  it("keeps bulk actions enabled without scanning the cache until the action is used", () => {
-    const queryClient = new QueryClient();
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    );
-
-    const scans = spyOn(queryClient.getQueryCache(), "findAll");
-    const { result } = renderHook(
-      () => useCachedBulkReadActions([pub]),
-      { wrapper }
-    );
-
-    expect(result.current.bulkDisabled).toBe(false);
-    expect(scans).not.toHaveBeenCalled();
-    const entryId = "at://did:plc:alice/site.standard.document/just-loaded";
-    queryClient.setQueryData([...ENTRIES_QUERY_KEY(viewerDid, pub.publicationId), "all"], {
-      pages: [{ entries: [{ entryId }] }], pageParams: [undefined],
+  it("prepares one unread action for an entire section without requiring cached articles", async () => {
+    const client = new QueryClient();
+    const auth = spyOn(AuthHook, "useAuth").mockReturnValue({ session: { did: viewerDid }, getOAuthSession: () => oauth } as ReturnType<typeof AuthHook.useAuth>);
+    const gateway = spyOn(PublicationProjectionClient, "markAllUnreadOnGateway").mockResolvedValue({
+      pendingSync: true, validatedEntryIds: ["uncached"], marked: 0, boundaries: [], confirmedAt: "", unreadCounts: {},
     });
-    act(() => result.current.applyMarkAllUnread());
-    expect(scans).toHaveBeenCalledTimes(1);
-    expect(markEntriesUnread).toHaveBeenCalledWith([entryId], { publications: [pub] });
+    try {
+      const scans = spyOn(client.getQueryCache(), "findAll");
+      const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+      const { result } = renderHook(() => useCachedBulkReadActions([pub, pub, { ...pub, publicationId: "second" }]), { wrapper });
+      expect(result.current.bulkDisabled).toBe(false);
+      expect(scans).not.toHaveBeenCalled();
+      await act(async () => { expect(await result.current.applyMarkAllUnread()).toBe(true); });
+      expect(scans).toHaveBeenCalledTimes(1);
+      expect(gateway).toHaveBeenCalledTimes(1);
+      expect(gateway).toHaveBeenCalledWith(oauth, { kind: "publications", publicationIds: [pub.publicationId, "second"] }, []);
+      expect(markEntriesUnread).not.toHaveBeenCalled();
+    } finally { gateway.mockRestore(); auth.mockRestore(); }
   });
 
   it("marks cached entries read without per-entry AppView sync after confirmation", async () => {

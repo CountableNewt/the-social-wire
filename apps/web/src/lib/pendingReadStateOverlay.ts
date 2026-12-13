@@ -22,10 +22,12 @@ export function pendingReadBoundaryPublications(snapshot: OutboxState | undefine
   const publications = new Set<string>();
   if (!viewerDid || snapshot?.viewerDid !== viewerDid) return publications;
   for (const entry of snapshot.entries) {
-    if (entry.intent.selection !== "boundaries" || entry.intent.state !== "read") continue;
+    if (entry.intent.selection !== "boundaries") continue;
     for (const boundary of entry.intent.boundaries) {
       if (boundary.scope.publicationId) {
-        publications.add(normalizeAtRepoParam(boundary.scope.publicationId));
+        const id = normalizeAtRepoParam(boundary.scope.publicationId);
+        if (entry.intent.state === "read") publications.add(id);
+        else publications.delete(id);
       }
     }
   }

@@ -4,9 +4,9 @@ import { PDSRequestError, ReadStateError, type Boundary, type CalendarSelection,
 import { READ_STATE_RESTORING_MESSAGE, READ_STATE_SCOPE_CONFLICT_MESSAGE } from "@/lib/pdsReadStateMessages";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import { socialWireXrpc } from "@/lib/socialWireXrpc";
-import type { GatewayMarkAllReadScope } from "@/lib/publicationProjectionClient";
+import type { GatewayBulkSelectionScope } from "@/lib/publicationProjectionClient";
 
-export type PreparedReadState = { actedAt: string; legacyRevision: number; manifestCid?: string; calendar?: CalendarSelection; previewSubjectUris?: string[] }
+export type PreparedReadState = { state?: "unread"; actedAt: string; legacyRevision: number; manifestCid?: string; calendar?: CalendarSelection; previewSubjectUris?: string[] }
   & ({ selection: "exact"; subjectUris: string[]; boundaries?: never }
     | { selection: "boundaries"; boundaries: Boundary[]; subjectUris?: never });
 export class PDSReadStateGateway implements ReadStateMigrationGateway {
@@ -50,7 +50,14 @@ export class PDSReadStateGateway implements ReadStateMigrationGateway {
   confirm(reference: Reference, expectedLegacyRevision?: number): Promise<ReadStateStatus> {
     return this.request("confirmReadState", { manifestCid: reference.cid, expectedLegacyRevision });
   }
-  prepare(scope: GatewayMarkAllReadScope, calendar?: { before: string; timeZone: string; referenceDate: string }, previewSubjectUris?: string[]): Promise<PreparedReadState> {
-    return this.request("prepareReadState", { scope, ...calendar, ...(previewSubjectUris?.length ? { previewSubjectUris: previewSubjectUris.slice(0, 1000) } : {}) });
+  async prepare(scope: GatewayBulkSelectionScope, calendar?: { before: string; timeZone: string; referenceDate: string },
+    previewSubjectUris?: string[], state: "read" | "unread" = "read"): Promise<PreparedReadState> {
+    const prepared = await this.request<PreparedReadState>("prepareReadState", {
+      scope, ...calendar, ...(state === "unread" ? { state } : {}),
+      ...(previewSubjectUris?.length ? { previewSubjectUris: previewSubjectUris.slice(0, 1000) } : {}),
+    });
+    // Older AppViews can ignore the unread request and prepare a read-only selection.
+    if ((prepared.state ?? "read") !== state) throw new ReadStateError("invalid_record");
+    return prepared;
   }
 }

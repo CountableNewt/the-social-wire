@@ -78,6 +78,7 @@ import {
 } from "./appSidebarFeedSelection";
 import { MobileFeedNavigation } from "./MobileFeedNavigation";
 import { FeedbackDialog } from "./FeedbackDialog";
+import { SidebarSettingsLink } from "./SidebarSettingsLink";
 import { SidebarListsSection } from "./SidebarListsSection";
 import { useStandardReaderList, useStandardReaderLists } from "@/hooks/useStandardReaderLists";
 import type { StandardReaderList } from "@/lib/standardReaderListsClient";
@@ -556,13 +557,7 @@ export function AppSidebar({
                     prefsMap={prefsMap}
                     sidebarTab="subscribed"
                     listLoading={subscribedPublicationsLoading}
-                    readBulkMarkAllReadConfirmation={
-                      <>
-                        This marks every cached article in Publications (sources not in a
-                        folder) as read. Entries that have not been loaded yet stay unchanged
-                        until you open them.
-                      </>
-                    }
+                    readBulkScopeName="Publications outside folders"
                   />
                 </>
               ) : (
@@ -575,13 +570,7 @@ export function AppSidebar({
                   prefsMap={prefsMap}
                   sidebarTab="following"
                   listLoading={followingPublicationsLoading}
-                  readBulkMarkAllReadConfirmation={
-                    <>
-                      This marks every cached article from publications you follow as read.
-                      Entries that have not been loaded yet stay unchanged until you open
-                      them.
-                    </>
-                  }
+                  readBulkScopeName="Following"
                   gatewayMarkAllReadScopes={[{ kind: "following" }]}
                 />
               )}
@@ -745,7 +734,7 @@ export function AppSidebar({
             <SidebarMenuItem>
               <SidebarMenuButton
                 tooltip={session ? undefined : "Your Profile"}
-                isActive={pathname.startsWith("/me")}
+                isActive={(pathname === "/me" || pathname.startsWith("/me/")) && pathname !== "/me/settings"}
                 render={session ? <SocialProfileLink actor={session.did} href="/me#profile" onClick={() => setOpenMobile(false)} /> : <a href="/me#profile" onClick={() => setOpenMobile(false)} />}
                 className="h-auto min-h-0 items-start gap-2 overflow-visible py-1.5 pl-1 whitespace-normal"
               >
@@ -769,6 +758,7 @@ export function AppSidebar({
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
+          <SidebarSettingsLink pathname={pathname} />
           <SidebarMenuItem>
             <FeedbackDialog />
           </SidebarMenuItem>

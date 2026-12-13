@@ -54,8 +54,7 @@ export function PublicationTabs({
             <SidebarReadBulkMenuWrap
               publications={subscribedPublications}
               gatewayScopes={[{ kind: "subscribed" }]}
-              markAllReadConfirmation="This marks every unread article in Subscribed as read."
-              showMarkAllUnread={false}
+              scopeName="Subscribed"
             >
               <SidebarMenuButton
                 type="button"
@@ -79,8 +78,7 @@ export function PublicationTabs({
             <SidebarReadBulkMenuWrap
               publications={followingPublications}
               gatewayScopes={[{ kind: "following" }]}
-              markAllReadConfirmation="This marks every unread article in Following as read."
-              showMarkAllUnread={false}
+              scopeName="Following"
             >
               <SidebarMenuButton
                 type="button"

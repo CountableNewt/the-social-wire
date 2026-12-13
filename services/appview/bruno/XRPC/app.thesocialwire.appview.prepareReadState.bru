@@ -18,6 +18,7 @@ headers {
 
 body:json {
   {
+    "state": "unread",
     "scope": {
       "kind": "subscribed"
     }
@@ -25,5 +26,6 @@ body:json {
 }
 
 docs {
-  Freeze a bulk-read selection without changing state. No cutoff returns publication boundaries; an age cutoff returns exact existing unread subject IDs plus calendar metadata. Clients split the selection into immutable PDS chunks. An excessive selection fails, never truncates.
+  Freeze a bulk read or unread selection without changing state. The server selects articles across the full scope, including articles the client has never loaded. The result contains publication boundaries or exact subject IDs. Age cutoffs apply only to read actions. Oversized selections fail without truncation.
+  Defaults to read. For unread, omit before, timeZone and referenceDate. Only unread requests return this field. Clients must verify it before recording an unread action.
 }

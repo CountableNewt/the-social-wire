@@ -9,6 +9,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useReadRoute } from "@/contexts/ReadRouteContext";
 import {
   markAllReadOnGateway,
+  markAllUnreadOnGateway,
+  ReadHistoryNotReadyError,
   type GatewayMarkAllReadScope,
   type PublicationSidebarProjection,
 } from "@/lib/publicationProjectionClient";
@@ -17,6 +19,15 @@ import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys
 import { applyUnreadCountsEvent } from "@/lib/bootstrapStreamState";
 import { invalidateConfirmedReadStateQueries, patchReadFeedRows } from "@/lib/pendingReadStateOverlay";
 import type { DiscoveredPublication } from "@/lib/atprotoClient";
+
+function bulkFailureMessage(error: unknown, state: "read" | "unread") {
+  if (error instanceof ReadHistoryNotReadyError) return "Wait for read history to finish syncing, then try again.";
+  if (error instanceof Error && "status" in error) {
+    if (error.status === 413) return "This selection is too large. Choose a smaller folder or publication.";
+    if (error.status === 429) return "Too many requests. Wait before trying again.";
+  }
+  return `Stories could not be marked as ${state}. Please try again.`;
+}
 
 export function useCachedBulkReadActions(
   publications: DiscoveredPublication[],
@@ -42,10 +53,10 @@ export function useCachedBulkReadActions(
 
   const bulkDisabled = isMarkingRead || (publications.length === 0 && (options?.gatewayScopes?.length ?? 0) === 0);
 
-  const applyMarkAllRead = useCallback(async (): Promise<boolean> => {
+  const applyBulkState = useCallback(async (state: "read" | "unread"): Promise<boolean> => {
     const oauth = getOAuthSession();
-    if (!oauth || !viewerDid) {
-      setError("Sign in again to mark this feed as read.");
+    if (!oauth || !viewerDid || oauth.did !== viewerDid) {
+      setError(`Sign in again to mark this feed as ${state}.`);
       return false;
     }
     const scopes = options?.gatewayScopes ?? publications.map((publication) => ({
@@ -63,6 +74,26 @@ export function useCachedBulkReadActions(
     const countsAreCurrent = () => readFeedRefreshRevision(queryClient, oauth) === revision;
     setError(null);
     try {
+      if (state === "unread") {
+        // A section can span thousands of publications. Prepare one selection
+        // and enqueue one journal action regardless of the number of cached rows.
+        const publicationIds = [...new Set(scopes.flatMap(scope =>
+          scope.kind === "publication" ? [scope.publicationId] : []))];
+        if (scopes.length > 1 && scopes.some(scope => scope.kind !== "publication")) {
+          setError("Choose one feed at a time to mark stories as unread.");
+          return false;
+        }
+        const result = await markAllUnreadOnGateway(oauth,
+          scopes.length === 1 ? scopes[0] : { kind: "publications", publicationIds },
+          selectedEntryIds.slice(0, 1000));
+        if (!sameSession()) return false;
+        const validated = new Set(result.validatedEntryIds);
+        const owned = selectedEntryIds.filter(id => validated.has(id) && stillOwnsEntry(id));
+        if (owned.length) markEntriesUnread(owned, { syncToAppView: false });
+        // The confirmed projection supplies the full count, including uncached
+        // stories. Never derive an authoritative count from a bounded preview.
+        return true;
+      }
       // Settle every scope before allowing a retry; a rejected Promise.all can
       // otherwise leave old mutations running behind the next attempt.
       const results = await Promise.allSettled(scopes.map((scope) => pdsReadStateEnabled()
@@ -117,19 +148,16 @@ export function useCachedBulkReadActions(
       // reconstruct; never mark every row arriving mid-flight locally read.
       void invalidateConfirmedReadStateQueries(queryClient, viewerDid).catch(() => undefined);
       return true;
-    } catch {
-      if (sameSession()) setError("Stories could not be marked as read. Please try again.");
+    } catch (error) {
+      if (sameSession()) setError(bulkFailureMessage(error, state));
       return false;
     } finally {
       releaseBulkRead(queryClient, oauth, operation);
     }
-  }, [markEntriesRead, publications, getOAuthSession, options?.gatewayScopes, queryClient, viewerDid]);
+  }, [markEntriesRead, markEntriesUnread, publications, getOAuthSession, options?.gatewayScopes, queryClient, viewerDid]);
 
-  const applyMarkAllUnread = useCallback(() => {
-    if (!viewerDid || bulkReadPending(queryClient, getOAuthSession())) return;
-    const entryIds = distinctCachedEntryIdsForPublications(queryClient, viewerDid, publications);
-    markEntriesUnread(entryIds, { publications });
-  }, [markEntriesUnread, viewerDid, publications, queryClient, getOAuthSession]);
+  const applyMarkAllRead = useCallback(() => applyBulkState("read"), [applyBulkState]);
+  const applyMarkAllUnread = useCallback(() => applyBulkState("unread"), [applyBulkState]);
 
   return { bulkDisabled, isMarkingRead, error, applyMarkAllRead, applyMarkAllUnread };
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
 
@@ -42,6 +43,10 @@ func validateBulkScope(scope bulkScope) error {
 }
 
 func (s *service) bulkSources(ctx context.Context, auth *reqctx.Auth, scope bulkScope) ([]thinstore.PublicationScope, []privateArticle, error) {
+	return s.selectionSources(ctx, auth, scope, nil, false)
+}
+
+func (s *service) selectionSources(ctx context.Context, auth *reqctx.Auth, scope bulkScope, ids []string, unread bool) ([]thinstore.PublicationScope, []privateArticle, error) {
 	sidebar, err := s.publications.Cached(ctx, auth.DID)
 	if err != nil {
 		return nil, nil, err
@@ -53,16 +58,33 @@ func (s *service) bulkSources(ctx context.Context, auth *reqctx.Auth, scope bulk
 		}
 	}
 	rows := sidebar.ScopeFor(scope.Kind, scope.PublicationID, scope.FolderRKey)
+	if scope.Kind == "publications" {
+		// Match ScopeFor("publication") once per ID in a single sidebar pass.
+		wanted := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			wanted[id] = true
+		}
+		for _, row := range sidebar.AllRows {
+			if wanted[row.PublicationID] {
+				rows = append(rows, row)
+				delete(wanted, row.PublicationID)
+			}
+		}
+		if len(wanted) != 0 {
+			return nil, nil, httpx.Errorf(http.StatusBadRequest, "Unknown publication in read scope")
+		}
+	}
 	public, private := splitBulkRows(rows)
 	// Selection responses already limit exact read marks to 100,000 subjects.
-	if len(private) > 500 {
+	scopes := publicationScopes(auth.DID, public)
+	if len(private) > 500 || (unread && len(scopes)+len(private) > maxPreparedPublications) {
 		return nil, nil, httpx.Errorf(http.StatusRequestEntityTooLarge, "Select a smaller read scope")
 	}
-	articles, err := s.privateArticles(ctx, private, false, len(public) == 0)
+	articles, err := s.privateArticles(ctx, private, false, unread || len(public) == 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	return publicationScopes(auth.DID, public), articles, nil
+	return scopes, articles, nil
 }
 
 // Sidebar membership can repeat a publication across sections. Work on each
@@ -286,16 +308,22 @@ func forEachUnread(ctx context.Context, db rowsQueryer, viewer string, requested
 // unreadCandidates returns the distinct unread (uri, created_at, published_at)
 // rows for the requested scopes as a subquery with its arguments.
 func unreadCandidates(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope) (string, []any, error) {
-	return unreadCandidateQuery(ctx, db, viewer, requested, true)
+	return bulkCandidateQuery(ctx, db, viewer, requested, true, time.Time{})
 }
 
 // A mixed Mark All selection needs exact IDs, but never a publication date.
 // Keep the same scope and read predicates and sort before returning just URIs.
 func forEachUnreadURI(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, visit func(string) error) error {
+	return forEachBulkURI(ctx, db, viewer, requested, time.Time{}, visit)
+}
+
+// Marking unread must cover pending client reads too. A nonzero allThrough
+// selects every live scoped entry through the action time regardless of marks.
+func forEachBulkURI(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, allThrough time.Time, visit func(string) error) error {
 	if len(requested) == 0 {
 		return nil
 	}
-	query, args, err := unreadCandidateQuery(ctx, db, viewer, requested, false)
+	query, args, err := bulkCandidateQuery(ctx, db, viewer, requested, false, allThrough)
 	if err != nil {
 		return err
 	}
@@ -316,7 +344,7 @@ func forEachUnreadURI(ctx context.Context, db rowsQueryer, viewer string, reques
 	return rows.Err()
 }
 
-func unreadCandidateQuery(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, includePublished bool) (string, []any, error) {
+func bulkCandidateQuery(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, includePublished bool, allThrough time.Time) (string, []any, error) {
 	matched, migrated, err := readerScopeSnapshot(ctx, db, viewer, requested)
 	if err != nil {
 		return "", nil, err
@@ -345,6 +373,13 @@ func unreadCandidateQuery(ctx context.Context, db rowsQueryer, viewer string, re
 		scopeJSON, err := json.Marshal(scopes)
 		if err != nil {
 			return err
+		}
+		if !allThrough.IsZero() {
+			branches = append(branches, `SELECT `+selectColumns+`,0 AS is_read FROM `+readerScopeRows+`
+				CROSS JOIN content_items ci `+index+` ON ci.author_did=scopes.author AND `+predicate+`
+				WHERE ci.expires_at>? AND ci.created_at_us<=?`)
+			args = append(args, string(scopeJSON), now, sqlitedb.TimeMicroseconds(allThrough))
+			return nil
 		}
 		// Resolve the publication floor once before walking its content. A
 		// single-site scope seeks the author/site index instead of filtering
