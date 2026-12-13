@@ -96,18 +96,26 @@ type privateArticle struct {
 	historical bool
 }
 
-func (s *service) privateArticles(ctx context.Context, rows []publications.Row, detail, requireAll bool) ([]privateArticle, error) {
-	var private []publications.Row
-	for _, row := range rows {
-		if isSkyreaderPrivate(row) {
-			private = append(private, row)
-		}
+type privateRSSBatch struct {
+	articles    []privateArticle
+	unavailable int
+	rateLimit   *ingest.PrivateRSSRateLimit
+}
+
+func (b privateRSSBatch) failure() error {
+	if b.rateLimit != nil {
+		return b.rateLimit
 	}
-	if len(private) == 0 {
-		return nil, nil
-	}
-	group, ctx := errgroup.WithContext(ctx)
-	group.SetLimit(8)
+	return httpx.Named(http.StatusServiceUnavailable, "PrivateFeedUnavailable", "Private RSS feeds could not be loaded. Please retry.")
+}
+
+func privateRows(rows []publications.Row) []publications.Row {
+	return slices.DeleteFunc(slices.Clone(rows), func(row publications.Row) bool { return !isSkyreaderPrivate(row) })
+}
+
+func (s *service) fetchPrivateRSSBatch(ctx context.Context, private []publications.Row, detail bool) (privateRSSBatch, error) {
+	group, workerCtx := errgroup.WithContext(ctx)
+	group.SetLimit(privateFeedWindow)
 	byFeed := make([][]privateArticle, len(private))
 	failures := make([]error, len(private))
 	fetch := s.readPrivateRSS
@@ -116,10 +124,10 @@ func (s *service) privateArticles(ctx context.Context, rows []publications.Row, 
 	}
 	for i, row := range private {
 		group.Go(func() error {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if workerCtx.Err() != nil {
+				return workerCtx.Err()
 			}
-			entries, err := fetch(ctx, row.Scope.PublicationSiteURLs[0])
+			entries, err := fetch(workerCtx, row.Scope.PublicationSiteURLs[0])
 			if err != nil {
 				failures[i] = err
 				return nil
@@ -146,85 +154,43 @@ func (s *service) privateArticles(ctx context.Context, rows []publications.Row, 
 		})
 	}
 	if err := group.Wait(); err != nil {
-		return nil, err
+		return privateRSSBatch{}, err
 	}
-	if (len(private) == len(rows) && !slices.Contains(failures, nil)) || (requireAll && slices.ContainsFunc(failures, func(err error) bool { return err != nil })) {
-		for _, err := range failures {
-			var rate *ingest.PrivateRSSRateLimit
-			if errors.As(err, &rate) {
-				return nil, rate
+	if err := ctx.Err(); err != nil {
+		return privateRSSBatch{}, err
+	}
+	var batch privateRSSBatch
+	for i, err := range failures {
+		if err != nil {
+			batch.unavailable++
+			if batch.rateLimit == nil {
+				errors.As(err, &batch.rateLimit)
 			}
 		}
-		return nil, httpx.Named(http.StatusServiceUnavailable, "PrivateFeedUnavailable", "Private RSS feeds could not be loaded. Please retry.")
+		batch.articles = append(batch.articles, byFeed[i]...)
 	}
-	var articles []privateArticle
-	for _, feed := range byFeed {
-		articles = append(articles, feed...)
-	}
-	return articles, nil
+	return batch, nil
 }
 
-// privateUnreadArticles fetches private RSS feeds best-effort for unread count
-// recovery so one unreachable publisher cannot hide unread totals across Subscribed.
+func (s *service) privateArticles(ctx context.Context, rows []publications.Row, detail, requireAll bool) ([]privateArticle, error) {
+	batch, err := s.fetchPrivateRSSBatch(ctx, privateRows(rows), detail)
+	if err != nil {
+		return nil, err
+	}
+	if batch.unavailable > 0 && (requireAll || batch.unavailable == len(rows)) {
+		return nil, batch.failure()
+	}
+	return batch.articles, nil
+}
+
+// Count recovery is best effort so one unreachable publisher cannot hide other totals.
 func (s *service) privateUnreadArticles(ctx context.Context, rows []publications.Row) ([]privateArticle, int, error) {
-	var private []publications.Row
-	for _, row := range rows {
-		if isSkyreaderPrivate(row) {
-			private = append(private, row)
-		}
+	private := privateRows(rows)
+	batch, err := s.fetchPrivateRSSBatch(ctx, private, false)
+	if batch.unavailable > 0 {
+		slog.WarnContext(ctx, "Private RSS unread counts partially unavailable", "failed", batch.unavailable, "total", len(private))
 	}
-	if len(private) == 0 {
-		return nil, 0, nil
-	}
-	group, ctx := errgroup.WithContext(ctx)
-	group.SetLimit(8)
-	byFeed := make([][]privateArticle, len(private))
-	failures := make([]error, len(private))
-	fetch := s.readPrivateRSS
-	if fetch == nil {
-		fetch = ingest.ReadPrivateRSS
-	}
-	for i, row := range private {
-		group.Go(func() error {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			entries, err := fetch(ctx, row.Scope.PublicationSiteURLs[0])
-			if err != nil {
-				failures[i] = err
-				return nil
-			}
-			historical := func(ref string) bool { return strings.Contains(ref, "/"+personalspace.SpaceType+"/self/") }
-			hasHistory := historical(row.SubscriptionPublicationID) || slices.ContainsFunc(row.SubscriptionRecordURIs, historical)
-			seen := map[string]bool{}
-			for _, entry := range entries {
-				item, _, ok := makeEntry(entry.URI, entry.Render.EncodedJSON(), entry.CreatedAt, false)
-				if !ok || seen[item.EntryID] {
-					continue
-				}
-				seen[item.EntryID] = true
-				byFeed[i] = append(byFeed[i], privateArticle{item: item.WithPublicationID(row.PublicationID), historical: hasHistory})
-			}
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
-		return nil, 0, err
-	}
-	unavailable := 0
-	for _, err := range failures {
-		if err != nil {
-			unavailable++
-		}
-	}
-	if unavailable > 0 {
-		slog.WarnContext(ctx, "Private RSS unread counts partially unavailable", "failed", unavailable, "total", len(private))
-	}
-	var articles []privateArticle
-	for _, feed := range byFeed {
-		articles = append(articles, feed...)
-	}
-	return articles, unavailable, nil
+	return batch.articles, batch.unavailable, err
 }
 
 // Only opaque article keys leave the request to look up the viewer's read marks.
@@ -351,9 +317,27 @@ func skyreaderFeedError(w http.ResponseWriter, r *http.Request, err error) error
 	}
 	return err
 }
-func (s *service) skyreaderPage(ctx context.Context, viewer string, rows []publications.Row, args pageArgs) (thinstore.EntryListResponse, error) {
+
+type skyreaderPageResult struct {
+	thinstore.EntryListResponse
+	partial bool
+	more    bool
+}
+
+func (page skyreaderPageResult) writeFeed(w http.ResponseWriter) error {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if page.partial {
+		w.Header().Set("X-AppView-Private-RSS-Partial", "true")
+	}
+	if page.more {
+		w.Header().Set("X-AppView-Private-RSS-More", "true")
+	}
+	return httpx.OK(w, page.EntryListResponse)
+}
+
+func (s *service) skyreaderPage(ctx context.Context, viewer string, rows []publications.Row, args pageArgs) (skyreaderPageResult, error) {
 	public := slices.DeleteFunc(slices.Clone(rows), isSkyreaderPrivate)
-	private := slices.DeleteFunc(slices.Clone(rows), func(r publications.Row) bool { return !isSkyreaderPrivate(r) })
+	private := privateRows(rows)
 	slices.SortFunc(private, func(a, b publications.Row) int { return cmp.Compare(a.PublicationID, b.PublicationID) })
 	sourceIDs := []string{viewer, string(args.filter)}
 	for _, row := range rows {
@@ -371,7 +355,7 @@ func (s *service) skyreaderPage(ctx context.Context, viewer string, rows []publi
 			}
 		}
 		if !ok || parsed.Fingerprint != position.Fingerprint || (parsed.Offset > 0 && parsed.Offset >= len(private)) {
-			return thinstore.EntryListResponse{}, httpx.ErrBadRequest
+			return skyreaderPageResult{}, httpx.ErrBadRequest
 		}
 		position = parsed
 		args.cursor = nil
@@ -385,10 +369,17 @@ func (s *service) skyreaderPage(ctx context.Context, viewer string, rows []publi
 		public = nil
 	}
 	setFeedPhase(ctx, "private_rss")
-	articles, err := s.privateArticles(ctx, slices.Concat(public, window), false, false)
+	batch, err := s.fetchPrivateRSSBatch(ctx, window, false)
 	if err != nil {
-		return thinstore.EntryListResponse{}, err
+		return skyreaderPageResult{}, err
 	}
+	// Never let an unavailable window strand the next one. Keep one bounded
+	// window per request and retain terminal errors for private-only feeds.
+	more := end < len(private)
+	if len(public) == 0 && !more && batch.unavailable > 0 && batch.unavailable == len(window) {
+		return skyreaderPageResult{}, batch.failure()
+	}
+	articles := batch.articles
 	var page thinstore.EntryListResponse
 	setFeedPhase(ctx, "db")
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -400,7 +391,7 @@ func (s *service) skyreaderPage(ctx context.Context, viewer string, rows []publi
 		return privateReadStates(ctx, tx, viewer, articles)
 	})
 	if err != nil {
-		return page, err
+		return skyreaderPageResult{}, err
 	}
 	setFeedPhase(ctx, "merge_page")
 	var lastTime time.Time
@@ -433,12 +424,12 @@ func (s *service) skyreaderPage(ctx context.Context, viewer string, rows []publi
 	if page.Cursor != nil {
 		position.After = *page.Cursor
 		page.Cursor = cursorForSkyreader(position)
-	} else if end < len(private) {
+	} else if more {
 		position.Offset = end
 		position.After = ""
 		page.Cursor = cursorForSkyreader(position)
 	}
-	return page, nil
+	return skyreaderPageResult{EntryListResponse: page, partial: batch.unavailable > 0, more: more}, nil
 }
 
 func (s *service) skyreaderDetail(w http.ResponseWriter, r *http.Request, id string) error {

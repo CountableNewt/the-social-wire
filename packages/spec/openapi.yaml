@@ -3209,6 +3209,7 @@ paths:
       operationId: listAggregateAppViewFeed
       summary: Paginated viewer-scoped aggregate feed
       description: |
+        The same handler serves `/xrpc/app.thesocialwire.appview.getFeed`.
         Indexed feeds use the viewer's materialized projection. The Skyreader list and its
         categories use the viewer's authorized subscription records. Private RSS items are
         read from their publishers for the authenticated request. Continue with the returned
@@ -3247,6 +3248,12 @@ paths:
         "200":
           description: Paginated aggregate entry results.
           headers:
+            X-AppView-Private-RSS-Partial:
+              description: One or more private publishers failed. Missing articles do not imply read or deleted articles.
+              schema: { type: boolean }
+            X-AppView-Private-RSS-More:
+              description: More private publishers remain beyond this window. Follow the cursor even for an empty page.
+              schema: { type: boolean }
             X-AppView-Feed-Source:
               schema: { type: string, enum: [materialized_projection] }
             X-AppView-Membership-Updated-At:
