@@ -1,5 +1,6 @@
 "use client";
 
+import { bridgedPostRecord } from "./bridgedPostRecord";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { CachedImage } from "@/components/shared/CachedImage";
 import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
@@ -64,6 +65,7 @@ export function SocialPostCard({
         Post unavailable.
       </article>
     );
+  const displayRecord = bridgedPostRecord(record.value);
   const author = moderateProfile(post.author, moderation);
   const avatar = author.ui("avatar");
   const identity = author.ui("displayName");
@@ -148,7 +150,7 @@ export function SocialPostCard({
         {!detailedTimestamp ? <SocialPostTimestamp timestamp={timestamp} /> : null}
       </div>
       <SocialPostLabels post={post} moderation={moderation} />
-      <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={record.value} cashtags /></div>
+      <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={displayRecord} markdown={displayRecord === record.value} cashtags /></div>
       <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
         <SocialContentWarning decision={media} label="Media">

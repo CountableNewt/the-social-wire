@@ -78,14 +78,18 @@ export async function getArticleDraft(viewerDid: string, draftId: string): Promi
   });
 }
 
-export async function saveArticleDraft(viewerDid: string, draft: ArticleDraft): Promise<ArticleDraft> {
+export async function saveArticleDraft(viewerDid: string, draft: ArticleDraft, newAssets?: ReadonlyMap<string, Blob>): Promise<ArticleDraft> {
   requireKey(viewerDid, draft.id);
   if (![draft.title, draft.markdown, draft.excerpt, draft.path, draft.publicationUri, draft.createdAt, draft.updatedAt].every(value => typeof value === "string") || !Array.isArray(draft.tags) || !draft.tags.every(tag => typeof tag === "string") || !Number.isFinite(Date.parse(draft.createdAt)) || !Number.isFinite(Date.parse(draft.updatedAt))) throw new Error("The article draft is invalid.");
   // Snapshot before opening storage; edits to the caller's object cannot change the queued save.
   if (draft.assets?.some(asset => !asset.id || typeof asset.alt !== "string" || typeof asset.name !== "string" || typeof asset.mimeType !== "string" || !Number.isFinite(asset.width) || !Number.isFinite(asset.height) || asset.width < 0 || asset.height < 0)) throw new Error("The article draft assets are invalid.");
   const snapshot = normalizeDraft(structuredClone(draft));
+  const files = [...(newAssets ?? [])];
+  if (files.some(([id, blob]) => !(blob instanceof Blob) || !snapshot.assets?.some(asset => asset.id === id))) {
+    throw new Error("The article contains an invalid attachment.");
+  }
   let deleted = false;
-  return transaction<ArticleDraft>(await openDatabase(), [DRAFTS, SYNC], "readwrite", (tx, result, fail) => {
+  return transaction<ArticleDraft>(await openDatabase(), files.length ? [DRAFTS, SYNC, ASSETS] : [DRAFTS, SYNC], "readwrite", (tx, result, fail) => {
     const store = tx.objectStore(DRAFTS);
     const request = store.get([viewerDid, snapshot.id]);
     request.onsuccess = () => {
@@ -102,7 +106,11 @@ export async function saveArticleDraft(viewerDid: string, draft: ArticleDraft): 
           }
           if (snapshot.revision !== (previous?.revision ?? 0)) { fail(new Error("This draft changed in another tab. Reload it before saving to preserve both edits.")); return; }
           const saved = { ...snapshot, createdAt: previous?.createdAt ?? snapshot.createdAt, revision: (previous?.revision ?? 0) + 1 };
-          store.put({ viewerDid, draftId: saved.id, draft: saved } satisfies DraftRow); result(saved);
+          store.put({ viewerDid, draftId: saved.id, draft: saved } satisfies DraftRow);
+          for (const [assetId, blob] of files) {
+            tx.objectStore(ASSETS).add({ viewerDid, draftId: saved.id, assetId, blob } satisfies AssetRow);
+          }
+          result(saved);
         } catch (error) { fail(error instanceof Error ? error : new Error(String(error))); }
       };
     };

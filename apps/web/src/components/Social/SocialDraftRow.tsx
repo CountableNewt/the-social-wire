@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 export function SocialDraftRow({ draft, onOpen, onDelete, disabled, deletionPending = false }: {
   draft: AppBskyDraftDefs.DraftView;
   onOpen: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
   disabled: boolean;
   deletionPending?: boolean;
 }) {
@@ -23,6 +23,6 @@ export function SocialDraftRow({ draft, onOpen, onDelete, disabled, deletionPend
       {hasPrivateMedia ? <p className="text-xs text-muted-foreground">Private attachments restore when you open this draft.</p> : null}
       {deletionPending ? <p className="text-xs text-muted-foreground">Deletion is pending. Retry to finish removing this draft and its private files.</p> : null}
     </button>
-    <div className="mt-3 flex justify-end"><Button variant="outline" size="sm" disabled={disabled} onClick={onDelete}>{deletionPending ? "Retry Delete" : "Delete Draft"}</Button></div>
+    {onDelete ? <div className="mt-3 flex justify-end"><Button variant="outline" size="sm" disabled={disabled} onClick={onDelete}>{deletionPending ? "Retry Delete" : "Delete Draft"}</Button></div> : null}
   </article>;
 }

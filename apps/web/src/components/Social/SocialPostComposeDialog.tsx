@@ -5,6 +5,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, XIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useComposerDraft } from "@/hooks/useComposerDraft";
+import { socialPostUrl } from "./socialUrls";
+import { MoveToBlogPrompt } from "./Composer/MoveToBlogPrompt";
 import { useAuth } from "@/hooks/useAuth";
 import { useBrandAccounts, useBrandAccountSession } from "@/hooks/useBrandAccounts";
 import { getStoredOAuthDid } from "@/lib/auth";
@@ -101,7 +103,7 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
         >
         {open && session ? <PostComposerEditor ownerDid={session.did} initialActor={initialActor} post={post}
           moderation={moderation} mode={mode} pending={pending} setPending={setPending}
-          finish={actorDids => finish(session.did, actorDids)} /> : null}
+          close={() => { setOpen(false); onClose?.(); }} finish={actorDids => finish(session.did, actorDids)} /> : null}
         </SocialComposerFolio>
       </DialogContent>
     </Dialog>
@@ -113,10 +115,11 @@ type EditorProps = Pick<ComposeProps, "post" | "moderation" | "mode" | "initialA
   ownerDid: string;
   pending: boolean;
   setPending: (pending: boolean) => void;
+  close: () => void;
   finish: (actorDids: string[]) => void;
 };
 
-function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pending, setPending, finish }: EditorProps) {
+function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pending, setPending, close, finish }: EditorProps) {
   const accounts = useBrandAccounts(ownerDid);
   const { getOAuthSession } = useAuth();
   const [segments, setSegments] = useState<ThreadSegment[]>([{ id: "first", text: "", actorDid: initialActor ?? ownerDid }]);
@@ -153,6 +156,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
   });
   const actorModeration = needsActorTarget ? catalog.data?.moderation : moderation;
 
+  const [moving, setMoving] = useState(false);
   const [locked, setLocked] = useState(false);
   const [completed, setCompleted] = useState(0);
   const [discardRequested, setDiscardRequested] = useState(false);
@@ -294,6 +298,10 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
             registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} />;
         })}
         <button type="button" disabled={disabled} onClick={() => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous[previous.length - 1].actorDid ?? actorDid }])} className="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45"><Plus aria-hidden="true" className="size-3.5" />Add Post</button>
+        {!locked && <MoveToBlogPrompt contextUrl={socialPostUrl(post.uri)} hasQuote={quote} ownerDid={ownerDid} segments={segments} disabled={disabled}
+          checkpoint={draft.checkpoint} clear={draft.clear} close={close}
+          setMoving={value => { setMoving(value); busy.current = value; setPending(value); }}
+        />}
         {draft.storageError ? <div role="alert">{draft.storageError}<Button type="button" variant="outline" onClick={() => void draft.checkpoint().catch(() => {})}>Retry Saving Draft</Button></div> : null}
         {mediaProgress ? <p role="status">{mediaProgress}</p> : null}
         {altWarning ? <div role="alert" className="rounded-xl border p-3 text-sm"><p>A Post Has An Attachment With No Alt Text. Add A Description Before Posting.</p><Button type="button" variant="outline" onClick={() => setAltWarning(false)}>Add Description</Button><Button type="button" onClick={() => void publish(true)}>Post Without Description</Button></div> : null}
@@ -301,7 +309,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
 
         <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-3">
           <DialogClose disabled={pending} className="rounded-full border border-border/80 px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Cancel</DialogClose>
-          <Button type="submit" className="rounded-full px-4" disabled={pending || !draft.loaded || !valid}>{pending ? "Publishing…" : thread ? "Post Thread" : quote ? "Post Quote" : "Post Reply"}</Button>
+          <Button type="submit" className="rounded-full px-4" disabled={pending || !draft.loaded || !valid}>{moving ? "Moving…" : pending ? "Publishing…" : thread ? "Post Thread" : quote ? "Post Quote" : "Post Reply"}</Button>
         </div>
       </form>}
   </>;

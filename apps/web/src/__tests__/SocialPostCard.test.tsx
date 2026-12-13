@@ -77,6 +77,43 @@ describe("Social Post Rendering", () => {
     expect(body.querySelector("a")?.getAttribute("href")).toBe("https://example.com/tail");
     expect(body.querySelector('[class*="line-clamp"]')).toBeNull();
   });
+  it("shows the full Bridgy original with native preview facets and safe continuation links", () => {
+    const prefix = "@reader " + "🦋".repeat(280);
+    const record = {
+      $type: "app.bsky.feed.post", createdAt: "2026-12-13T18:40:32Z", text: prefix + " […]",
+      facets: [{ index: { byteStart: 0, byteEnd: 7 }, features: [{ $type: "app.bsky.richtext.facet#mention", did: "did:plc:reader" }] }],
+      bridgyOriginalUrl: "https://social.example/@writer/1",
+      bridgyOriginalText: '<p><a href="https://social.example/@reader">@<span>reader</span></a> ' + "🦋".repeat(280)
+        + ' says</p><blockquote><p>Cost &amp; details<br><a href="https://example.com/tail"><span class="invisible">https://</span>Tail</a></p>'
+        + '<p>Final paragraph</p></blockquote><script>alert(1)</script><img src="https://example.com/pixel"><a href="javascript:alert(1)">Plain</a>',
+    };
+    const element = document.createElement("div");
+    element.innerHTML = card(item({ record }));
+    const body = element.querySelector('[data-social-feed-section="body"]')!;
+    expect(body.textContent).toBe(prefix + " says\n\nCost & details\nTail\n\nFinal paragraph\n\nPlain");
+    expect(body.querySelector("script,img")).toBeNull();
+    const links = body.querySelectorAll("a");
+    expect(links.length).toBe(2);
+    expect(links[0]!.textContent).toBe("@reader");
+    expect(links[1]!.getAttribute("href")).toBe("https://example.com/tail");
+    expect(record.text).toBe(prefix + " […]");
+    const muted: ModerationOpts = { ...moderation, prefs: { ...moderation.prefs, mutedWords: [{ value: "paragraph", targets: ["content"], actorTarget: "all" }] } };
+    expect(card(item({ record }), muted)).not.toContain("Final paragraph");
+    const quoted = item({ embed: { $type: "app.bsky.embed.record#view", record: {
+      $type: "app.bsky.embed.record#viewRecord", uri: "at://did:plc:quoted/app.bsky.feed.post/long", cid: item().post.cid,
+      author: { did: "did:plc:quoted", handle: "quoted.test" }, value: record, indexedAt: record.createdAt,
+    } } });
+    expect(card(quoted)).toContain("Final paragraph");
+    expect(card(quoted, muted)).not.toContain("Final paragraph");
+  });
+  it("keeps the Bluesky text if the original does not match the preview or the post is complete", () => {
+    const record = {
+      $type: "app.bsky.feed.post", createdAt: "2026-12-13T18:40:32Z", text: "Preview […]",
+      bridgyOriginalUrl: "https://social.example/@writer/1", bridgyOriginalText: "<p>Unrelated content</p>",
+    };
+    expect(card(item({ record }))).toContain("Preview […]");
+    expect(card(item({ record: { ...record, text: "Unrelated" } }))).not.toContain("Unrelated content");
+  });
   it("renders the full long quoted post and still moderates words beyond character 300", () => {
     const text = "Visible content ".repeat(250) + "secret-tail";
     const quoted = item({ embed: { $type: "app.bsky.embed.record#view", record: {

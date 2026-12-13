@@ -1,6 +1,7 @@
 "use client";
 
 import { AppBskyEmbedRecord, type AppBskyFeedDefs, type ModerationOpts, moderateProfile } from "@atproto/api";
+import { bridgedPostRecord } from "./bridgedPostRecord";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
 import { moderateSocialPost } from "./socialModeration";
@@ -30,6 +31,7 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
         Quoted content unavailable.
       </p>
     );
+  const displayRecord = bridgedPostRecord(record.value);
   const decision = moderateSocialPost(post, moderation);
   const content = decision.ui("contentList");
   if (content.filter)
@@ -75,7 +77,7 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
           </div>
         </div>
       )}
-      <SocialRichText record={record.value} />
+      <SocialRichText record={displayRecord} markdown={displayRecord === record.value} />
       <SocialPostEditHistory record={post.record} />
       {quote.embeds?.length ? <SocialContentWarning decision={media} label="Media">
         {quote.embeds.map((child, index) => (

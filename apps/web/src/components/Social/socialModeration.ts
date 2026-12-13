@@ -1,3 +1,4 @@
+import { bridgedPostRecord } from "./bridgedPostRecord";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import {
   moderatePost,
@@ -13,7 +14,7 @@ export function moderateSocialPost(
   const record = validateSocialPostRecord(post.record);
   return moderatePost(
     record.success
-      ? post
+      ? { ...post, record: bridgedPostRecord(record.value) }
       : {
           ...post,
           record: {

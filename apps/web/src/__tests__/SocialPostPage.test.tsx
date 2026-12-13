@@ -71,6 +71,29 @@ function deepConversation() {
 }
 
 describe("on-page post viewer", () => {
+  it("shows the complete long parent, selected post and reply without expanding the thread", async () => {
+    const longPost = (suffix: string, text: string) => ({
+      ...post,
+      uri: post.uri + suffix,
+      record: { ...post.record, text },
+    });
+    const parent = "Parent ".repeat(60) + "parent ending";
+    const selected = "🦋".repeat(301);
+    const reply = "Reply ".repeat(80) + "reply ending";
+    const fetch = spyOn(Client, "getBlueskyPostThread").mockResolvedValue({ thread: {
+      $type: "app.bsky.feed.defs#threadViewPost",
+      post: longPost("", selected + "\n\n**selected ending**"),
+      parent: { $type: "app.bsky.feed.defs#threadViewPost", post: longPost("parent", parent) },
+      replies: [{ $type: "app.bsky.feed.defs#threadViewPost", post: longPost("reply", reply) }],
+    } });
+    restores.push(() => fetch.mockRestore());
+    show();
+    const body = (await screen.findByText("selected ending")).closest('[data-social-feed-section="body"]');
+    expect(body?.textContent).toBe(selected + "selected ending");
+    expect(screen.getByText(parent)).toBeTruthy();
+    expect(screen.getByText(reply)).toBeTruthy();
+  });
+
   it("provides actions on every ancestor with that ancestor as the reply target", async () => {
     const ancestor = { ...post, uri: `${post.uri}ancestor`, author: { did: "did:plc:ancestor", handle: "ancestor.test" }, record: { ...post.record, text: "Ancestor With Actions" } };
     const parent = { ...post, uri: `${post.uri}parent`, author: { did: "did:plc:parent", handle: "parent.test" }, record: { ...post.record, text: "Parent With Actions" } };

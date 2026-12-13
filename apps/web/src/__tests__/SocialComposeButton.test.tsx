@@ -1,6 +1,7 @@
 import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import * as cloudDrafts from "@/lib/blueskyDraftClient";
+import * as deletions from "@/lib/socialDraftDeletionStorage";
 import * as draftStorage from "@/lib/composerDraftStorage";
 import * as attachments from "@/lib/socialDraftAttachmentClient";
 import * as photos from "@/lib/prepareComposerPhoto";
@@ -851,4 +852,41 @@ it("starts a thread from a delegated composition and inherits its author for the
   for (const name of ["Post 1 As", "Post 2 As"]) {
     expect((screen.getByRole("combobox", { name }) as HTMLSelectElement).value).toBe(brand.did);
   }
+});
+
+it("opens a saved draft in the composer only after saving the current edits", async () => {
+  const recovery = spyOn(deletions, "pendingDraftDeletions").mockResolvedValue([]);
+  restores.push(() => recovery.mockRestore());
+  remoteDrafts.set("resume", cloudView("resume", { posts: [{ text: "Saved cloud text" }] }));
+  const field = await open();
+  expect(cloudDrafts.listSocialDrafts).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "Unfinished post" } });
+  fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+  const choice = await screen.findByRole("button", { name: "Open Draft: Saved cloud text" });
+  expect(screen.queryByText("Delete Draft")).toBeNull();
+  fireEvent.click(choice);
+  await screen.findByText("Edit Post Draft");
+  expect((await loadedField()).value).toBe("Saved cloud text");
+  expect(remoteDrafts.get("draft-1")?.draft.posts[0].text).toBe("Unfinished post");
+  fireEvent.change(await loadedField(), { target: { value: "Updated existing draft" } });
+  await dismissComposer();
+  expect(remoteDrafts.get("resume")?.draft.posts[0].text).toBe("Updated existing draft");
+  expect(remoteDrafts.size).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
+  expect((await loadedField()).value).toBe("");
+});
+
+it("keeps current edits when saving before a draft switch fails", async () => {
+  const recovery = spyOn(deletions, "pendingDraftDeletions").mockResolvedValue([]);
+  const create = spyOn(cloudDrafts, "createSocialDraft").mockRejectedValue(new Error("Offline"));
+  restores.push(() => recovery.mockRestore(), () => create.mockRestore());
+  remoteDrafts.set("other", cloudView("other", { posts: [{ text: "Other draft" }] }));
+  const field = await open();
+  fireEvent.change(field, { target: { value: "Keep editing this" } });
+  fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Draft: Other draft" }));
+  await screen.findByText(/Couldn’t save your current draft/);
+  expect(field.value).toBe("Keep editing this");
+  expect(remoteDrafts.get("other")?.draft.posts[0].text).toBe("Other draft");
+  expect(cloudDrafts.updateSocialDraft).not.toHaveBeenCalled();
 });
