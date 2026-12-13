@@ -3,7 +3,6 @@ package ingest
 import (
 	"context"
 	"errors"
-	"maps"
 	"strings"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
@@ -29,6 +28,7 @@ func (s *Service) PrepareRSSRefresh(ctx context.Context, auth *reqctx.Auth) (con
 	return context.WithValue(ctx, rssSubscriptionContextKey{}, rssSubscriptionSnapshot{viewer: auth.DID, feeds: feeds}), nil
 }
 
+// rssSubscriptions returns a read-only set shared by all refresh workers for this viewer.
 func (s *Service) rssSubscriptions(ctx context.Context, auth *reqctx.Auth) (map[string]bool, error) {
 	if auth == nil || auth.DID == "" {
 		return nil, errors.New("RSS enrollment requires an authenticated viewer")
@@ -37,8 +37,7 @@ func (s *Service) rssSubscriptions(ctx context.Context, auth *reqctx.Auth) (map[
 		if snapshot.viewer != auth.DID {
 			return nil, errors.New("RSS subscription viewer changed")
 		}
-		// Enrollment removes duplicates locally; workers must not mutate shared state.
-		return maps.Clone(snapshot.feeds), nil
+		return snapshot.feeds, nil
 	}
 	// Once a viewer has switched, a missing request credential must not read
 	// a stale public subscription copy or treat its cleanup as an empty list.
