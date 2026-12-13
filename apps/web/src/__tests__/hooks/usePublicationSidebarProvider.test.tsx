@@ -1,3 +1,4 @@
+import { ReaderRefreshWarning } from "@/lib/readerRefreshWarning";
 import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
 import * as ReadStateRuntime from "@/lib/pdsReadStateRuntime";
 import { beforeEach, afterEach, describe, expect, it, mock, spyOn } from "bun:test";
@@ -212,7 +213,7 @@ describe("PublicationSidebarProvider", () => {
 
 
   for (const countFailure of [false, true]) {
-    it(`preserves a publisher warning only after articles and counts update (count failure=${countFailure})`, async () => {
+    it(`preserves publisher details after articles update (count failure=${countFailure})`, async () => {
       const { result, sources, feeds, unread } = mountProvider();
       await waitFor(() => expect(result.current.bootstrapStreamComplete).toBe(true));
       const warning = new PublicationSourceRefreshError(["publisher.test"]);
@@ -224,10 +225,37 @@ describe("PublicationSidebarProvider", () => {
       expect(feeds).toHaveBeenCalledTimes(1);
       expect(unread).toHaveBeenCalledTimes(1);
       expect(error instanceof PublicationSourceRefreshError).toBe(!countFailure);
-      if (countFailure) expect((error as Error).message).toBe("counts unavailable");
+      if (countFailure) expect(error).toMatchObject({ publisherWarning: warning, statusMessage: "Sources and Unread Counts Unavailable" });
       else expect(error).toBe(warning);
     });
   }
+
+  it("warns about partial private RSS even when public refresh and unread counts succeed", async () => {
+    const { result, feeds, unread } = mountProvider();
+    await waitFor(() => expect(result.current.bootstrapStreamComplete).toBe(true));
+    feeds.mockResolvedValue({ newArticleCount: 1, privateRSSPartial: true });
+    await act(async () => {
+      await expect(result.current.refresh.mutateAsync()).rejects.toMatchObject({ statusMessage: "Some Sources Unavailable" });
+    });
+    expect(unread).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a complete final read clear an interim private feed warning", async () => {
+    const { result, sources, feeds } = mountProvider();
+    await waitFor(() => expect(result.current.bootstrapStreamComplete).toBe(true));
+    sources.mockImplementation(async ({ onBatch }) => { await onBatch(); await onBatch(); });
+    feeds.mockResolvedValueOnce({ newArticleCount: 0, privateRSSPartial: true });
+    await act(async () => { await result.current.refresh.mutateAsync(); });
+    expect(result.current.refreshMessage).toBe("Refresh Complete");
+  });
+
+  it("reports estimated counts after a successful article refresh", async () => {
+    const { result, unread } = mountProvider();
+    await waitFor(() => expect(result.current.bootstrapStreamComplete).toBe(true));
+    unread.mockResolvedValue("estimated");
+    await act(async () => { await result.current.refresh.mutateAsync(); });
+    expect(result.current.refreshMessage).toBe("Refresh Complete — Unread Counts Estimated");
+  });
 
   it("explains a count timeout without discarding the publisher failure", async () => {
     const { result, sources, unread } = mountProvider();
@@ -426,7 +454,7 @@ describe("PublicationSidebarProvider", () => {
       onProgress(78, 78); await onBatch();
     });
     feeds.mockImplementation(async () => { order.push("feeds"); await fetched.promise; return { newArticleCount: 0 }; });
-    unread.mockImplementation(async () => { order.push("counts"); await counted.promise; });
+    unread.mockImplementation(async () => { order.push("counts"); await counted.promise; return undefined; });
     let first!: Promise<void>, duplicate!: Promise<void>;
     act(() => { first = result.current.refresh.mutateAsync(); duplicate = result.current.refresh.mutateAsync(); });
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -467,7 +495,7 @@ describe("PublicationSidebarProvider", () => {
       onNewArticleIds?.(["existing", "new"]);
       return { newArticleCount: 2 };
     });
-    unread.mockImplementation(() => counted.promise);
+    unread.mockImplementation(async () => { await counted.promise; return undefined; });
     let first!: Promise<void>, duplicate!: Promise<void>;
     act(() => { first = result.current.refresh.mutateAsync(); duplicate = result.current.refresh.mutateAsync(); });
     await paintRequested.promise;
@@ -830,7 +858,14 @@ describe("PublicationSidebarProvider", () => {
       if (failure === "sources") sources.mockImplementation(async ({ onBatch }) => { await onBatch(); throw error; });
       if (failure === "feeds") feeds.mockRejectedValue(error);
       if (failure === "counts") unread.mockRejectedValue(error);
-      await act(async () => { await expect(result.current.refresh.mutateAsync()).rejects.toThrow(error.message); });
+      await act(async () => {
+        const task = result.current.refresh.mutateAsync();
+        if (failure === "counts") {
+          const warning = await task.catch(reason => reason);
+          expect(warning).toBeInstanceOf(ReaderRefreshWarning);
+          expect(warning).toMatchObject({ statusMessage: "Articles Updated — Unread Counts Unavailable", cause: error });
+        } else await expect(task).rejects.toThrow(error.message);
+      });
       await waitFor(() => expect(result.current.refresh.isError).toBe(true));
       expect(result.current.refreshMessage).not.toBe("Refresh Complete");
       if (failure === "post") { expect(sources).not.toHaveBeenCalled(); expect(feeds).not.toHaveBeenCalled(); expect(unread).not.toHaveBeenCalled(); }
@@ -855,7 +890,7 @@ describe("PublicationSidebarProvider", () => {
       if (phase === "post") post.mockImplementation(async (_oauth, currentSignal) => { signal = currentSignal; await pending.promise; return projection; });
       if (phase === "sources") sources.mockImplementation(async args => { signal = args.signal; await pending.promise; await args.onBatch(); });
       if (phase === "feeds") feeds.mockImplementation(async args => { signal = args.signal; await pending.promise; return { newArticleCount: 0 }; });
-      if (phase === "counts") unread.mockImplementation(async args => { signal = args.signal; await pending.promise; });
+      if (phase === "counts") unread.mockImplementation(async args => { signal = args.signal; await pending.promise; return undefined; });
       let outcome!: Promise<unknown>;
       act(() => { outcome = result.current.refresh.mutateAsync().catch((error: unknown) => error); });
       await waitFor(() => expect(signal).toBeDefined());

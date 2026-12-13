@@ -1,3 +1,4 @@
+import { ReaderRefreshWarning } from "@/lib/readerRefreshWarning";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -181,5 +182,8 @@ export async function refreshPublicationSources(args: {
   if (ids.every(id => feedHosts.get(id)?.length)) {
     throw new PublicationSourceRefreshError([...new Set(ids.flatMap(id => feedHosts.get(id)!))].sort(), ids.sort());
   }
-  throw new Error("Some publications could not be checked. Articles received so far are available. Try Refresh again.");
+  throw new ReaderRefreshWarning(
+    completed > unavailable.size ? "Some Sources Unavailable" : "Sources Unavailable",
+    "Some publications could not be checked. Articles received so far are available. Try Refresh again.",
+  );
 }

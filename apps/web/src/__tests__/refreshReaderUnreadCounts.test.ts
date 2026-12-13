@@ -64,7 +64,8 @@ it("applies later count batches with older disjoint publication generations", as
     .mockResolvedValueOnce({ counts: { "publication-0": 3 }, generation: 200, accuracy: "exact" })
     .mockResolvedValueOnce({ counts: { "publication-50": 77 }, generation: 100, accuracy: "estimated" });
   restore = () => fetch.mockRestore();
-  await refreshReaderUnreadCounts({ queryClient: client, viewerDid: "viewer", oauthSession: {} as OAuthSession, publicationIds: ids, signal: new AbortController().signal });
+  const accuracy = await refreshReaderUnreadCounts({ queryClient: client, viewerDid: "viewer", oauthSession: {} as OAuthSession, publicationIds: ids, signal: new AbortController().signal });
+  expect(accuracy).toBe("estimated");
   const counts = client.getQueryData<PublicationSidebarProjection>(key)?.unreadCountsByPublicationId;
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(counts?.["publication-0"]).toBe(3);

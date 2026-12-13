@@ -1,10 +1,31 @@
 import type { InfiniteData } from "@tanstack/react-query";
 
 import type { EntriesPage } from "@/hooks/useEntries";
+import { FEED_PAGE_SIZE } from "@/lib/feedPageSize";
 import { dedupeEntryListItems } from "@/lib/rssFeedCore";
 import type { ArticleListFilter } from "@/lib/entryArticleFilter";
 
-/** Merge a fresh first page without dropping cached tail pages or their page params. */
+function incompletePrivateFeed(page: EntriesPage): boolean {
+  return page.privateRSSPartial === true || page.privateRSSMore === true;
+}
+
+/** Infinite queries continue from the last page, so a disconnected tail skips the gap. */
+function hasPaginationGap(existing: InfiniteData<EntriesPage>, freshPage: EntriesPage): boolean {
+  if (!freshPage.cursor || !freshPage.entries.length) return false;
+  const ids = new Set(freshPage.entries.map(entry => entry.entryId));
+  const oldestFresh = Math.min(...freshPage.entries.map(entry => Date.parse(entry.publishedAt)));
+  let newestCached = -Infinity;
+  for (const page of existing.pages) {
+    for (const entry of page.entries) {
+      if (ids.has(entry.entryId)) return false;
+      newestCached = Math.max(newestCached, Date.parse(entry.publishedAt));
+    }
+  }
+  // A full disjoint batch can contain backdated posts or tied timestamps.
+  return freshPage.entries.length >= FEED_PAGE_SIZE || oldestFresh > newestCached;
+}
+
+/** Merge a fresh first page and keep the cached tail when the pages overlap. */
 export function mergeFeedFirstPageRefresh(
   existing: InfiniteData<EntriesPage> | undefined,
   freshPage: EntriesPage
@@ -12,6 +33,13 @@ export function mergeFeedFirstPageRefresh(
   if (!existing?.pages.length) {
     return { pages: [freshPage], pageParams: [undefined] };
   }
+  if (incompletePrivateFeed(freshPage)) {
+    // Private windows are not chronological. Keep the rows but use only the
+    // fresh continuation, as old cursors may belong to another subscription set.
+    const entries = dedupeEntryListItems([...freshPage.entries, ...existing.pages.flatMap(page => page.entries)]);
+    return { pages: [{ ...freshPage, entries }], pageParams: [undefined] };
+  }
+  if (hasPaginationGap(existing, freshPage)) return { pages: [freshPage], pageParams: [undefined] };
 
   const [firstPage, ...restPages] = existing.pages;
   const [firstParam, ...restParams] = existing.pageParams;
@@ -38,6 +66,7 @@ export function mergeFeedFirstPageRefresh(
   return {
     pages: [
       {
+        ...freshPage,
         entries: mergedFirstPageEntries,
         cursor: freshPage.cursor ?? firstPage.cursor,
       },
@@ -73,6 +102,8 @@ export function mergeUnreadFeedRefresh(
   existing: InfiniteData<EntriesPage> | undefined,
   freshPage: EntriesPage
 ): InfiniteData<EntriesPage> {
+  if (incompletePrivateFeed(freshPage)) return mergeFeedFirstPageRefresh(existing, freshPage);
+  if (existing && hasPaginationGap(existing, freshPage)) return { pages: [freshPage], pageParams: [undefined] };
   if (!existing?.pages.length || !freshPage.cursor || !freshPage.entries.length) {
     return { pages: [freshPage], pageParams: [undefined] };
   }
@@ -108,7 +139,7 @@ export function mergeFeedRefreshForFilter(
   freshPage: EntriesPage,
   articleFilter: ArticleListFilter
 ): InfiniteData<EntriesPage> {
-  if (articleFilter === "unread") {
+  if (articleFilter === "unread" && !incompletePrivateFeed(freshPage)) {
     return { pages: [freshPage], pageParams: [undefined] };
   }
   return mergeFeedFirstPageRefresh(existing, freshPage);

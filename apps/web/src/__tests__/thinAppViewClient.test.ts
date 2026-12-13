@@ -102,6 +102,43 @@ describe("thinAppViewClient", () => {
     expect(fetchHandler).toHaveBeenCalledTimes(1);
   });
 
+  it("follows an empty private window and carries failures through to healthy articles", async () => {
+    const { listAggregateFeedFromAppView } = await import("@/lib/thinAppViewClient");
+    const calls: string[] = [];
+    const oauthSession = gatewayOAuthSession(async url => {
+      const params = new URL(url).searchParams;
+      expect(params.get("kind")).toBe("subscribed");
+      expect(params.get("filter")).toBe("unread");
+      calls.push(params.get("cursor") ?? "first");
+      if (calls.length === 1) return Response.json({ entries: [], cursor: "private+next" }, {
+        headers: { "X-AppView-Private-RSS-Partial": "true", "X-AppView-Private-RSS-More": "true" },
+      });
+      return Response.json({
+        entries: [{ entryId: "ninth", title: "Recovered", publishedAt: "2026-12-12T00:00:00Z" }],
+        cursor: "next-page",
+      });
+    });
+    const page = await listAggregateFeedFromAppView({ feed: { kind: "subscribed" }, filter: "unread", oauthSession });
+    expect(calls).toEqual(["first", "private+next"]);
+    expect(page.entries.map(entry => entry.entryId)).toEqual(["ninth"]);
+    expect(page.privateRSSPartial).toBe(true);
+    expect(page.privateRSSMore).toBeUndefined();
+    expect(page.cursor).toBe("next-page");
+  });
+
+  it("stops repeated private continuations and ignores unrelated cursors", async () => {
+    const { listAggregateFeedFromAppView } = await import("@/lib/thinAppViewClient");
+    for (const more of [true, false]) {
+      const handler = mock(async () => Response.json({ entries: [], cursor: "same" }, {
+        headers: { "X-AppView-Private-RSS-More": String(more) },
+      }));
+      const task = listAggregateFeedFromAppView({ feed: { kind: "subscribed" }, oauthSession: gatewayOAuthSession(handler) });
+      if (more) await expect(task).rejects.toThrow("repeated a cursor");
+      else expect(await task).toEqual({ entries: [], cursor: "same" });
+      expect(handler).toHaveBeenCalledTimes(more ? 2 : 1);
+    }
+  });
+
   it("normalizes numeric Swift dates returned by the aggregate feed", async () => {
     const fetchHandler = mock(async (url: string) => {
       expect(url).toContain("/xrpc/app.thesocialwire.appview.getFeed?");

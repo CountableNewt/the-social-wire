@@ -1,5 +1,6 @@
 "use client";
 
+import { ReaderRefreshWarning } from "@/lib/readerRefreshWarning";
 import { List, ListCollapse, RefreshCw } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
@@ -99,15 +100,17 @@ export function ReadArticleFilterBar() {
 
   if (listURI) return <ReadListHeader uri={listURI} />;
 
-  const partialRefresh = refresh.isError && refresh.error instanceof PublicationSourceRefreshError ? refresh.error : undefined;
+  const warning = refresh.isError && (refresh.error instanceof ReaderRefreshWarning || refresh.error instanceof PublicationSourceRefreshError)
+    ? refresh.error : undefined;
+  const partialRefresh = warning instanceof ReaderRefreshWarning ? warning.publisherWarning : warning;
   const refreshStatus = refresh.isPending
     ? refreshMessage || "Refreshing Publications…"
-    : partialRefresh ? partialRefresh.statusMessage : refresh.isError ? "Refresh Incomplete — Try Again" : refreshMessage;
+    : warning ? warning.statusMessage : refresh.isError ? "Refresh Incomplete — Try Again" : refreshMessage;
   return (
     <FeedHeader title={feedTitle} subtitle={
-      projectionError && !refreshMessage && !refresh.isError && !refresh.isPending ? <span role="alert" className="text-destructive" title={projectionError.message}>Couldn’t refresh. Try Refresh.</span> : refreshStatus ? <span role="status" aria-live="polite" aria-atomic="true" title={partialRefresh?.message} className={cn("hidden sm:inline", refresh.isError && !partialRefresh && "text-destructive")}>{refreshStatus}{partialRefresh ? <span className="sr-only">. {partialRefresh.message}</span> : null}</span> : undefined
+      projectionError && !refreshMessage && !refresh.isError && !refresh.isPending ? <span role="alert" className="text-destructive" title={projectionError.message}>Couldn’t refresh. Try Refresh.</span> : refreshStatus ? <span role="status" aria-live="polite" aria-atomic="true" title={warning?.message} className={cn("hidden sm:inline", refresh.isError && !warning && "text-destructive")}>{refreshStatus}{warning ? <span className="sr-only">. {warning.message}</span> : null}</span> : undefined
     } mobileStatus={
-      refreshStatus ? <span role="status" aria-live="polite" aria-atomic="true" className={refresh.isError && !partialRefresh ? "text-destructive" : undefined}>{refreshStatus}{partialRefresh ? <span className="block text-xs">{partialRefresh.hosts.join(", ")}</span> : null}</span> : undefined
+      refreshStatus ? <span role="status" aria-live="polite" aria-atomic="true" className={refresh.isError && !warning ? "text-destructive" : undefined}>{refreshStatus}{partialRefresh ? <span className="block text-xs">{partialRefresh.hosts.join(", ")}</span> : null}</span> : undefined
     }>
       <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
         {partialRefresh ? <UnavailablePublicationActions key={refresh.submittedAt} warning={partialRefresh} /> : null}

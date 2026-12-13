@@ -1,5 +1,7 @@
 "use client";
 
+import { PublicationSourceRefreshError } from "@/lib/publicationSourceRefreshError";
+import { ReaderRefreshWarning } from "@/lib/readerRefreshWarning";
 import {
   createContext,
   useCallback,
@@ -471,9 +473,10 @@ function PublicationSidebarProviderInner({
           predicate: query => query.queryKey[1] === did && (query.queryKey[0] === "entries" || query.queryKey[0] === "aggregateEntries"),
         }).flatMap(query => (query.state.data as InfiniteData<EntriesPage> | undefined)?.pages.flatMap(page => page.entries.map(entry => entry.entryId)) ?? []));
         const newArticleIds = new Set<string>();
+        let privateRSSPartial = false;
         const updateArticles = async () => {
           assertSession();
-          await refreshReaderFeeds({
+          const refreshed = await refreshReaderFeeds({
             queryClient: qc, viewerDid: did, oauthSession: oauth, signal,
             isCurrentSession: () => getOAuthSession() === oauth,
             onNewArticleIds: ids => {
@@ -482,6 +485,8 @@ function PublicationSidebarProviderInner({
             },
           });
           assertSession();
+          // The authoritative final read supersedes any interim paint.
+          privateRSSPartial = !!refreshed.privateRSSPartial;
         };
         const queryKey = PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(did);
         const cached = qc.getQueryData<PublicationSidebarProjection>(queryKey);
@@ -575,23 +580,36 @@ function PublicationSidebarProviderInner({
             }
           }
           assertSession();
+          if (privateRSSPartial && !sourceFailure) {
+            sourceFailure = new ReaderRefreshWarning("Some Sources Unavailable",
+              "Some private feeds could not be checked. Previously loaded articles are still available.");
+          }
           setRefreshMessage("Updating Unread Counts…");
+          let countAccuracy;
           try {
-            await refreshReaderUnreadCounts({ queryClient: qc, viewerDid: did, oauthSession: oauth, publicationIds: currentRows().map(row => row.publicationId), signal, isCurrentSession: () => getOAuthSession() === oauth });
+            countAccuracy = await refreshReaderUnreadCounts({ queryClient: qc, viewerDid: did, oauthSession: oauth, publicationIds: currentRows().map(row => row.publicationId), signal, isCurrentSession: () => getOAuthSession() === oauth });
           } catch (error) {
             assertSession();
-            if (error instanceof DOMException && error.name === "TimeoutError") {
-              const message = sourceFailure instanceof Error
-                ? `Unread counts also took too long to update. ${sourceFailure.message}`
-                : "Unread counts took too long to update. Try Refresh again.";
-              throw new Error(message, { cause: sourceFailure ? new AggregateError([sourceFailure, error]) : error });
+            if (error instanceof DOMException && error.name === "AbortError") throw error;
+            const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+            const detail = timedOut ? "took too long to update" : "could not be updated";
+            if (sourceFailure) {
+              const cause = new AggregateError([sourceFailure, error]);
+              const message = `Unread counts also ${detail}. ${sourceFailure instanceof Error ? sourceFailure.message : ""}`;
+              if (sourceFailure instanceof PublicationSourceRefreshError || sourceFailure instanceof ReaderRefreshWarning) {
+                throw new ReaderRefreshWarning("Sources and Unread Counts Unavailable", message, { cause },
+                  sourceFailure instanceof PublicationSourceRefreshError ? sourceFailure : undefined);
+              }
+              throw new Error(message, { cause });
             }
-            throw error;
+            throw new ReaderRefreshWarning("Articles Updated — Unread Counts Unavailable",
+              `Unread counts ${detail}. Try Refresh again.`, { cause: error });
           }
           assertSession();
           if (sourceFailure) throw sourceFailure;
           const newArticleCount = newArticleIds.size;
-          setRefreshMessage(newArticleCount > 0 ? `${newArticleCount} New ${newArticleCount === 1 ? "Article" : "Articles"} Loaded` : "Refresh Complete");
+          const articleStatus = newArticleCount > 0 ? `${newArticleCount} New ${newArticleCount === 1 ? "Article" : "Articles"} Loaded` : "Refresh Complete";
+          setRefreshMessage(countAccuracy === "estimated" ? `${articleStatus} — Unread Counts Estimated` : articleStatus);
         } finally {
           // POST failure, cancellation, and account changes own the seed too.
           // Its helper drains any in-flight paint before this refresh settles.
