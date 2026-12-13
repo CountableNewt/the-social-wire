@@ -186,8 +186,8 @@ describe("PublicationTabs", () => {
     expect(markUnread).toHaveBeenCalledTimes(1);
     await act(async () => finish(false));
     expect(within(dialog).getByRole("alert").textContent).toContain("Please try again");
-    fireEvent.click(confirm);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => { fireEvent.click(confirm); });
     expect(markUnread).toHaveBeenCalledTimes(2);
+    expect(dialog.isConnected).toBe(false);
   });
 });
