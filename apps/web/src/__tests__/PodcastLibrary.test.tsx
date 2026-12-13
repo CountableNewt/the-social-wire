@@ -59,7 +59,7 @@ function renderLibrary() {
 test("keeps Add Podcast below the route header and explains an empty library", async () => {
   spyOn(Navigation, "useRouter").mockReturnValue({ push: mock() } as unknown as ReturnType<typeof Navigation.useRouter>);
   spyOn(Mobile, "useIsMobile").mockReturnValue(false);
-  spyOn(Sidebar, "AppSidebar").mockImplementation(() => null);
+  spyOn(Sidebar, "AppSidebar").mockImplementation(() => <></>);
   spyOn(Library, "usePodcastLibrary").mockReturnValue({ ...library, shows: [] } as unknown as ReturnType<typeof Library.usePodcastLibrary>);
   render(<QueryClientProvider client={new QueryClient()}><PodcastPlayerProvider>
     <PodcastsLayout><PodcastLibrary /></PodcastsLayout>
