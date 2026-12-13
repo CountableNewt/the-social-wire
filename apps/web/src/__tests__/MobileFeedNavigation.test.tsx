@@ -130,4 +130,16 @@ describe("MobileFeedNavigation", () => {
     expect(onOpenStreams).toHaveBeenCalledTimes(1);
   });
 
+  it("groups Streams and Podcasts under Media in More", async () => {
+    const openPodcasts = mock(() => undefined);
+    render(<MobileFeedNavigation currentFeed={null} visibleFeeds={new Set()} onSelect={() => undefined}
+      onOpenStreams={() => undefined} onOpenPodcasts={openPodcasts} podcastsActive onOpenLists={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "More Feeds" }));
+    const media = within(await screen.findByRole("group", { name: "Media" }));
+    expect(media.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Streams", "Podcasts"]);
+    const podcasts = media.getByRole("menuitem", { name: "Podcasts" });
+    expect(podcasts.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(podcasts);
+    expect(openPodcasts).toHaveBeenCalledTimes(1);
+  });
 });

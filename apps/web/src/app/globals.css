@@ -789,3 +789,37 @@ html.dark[data-accent="pink"] {
   }
 }
 
+.typeset-block-editor [data-block-content="preview"] a {
+  color: var(--primary);
+}
+
+@supports selector(::highlight(editor-facets)) {
+  ::highlight(editor-facets) { color: var(--primary); }
+}
+
+.typeset-block-editor [data-block-content="active"] {
+  position: relative;
+}
+
+.editor-facet-mirror {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+@media (forced-colors: none) {
+  textarea[data-facet-ink] {
+    caret-color: currentColor;
+    -webkit-text-fill-color: transparent;
+  }
+  textarea[data-facet-ink]::selection {
+    background: color-mix(in srgb, var(--primary) 30%, transparent);
+  }
+}
+
+@media (forced-colors: active) {
+  .editor-facet-mirror { display: none; }
+}

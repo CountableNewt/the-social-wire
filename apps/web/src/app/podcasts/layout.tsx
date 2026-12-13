@@ -25,7 +25,8 @@ export default function PodcastsLayout({ children }: { children: React.ReactNode
     </Suspense>
     <SidebarInset className={`flex min-h-0 flex-1 flex-col overflow-hidden ${appMobileNavigationPaddingClasses}`}>
       <FeedHeader title="Podcasts" />
-      <main data-feed-header-shell="true" className="flex min-h-0 flex-1 overflow-hidden">{children}</main>
+      {/* Each pane scrolls independently. Keep fixed pane controls below the header. */}
+      <main className="@container/podcasts flex min-h-0 min-w-0 flex-1 overflow-hidden">{children}</main>
     </SidebarInset>
   </SidebarProvider>;
 }

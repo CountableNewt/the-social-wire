@@ -6,7 +6,10 @@ import { Archive, Bookmark, List, MessagesSquare, MoreHorizontal, Newspaper, Use
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { ReaderNavigationFeed } from "@/lib/feedPreferences";
@@ -96,8 +99,24 @@ export function MobileFeedNavigation({
             <span className="h-2.5" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" className="min-w-48 max-w-[calc(100vw-1rem)]">
-            {onOpenPodcasts && <DropdownMenuItem aria-current={podcastsActive ? "page" : undefined} className="min-h-11" onClick={onOpenPodcasts}><Headphones className="size-4" aria-hidden="true" />Podcasts</DropdownMenuItem>}
-            {onOpenStreams && <DropdownMenuItem aria-current={streamsActive ? "page" : undefined} className="min-h-11" onClick={onOpenStreams}><TvMinimalPlay className="size-4" aria-hidden="true" />Streams</DropdownMenuItem>}
+            {(onOpenStreams || onOpenPodcasts) && (
+              <>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Media</DropdownMenuLabel>
+                  {onOpenStreams && (
+                    <DropdownMenuItem aria-current={streamsActive ? "page" : undefined} className="min-h-11" onClick={onOpenStreams}>
+                      <TvMinimalPlay className="size-4" aria-hidden="true" />Streams
+                    </DropdownMenuItem>
+                  )}
+                  {onOpenPodcasts && (
+                    <DropdownMenuItem aria-current={podcastsActive ? "page" : undefined} className="min-h-11" onClick={onOpenPodcasts}>
+                      <Headphones className="size-4" aria-hidden="true" />Podcasts
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuGroup>
+                {(onOpenLists || overflowItems.length > 0) && <DropdownMenuSeparator />}
+              </>
+            )}
             {onOpenLists ? <DropdownMenuItem aria-label="Lists" aria-current={listsActive ? "page" : undefined} className="min-h-11" onClick={onOpenLists}><List className="size-4" aria-hidden="true" /><span>Lists</span></DropdownMenuItem> : null}
             {overflowItems.map(({ feed, label: defaultLabel, icon: Icon }) => {
               const label = feed === "readLater" ? readLaterLabel : defaultLabel;

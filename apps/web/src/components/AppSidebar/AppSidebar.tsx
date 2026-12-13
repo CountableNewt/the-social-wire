@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { LogOut, Bookmark, Archive, TvMinimalPlay } from "lucide-react";
+import { LogOut, Bookmark, Archive } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sidebar,
@@ -47,7 +47,7 @@ import { completeUnreadTotalForPublications, unreadCountedAtLookup } from "@/lib
 import { PublicationTabs } from "./PublicationTabs";
 import { SidebarSocialSection } from "./SidebarSocialSection";
 import { SidebarToolsSection } from "./SidebarToolsSection";
-import { SidebarPodcastsSection } from "./SidebarPodcastsSection";
+import { SidebarMediaSection } from "./SidebarMediaSection";
 import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { ReadLaterSidebarBadge } from "./ReadLaterSidebarBadge";
 import { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
@@ -650,11 +650,6 @@ export function AppSidebar({
             onHome={openSocialHome}
             onHomeIntent={() => { if (pathname !== "/social") router.prefetch("/social"); }}
           /> : null}
-          <SidebarPodcastsSection
-            visible={displayPreferences.showPodcasts}
-            active={pathname === "/podcasts" || pathname.startsWith("/podcasts/")}
-            onNavigate={() => { setOpenMobile(false); router.push("/podcasts"); }}
-          />
           <PublicationTabs
             visibleFeeds={visible}
             activeTab={
@@ -670,16 +665,11 @@ export function AppSidebar({
             subscribedPublications={subscribedPublications}
             followingPublications={followingTabPublications}
           />
-          <SidebarGroup className="pb-1 pt-1">
-            <SidebarGroupLabel>Media</SidebarGroupLabel>
-            <SidebarMenu aria-label="Media">
-              <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Streams" isActive={pathname === "/media/streams"} aria-current={pathname === "/media/streams" ? "page" : undefined} onClick={() => { setOpenMobile(false); router.push("/media/streams"); }}>
-                  <TvMinimalPlay aria-hidden="true" /><span>Streams</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroup>
+          <SidebarMediaSection
+            showPodcasts={displayPreferences.showPodcasts}
+            pathname={pathname}
+            onNavigate={href => { setOpenMobile(false); router.push(href); }}
+          />
           <SidebarToolsSection preferences={displayPreferences} pathname={pathname} onNavigate={href => { setOpenMobile(false); router.push(href); }} />
           <SidebarListsSection
             key={session?.did || "signed-out"}

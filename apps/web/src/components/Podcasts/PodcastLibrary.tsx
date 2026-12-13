@@ -33,7 +33,7 @@ function showOf(item: LibraryShow, loaded?: PodcastShow): Selected["show"] {
   };
 }
 
-/** Three panes on wide screens (shows | episodes | episode); one pane at a time on phones. */
+/** Size panes against the space remaining beside the resizable app sidebar. */
 export function PodcastLibrary() {
   const { did, shows, subscriptions, progress } = usePodcastLibrary();
   const player = usePodcastPlayer();
@@ -80,13 +80,14 @@ export function PodcastLibrary() {
 
   const selectShow = (key: string) => { setSelectedKey(key); setSelected(null); setPane("episodes"); };
 
-  return <div className="flex min-h-0 w-full flex-1 overflow-hidden">
-    <nav aria-label="Podcasts" className={cn("flex min-h-0 w-full flex-col border-r md:w-72 md:shrink-0", pane !== "shows" && "hidden md:flex")}>
-      <div className="flex items-center justify-between gap-2 p-3">
-        <h1 className="text-base font-semibold">Podcasts</h1>
+  const hasEpisodes = list.length > 0 || !!selected;
+  return <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <nav aria-label="Podcasts" className={cn("flex min-h-0 min-w-0 w-full flex-col @min-[40rem]/podcasts:w-64 @min-[40rem]/podcasts:shrink-0 @min-[40rem]/podcasts:border-r", pane !== "shows" && "hidden @min-[40rem]/podcasts:flex")}>
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 p-3">
+        <h2 className="text-base font-semibold">Library</h2>
         <AddPodcastDialog onAdded={() => setSelectedKey(null)} />
       </div>
-      <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
+      <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-[calc(0.75rem+var(--mobile-navigation-clearance,0px))]">
         <li>
           <button type="button" onClick={() => selectShow(UP_NEXT)} aria-current={selectedKey === UP_NEXT ? "true" : undefined}
             className={cn("flex w-full items-center gap-3 rounded-xl p-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring", selectedKey === UP_NEXT && "bg-accent font-medium")}>
@@ -115,15 +116,20 @@ export function PodcastLibrary() {
             </button>
           </li>;
         })}
-        {!subscriptions.isLoading && !shows.length ? <li className="flex flex-col items-center gap-2 p-6 text-center text-sm text-muted-foreground">
-          <Podcast className="size-8" aria-hidden="true" />No Podcasts Yet. Add One To Get Started.
+        {!subscriptions.isLoading && !subscriptions.error && !shows.length ? <li className="flex flex-col items-center gap-2 p-6 text-center text-sm text-muted-foreground">
+          <Podcast className="size-8" aria-hidden="true" />No podcasts yet. Use Add Podcast to subscribe to a show.
         </li> : null}
       </ul>
     </nav>
 
-    <section aria-label="Episodes" className={cn("flex min-h-0 w-full flex-col border-r md:w-96 md:shrink-0", pane !== "episodes" && "hidden md:flex")}>
-      <div className="flex items-center gap-2 p-3">
-        <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={() => setPane("shows")} aria-label="Back To Podcasts"><ArrowLeft aria-hidden="true" /></Button>
+    <section aria-label="Episodes" className={cn(
+      "flex min-h-0 min-w-0 flex-1 flex-col",
+      hasEpisodes && "@min-[60rem]/podcasts:flex-none @min-[60rem]/podcasts:w-80 @min-[60rem]/podcasts:border-r",
+      pane === "shows" && "hidden @min-[40rem]/podcasts:flex",
+      pane === "episode" && "hidden @min-[60rem]/podcasts:flex",
+    )}>
+      <div className="flex min-h-14 shrink-0 items-center gap-2 p-3">
+        <Button variant="ghost" size="icon-sm" className="@min-[40rem]/podcasts:hidden" onClick={() => setPane("shows")} aria-label="Back To Podcasts"><ArrowLeft aria-hidden="true" /></Button>
         <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{selectedKey === CLIPS ? "My Clips" : selectedKey === UP_NEXT ? "Up Next" : current ? showOf(current, loadedShow).title : "Episodes"}</h2>
         {current ? <PodcastUnsubscribeDialog item={current} onRemoved={() => { setSelectedKey(null); setPane("shows"); }} /> : null}
       </div>
@@ -131,7 +137,15 @@ export function PodcastLibrary() {
         {selectedKey === CLIPS ? <PodcastClipsList /> : null}
         {episodes.isLoading && selectedKey !== UP_NEXT ? <p role="status" className="p-2 text-sm text-muted-foreground">Loading Episodes…</p> : null}
         {episodes.error && selectedKey !== UP_NEXT ? <p role="alert" className="p-2 text-sm text-destructive">{episodes.error.message}</p> : null}
-        {selectedKey === UP_NEXT && !list.length ? <p className="p-4 text-center text-sm text-muted-foreground">Add Episodes To Up Next To Play Them In Order.</p> : null}
+        {!current && selectedKey !== UP_NEXT && selectedKey !== CLIPS && !subscriptions.isLoading && !subscriptions.error ?
+          <p className="m-auto p-4 text-center text-sm text-muted-foreground">{shows.length ? "Select a podcast to see its episodes." : "Episodes will appear here when you subscribe to a podcast."}</p> : null}
+        {current && !episodes.isLoading && !episodes.error && !list.length && !episodes.hasNextPage ?
+          <p className="m-auto p-4 text-center text-sm text-muted-foreground">No episodes available yet.</p> : null}
+        {selectedKey === UP_NEXT && !list.length ? (
+          backfill.isLoading ? <p role="status" className="p-2 text-sm text-muted-foreground">Loading Episodes…</p> :
+          backfill.error ? <p role="alert" className="p-2 text-sm text-destructive">{backfill.error.message}</p> :
+          <p className="m-auto p-4 text-center text-sm text-muted-foreground">{player.queue.length ? "Queued episodes are unavailable." : "Add episodes to Up Next to play them in order."}</p>
+        ) : null}
         {list.map(({ episode, show }) => <PodcastEpisodeRow key={episode.id} episode={episode} progress={progress.get(episode.id)}
           selected={selected?.episode.id === episode.id} playing={player.nowPlaying?.episode.id === episode.id && player.playing}
           onSelect={() => { setSelected({ episode, show }); setPane("episode"); }} />)}
@@ -141,10 +155,10 @@ export function PodcastLibrary() {
       </div>
     </section>
 
-    <section aria-label="Episode" className={cn("min-h-0 flex-1 overflow-y-auto", pane !== "episode" && "hidden md:block")}>
-      <Button variant="ghost" size="sm" className="m-2 md:hidden" onClick={() => setPane("episodes")}><ArrowLeft aria-hidden="true" />Episodes</Button>
+    {hasEpisodes ? <section aria-label="Episode" className={cn("min-h-0 min-w-0 flex-1 overflow-y-auto pb-[var(--mobile-navigation-clearance,0px)]", pane !== "episode" && "hidden @min-[60rem]/podcasts:block")}>
+      <Button variant="ghost" size="sm" className="m-2 @min-[60rem]/podcasts:hidden" onClick={() => setPane("episodes")}><ArrowLeft aria-hidden="true" />Episodes</Button>
       {selected && did ? <PodcastEpisodePane key={selected.episode.id} episode={selected.episode} show={selected.show} viewerDid={did} />
-        : <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">Select An Episode</div>}
-    </section>
+        : <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">Select an episode</div>}
+    </section> : null}
   </div>;
 }

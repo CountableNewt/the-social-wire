@@ -1,6 +1,10 @@
 import { afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as Navigation from "next/navigation";
+import * as Sidebar from "@/components/AppSidebar/AppSidebar";
+import * as Mobile from "@/hooks/use-mobile";
+import PodcastsLayout from "@/app/podcasts/layout";
 import * as Auth from "@/hooks/useAuth";
 import * as Library from "@/hooks/usePodcastLibrary";
 import { PodcastLibrary } from "@/components/Podcasts/PodcastLibrary";
@@ -52,7 +56,53 @@ function renderLibrary() {
   return render(<QueryClientProvider client={new QueryClient()}><PodcastPlayerProvider><PodcastLibrary /></PodcastPlayerProvider></QueryClientProvider>);
 }
 
-test("lists subscriptions, opens episodes and shows playback-ready details", () => {
+test("keeps Add Podcast below the route header and explains an empty library", async () => {
+  spyOn(Navigation, "useRouter").mockReturnValue({ push: mock() } as unknown as ReturnType<typeof Navigation.useRouter>);
+  spyOn(Mobile, "useIsMobile").mockReturnValue(false);
+  spyOn(Sidebar, "AppSidebar").mockImplementation(() => null);
+  spyOn(Library, "usePodcastLibrary").mockReturnValue({ ...library, shows: [] } as unknown as ReturnType<typeof Library.usePodcastLibrary>);
+  render(<QueryClientProvider client={new QueryClient()}><PodcastPlayerProvider>
+    <PodcastsLayout><PodcastLibrary /></PodcastsLayout>
+  </PodcastPlayerProvider></QueryClientProvider>);
+  const header = screen.getByRole("heading", { level: 1, name: "Podcasts" }).closest("header");
+  const add = screen.getByRole("button", { name: "Add Podcast" });
+  expect(header?.nextElementSibling).toBe(add.closest("main"));
+  expect(add.closest("[data-feed-header-shell]")).toBeNull();
+  expect(screen.getByText(/No podcasts yet/)).toBeTruthy();
+  expect(screen.getByText(/Episodes will appear here/)).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Episode" })).toBeNull();
+  fireEvent.click(add);
+  expect(await screen.findByRole("dialog", { name: "Add Podcast" })).toBeTruthy();
+});
+
+test("distinguishes an empty show from a failed subscription request", () => {
+  spyOn(Library, "useShowEpisodes").mockReturnValue({ data: { pages: [{ episodes: [] }] }, isLoading: false, error: null, hasNextPage: false } as unknown as ReturnType<typeof Library.useShowEpisodes>);
+  const view = renderLibrary();
+  expect(screen.getByText("No episodes available yet.")).toBeTruthy();
+  view.unmount();
+  spyOn(Library, "usePodcastLibrary").mockReturnValue({ ...library, shows: [], subscriptions: { isLoading: false, error: new Error("Subscriptions unavailable") } } as unknown as ReturnType<typeof Library.usePodcastLibrary>);
+  renderLibrary();
+  expect(screen.getByRole("alert").textContent).toBe("Subscriptions unavailable");
+  expect(screen.queryByText(/No podcasts yet/)).toBeNull();
+});
+
+test("compact panes provide a way back from an episode to the show list", () => {
+  renderLibrary();
+  fireEvent.click(screen.getByRole("button", { name: /Fixture Radio/ }));
+  fireEvent.click(screen.getByRole("button", { name: /The First Episode/ }));
+  const shows = screen.getByRole("navigation", { name: "Podcasts" });
+  const episodes = screen.getByRole("region", { name: "Episodes" });
+  expect(shows.classList.contains("hidden")).toBe(true);
+  expect(episodes.classList.contains("hidden")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Episodes" }));
+  expect(episodes.classList.contains("hidden")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Back To Podcasts" }));
+  expect(shows.classList.contains("hidden")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Up Next" }));
+  expect(screen.getByText(/Add episodes to Up Next/)).toBeTruthy();
+});
+
+test("lists subscriptions, opens episodes and shows playback-ready details", async () => {
   renderLibrary();
   expect(screen.getByRole("button", { name: /Up Next/ })).toBeDefined();
   expect(screen.getByRole("button", { name: /My Clips/ })).toBeDefined();
@@ -65,6 +115,7 @@ test("lists subscriptions, opens episodes and shows playback-ready details", () 
   expect(screen.getByRole("button", { name: /Add To Up Next/ })).toBeDefined();
   expect(screen.getByRole("button", { name: /Main Topic/ })).toBeDefined();
   expect(screen.getByRole("button", { name: "Seek to 12:30" })).toBeDefined();
+  expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
 });
 
 test("episode rows mark played episodes and artwork falls back without a source", () => {
