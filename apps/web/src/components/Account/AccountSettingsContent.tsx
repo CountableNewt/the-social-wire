@@ -99,7 +99,7 @@ export function AccountSettingsContent({ compact = false }: { compact?: boolean 
 
   return <div id="settings" className="mx-auto w-full max-w-5xl">
     <PersonalSpaceCleanupNotice />
-    <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-w-0 gap-5 p-4 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-6 md:p-6"}>
+    <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-w-0 gap-5 p-4 md:grid-cols-[minmax(12rem,max-content)_minmax(0,1fr)] md:gap-6 md:p-6"}>
       {!compact && <nav aria-label="Settings Categories" className="flex min-w-0 gap-1 overflow-x-auto border-b pb-2 md:sticky md:top-4 md:flex-col md:self-start md:border-r md:border-b-0 md:pr-3">
         {categories.map(({ id, label, Icon }) => <Button key={id} variant={selected === id ? "secondary" : "ghost"} aria-pressed={selected === id} aria-controls={prefix + id} className="justify-start" onClick={() => selectCategory(id)}>
           <Icon aria-hidden="true" />{label}
