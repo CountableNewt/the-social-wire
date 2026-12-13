@@ -14,7 +14,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { invalidateConfirmedReadStateQueries, pendingReadStateOverlay } from "@/lib/pendingReadStateOverlay";
+import { invalidateConfirmedReadStateQueries, pendingReadStateOverlay, isViewerReadFeed, patchReadFeedRows } from "@/lib/pendingReadStateOverlay";
 import { usePendingPDSReadStateDetails } from "@/hooks/usePendingPDSReadState";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -51,21 +51,6 @@ type LocalReadAction = {
   previousReadAt?: string;
   phase: "saving" | "pds";
 };
-
-const isViewerReadFeed = (key: readonly unknown[], viewer: string) =>
-  key[1] === viewer && (key[0] === "entries" || key[0] === "aggregateEntries");
-
-/** One cache pass for any number of entries; per-entry passes made bulk changes quadratic. */
-function patchReadFeedRows(client: ReturnType<typeof useQueryClient>, viewer: string, states: ReadonlyMap<string, boolean>) {
-  if (states.size === 0) return;
-  client.setQueriesData<InfiniteData<EntriesPage>>({ predicate: query => isViewerReadFeed(query.queryKey, viewer) }, current => current ? {
-    ...current,
-    pages: current.pages.map(page => ({ ...page, entries: page.entries.map(entry => {
-      const read = states.get(entry.entryId);
-      return read === undefined ? entry : { ...entry, isRead: read };
-    }) })),
-  } : current);
-}
 
 export type MarkEntryReadOptions = {
   publicationId?: string;

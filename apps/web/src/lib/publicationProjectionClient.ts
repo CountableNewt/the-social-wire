@@ -160,6 +160,7 @@ async function markAllReadOrdered(oauthSession: OAuthSession, scope: GatewayMark
     const prepared = await runtime.bulk(scope, undefined, previewSubjectUris);
     assertCurrent();
     return { marked: 0, confirmedAt: prepared.actedAt, pendingSync: true,
+      validatedEntryIds: prepared.selection === "exact" ? prepared.subjectUris : prepared.previewSubjectUris,
       boundaries: (prepared.boundaries ?? []).map(boundary => ({ publicationId: boundary.scope.publicationId,
         createdAt: boundary.createdAt, ...(boundary.entryId ? { entryId: boundary.entryId } : {}) })), unreadCounts: {} };
   }
@@ -182,6 +183,7 @@ async function markAllReadOrdered(oauthSession: OAuthSession, scope: GatewayMark
 
 export type GatewayMarkAllReadResponse = {
   pendingSync?: boolean;
+  validatedEntryIds?: string[];
   marked: number;
   confirmedAt: string;
   boundaries: Array<{

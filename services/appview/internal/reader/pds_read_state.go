@@ -310,7 +310,14 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 			if err := includePrivateUnread(private, collect); err != nil {
 				return err
 			}
-			if err := forEachUnread(ctx, tx, auth.DID, requested, collect); err != nil {
+			if body.Before == nil {
+				err = forEachUnreadURI(ctx, tx, auth.DID, requested, func(uri string) error {
+					return collect(uri, time.Time{})
+				})
+			} else {
+				err = forEachUnread(ctx, tx, auth.DID, requested, collect)
+			}
+			if err != nil {
 				return err
 			}
 			result.Selection, result.SubjectURIs, result.Calendar = readstate.SelectionExact, &ids, calendar
