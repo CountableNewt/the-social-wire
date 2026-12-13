@@ -182,7 +182,9 @@ var webScopes = func() string {
 		"rpc:at.skej.schedule.create?aud=did:web:api.skej.at%23skej_scheduler " +
 		"rpc:at.skej.schedule.list?aud=did:web:api.skej.at%23skej_scheduler " +
 		"rpc:at.skej.schedule.update?aud=did:web:api.skej.at%23skej_scheduler " +
-		"rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler"
+		"rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler " +
+		"repo:org.tangled.feed.star?action=create&action=delete " +
+		"repo:dev.knotless.star?action=create&action=delete"
 
 	seen := map[string]bool{}
 	result := []string{}

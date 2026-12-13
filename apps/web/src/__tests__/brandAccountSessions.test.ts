@@ -110,6 +110,11 @@ test("normal callback retains personal routing and delegated loopback grants use
   expect(requested.split(" ").every(scope => linked.clientMetadata.scope!.split(" ").includes(scope))).toBe(true);
   expect(linked.clientMetadata.scope).toContain("thesocialwire.folder"); expect(linked.clientMetadata.scope).toContain("site.standard.document");
   expect(String(linked.clientMetadata.client_id)).toBe(loader.mock.calls[0]![0].clientId);
+  for (const collection of ["org.tangled.feed.star", "dev.knotless.star"]) {
+    expect(linked.clientMetadata.scope).toContain(`repo:${collection}?action=create&action=delete`);
+    expect(requested).not.toContain(collection);
+    expect(Auth.initialOAuthScopesForClient(linked.clientMetadata.client_id)).not.toContain(collection);
+  }
 });
 for (const supportsSpaces of [true, false]) {
   test(`reauthorization requests the personal catalog for the delegated PDS (Spaces ${supportsSpaces})`, async () => {

@@ -20,7 +20,7 @@ import {
 } from "@atproto/oauth-client-browser";
 import { pdsSupportsPersonalSpaces, personalSpaceAwareScopes } from "@/lib/personalSpaceCapability";
 import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
-import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { AT_PROTO_OAUTH_SCOPES, FORGE_STAR_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, clearProgressiveOAuthIntent, validateProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
 import { notifyOAuthSessionUpdated, oauthSessionRevision, isCurrentOAuthSession, assertCurrentOAuthSession, trackOAuthSession } from "@/lib/oauthSessionUpdates";
 export { onOAuthSessionUpdated, notifyOAuthSessionUpdated } from "@/lib/oauthSessionUpdates";
@@ -198,12 +198,17 @@ function resolveClientId(scopes = AT_PROTO_OAUTH_SCOPES): string {
       throw new Error("Local OAuth client ID resolution is browser-only.");
     }
 
+    // Personal and delegated sessions share the same loopback client ID.
+    // Append optional permissions after compaction so they cannot merge into
+    // a required multi-collection grant and change its literal spelling.
+    const requested = localLoopbackOAuthScopes(atprotoScopesForNetwork(scopes));
+    const declared = scopes === AT_PROTO_OAUTH_SCOPES ? [requested, ...Object.values(FORGE_STAR_SCOPES)].join(" ") : requested;
     const explicitRedirect = process.env.NEXT_PUBLIC_LOCAL_REDIRECT_URI?.trim();
     return compactLoopbackClientId(buildAtprotoLoopbackClientId({
       redirect_uris: explicitRedirect
         ? [explicitRedirect]
         : [buildDefaultLocalCallbackUrl()],
-      scope: localLoopbackOAuthScopes(atprotoScopesForNetwork(scopes)),
+      scope: declared,
     }));
   }
   return resolveHostedClientId();

@@ -52,6 +52,8 @@ export type ForgeRepoEmbed = {
   kind: "repo";
   href: string;
   repoUri?: string;
+  /** Stable key returned only for public Knotless repositories. */
+  repoKey?: string;
   ownerHandle: string;
   ownerDid: string;
   ownerAvatarUrl?: string;
