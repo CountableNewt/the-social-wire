@@ -22,6 +22,7 @@ export function StandardSiteArticleCard({
   thumb,
   imageSrc,
   headerActions,
+  readLaterAction,
   footerActions,
   statusNotice,
   children,
@@ -31,6 +32,7 @@ export function StandardSiteArticleCard({
   thumb?: string;
   imageSrc?: string;
   headerActions?: ReactNode;
+  readLaterAction?: ReactNode;
   footerActions?: ReactNode;
   statusNotice?: ReactNode;
   children?: ReactNode;
@@ -147,6 +149,7 @@ export function StandardSiteArticleCard({
               <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
               Open Article
             </a>
+            {readLaterAction}
             {footerActions || children ? (
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 {footerActions}
