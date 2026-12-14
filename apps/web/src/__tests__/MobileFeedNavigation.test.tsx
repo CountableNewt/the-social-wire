@@ -143,3 +143,15 @@ describe("MobileFeedNavigation", () => {
     expect(openPodcasts).toHaveBeenCalledTimes(1);
   });
 });
+
+it("groups topic destinations under News in More", async () => {
+  const open = mock(() => {});
+  render(<MobileFeedNavigation currentFeed={null} visibleFeeds={new Set()} onSelect={() => {}}
+    topics={{ active: "circle", open }} />);
+  fireEvent.click(screen.getByRole("button", { name: "More Feeds" }));
+  const news = within(await screen.findByRole("group", { name: "News" }));
+  expect(news.getAllByRole("menuitem")).toHaveLength(4);
+  expect(news.getByText("Your Circle").getAttribute("aria-current")).toBe("page");
+  fireEvent.click(news.getByText("The Wire"));
+  expect(open).toHaveBeenCalledWith("wire");
+});
