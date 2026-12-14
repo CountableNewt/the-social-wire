@@ -242,7 +242,8 @@ func (s *Service) savePublicCatalog(ctx context.Context, result *resolveResult) 
 			OR id=(SELECT canonical_id FROM podcast_catalog_aliases WHERE alias=? AND entity_kind='show')
 			ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END,id LIMIT 1`,
 			show.ID, feed, feed, source, source, "guid:"+guid, show.ID).Scan(&raw)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		newShow := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !newShow {
 			return err
 		}
 		if err == nil {
@@ -277,19 +278,23 @@ func (s *Service) savePublicCatalog(ctx context.Context, result *resolveResult) 
 			show.ID, nullable(show.FeedURL), show.SourceKind, nullable(show.SourceURI), string(body), now, now); err != nil {
 			return err
 		}
-		if err := savePublicEpisodes(ctx, tx, show.ID, result.Episodes, now); err != nil {
+		if err := savePublicEpisodes(ctx, tx, show.ID, result.Episodes, now, newShow); err != nil {
 			return err
 		}
 		aliases := []string{feed, source}
 		if show.Guid != nil {
 			aliases = append(aliases, "guid:"+*show.Guid)
 		}
+		var bindings []any
 		for _, alias := range aliases {
 			if alias != "" {
-				if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO podcast_catalog_aliases VALUES(?,?,'show')`, alias, show.ID); err != nil {
-					return err
-				}
+				bindings = append(bindings, alias, show.ID)
 			}
+		}
+		if len(bindings) > 0 {
+			_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO podcast_catalog_aliases(alias,canonical_id,entity_kind) VALUES "+
+				strings.TrimSuffix(strings.Repeat("(?,?,'show'),", len(bindings)/2), ","), bindings...)
+			return err
 		}
 		return nil
 	})
