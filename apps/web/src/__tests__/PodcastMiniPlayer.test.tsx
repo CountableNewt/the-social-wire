@@ -23,12 +23,6 @@ let cache: QueryClient;
 const navigate = mock(() => {});
 
 beforeEach(() => {
-  const prior = process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
-  process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "true";
-  restores.push(() => {
-    if (prior === undefined) delete process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
-    else process.env.NEXT_PUBLIC_PODCASTS_ENABLED = prior;
-  });
   for (const [name, value] of Object.entries({
     PointerEvent: window.PointerEvent, HTMLInputElement: window.HTMLInputElement, getComputedStyle: window.getComputedStyle.bind(window),
     requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 16),

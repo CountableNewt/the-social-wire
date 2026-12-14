@@ -9,7 +9,6 @@ import * as auth from "@/hooks/useAuth";
 import * as storedAuth from "@/lib/auth";
 import * as compose from "@/lib/blueskyComposeClient";
 import * as refresh from "@/lib/socialPostRefresh";
-import * as brandFlag from "@/lib/brandAccountsEnabled";
 import * as brandHooks from "@/hooks/useBrandAccounts";
 import * as brandProfile from "@/lib/brandAccounts/brandAccountPublicProfile";
 import * as catalog from "@/lib/blueskySocialClient";
@@ -106,7 +105,6 @@ it.each(["reply", "quote"] as const)("submits a %s with the keyboard shortcut an
 });
 
 it.each(["reply", "quote"] as const)("loads linked accounts in the shared %s dialog", async mode => {
-  const enabled = spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true);
   const accounts = spyOn(brandHooks, "useBrandAccounts").mockReturnValue(["did:plc:brand"]);
   const profile = spyOn(brandProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({
     did, handle: did === oauth.did ? "viewer.test" : "brand.test",
@@ -114,7 +112,7 @@ it.each(["reply", "quote"] as const)("loads linked accounts in the shared %s dia
   const brandSession = spyOn(brandHooks, "useBrandAccountSession").mockReturnValue({
     session: undefined, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0,
   });
-  restores.push(() => enabled.mockRestore(), () => accounts.mockRestore(), () => profile.mockRestore(), () => brandSession.mockRestore());
+  restores.push(() => accounts.mockRestore(), () => profile.mockRestore(), () => brandSession.mockRestore());
   await open(mode);
   const name = mode === "quote" ? "Quote As" : "Reply As";
   const picker = screen.getByRole("combobox", { name });
@@ -154,13 +152,12 @@ it("restores draft authors and requires a replacement when an author is no longe
     version: 1, did: oauth.did,
     segments: [{ id: "one", text: "Personal quote" }, { id: "two", text: "Previously delegated", actorDid: missing }],
   });
-  const enabled = spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true);
   const linked = spyOn(brandHooks, "useBrandAccounts").mockReturnValue([]);
   const session = spyOn(brandHooks, "useBrandAccountSession").mockReturnValue({
     session: undefined, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0,
   });
   const profile = spyOn(brandProfile, "getBrandAccountPublicProfile").mockResolvedValue({ did: oauth.did, handle: "viewer.test" });
-  restores.push(...[load, enabled, linked, session, profile].map(spy => () => spy.mockRestore()));
+  restores.push(...[load, linked, session, profile].map(spy => () => spy.mockRestore()));
   await open("quote");
   const picker = screen.getByRole("combobox", { name: "Post 2 As" }) as HTMLSelectElement;
   expect(picker.value).toBe(missing);
@@ -177,7 +174,6 @@ it("rechecks the quote target and publishes using the selected delegated account
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: target.uri, cid: target.cid });
   const spies = [
     lookup, publish,
-    spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true),
     spyOn(brandHooks, "useBrandAccounts").mockReturnValue([brand.did]),
     spyOn(brandHooks, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0 }),
     spyOn(brandProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({ did, handle: "handle.test" })),
@@ -198,7 +194,6 @@ it.each(["reply", "quote"] as const)("keeps the selected authors with their post
   const publish = spyOn(threadClient, "publishBlueskyThread").mockResolvedValue([]);
   const spies = [
     publish,
-    spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true),
     spyOn(brandHooks, "useBrandAccounts").mockReturnValue([brand.did]),
     spyOn(brandHooks, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0 }),
     spyOn(brandProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({ did, handle: "handle.test" })),

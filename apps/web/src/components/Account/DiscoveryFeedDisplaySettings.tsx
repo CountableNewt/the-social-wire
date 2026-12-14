@@ -3,7 +3,6 @@
 import type { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
 import { articleTopics } from "@/lib/articleTopics";
 import { TOP_LEVEL_FEED_LABELS, type TopLevelFeed } from "@/lib/feedPreferences";
-import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { SOCIAL_DESTINATIONS, type NavigationID } from "@/lib/sidebarNavigation";
 import { FeedDisplayGroup, type DisplayRow } from "./FeedDisplayGroup";
 import { ToolsVisibilitySettings } from "./ToolsVisibilitySettings";
@@ -29,7 +28,7 @@ export function DiscoveryFeedDisplaySettings(props: Props) {
     },
   });
   const media: DisplayRow[] = [{ label: "Streams", ...item("media:streams") }];
-  if (podcastsEnabled()) media.push({
+  media.push({
     label: "Podcasts",
     visible: preferences.showPodcasts,
     onChange: value => setDiscoveryFeedVisible("podcasts", value),

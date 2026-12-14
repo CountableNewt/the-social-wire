@@ -249,12 +249,6 @@ test("Edit Profile opens inside Settings and Cancel returns to the settings dial
 });
 
 test("Podcasts links playback defaults to the player without replacing Up Next", async () => {
-  const previous = process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
-  process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "true";
-  restoreGlobals.push(() => {
-    if (previous === undefined) delete process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
-    else process.env.NEXT_PUBLIC_PODCASTS_ENABLED = previous;
-  });
   settingsSession = { did: "did:plc:settings-viewer" } as unknown as OAuthSession;
   const saved = PodcastSpace.normalizeSettings({ playbackRate: 135, queue: [{ showId: "show", episodeId: "next" }] });
   spyOn(PodcastSpace, "readPodcastSettings").mockResolvedValue(saved);

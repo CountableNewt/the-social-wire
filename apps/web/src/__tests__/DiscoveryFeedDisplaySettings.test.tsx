@@ -8,12 +8,9 @@ beforeAll(() => {
     Object.defineProperty(globalThis, name, { configurable: true, value: window[name] });
   }
 });
-const configuredPodcasts = process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
 afterEach(() => {
   cleanup();
   mock.restore();
-  if (configuredPodcasts === undefined) delete process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
-  else process.env.NEXT_PUBLIC_PODCASTS_ENABLED = configuredPodcasts;
 });
 
 function setup(isPending = false) {
@@ -31,10 +28,9 @@ const expand = (name: string) => fireEvent.click(screen.getByRole("button", { na
 
 describe("discovery feed display settings", () => {
   it("controls every group, social destination, count, and available media tab", () => {
-    process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "false";
     const { setDiscoveryFeedVisible, setNavigationVisible } = setup();
     expand("Media");
-    expect(screen.queryByRole("switch", { name: "Show Podcasts" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Show Podcasts" })).toBeTruthy();
     toggle("Streams");
     expect(setNavigationVisible).toHaveBeenCalledWith("media:streams", false);
     toggle("Social Section");
@@ -55,8 +51,7 @@ describe("discovery feed display settings", () => {
     expect(setNavigationVisible).toHaveBeenCalledWith("topic:wire", false);
   });
 
-  it("offers a Podcasts switch where podcasts are enabled", () => {
-    process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "true";
+  it("allows hiding Podcasts independently of Streams", () => {
     const { setDiscoveryFeedVisible } = setup();
     expand("Media");
     toggle("Podcasts");

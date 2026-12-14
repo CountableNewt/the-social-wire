@@ -15,11 +15,10 @@ import { PrivateContentSettingsSection } from "./PrivateContentSettingsSection";
 import { SocialAppViewSwitcher } from "@/components/Social/SocialAppViewSwitcher";
 import { SocialModerationSettingsSection } from "./SocialModerationSettingsSection";
 import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSection";
-import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { PodcastSettingsSection } from "./PodcastSettingsSection";
 import { settingsCategoryForHash } from "./settingsAnchor";
 
-const allCategories = [
+const categories = [
   {
     id: "reading",
     label: "Reading & Feeds",
@@ -75,10 +74,9 @@ const allCategories = [
   },
 ] as const;
 
-type Category = (typeof allCategories)[number]["id"];
+type Category = (typeof categories)[number]["id"];
 
 export function AccountSettingsContent({ compact = false }: { compact?: boolean }) {
-  const categories = allCategories.filter(item => item.id !== "podcasts" || podcastsEnabled());
   const prefix = useId();
   const panel = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Category | null>("reading");

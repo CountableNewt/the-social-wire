@@ -4,7 +4,6 @@ import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 
 const WorkspaceProviders = dynamic(() => import("./WorkspaceProviders"));
 const workspaceSections = new Set([
@@ -14,7 +13,7 @@ const workspaceSections = new Set([
 
 export function isWorkspacePath(pathname: string | null) {
   const section = pathname?.split("/")[1] ?? "";
-  return workspaceSections.has(section) && (section !== "brand-accounts" || brandAccountsEnabled());
+  return workspaceSections.has(section);
 }
 
 /** Keep one sidebar bootstrap and read-state session across signed-in navigation. */

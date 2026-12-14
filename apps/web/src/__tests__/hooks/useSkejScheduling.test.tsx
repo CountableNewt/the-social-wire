@@ -32,34 +32,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); cache.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
 function wrapper({ children }: { children: React.ReactNode }) { return <QueryClientProvider client={cache}>{children}</QueryClientProvider>; }
 
-test("blocks automatic and explicit reads plus captured mutations when scheduling is disabled", async () => {
-  delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING;
-  const create = spyOn(Client, "createSkejSchedule").mockResolvedValue({} as Client.SkejScheduleSummary); restores.push(() => create.mockRestore());
-  const { result } = renderHook(() => useSkejScheduling(owner, brand), { wrapper });
-  await act(async () => {});
-  expect(Client.getSkejSchedulingReadiness).not.toHaveBeenCalled();
-  expect(Client.listSkejSchedules).not.toHaveBeenCalled();
-  await act(async () => {
-    await expect(result.current.readiness.refetch({ throwOnError: true })).rejects.toThrow("Post Scheduling Is Not Enabled");
-    await expect(result.current.schedules.refetch({ throwOnError: true })).rejects.toThrow("Post Scheduling Is Not Enabled");
-    await expect(result.current.schedule("Hidden", "2099-01-01T12:00:00Z")).rejects.toThrow("Post Scheduling Is Not Enabled");
-  });
-  expect(create).not.toHaveBeenCalled();
-  expect(Client.getSkejSchedulingReadiness).not.toHaveBeenCalled();
-  expect(Sessions.restoreBrandAccount).not.toHaveBeenCalled();
-});
-
-test("revokes already captured actor guards when scheduling is switched off", async () => {
-  const create = spyOn(Client, "createSkejSchedule").mockResolvedValue({} as Client.SkejScheduleSummary); restores.push(() => create.mockRestore());
-  const { result } = renderHook(() => useSkejScheduling(owner, owner), { wrapper });
-  await waitFor(() => expect(result.current.readiness.data?.connected).toBe(true));
-  const actor = (Client.getSkejSchedulingReadiness as typeof Client.getSkejSchedulingReadiness & { mock: { calls: [Parameters<typeof Client.getSkejSchedulingReadiness>[0]][] } }).mock.calls[0][0];
-  process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "false";
-  expect(() => actor.assertCurrentActor()).toThrow("Post Scheduling Is Not Enabled");
-  await act(async () => { await expect(result.current.schedule("Disabled", "2099-01-01T12:00:00Z")).rejects.toThrow("Post Scheduling Is Not Enabled"); });
-  expect(create).not.toHaveBeenCalled();
-});
-
 test("uses the selected brand session, and refuses writes after unlink without personal fallback", async () => {
   const create = spyOn(Client, "createSkejSchedule").mockImplementation(async actor => { actor.assertCurrentActor(); return {} as Client.SkejScheduleSummary; }); restores.push(() => create.mockRestore());
   const { result } = renderHook(() => useSkejScheduling(owner, brand), { wrapper });
@@ -166,7 +138,6 @@ test("revokes a deferred write synchronously across unlink and relink registry e
   readiness.mockRestore();
 });
 
-
 test("prepares an owned article with fresh publication data before submitting to Skej", async () => {
   const pub = { uri: `at://${owner}/site.standard.publication/blog`, cid: "fresh", name: "Blog", url: "https://blog.test", host: "leaflet" as const, record: {} };
   const pubs = spyOn(Publishing, "listArticlePublications").mockResolvedValue([pub]); restores.push(() => pubs.mockRestore());
@@ -196,43 +167,6 @@ test("does not submit an article after the account changes during preparation", 
   await act(async () => { finish({ record: { $type: "site.standard.document", title: "Article", site: pub.uri, publishedAt: "2099-01-01T12:00:00Z" }, publishRkey: "3mabc234567ab", title: "Article", url: "https://blog.test/article" }); });
   expect(await pending).toBeInstanceOf(ArticleSchedulingNotSubmittedError);
   expect(create).not.toHaveBeenCalled();
-});
-
-let previousSchedulingFlag: string | undefined;
-beforeEach(() => { previousSchedulingFlag = process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "true"; });
-afterEach(() => { if (previousSchedulingFlag === undefined) delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; else process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = previousSchedulingFlag; });
-
-
-let previousBrandAccountsFlag: string | undefined;
-beforeEach(() => { previousBrandAccountsFlag = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true"; });
-afterEach(() => { if (previousBrandAccountsFlag === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrandAccountsFlag; });
-
-test("blocks brand scheduling while preserving personal scheduling when brands are disabled", async () => {
-  delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-  const create = spyOn(Client, "createSkejSchedule").mockResolvedValue({} as Client.SkejScheduleSummary); restores.push(() => create.mockRestore());
-  const { result, rerender } = renderHook(({ actor }) => useSkejScheduling(owner, actor, { includeSchedules: false }), { initialProps: { actor: brand }, wrapper });
-  expect(Client.getSkejSchedulingReadiness).not.toHaveBeenCalled();
-  expect(Sessions.restoreBrandAccount).not.toHaveBeenCalled();
-  await act(async () => { await expect(result.current.schedule("Brand", "2099-01-01T12:00:00Z")).rejects.toThrow("Delegated Accounts Are Not Available"); });
-  expect(create).not.toHaveBeenCalled();
-  rerender({ actor: owner });
-  await waitFor(() => expect(result.current.readiness.data?.connected).toBe(true));
-  await act(async () => { await result.current.schedule("Personal", "2099-01-01T12:00:00Z"); });
-  expect(create.mock.calls[0][0].session.did).toBe(owner);
-  expect(Sessions.restoreBrandAccount).not.toHaveBeenCalled();
-});
-test("revokes captured brand scheduling guards when the feature is disabled", async () => {
-  const { result, rerender } = renderHook(() => useSkejScheduling(owner, brand, { includeSchedules: false }), { wrapper });
-  await waitFor(() => expect(result.current.readiness.data?.connected).toBe(true));
-  const actor = (Client.getSkejSchedulingReadiness as typeof Client.getSkejSchedulingReadiness & { mock: { calls: [Parameters<typeof Client.getSkejSchedulingReadiness>[0]][] } }).mock.calls[0][0];
-  delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-  expect(() => actor.assertCurrentActor()).toThrow("Delegated Accounts Are Not Available");
-  await act(async () => { await expect(result.current.schedule("Brand", "2099-01-01T12:00:00Z")).rejects.toThrow("Delegated Accounts Are Not Available"); });
-  rerender();
-  expect(result.current.readiness.data).toBeUndefined();
-  process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true";
-  rerender();
-  expect(() => actor.assertCurrentActor()).toThrow("Your Account Changed");
 });
 
 const scheduled: Client.SkejScheduleSummary = { did: brand, rkey: "delegated", scheduleUri: `at://${brand}/at.skej.schedule/delegated`, scheduledAt: "2099-01-01T12:00:00Z", status: "scheduled", attempts: 0, record: { $type: "at.skej.schedule", scheduledAt: "2099-01-01T12:00:00Z", status: "scheduled", createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z", timezonePolicy: "absolute_utc", recordType: "app.bsky.feed.post", publishRkey: "post-once", retry: { attemptCount: 0, maxAttempts: 8 }, posts: [{ text: "Brand Content" }] } };

@@ -225,24 +225,21 @@ describe("article publishing workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sync Drafts" }));
     await waitFor(() => expect(screen.getAllByRole("img", { name: "Article Cover" })).toHaveLength(2));
   });
-  it("keeps Articles and publishing available with scheduling disabled", async () => {
-    delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING;
+  it("offers scheduling alongside immediate article publishing", async () => {
     await show(false);
-    expect(screen.queryByRole("button", { name: "Scheduled" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Scheduled" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
     fireEvent.click(screen.getByRole("button", { name: /^Working Article/ }));
     expect(await screen.findByLabelText("Article Title")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Publish Article" }).hasAttribute("disabled")).toBe(false);
-    expect(screen.queryByRole("button", { name: "Schedule Article" })).toBeNull();
-    expect(screen.queryByText("Open Scheduled to Connect Skej.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Schedule Article" })).toBeTruthy();
   });
-  it("keeps an existing schedule claim locked while scheduling is disabled", async () => {
-    delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING;
+  it("keeps an existing schedule claim locked and offers reconciliation", async () => {
     seed.scheduleRecordKey = "existing-claim"; seed.publicationClaimId = "protected";
     await show();
     expect(screen.getByRole("button", { name: "Publish Article" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(/Draft Remains Locked While Post Scheduling Is Disabled/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Check Schedule" })).toBeNull();
+    expect(screen.getByText(/Draft Is Locked/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check Schedule" })).toBeTruthy();
     expect(storedDraft.scheduleRecordKey).toBe("existing-claim");
     expect(storedDraft.publicationClaimId).toBe("protected");
   });
@@ -748,10 +745,6 @@ describe("article publishing workspace", () => {
     expect(storedDraft.publishingRecordKey).toBe("stable-key");
   });
 });
-
-let previousSchedulingFlag: string | undefined;
-beforeEach(() => { previousSchedulingFlag = process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "true"; });
-afterEach(() => { if (previousSchedulingFlag === undefined) delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; else process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = previousSchedulingFlag; });
 
 describe("library draft management", () => {
   it("deletes a draft from its library row after confirmation", async () => {

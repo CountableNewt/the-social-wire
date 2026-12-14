@@ -50,7 +50,6 @@ import { PublicationTabs } from "./PublicationTabs";
 import { SidebarSocialSection } from "./SidebarSocialSection";
 import { SidebarToolsSection } from "./SidebarToolsSection";
 import { SidebarMediaSection } from "./SidebarMediaSection";
-import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { ReadLaterSidebarBadge } from "./ReadLaterSidebarBadge";
 import { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
 import { defaultSidebarExpandedKeys } from "@/lib/sidebarExpandedKeysStorage";
@@ -786,7 +785,7 @@ export function AppSidebar({
       topics={topics}
       onOpenStreams={navigation.streams ? () => router.push("/media/streams") : undefined}
       streamsActive={pathname === "/media/streams"}
-      onOpenPodcasts={podcastsEnabled() && navigation.podcasts ? () => router.push("/podcasts") : undefined}
+      onOpenPodcasts={navigation.podcasts ? () => router.push("/podcasts") : undefined}
       podcastsActive={pathname === "/podcasts" || pathname.startsWith("/podcasts/")}
       onOpenLists={navigation.lists ? () => setOpenMobile(true) : undefined}
       visibleFeeds={visible}

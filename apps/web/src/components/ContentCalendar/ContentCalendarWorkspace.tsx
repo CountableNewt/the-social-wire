@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { isSkejArticleSchedule, type SkejScheduleSummary } from "@/lib/skej/skejSchedulingClient";
 import { CalendarMonth } from "./CalendarMonth";
 import { ContentCalendarAccount, type CalendarAccount } from "./ContentCalendarAccount";
@@ -24,7 +23,7 @@ export function ContentCalendarWorkspace() {
 function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
   const terms = useSocialTerminology();
   const linked = useBrandAccounts(ownerDid);
-  const accountIds = [...new Set([ownerDid, ...(brandAccountsEnabled() ? linked : [])])];
+  const accountIds = [...new Set([ownerDid, ...(linked)])];
   const showIdentity = accountIds.length > 1;
   const [accounts, setAccounts] = useState<Record<string, CalendarAccount>>({});
   const [editing, setEditing] = useState<SkejScheduleSummary>();

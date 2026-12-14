@@ -39,7 +39,6 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "true";
   spyOn(Mobile, "useIsMobile").mockReturnValue(false);
   spyOn(Auth, "useAuth").mockReturnValue({ session: { did: "did:plc:viewer" }, isLoading: false, getOAuthSession: () => null } as unknown as ReturnType<typeof Auth.useAuth>);
   spyOn(Library, "usePodcastLibrary").mockReturnValue(library as unknown as ReturnType<typeof Library.usePodcastLibrary>);
@@ -50,7 +49,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   mock.restore();
-  delete process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
 });
 
 function renderLibrary() {

@@ -29,7 +29,6 @@ import { resolveHostedOAuthClientId } from "@/lib/oauthClientMetadata";
 import { createOAuthHandleResolverFetch } from "@/lib/oauthHandleResolverFetch";
 import { atprotoScopesForNetwork, getAtprotoNetwork, localLoopbackOAuthScopes, authorizationScopesForClient, compactLoopbackClientId } from "@/lib/atprotoNetwork";
 
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { BRAND_ACCOUNT_OAUTH_SCOPES } from "@/lib/brandAccounts/brandAccountScopes";
 import { BrandAwareOAuthClient } from "@/lib/brandAccounts/BrandAwareOAuthClient";
 import { BRAND_ACCOUNTS_PATH, BRAND_LINK_STATE_PREFIX, cancelBrandLinkIntent, completeBrandLinkIntent, readBrandLinkIntent } from "@/lib/brandAccounts/brandAccountStorage";
@@ -502,8 +501,7 @@ export async function handleCallback(): Promise<OAuthSession> {
 
     const work = (async () => {
       _clientPromise = null;
-      if (!brandAccountsEnabled()) cancelBrandLinkIntent();
-      const pendingLink = brandAccountsEnabled() ? readBrandLinkIntent() : null;
+      const pendingLink = readBrandLinkIntent();
       pendingLinkNonce = pendingLink?.nonce;
       const permissionIntent = readProgressiveOAuthIntent();
       if (permissionIntent) callbackDestination = safePermissionReturnPath(permissionIntent.returnPath);
@@ -528,7 +526,7 @@ export async function handleCallback(): Promise<OAuthSession> {
           localStorage.setItem(ATPRO_BROWSER_OAUTH_SUB_STORAGE_KEY, session.did);
           clearProgressiveOAuthIntent(permissionIntent.nonce);
         } else if (state?.startsWith(BRAND_LINK_STATE_PREFIX)) {
-          if (!brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available In This Environment.");
+
           callbackDestination = BRAND_ACCOUNTS_PATH;
           completeBrandLinkIntent(state, session.did, getStoredOAuthDid());
         } else {
@@ -542,7 +540,7 @@ export async function handleCallback(): Promise<OAuthSession> {
         if (permissionIntent) { callbackDestination = safePermissionReturnPath(permissionIntent.returnPath); clearProgressiveOAuthIntent(permissionIntent.nonce); }
         const state = error && typeof error === "object" && "state" in error ? error.state : null;
         if (typeof state === "string" && state.startsWith(BRAND_LINK_STATE_PREFIX)) {
-          callbackDestination = brandAccountsEnabled() ? BRAND_ACCOUNTS_PATH : null;
+          callbackDestination = BRAND_ACCOUNTS_PATH;
           pendingLinkNonce = state.slice(BRAND_LINK_STATE_PREFIX.length);
         }
         throw error;

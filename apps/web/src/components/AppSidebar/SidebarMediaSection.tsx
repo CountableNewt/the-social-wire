@@ -3,7 +3,6 @@
 import { TvMinimalPlay } from "lucide-react";
 import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { PodcastSidebarItem } from "./PodcastSidebarItem";
-import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 
 export function SidebarMediaSection({ showStreams = true, showPodcasts, pathname, onNavigate }: {
   showStreams?: boolean;
@@ -11,7 +10,7 @@ export function SidebarMediaSection({ showStreams = true, showPodcasts, pathname
   pathname: string;
   onNavigate: (href: string) => void;
 }) {
-  const podcasts = showPodcasts && podcastsEnabled();
+  const podcasts = showPodcasts;
   if (!showStreams && !podcasts) return null;
   const streamsActive = pathname === "/media/streams";
   const podcastsActive = pathname === "/podcasts" || pathname.startsWith("/podcasts/");

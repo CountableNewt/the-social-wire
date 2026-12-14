@@ -1,7 +1,6 @@
 "use client";
 
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useCallback, useState } from "react";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
 import { includeBrandNotifications, setIncludeBrandNotifications } from "@/lib/brandAccounts/brandNotificationPreferences";
@@ -31,9 +30,8 @@ export function SocialNotifications() {
 function SocialNotificationsViewer() {
   const { session } = useAuth();
   const linkedAccounts = useBrandAccounts(session?.did ?? "");
-  const brandsAvailable = brandAccountsEnabled();
-  const brandAccounts = brandsAvailable ? linkedAccounts : [];
-  const [includeBrands, setIncludeBrands] = useState(() => brandsAvailable && includeBrandNotifications(session?.did ?? ""));
+  const brandAccounts = linkedAccounts;
+  const [includeBrands, setIncludeBrands] = useState(() => includeBrandNotifications(session?.did ?? ""));
   const [delegatedSources, setDelegatedSources] = useState<Record<string, DelegatedNotificationSource>>({});
   const reportNotifications = useCallback<ReportDelegatedNotifications>((did, source) => {
     setDelegatedSources(previous => {
@@ -44,7 +42,6 @@ function SocialNotificationsViewer() {
     });
   }, []);
   function changeIncludeBrands(value: boolean) {
-    if (!brandAccountsEnabled()) return;
     setIncludeBrands(value);
     if (session) setIncludeBrandNotifications(session.did, value);
   }

@@ -8,24 +8,21 @@ import type { ComposeLinkPreview } from "@/lib/blueskyExternalEmbed";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
 import { getStoredOAuthDid } from "@/lib/auth";
 import { listBrandAccounts, onBrandAccountsChanged, restoreBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
 import { getSkejEnvironment } from "@/lib/skej/skejEnvironment";
-import { assertPostSchedulingEnabled, isPostSchedulingEnabled } from "@/lib/postScheduling";
 import { cancelSkejSchedule, createSkejSchedule, createSkejArticleSchedule, getSkejSchedulingReadiness, listSkejSchedules, rescheduleSkejPost, shareSkejSchedule, type SkejScheduleSummary } from "@/lib/skej/skejSchedulingClient";
 import { readCalendarSharing, writeCalendarSharing, type CalendarSharingState } from "@/lib/skej/calendarSharingStorage";
 
 export function useSkejScheduling(ownerDid: string, actorDid: string, options: { enabled?: boolean; includeSchedules?: boolean } = {}) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const accounts = useBrandAccounts(ownerDid);
-  const brandsAvailable = brandAccountsEnabled();
   const client = useQueryClient();
   const linkage = useRef(0);
   const [revision, setRevision] = useState(0);
-  useLayoutEffect(() => brandsAvailable ? onBrandAccountsChanged(() => { linkage.current++; setRevision(linkage.current); }) : undefined, [brandsAvailable]);
-  const generation = useMemo(() => ({ ownerDid, actorDid, oauthSessionReloadSeq, revision, brandsAvailable }), [ownerDid, actorDid, oauthSessionReloadSeq, revision, brandsAvailable]);
+  useLayoutEffect(() => onBrandAccountsChanged(() => { linkage.current++; setRevision(linkage.current); }), []);
+  const generation = useMemo(() => ({ ownerDid, actorDid, oauthSessionReloadSeq, revision }), [ownerDid, actorDid, oauthSessionReloadSeq, revision]);
   const current = useRef({ ownerDid, actorDid, mounted: true, generation });
   const writing = useRef(false);
   useLayoutEffect(() => {
@@ -33,10 +30,8 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
     return () => { current.current.mounted = false; };
   }, [ownerDid, actorDid, generation]);
   function assertCurrentActor() {
-    assertPostSchedulingEnabled();
     const identity = current.current;
     if (linkage.current !== revision || identity.generation !== generation || !identity.mounted || identity.ownerDid !== ownerDid || identity.actorDid !== actorDid || session?.did !== ownerDid || getOAuthSession()?.did !== ownerDid || getStoredOAuthDid() !== ownerDid) throw new Error("Your Account Changed. Reopen the Content Calendar.");
-    if (actorDid !== ownerDid && !brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available.");
     if (actorDid !== ownerDid && !listBrandAccounts(ownerDid).includes(actorDid)) throw new Error("This Delegated Account Is No Longer Linked.");
   }
   async function requireActor() {
@@ -66,8 +61,8 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
     if (!ready.connected) throw new Error("Connect Your Personal Account to Share Delegated Schedules to Your Calendar.");
     return operator;
   }
-  const key = ["skejScheduling", ownerDid, actorDid, oauthSessionReloadSeq, revision, brandsAvailable] as const;
-  const enabled = isPostSchedulingEnabled() && options.enabled !== false && !!ownerDid && !!actorDid && session?.did === ownerDid && (actorDid === ownerDid || brandsAvailable && accounts.includes(actorDid));
+  const key = ["skejScheduling", ownerDid, actorDid, oauthSessionReloadSeq, revision] as const;
+  const enabled = options.enabled !== false && !!ownerDid && !!actorDid && session?.did === ownerDid && (actorDid === ownerDid || accounts.includes(actorDid));
   const readiness = useQuery({ queryKey: [...key, "readiness"], enabled, retry: false, staleTime: 30_000,
     queryFn: async ({ signal }) => getSkejSchedulingReadiness(await requireActor(), signal) });
   const operatorReadiness = useQuery({ queryKey: [...key, "operatorReadiness"], enabled: enabled && actorDid !== ownerDid, retry: false, staleTime: 30_000,

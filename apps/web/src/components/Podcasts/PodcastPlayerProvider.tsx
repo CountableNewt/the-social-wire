@@ -3,7 +3,6 @@
 import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
-import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { cachedEpisode, rememberEpisodes } from "@/lib/podcasts/episodeCache";
 import { usePodcastSettings } from "@/hooks/usePodcastSettings";
 import { usePodcastSilence } from "@/hooks/usePodcastSilence";
@@ -57,11 +56,6 @@ export function useOptionalPodcastPlayer(): PodcastPlayer | null { return useCon
 
 /** One audio element for the whole app, so playback survives navigation. */
 export function PodcastPlayerProvider({ children }: { children: React.ReactNode }) {
-  if (!podcastsEnabled()) return <>{children}</>;
-  return <EnabledPodcastPlayer>{children}</EnabledPodcastPlayer>;
-}
-
-function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
   const { session, getOAuthSession } = useAuth();
   const viewerDid = session?.did ?? null;
   const queryClient = useQueryClient();

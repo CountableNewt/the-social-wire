@@ -3,16 +3,14 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { SidebarMediaSection } from "@/components/AppSidebar/SidebarMediaSection";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import * as Mobile from "@/hooks/use-mobile";
-import * as Podcasts from "@/lib/podcasts/podcastsEnabled";
 
 afterEach(() => {
   cleanup();
   mock.restore();
 });
 
-it("groups Streams and Podcasts in Media and respects both podcast visibility controls", () => {
+it("groups Streams and Podcasts in Media and respects individual visibility controls", () => {
   spyOn(Mobile, "useIsMobile").mockReturnValue(false);
-  const enabled = spyOn(Podcasts, "podcastsEnabled").mockReturnValue(true);
   const navigate = mock((href: string) => href);
   const menu = (showPodcasts: boolean, pathname = "/podcasts/shows", showStreams = true) => (
     <SidebarProvider>
@@ -35,10 +33,6 @@ it("groups Streams and Podcasts in Media and respects both podcast visibility co
   view.rerender(menu(true, "/podcasts", false));
   expect(media.queryByText("Streams")).toBeNull();
   expect(media.getByText("Podcasts")).toBeTruthy();
-  enabled.mockReturnValue(false);
-  view.rerender(menu(true));
-  expect(media.queryByText("Podcasts")).toBeNull();
-  expect(media.getByText("Streams")).toBeTruthy();
-  view.rerender(menu(true, "/podcasts", false));
+  view.rerender(menu(false, "/podcasts", false));
   expect(screen.queryByText("Media")).toBeNull();
 });

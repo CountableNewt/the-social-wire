@@ -99,12 +99,6 @@ describe("Tools route access", () => {
     ["/analytics", AnalyticsLayout],
   ] as const) {
     it(`allows direct ${path} access to signed-in viewers`, async () => {
-      if (path === "/brand-accounts") {
-        const previous = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-        process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true";
-        restores.push(() => { if (previous === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previous; });
-      }
-
       const workspace = mock(() => <p>Protected Workspace</p>);
       function ProtectedContent() { return workspace(); }
       await act(async () => { render(<Layout><ProtectedContent /></Layout>); });
