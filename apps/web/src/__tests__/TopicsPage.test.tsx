@@ -16,7 +16,6 @@ it("filters locally, keeps remote search explicit and restores the feed after an
   const moderation = { userDid: did, prefs: { labelers: [] } };
   const session = { did };
   const client = new QueryClient();
-  const routes: string[] = [];
   const load = spyOn(Topics, "loadTopicArticles").mockImplementation(async args => {
     if (args.search) throw new Error("Unavailable");
     return [{ title: "The Final", description: "Recap", url: "https://example.com/game", sharers: ["fan.test"] }];
@@ -26,12 +25,14 @@ it("filters locally, keeps remote search explicit and restores the feed after an
     spyOn(Auth, "useAuth").mockReturnValue({ session, getOAuthSession: () => session } as unknown as ReturnType<typeof Auth.useAuth>),
     spyOn(Catalog, "useBlueskySocialCatalog").mockReturnValue({ data: { moderation } } as unknown as ReturnType<typeof Catalog.useBlueskySocialCatalog>),
     spyOn(Navigation, "useSearchParams").mockReturnValue(new URLSearchParams("topic=sports") as ReturnType<typeof Navigation.useSearchParams>),
-    spyOn(Navigation, "useRouter").mockReturnValue({ push: (url: string) => routes.push(url) } as unknown as ReturnType<typeof Navigation.useRouter>),
     spyOn(Header, "FeedHeader").mockImplementation(({ children }) => <header>{children}</header>),
   ];
   restores.push(() => client.clear(), ...spies.map(spy => () => spy.mockRestore()));
   render(<QueryClientProvider client={client}><TopicsPage /></QueryClientProvider>);
   expect(await screen.findByText("The Final")).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "Article Topics" })).toBeNull();
+  expect(screen.getByText("Shared by @fan.test")).toBeTruthy();
+  expect(screen.getByRole("link").getAttribute("href")).toBe("https://example.com/game");
   const filter = screen.getByLabelText("Filter Articles");
   fireEvent.change(filter, { target: { value: "Lions" } });
   expect(screen.getByText("No articles match your filter.")).toBeTruthy();
@@ -43,6 +44,4 @@ it("filters locally, keeps remote search explicit and restores the feed after an
   fireEvent.change(filter, { target: { value: "fan.test" } });
   await waitFor(() => expect(screen.getByText("The Final")).toBeTruthy());
   expect(load).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByText("Finance"));
-  expect(routes).toEqual(["/topics?topic=finance"]);
 });

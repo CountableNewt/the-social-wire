@@ -117,3 +117,17 @@ it("searches for a pick only on request and moderates the matching links", async
   expect(calls[0].searchParams.get("q")).toBe("Chicago Bears");
   expect(calls[0].searchParams.get("limit")).toBe("50");
 });
+
+it("retains the first safe thumbnail across shares of the same article", async () => {
+  const first = post("one");
+  const second = post("two");
+  const thumb = "https://cdn.bsky.app/preview.jpg";
+  const session = mockSession(() => Response.json({ feed: [
+    { post: first },
+    { post: { ...second, embed: { ...second.embed, external: { ...second.embed.external, thumb } } } },
+  ] }));
+  const articles = await loadTopicArticles({ session, moderation, topic: "circle" });
+  expect(articles).toHaveLength(1);
+  expect(articles[0].thumbnail).toBe(thumb);
+  expect(articles[0].sharers).toEqual(["one.test", "two.test"]);
+});
