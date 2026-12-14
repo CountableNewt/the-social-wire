@@ -33,18 +33,19 @@ export function PodcastLibrary() {
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <FeedHeader title="Podcasts">
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger render={<Button size="sm" variant="outline" className="@min-[44rem]/podcasts:hidden" />}>
-          <Library aria-hidden />Library
+        <SheetTrigger render={<Button size="sm" variant="outline" aria-label="Library" title="Library" className="@min-[44rem]/podcasts:hidden" />}>
+          <Library aria-hidden /><span className="@max-[23rem]/podcasts:hidden">Library</span>
         </SheetTrigger>
         <SheetContent side="right" className="gap-3 overflow-y-auto p-4">
           <SheetTitle>Library</SheetTitle>
           {nav}
         </SheetContent>
       </Sheet>
-      <Button size="sm" variant={active === CLIPS ? "secondary" : "ghost"} aria-pressed={active === CLIPS} onClick={() => select(CLIPS)}>
-        <Scissors aria-hidden />My Clips
+      <Button size="sm" variant={active === CLIPS ? "secondary" : "ghost"} aria-label="My Clips" title="My Clips" aria-pressed={active === CLIPS} onClick={() => select(CLIPS)}>
+        <Scissors aria-hidden /><span className="@max-[23rem]/podcasts:hidden">My Clips</span>
       </Button>
-      <AddPodcastDialog onAdded={select} />
+      <AddPodcastDialog mode="search" onAdded={select} />
+      <AddPodcastDialog mode="feed" onAdded={select} />
     </FeedHeader>
     <div className="flex min-h-0 min-w-0 flex-1">
       <section key={active} aria-label="Episodes" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1.5rem+var(--mobile-navigation-clearance,0px))]">
@@ -59,7 +60,7 @@ export function PodcastLibrary() {
             : shows.length ? <PodcastFeed {...feedProps} current={current} onRemoved={() => select(LATEST)} />
             : !subscriptions.error && <div className="py-12 text-center">
               <h2 className="font-semibold">No podcasts yet</h2>
-              <p className="mt-2 text-sm text-muted-foreground">Choose New Podcast to subscribe. Episodes will appear here as they’re released.</p>
+              <p className="mt-2 text-sm text-muted-foreground">Search by name or topic, or choose New Podcast to add a feed directly.</p>
             </div>}
         </div>
       </section>

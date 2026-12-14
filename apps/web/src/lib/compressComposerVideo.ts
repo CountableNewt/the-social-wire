@@ -2,11 +2,41 @@ import type * as Mediabunny from "mediabunny";
 import { boundedVideoOutput, CompressedVideoTooLargeError } from "./boundedVideoOutput";
 import { composerVideoCompressionPlan, COMPOSER_VIDEO_COMPRESSION_MAX_BYTES, type CompressionVideoMetadata } from "./composerVideoCompressionPlan";
 
-export type VideoCompressionOptions = { signal?: AbortSignal; onProgress?: (progress: number) => void };
-export type VideoCompressionEngine = Pick<typeof Mediabunny, "Input" | "Output" | "BlobSource" | "MP4" | "Mp4OutputFormat" | "StreamTarget" | "Conversion" | "Quality" | "canEncodeVideo" | "canEncodeAudio">;
-const unsupported = "This Browser Cannot Compress This Video While Preserving Its Picture And Sound. Try A Supported Browser Or Choose A Smaller MP4.";
+export type VideoCompressionOptions = { allowRemux?: boolean; signal?: AbortSignal; onProgress?: (progress: number) => void };
+export type VideoCompressionEngine = Pick<typeof Mediabunny, "Input" | "Output" | "BlobSource" | "MP4" | "QTFF" | "MATROSKA" | "WEBM" | "Mp4OutputFormat" | "StreamTarget" | "Conversion" | "Quality" | "canEncodeVideo" | "canEncodeAudio">;
+const unsupported = "This Browser Cannot Convert This Video While Preserving Its Picture And Sound. Try A Supported Browser Or Choose A Compatible H.264 MP4.";
 
-/** The media engine is loaded only when a selected video needs compression. No media leaves this browser. */
+function openVideo(engine: VideoCompressionEngine, original: Blob) {
+  return new engine.Input({
+    source: new engine.BlobSource(original, { maxCacheSize: 8 * 1024 * 1024 }),
+    formats: [engine.MP4, engine.QTFF, engine.WEBM, engine.MATROSKA],
+  });
+}
+
+// A browser may not preview the source container even when it supports the tracks.
+export async function inspectComposerVideo(original: Blob, signal?: AbortSignal): Promise<CompressionVideoMetadata> {
+  const engine = await import("mediabunny");
+  signal?.throwIfAborted();
+  const input = openVideo(engine, original);
+  const abort = () => input.dispose();
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    const video = await input.getPrimaryVideoTrack();
+    if (!video) throw new Error("Missing video track");
+    const [width, height, duration] = await Promise.all([
+      video.getDisplayWidth(), video.getDisplayHeight(), input.computeDuration(),
+    ]);
+    signal?.throwIfAborted();
+    return { width, height, duration };
+  } catch {
+    signal?.throwIfAborted();
+    throw new Error("Choose A Valid MP4, MOV, M4V, WebM Or MKV Video.");
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    input.dispose();
+  }
+}
+
 export async function compressComposerVideo(original: Blob, metadata: CompressionVideoMetadata, options: VideoCompressionOptions = {}): Promise<Blob> {
   options.signal?.throwIfAborted();
   composerVideoCompressionPlan(metadata, 0);
@@ -20,7 +50,7 @@ export async function compressComposerVideoWithEngine(engine: VideoCompressionEn
   composerVideoCompressionPlan(metadata, 0);
   for (let attempt = 0; attempt < 2; attempt++) {
     guard();
-    const input = new engine.Input({ source: new engine.BlobSource(original, { maxCacheSize: 8 * 1024 * 1024 }), formats: [engine.MP4] });
+    const input = openVideo(engine, original);
     let output: Mediabunny.Output | undefined;
     let conversion: Mediabunny.Conversion | undefined;
     let cancellation: Promise<void> | undefined;
@@ -29,7 +59,11 @@ export async function compressComposerVideoWithEngine(engine: VideoCompressionEn
     try {
       const [video, audio] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]);
       guard();
-      if (!video || !await video.canDecode()) throw new Error(unsupported);
+      if (!video) throw new Error(unsupported);
+      // Repackage compatible tracks without changing quality or requiring encoders.
+      const remux = options.allowRemux && attempt === 0 && original.size <= COMPOSER_VIDEO_COMPRESSION_MAX_BYTES;
+      const copyVideo = remux && await video.getCodec() === "avc";
+      if (!copyVideo && !await video.canDecode()) throw new Error(unsupported);
       const sourceWidth = await video.getDisplayWidth(), sourceHeight = await video.getDisplayHeight();
       guard();
       const sourceMetadata = { ...metadata, width: sourceWidth, height: sourceHeight };
@@ -37,7 +71,10 @@ export async function compressComposerVideoWithEngine(engine: VideoCompressionEn
       // without an AAC encoder (notably older Safari). Never silently discard audio.
       let audioOptions: Mediabunny.ConversionAudioOptions | undefined;
       let audioBitrate = 0;
-      if (audio) {
+      if (audio && remux && await audio.getCodec() === "aac") {
+        audioOptions = { codec: "aac" };
+        if (!copyVideo) audioBitrate = Math.ceil((await audio.computePacketStats()).averageBitrate * 1.1);
+      } else if (audio) {
         const numberOfChannels = Math.min(2, await audio.getNumberOfChannels());
         const quality = new engine.Quality({ bitrate: 128_000, bitrateMode: "constant" });
         const config = { numberOfChannels, sampleRate: 48_000, quality };
@@ -52,12 +89,15 @@ export async function compressComposerVideoWithEngine(engine: VideoCompressionEn
         } else throw new Error(unsupported);
       }
       guard();
-      const frameStats = await video.computePacketStats(120);
-      const frameRate = Number.isFinite(frameStats.averagePacketRate) && frameStats.averagePacketRate > 0 ? Math.min(30, frameStats.averagePacketRate) : 30;
-      const plan = composerVideoCompressionPlan(sourceMetadata, audioBitrate, attempt);
-      const quality = new engine.Quality({ bitrate: plan.videoBitrate, bitrateMode: "constant" });
-      const videoOptions: Mediabunny.ConversionVideoOptions = { codec: "avc", width: plan.width, height: plan.height, fit: "contain", frameRate, quality, forceTranscode: true, allowTransformationMetadata: false };
-      if (!await engine.canEncodeVideo("avc", { width: plan.width, height: plan.height, frameRate, quality })) throw new Error(unsupported);
+      let videoOptions: Mediabunny.ConversionVideoOptions = { codec: "avc" };
+      if (!copyVideo) {
+        const frameStats = await video.computePacketStats(120);
+        const frameRate = Number.isFinite(frameStats.averagePacketRate) && frameStats.averagePacketRate > 0 ? Math.min(30, frameStats.averagePacketRate) : 30;
+        const plan = composerVideoCompressionPlan(sourceMetadata, audioBitrate, attempt);
+        const quality = new engine.Quality({ bitrate: plan.videoBitrate, bitrateMode: "constant" });
+        videoOptions = { codec: "avc", width: plan.width, height: plan.height, fit: "contain", frameRate, quality, forceTranscode: true, allowTransformationMetadata: false };
+        if (!await engine.canEncodeVideo("avc", { width: plan.width, height: plan.height, frameRate, quality })) throw new Error(unsupported);
+      }
       guard();
       const target = boundedVideoOutput(COMPOSER_VIDEO_COMPRESSION_MAX_BYTES);
       output = new engine.Output({ format: new engine.Mp4OutputFormat({ fastStart: false }), target: new engine.StreamTarget(target.writable, { chunked: true, chunkSize: 1024 * 1024 }) });

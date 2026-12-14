@@ -18,7 +18,7 @@ export function SocialRelationshipBadge({ actor, viewerDid, profileFollowing }: 
   if (!mutual && profileFollowing === undefined) return null;
 
   return (
-    <span className="inline-flex shrink-0 items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium whitespace-nowrap text-muted-foreground">
+    <span className="inline-flex shrink-0 items-center rounded-full border border-(--purple-border) bg-(--purple-surface) px-2 py-0.5 text-xs font-medium whitespace-nowrap text-(--purple-foreground)">
       {mutual ? terms.mutuals : "Follows You"}
     </span>
   );

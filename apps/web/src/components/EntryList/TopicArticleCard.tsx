@@ -7,29 +7,43 @@ import { socialHttpsUrl } from "@/components/Social/socialUrls";
 import { useAuth } from "@/hooks/useAuth";
 import { articleListRowButtonClassName } from "@/lib/articleListCardStyles";
 import { fetchLinkPreview } from "@/lib/composeLinkPreviewClient";
+import { decodeHtmlEntities } from "@/lib/decodeHtmlEntities";
 import { outboundLinkProps } from "@/lib/outboundLinks";
 import type { TopicArticle } from "@/lib/topicArticles";
+import { EntryCardActionMenu } from "./EntryCardActionMenu";
 import { ArticleRowContent } from "./ArticleRowContent";
 
 export function TopicArticleCard({ article }: { article: TopicArticle }) {
   const { url, title, description, thumbnail, sharers } = article;
   return (
-    <a href={url} {...outboundLinkProps} className={`group/entry-row ${articleListRowButtonClassName({})}`}>
-      <ArticleRowContent
-        key={thumbnail}
-        title={title}
-        summary={description}
-        publication={{ name: new URL(url).hostname }}
-        thumbnailUrl={thumbnail}
-        imageFallback={<PublisherImage url={url} failedSource={thumbnail} />}
-        footer={sharers.length > 0 && (
-          <p className="line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            Shared by {sharers.slice(0, 3).map(handle => `@${handle}`).join(", ")}
-            {sharers.length > 3 && ` and ${sharers.length - 3} more`}
-          </p>
-        )}
-      />
-    </a>
+    <div className="relative">
+      <a href={url} {...outboundLinkProps} className={`group/entry-row ${articleListRowButtonClassName({})} pr-11`}>
+        <ArticleRowContent
+          key={thumbnail}
+          title={title}
+          summary={description}
+          publication={{ name: new URL(url).hostname }}
+          thumbnailUrl={thumbnail}
+          imageFallback={<PublisherImage url={url} failedSource={thumbnail} />}
+          footer={sharers.length > 0 && (
+            <p className="line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              Shared by {sharers.slice(0, 3).map(handle => `@${handle}`).join(", ")}
+              {sharers.length > 3 && ` and ${sharers.length - 3} more`}
+            </p>
+          )}
+        />
+      </a>
+      <div className="absolute right-2.5 bottom-2.5">
+        <EntryCardActionMenu entry={{
+          entryId: url,
+          originalUrl: url,
+          title: decodeHtmlEntities(title),
+          summary: description,
+          thumbnailUrl: thumbnail,
+          publishedAt: "",
+        }} />
+      </div>
+    </div>
   );
 }
 

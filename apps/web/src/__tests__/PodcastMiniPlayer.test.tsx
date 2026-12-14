@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as Navigation from "next/navigation";
 import * as Auth from "@/hooks/useAuth";
 import * as Mobile from "@/hooks/use-mobile";
 import * as Downloads from "@/lib/podcasts/downloads";
@@ -41,6 +42,9 @@ beforeEach(() => {
   navigate.mockClear();
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did }, getOAuthSession: () => null } as unknown as ReturnType<typeof Auth.useAuth>);
   const mobile = spyOn(Mobile, "useIsMobile").mockReturnValue(false);
+  const load = spyOn(window.HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const path = spyOn(Navigation, "usePathname").mockReturnValue("/podcasts");
+  restores.push(() => { load.mockRestore(); path.mockRestore(); });
   const play = spyOn(window.HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   restores.push(() => { auth.mockRestore(); mobile.mockRestore(); play.mockRestore(); });
 });
@@ -135,4 +139,25 @@ test("a rejected play request leaves the episode in Up Next", async () => {
   act(() => player.current.enqueue(episode, "My Radio"));
   await act(() => player.current.playQueued(episode.id));
   expect(player.current.queue).toEqual([{ episodeId: episode.id, showId: episode.showId }]);
+});
+
+test("floating playback expands, minimizes and closes without losing Up Next", async () => {
+  const { player, audio } = mount();
+  await act(() => player.current.play(episode, { title: "My Radio" }, 110));
+  fireEvent.seeked(audio);
+  const panel = within(await screen.findByRole("region", { name: "Floating Podcast Player" }));
+  expect(panel.getByText("Chapter One")).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: "Expand Podcast Player" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText(episode.title)).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.querySelector("audio")).toBe(audio);
+  expect(audio.currentTime).toBe(110);
+  act(() => player.current.enqueue({ ...episode, id: "next" }, "My Radio"));
+  fireEvent.click(panel.getByRole("button", { name: "Close Podcast Player" }));
+  expect(player.current.nowPlaying).toBeNull();
+  expect(player.current.queue.map(item => item.episodeId)).toEqual(["next"]);
+  expect(audio.hasAttribute("src")).toBe(false);
+  expect(screen.queryByRole("region", { name: "Floating Podcast Player" })).toBeNull();
 });

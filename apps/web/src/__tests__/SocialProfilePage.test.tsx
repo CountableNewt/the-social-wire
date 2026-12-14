@@ -121,10 +121,14 @@ describe("other-user profile page", () => {
     restores.push(() => agent.mockRestore());
     profileValue.viewer = { followedBy: "at://did:plc:other/app.bsky.graph.follow/incoming" };
     show();
-    expect(screen.getByText("Follows You")).toBeTruthy();
+    const chip = screen.getByText("Follows You");
+    for (const token of ["rounded-full", "border-(--purple-border)", "bg-(--purple-surface)", "text-(--purple-foreground)"]) {
+      expect(chip.classList.contains(token)).toBe(true);
+    }
+    const relationshipStyle = chip.className;
     fireEvent.click(screen.getByRole("button", { name: "Follow @other.test" }));
     await screen.findByRole("button", { name: "Following @other.test" });
-    expect(screen.getByText("Mutuals")).toBeTruthy();
+    expect(screen.getByText("Mutuals").className).toBe(relationshipStyle);
     expect(screen.queryByText("Follows You")).toBeNull();
     expect(follow).toHaveBeenCalledTimes(1);
     expect(follow).toHaveBeenCalledWith(post.author.did);

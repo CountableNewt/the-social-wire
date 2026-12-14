@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { FilePenLine } from "lucide-react";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -36,7 +37,10 @@ export function SocialDraftPicker({ currentId, disabled, onSelect }: PickerProps
     if (value) setFailed(false);
     setOpen(value);
   }}>
-    <DialogTrigger render={<Button type="button" size="sm" variant="ghost" disabled={disabled} />}>Drafts</DialogTrigger>
+    <DialogTrigger render={<Button type="button" size="sm" variant="ghost" title="Drafts" aria-label="Drafts" disabled={disabled} className="rounded-full px-2 text-xs @max-[17rem]/media:px-1.5" />}>
+      <FilePenLine className="size-4 @min-[17rem]/media:hidden" aria-hidden="true" />
+      <span className="@max-[17rem]/media:hidden">Drafts</span>
+    </DialogTrigger>
     <DialogContent className="max-h-[85dvh] overflow-y-auto" showCloseButton={!saving}>
       <DialogTitle>Open Draft</DialogTitle>
       <DialogDescription>Your current edits will be saved before switching drafts.</DialogDescription>

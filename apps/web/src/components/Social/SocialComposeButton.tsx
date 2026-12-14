@@ -270,14 +270,11 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
         <SocialComposerFolio
           header={
             <>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <DialogTitle className="text-sm font-semibold">{activeDraft ? segments.length > 1 ? "Edit Thread Draft" : `Edit ${terms.post} Draft` : segments.length > 1 ? "New Thread" : `New ${terms.post}`}</DialogTitle>
                 <DialogDescription className="text-xs">{!delegatedSingle ? `${terms.posts} and Threads Autosave Privately Across Your Devices.` : `Share a ${terms.post} on Bluesky`}</DialogDescription>
               </div>
-              <div className="ml-auto flex items-center gap-1">
-                {!delegatedSingle ? <SocialDraftPicker currentId={draft.cloudId ?? activeDraft?.id} disabled={pending || closingDraft || locked || !draft.loaded || draft.completed || published || draft.hasConflict} onSelect={switchDraft} /> : null}
-                {!pending ? <DialogClose aria-label="Close" className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"><XIcon className="size-4" /></DialogClose> : null}
-              </div>
+              {!pending ? <DialogClose aria-label="Close" className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"><XIcon className="size-4" /></DialogClose> : null}
             </>
           }
         >
@@ -311,6 +308,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
           setMode("now");
         }} addPostDisabled={!draft.loaded || draft.completed || !!unsupportedDraftSettings || pending || closingDraft || locked} addPostLabel={socialDraftHasContent(segments) ? "Add to Personal Draft as Thread" : `Add ${terms.post}`} /> : <form key={session.did} className="flex min-w-0 flex-col gap-3" onKeyDown={event => handlePostComposerShortcut(event, { onAddSegment: !(pending || closingDraft || locked || !draft.loaded || mode === "schedule") ? () => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous.at(-1)?.actorDid ?? session.did }]) : undefined })} onSubmit={event => { event.preventDefault(); void publish(); }}>
           {segments.map((segment, index) => <SocialThreadActorSegment key={segment.id} ownerDid={session.did} actorDid={segment.actorDid ?? session.did}
+            draftPicker={index === 0 ? <SocialDraftPicker currentId={draft.cloudId ?? activeDraft?.id} disabled={pending || closingDraft || locked || !draft.loaded || draft.completed || published || draft.hasConflict} onSelect={switchDraft} /> : null}
             accountPicker={brandsAvailable && threadEditor ? <SocialComposeAccountPicker ownerDid={session.did} accounts={accounts}
               actorDid={segment.actorDid ?? session.did} label={`${terms.post} ${index + 1} As`} disabled={pending || closingDraft || locked || !draft.loaded}
               onChange={did => { setMode("now"); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, actorDid: did } : item)); setError(undefined); }} /> : undefined} savedPreview={segment.linkPreview} text={segment.text} index={index} total={segments.length} disabled={pending || closingDraft || locked || !draft.loaded} mediaDisabled={mode === "schedule"} media={segment.media} updateMedia={change => setSegments(previous => previous.map(item => item.id === segment.id ? replaceSocialDraftMedia(item, change(item.media)) : item))} session={getOAuthSession()} open={open} onChange={value => setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, text: value } : item))} onMove={direction => moveSegment(index, direction)} onDelete={() => setSegments(previous => previous.filter(item => item.id !== segment.id))} removedUrl={removedPreviews[segment.id] ?? segment.removedLinkUrl} rememberRemovedUrl={url => { setRemovedPreviews(previous => ({ ...previous, [segment.id]: url })); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, removedLinkUrl: url } : item)); }} registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} />)}

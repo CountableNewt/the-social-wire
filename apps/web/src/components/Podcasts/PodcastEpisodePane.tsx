@@ -3,8 +3,7 @@
 import { useMemo } from "react";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { currentPodcastChapter, usePodcastChapters } from "@/hooks/usePodcastChapters";
-import { sanitizeHTMLWithLinks } from "@/lib/sanitize";
-import { linkPodcastTimecodes } from "@/lib/podcasts/showNotes";
+import { formatPodcastNotes } from "@/lib/podcasts/showNotes";
 import { formatEpisodeDate, formatPodcastTime } from "@/lib/podcasts/time";
 import { PodcastArtwork } from "./PodcastArtwork";
 import { PodcastChapters } from "./PodcastChapters";
@@ -14,6 +13,7 @@ import { PodcastPlaybackSettings } from "./PodcastPlaybackSettings";
 import { usePodcastPlayer } from "./PodcastPlayerProvider";
 import { PodcastTranscript } from "./PodcastTranscript";
 import { PodcastTransport } from "./PodcastTransport";
+import styles from "./PodcastShowNotes.module.css";
 
 export function PodcastEpisodePane(props: EpisodeProps) {
   const { episode, show } = props;
@@ -22,7 +22,7 @@ export function PodcastEpisodePane(props: EpisodeProps) {
   const { chapters, isLoading, isError } = usePodcastChapters(episode);
   const active = currentPodcastChapter(chapters, loaded ? player.currentTime : undefined);
   const artwork = active?.artworkUrl ?? episode.artworkUrl ?? episode.showArtworkUrl ?? show.artworkUrl;
-  const notes = useMemo(() => episode.description ? linkPodcastTimecodes(sanitizeHTMLWithLinks(episode.description), episode.durationSeconds) : "", [episode.description, episode.durationSeconds]);
+  const notes = useMemo(() => episode.description ? formatPodcastNotes(episode.description, episode.durationSeconds) : "", [episode.description, episode.durationSeconds]);
   const seek = (seconds: number) => {
     if (loaded) player.seek(seconds);
     else void player.play(episode, show, seconds);
@@ -50,9 +50,9 @@ export function PodcastEpisodePane(props: EpisodeProps) {
       <PodcastChapters chapters={chapters} active={active} onSeek={seek} />
       {notes && <section aria-label="Show Notes">
         <h3 className="mb-2 font-semibold">Show Notes</h3>
-        <div className="prose prose-sm max-w-none wrap-anywhere dark:prose-invert"
+        <div className={styles.notes}
           onClick={event => {
-            const target = (event.target as HTMLElement).closest<HTMLElement>("[data-podcast-timecode]");
+            const target = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-podcast-timecode]");
             if (target) seek(Number(target.dataset.podcastTimecode));
           }}
           dangerouslySetInnerHTML={{ __html: notes }} />

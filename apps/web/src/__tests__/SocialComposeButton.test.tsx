@@ -8,7 +8,7 @@ import * as photos from "@/lib/prepareComposerPhoto";
 import * as gifs from "@/lib/klipyClient";
 import type { GifAsset } from "@/lib/composerMedia";
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as auth from "@/hooks/useAuth";
@@ -889,4 +889,16 @@ it("keeps current edits when saving before a draft switch fails", async () => {
   expect(field.value).toBe("Keep editing this");
   expect(remoteDrafts.get("other")?.draft.posts[0].text).toBe("Other draft");
   expect(cloudDrafts.updateSocialDraft).not.toHaveBeenCalled();
+});
+
+it("keeps Drafts and each post’s character count in its media row", async () => {
+  fireEvent.change(await open(), { target: { value: "Hi 👋" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Post" }));
+  const rows = screen.getAllByRole("group", { name: "Post Controls" });
+  expect(rows).toHaveLength(2);
+  for (const [index, row] of rows.entries()) {
+    for (const name of ["Add Photos", "Add Video", "GIF"]) expect(within(row).getByRole("button", { name })).toBeTruthy();
+    expect(within(row).getByText(index === 0 ? "4/300" : "0/300")).toBeTruthy();
+  }
+  expect(within(rows[0]).getByRole("button", { name: "Drafts" })).toBe(screen.getByRole("button", { name: "Drafts" }));
 });

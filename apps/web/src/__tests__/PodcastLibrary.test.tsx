@@ -4,6 +4,7 @@ import * as Mobile from "@/hooks/use-mobile";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as Auth from "@/hooks/useAuth";
+import * as Catalog from "@/lib/podcasts/catalogClient";
 import * as Library from "@/hooks/usePodcastLibrary";
 import { PodcastLibrary } from "@/components/Podcasts/PodcastLibrary";
 import { PodcastPlayerProvider } from "@/components/Podcasts/PodcastPlayerProvider";
@@ -91,4 +92,39 @@ test("episode rows mark played episodes and artwork falls back without a source"
 test("show notes excerpts drop markup and clip links use the share route", () => {
   expect(podcastNotesExcerpt("<p>Hello <b>there</b></p><script>x()</script>")).toBe("Hello there");
   expect(clipShareUrl("https://thesocialwire.app", "did:plc:a", "3kabc")).toBe("https://thesocialwire.app/clips/did%3Aplc%3Aa/3kabc");
+});
+
+test("Search Podcasts finds directory shows and opens the subscribed feed", async () => {
+  const session = { did: library.did };
+  spyOn(Auth, "useAuth").mockReturnValue({ session, getOAuthSession: () => session } as unknown as ReturnType<typeof Auth.useAuth>);
+  const { subscription } = library.shows[0]!;
+  const search = spyOn(Catalog, "searchPodcastDirectory").mockResolvedValue([{
+    provider: "podcastindex", id: "1", title: subscription.title, feedUrl: subscription.feedUrl,
+  }]);
+  library.subscribe.mutateAsync.mockResolvedValueOnce({ subscription });
+  renderLibrary();
+  fireEvent.click(screen.getByRole("button", { name: "Search Podcasts" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Search Podcasts" }));
+  expect(dialog.queryByLabelText("Feed URL, AT-URI Or Handle")).toBeNull();
+  const submit = dialog.getByRole("button", { name: "Find Podcasts" });
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(dialog.getByLabelText("Search"), { target: { value: "  Fixture  " } });
+  fireEvent.click(submit);
+  fireEvent.click(await dialog.findByText("Subscribe"));
+  expect(search.mock.calls[0]?.[1]).toBe("Fixture");
+  expect(library.subscribe.mutateAsync).toHaveBeenCalledWith({ url: subscription.feedUrl, asPrivate: false });
+  expect(await screen.findByRole("button", { name: "Unsubscribe" })).toBeDefined();
+});
+
+test("New Podcast accepts a direct feed independently of directory search", async () => {
+  renderLibrary();
+  fireEvent.click(screen.getByRole("button", { name: "New Podcast" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "New Podcast" }));
+  expect(dialog.queryByLabelText("Search")).toBeNull();
+  const url = "https://example.com/private.xml";
+  library.subscribe.mutateAsync.mockRejectedValueOnce(new Library.PrivatePodcastFeedError("Private feed"));
+  fireEvent.change(dialog.getByLabelText("Feed URL, AT-URI Or Handle"), { target: { value: url } });
+  fireEvent.click(dialog.getByRole("button", { name: "Add" }));
+  expect(await dialog.findByRole("button", { name: "Add Private Podcast" })).toBeDefined();
+  expect(library.subscribe.mutateAsync).toHaveBeenCalledWith({ url, asPrivate: false });
 });

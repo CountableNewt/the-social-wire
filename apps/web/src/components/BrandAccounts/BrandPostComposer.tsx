@@ -15,7 +15,6 @@ import { postTextLength } from "@/lib/blueskyComposeClient";
 import { Avatar } from "@/components/shared/Avatar";
 import { socialHttpsUrl } from "@/components/Social/socialUrls";
 import { SocialMarkdownComposer } from "@/components/Social/SocialMarkdownComposer";
-import { SocialComposerCharRing } from "@/components/Social/Composer/SocialComposerCharRing";
 import { COMPOSER_DIALOG_CONTENT_CLASS, SocialComposerFolio } from "@/components/Social/Composer/SocialComposerFolio";
 import { SocialComposerReplyTarget } from "@/components/Social/Composer/SocialComposerReplyTarget";
 import { Button } from "@/components/ui/button";
@@ -73,14 +72,13 @@ export function BrandPostComposer({ ownerDid, session, moderation, profile, pare
       }}
       onKeyDown={handlePostComposerShortcut} onSubmit={event => { event.preventDefault(); void submit(); }}>
       <SocialMarkdownComposer label={`Delegated ${terms.post} Text`} autoFocus value={text} onChange={setText} disabled={pending} placeholder={`Write a ${terms.post}…`} suggestionActor={{ ownerDid, session, moderation, assertCurrentActor }} />
-      <SocialMediaControls registerIntake={intake} media={media} update={updateMedia} session={session} disabled={photosDisabled} hasLink={!!link.preview || link.loading} removeLink={link.remove} />
+      <SocialMediaControls characterCount={length.graphemes} registerIntake={intake} media={media} update={updateMedia} session={session} disabled={photosDisabled} hasLink={!!link.preview || link.loading} removeLink={link.remove} />
       <SocialComposeLinkCard {...link} disabled={pending} />
       {altWarning && missingMediaAlt(media) ? <div role="alert" className="rounded-xl border p-3 text-sm">
         <p>Some Attachments Have No Alt Text. Add Descriptions Before Posting.</p>
         <Button type="button" variant="outline" onClick={() => setAltWarning(false)}>Add Descriptions</Button>
         <Button type="button" disabled={submitDisabled} onClick={() => void submit(true)}>Post Without Descriptions</Button>
       </div> : null}
-      <div className="flex items-center justify-end"><SocialComposerCharRing count={length.graphemes} /></div>
       {scheduling?.controls}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-3">

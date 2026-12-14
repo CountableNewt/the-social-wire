@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
@@ -11,13 +11,16 @@ import { silenceAt, type SilenceInterval } from "@/lib/podcasts/silence";
 import {
   DEFAULT_PODCAST_SETTINGS, MAX_PODCAST_QUEUE, readPodcastProgress, readPodcastSettings, writePodcastProgress, writePodcastSettings,
 } from "@/lib/podcasts/spaceState";
-import type { PodcastEpisode, PodcastQueueItem, PodcastSettingsRecord } from "@/lib/podcasts/types";
+import type { PodcastEpisode, PodcastQueueItem, PodcastSettingsRecord, PodcastShow } from "@/lib/podcasts/types";
 import { podcastProgressQueryKey } from "@/hooks/usePodcastLibrary";
+
+const PodcastFloatingPlayer = lazy(() => import("./PodcastFloatingPlayer"));
+type PlaybackShow = Pick<PodcastShow, "title" | "artworkUrl" | "feedUrl" | "visibility">;
 
 const SAVE_INTERVAL_MS = 15_000;
 const COMPLETE_REMAINING_SECONDS = 30;
 
-export type NowPlaying = { episode: PodcastEpisode; showTitle: string; artworkUrl?: string };
+export type NowPlaying = { episode: PodcastEpisode; show: PlaybackShow; showTitle: string; artworkUrl?: string };
 
 type PodcastPlayer = {
   nowPlaying: NowPlaying | null;
@@ -27,7 +30,7 @@ type PodcastPlayer = {
   settings: PodcastSettingsRecord;
   silenceStatus: ReturnType<typeof usePodcastSilence>["status"];
   queue: PodcastQueueItem[];
-  play: (episode: PodcastEpisode, show: { title: string; artworkUrl?: string }, startSeconds?: number) => Promise<void>;
+  play: (episode: PodcastEpisode, show: PlaybackShow, startSeconds?: number) => Promise<void>;
   toggle: () => void;
   seek: (seconds: number) => void;
   skip: (deltaSeconds: number) => void;
@@ -123,7 +126,7 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     } catch { /* progress is best effort; the next save retries */ }
   }, [getOAuthSession, queryClient]);
 
-  const play = useCallback(async (episode: PodcastEpisode, show: { title: string; artworkUrl?: string }, startSeconds?: number) => {
+  const play = useCallback(async (episode: PodcastEpisode, show: PlaybackShow, startSeconds?: number) => {
     const element = audio.current;
     if (!element) return;
     const request = Symbol();
@@ -144,7 +147,7 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
       objectUrl.current = download ? URL.createObjectURL(download.audio) : null;
       silence.current = [];
-      applyNowPlaying({ episode, showTitle: show.title, artworkUrl: episode.artworkUrl ?? show.artworkUrl });
+      applyNowPlaying({ episode, show, showTitle: show.title, artworkUrl: episode.artworkUrl ?? show.artworkUrl });
       element.src = objectUrl.current ?? episode.audioUrl;
       element.playbackRate = settingsRef.current.playbackRate / 100;
       setDuration(0);
@@ -196,7 +199,14 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     const onTimeUpdate = () => { if (document.hidden && !element.paused) report(); };
     const onPlay = () => { setPlaying(true); cancelAnimationFrame(frame); frame = requestAnimationFrame(tick); };
     const onPause = () => { setPlaying(false); cancelAnimationFrame(frame); setCurrentTime(element.currentTime); void saveProgress(); };
-    const onEnded = () => { setPlaying(false); cancelAnimationFrame(frame); void saveProgress(true).then(playNext); };
+    const onEnded = () => {
+      setPlaying(false);
+      cancelAnimationFrame(frame);
+      const request = playRequest.current;
+      void saveProgress(true).then(() => {
+        if (request === playRequest.current && element.ended) return playNext();
+      });
+    };
     const onDuration = () => setDuration(Number.isFinite(element.duration) ? element.duration : 0);
     const onSeeked = () => setCurrentTime(element.currentTime);
     element.addEventListener("play", onPlay);
@@ -248,24 +258,33 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     return () => { for (const [action] of handlers) { try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ } } };
   }, [nowPlaying, playNext, seek, skip]);
 
+  const resetPlayback = useCallback((element: HTMLAudioElement | null) => {
+    playRequest.current = null;
+    applyNowPlaying(null);
+    if (element?.hasAttribute("src")) {
+      if (!element.paused) element.pause();
+      element.removeAttribute("src");
+      element.load();
+    }
+    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+    objectUrl.current = null;
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+  }, [applyNowPlaying]);
+
   useEffect(() => {
     const element = audio.current;
     return () => {
-      // Cancel a pending load before a new viewer can see the old player.
-      playRequest.current = null;
-      if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-      objectUrl.current = null;
-      if (element?.hasAttribute("src")) {
-        if (!element.paused) element.pause();
-        element.removeAttribute("src");
-      }
-      applyNowPlaying(null);
+      resetPlayback(element);
       applySettings({ ...DEFAULT_PODCAST_SETTINGS, updatedAt: new Date(0).toISOString() });
-      setPlaying(false);
-      setCurrentTime(0);
-      setDuration(0);
     };
-  }, [applyNowPlaying, applySettings, viewerDid]);
+  }, [resetPlayback, applySettings, viewerDid]);
+
+  function closePlayer() {
+    void saveProgress();
+    resetPlayback(audio.current);
+  }
 
   const updateSettings = useCallback<PodcastPlayer["updateSettings"]>(change => {
     const next = { ...settingsRef.current, ...change };
@@ -288,6 +307,9 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
 
   return <Context.Provider value={value}>
     {children}
+    {viewerDid && nowPlaying && <Suspense fallback={null}>
+      <PodcastFloatingPlayer viewerDid={viewerDid} current={nowPlaying} onClose={closePlayer} />
+    </Suspense>}
     <audio ref={audio} preload="metadata" className="hidden" aria-hidden="true" />
   </Context.Provider>;
 }

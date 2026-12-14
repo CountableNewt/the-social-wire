@@ -14,7 +14,8 @@ import { SocialMediaControls } from "./SocialMediaControls";
 import { SocialComposerCharRing } from "./Composer/SocialComposerCharRing";
 import { Button } from "@/components/ui/button";
 
-export function SocialThreadSegment({ text, index, total, disabled, session, open, onChange, onMove, onDelete, registerPreview, removedUrl, rememberRemovedUrl, media, updateMedia, mediaDisabled, savedPreview, firstLabel: customFirstLabel, firstPlaceholder = "What's Happening?", preserveFirst = false, accountPicker, suggestionActor, beforeEditor, afterEditor }: {
+export function SocialThreadSegment({ text, index, total, disabled, session, open, onChange, onMove, onDelete, registerPreview, removedUrl, rememberRemovedUrl, media, updateMedia, mediaDisabled, savedPreview, firstLabel: customFirstLabel, firstPlaceholder = "What's Happening?", preserveFirst = false, draftPicker, accountPicker, suggestionActor, beforeEditor, afterEditor }: {
+  draftPicker?: ReactNode;
   accountPicker?: ReactNode;
   beforeEditor?: ReactNode;
   afterEditor?: ReactNode;
@@ -49,11 +50,8 @@ export function SocialThreadSegment({ text, index, total, disabled, session, ope
     {accountPicker}
     <SocialMarkdownComposer suggestionActor={suggestionActor} label={index === 0 ? firstLabel : `${terms.post} ${index + 1} Text`} autoFocus={index === 0} value={text} disabled={disabled} onChange={onChange} rows={total > 1 ? 4 : 5} placeholder={index === 0 ? firstPlaceholder : "Continue Your Thread…"} />
     {afterEditor}
-    {updateMedia ? <SocialMediaControls media={media} update={updateMedia} session={session} disabled={disabled || !!mediaDisabled} hasLink={!!preview || link.loading} removeLink={removeLink} registerIntake={intake} /> : null}
+    {updateMedia ? <SocialMediaControls draftPicker={draftPicker} characterCount={graphemes} media={media} update={updateMedia} session={session} disabled={disabled || !!mediaDisabled} hasLink={!!preview || link.loading} removeLink={removeLink} registerIntake={intake} /> : <SocialComposerCharRing className="self-end" count={graphemes} />}
     <SocialComposeLinkCard preview={preview} loading={!saved && link.loading} unavailable={!saved && link.unavailable} remove={removeLink} disabled={disabled} />
-    <div className="flex items-center justify-end">
-      <SocialComposerCharRing count={graphemes} />
-    </div>
     {bytes > 3000 ? <p className="text-sm text-destructive">{index === 0 ? firstLabel : `${terms.post} Text`} Exceeds the Size Limit</p> : null}
   </section>;
 }
