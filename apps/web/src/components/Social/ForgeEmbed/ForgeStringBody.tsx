@@ -1,5 +1,6 @@
 "use client";
 
+import { HighlightedCode } from "@/components/shared/HighlightedCode";
 import { useId, useMemo, useState } from "react";
 import { ChevronDown, Code2 } from "lucide-react";
 import type { ForgeStringEmbed } from "@/lib/forgeEmbed/forgeEmbedTypes";
@@ -14,7 +15,7 @@ export function ForgeStringBody({ data }: { data: ForgeStringEmbed }) {
   const expanded = remaining > 0 && expandedUri === data.uri;
   const lineCount = expanded ? data.totalLines : data.codePreview.length;
 
-  // Large snippets need just two text nodes for the gutter and source.
+  // Keep the gutter independent of token boundaries.
   const lineNumbers = useMemo(
     () => Array.from({ length: lineCount }, (_, index) => index + 1).join("\n"),
     [lineCount],
@@ -59,7 +60,8 @@ export function ForgeStringBody({ data }: { data: ForgeStringEmbed }) {
           <span aria-hidden="true" className="min-w-9 pr-2.5 text-right text-muted-foreground/65 tabular-nums select-none">
             {lineNumbers}
           </span>
-          <code className="text-foreground">{expanded ? data.rawCode : data.codePreview.join("\n")}</code>
+          <HighlightedCode source={expanded ? data.rawCode : data.codePreview.join("\n")}
+            language={data.language} filename={data.filename} />
         </pre>
         {remaining > 0 && (
           <button

@@ -94,12 +94,12 @@ func TestWebGatewayForwarding(t *testing.T) {
 func TestWebGatewayDiagnosticsAndRedirects(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/xrpc/link.latr.preview.getOpenGraph":
+		case "/xrpc/link.latr.auth.probe":
 			if r.Header.Get("Authorization") != "" || r.Header.Get("X-Latr-API-Key") != "secret-key-do-not-expose" {
 				t.Error("diagnostics must use only app credentials")
 			}
 			w.WriteHeader(401)
-			_, _ = io.WriteString(w, `{"error":"missing_auth"}`)
+			_, _ = io.WriteString(w, `{"error":"AuthRequired"}`)
 		case "/redirect":
 			http.Redirect(w, r, "/forbidden", 302)
 		default:
@@ -134,5 +134,24 @@ func TestLegacyClipLinks(t *testing.T) {
 		if w.Code != 410 || w.Header().Get("X-Robots-Tag") != "noindex" || (method == "GET") != strings.Contains(w.Body.String(), "no longer available") {
 			t.Errorf("wrong clip response %d %s", w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestWebGatewayClientCredentialProbe(t *testing.T) {
+	for code, want := range map[string]int{"missing_auth": 200, "AuthRequired": 200, "ClientAuthRequired": 503, "InvalidToken": 503} {
+		t.Run(code, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(401)
+				_, _ = io.WriteString(w, `{"error":"`+code+`"}`)
+			}))
+			defer server.Close()
+			router := httpx.NewRouter()
+			Register(router, config.Env{"APP_ENV": "dev", "LATR_GATEWAY_URL": server.URL, "LATR_GATEWAY_CLIENT_CREDENTIAL": "official"}, server.Client())
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest("GET", "/api/latr-gateway/debug/credentials", nil))
+			if w.Code != want {
+				t.Fatalf("status %d, expected %d", w.Code, want)
+			}
+		})
 	}
 }
