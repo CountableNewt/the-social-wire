@@ -31,7 +31,7 @@ export function SocialFollowButton({ actor, moderation, variant = "outline" }: {
       try { session = requireSession(); } catch { return; }
       if (session.did !== viewerDid) return;
       cache.setQueryData(key, uri);
-      void cache.invalidateQueries({ predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === viewerDid && ["explore", "profile", "timeline", "catalog"].includes(String(query.queryKey[2])) });
+      void cache.invalidateQueries({ predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === viewerDid && ["explore", "profile", "timeline", "catalog", "streamFollows"].includes(String(query.queryKey[2])) });
     },
     onSettled: () => { busy.current = false; },
   });
