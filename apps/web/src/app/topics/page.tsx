@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { floatingSidebarClassName } from "@/components/shared/floatingSidebarStyles";
 import { TopicPicks } from "@/components/TopicPicks";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { TopicArticleCard } from "@/components/EntryList/TopicArticleCard";
@@ -69,25 +70,34 @@ function TopicReader({ topic }: { topic: ReturnType<typeof selectedTopic> }) {
         <RefreshCw className={busy ? "animate-spin" : ""} />
       </Button>
     </FeedHeader>
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <div className="mx-auto my-2 flex w-[calc(100%-1rem)] max-w-2xl flex-col gap-3 pb-6">
-        {(topic.id === "sports" || topic.id === "finance") &&
-          <TopicPicks topic={topic.id} onFilter={changeFilter} />}
-        <Input type="search" aria-label="Filter Articles" placeholder="Filter by headline, site, or handle"
-          maxLength={100} value={filter} onChange={event => changeFilter(event.target.value)} />
-        {(topic.id === "sports" || topic.id === "finance") && query &&
-          <Button variant="outline" onClick={() => setSearch(search ? "" : filter.trim())}>
-            {search ? "Back to Filtered Articles" : `Search ${provider.label} for More Articles`}
-          </Button>}
-        {catalog.isError || articles.isError ? <div role="alert" className="space-y-3 p-4 text-sm">
-          <p>{catalog.isError ? "Couldn’t load moderation settings." : search ? `Search is unavailable on ${provider.label}. You can still filter the feed.` : `Couldn’t load ${topic.label} from ${provider.label}.`}</p>
-          <Button variant="outline" disabled={busy} onClick={refresh}>Retry</Button>
-        </div> : !results ? <p role="status">Loading articles…</p>
-          : !results.length ? <p role="status" className="p-6 text-center text-muted-foreground">
-            {query ? "No articles match your filter." : topic.id === "circle"
-              ? "No recent links from people you follow." : "No recent articles to show."}
-          </p> : null}
-        {results?.map(item => <TopicArticleCard key={item.url} article={item} />)}
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain lg:flex lg:flex-row-reverse lg:overflow-hidden">
+      <aside aria-label="Search and Filter" className="mx-auto w-full max-w-2xl px-2 py-2 lg:mx-0 lg:w-80 lg:shrink-0 lg:overflow-y-auto lg:overscroll-contain lg:px-4 lg:pb-4">
+        <div className={`${floatingSidebarClassName} flex w-full flex-col gap-3`}>
+          {(topic.id === "sports" || topic.id === "finance") &&
+            <TopicPicks topic={topic.id} onFilter={changeFilter} />}
+          <label className="flex flex-col gap-2 text-sm font-semibold">
+            Filter Articles
+            <Input type="search" placeholder="Headline, site, or handle" className="font-normal"
+              maxLength={100} value={filter} onChange={event => changeFilter(event.target.value)} />
+          </label>
+          {(topic.id === "sports" || topic.id === "finance") && query &&
+            <Button variant="outline" className="h-auto min-h-9 whitespace-normal" onClick={() => setSearch(search ? "" : filter.trim())}>
+              {search ? "Back to Filtered Articles" : `Search ${provider.label} for More Articles`}
+            </Button>}
+        </div>
+      </aside>
+      <div className="min-h-0 min-w-0 flex-1 lg:overflow-y-auto lg:overscroll-contain">
+        <div className="mx-auto my-2 flex w-[calc(100%-1rem)] max-w-2xl flex-col gap-3 pb-6">
+          {catalog.isError || articles.isError ? <div role="alert" className="space-y-3 p-4 text-sm">
+            <p>{catalog.isError ? "Couldn’t load moderation settings." : search ? `Search is unavailable on ${provider.label}. You can still filter the feed.` : `Couldn’t load ${topic.label} from ${provider.label}.`}</p>
+            <Button variant="outline" disabled={busy} onClick={refresh}>Retry</Button>
+          </div> : !results ? <p role="status">Loading articles…</p>
+            : !results.length ? <p role="status" className="p-6 text-center text-muted-foreground">
+              {query ? "No articles match your filter." : topic.id === "circle"
+                ? "No recent links from people you follow." : "No recent articles to show."}
+            </p> : null}
+          {results?.map(item => <TopicArticleCard key={item.url} article={item} />)}
+        </div>
       </div>
     </div>
   </div>;

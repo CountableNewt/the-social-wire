@@ -72,9 +72,9 @@ function SavedPicks({ topic, onFilter, storageKey }: Props & { storageKey: strin
     onFilter(finance ? displayTicker(value) : existing ?? value);
   }
 
-  return <section aria-label={finance ? "Watchlist" : "My Teams"} className="space-y-2 rounded-2xl border bg-card/60 p-3">
+  return <section aria-label={finance ? "Watchlist" : "My Teams"} className="space-y-2 border-b pb-3">
     <h2 className="text-sm font-semibold">{finance ? "Watchlist" : "My Teams"}</h2>
-    <form className="flex gap-2" onSubmit={event => {
+    <form className="flex gap-2 lg:flex-col" onSubmit={event => {
       event.preventDefault();
       const value = text.trim();
       if (!value) return;

@@ -20,15 +20,16 @@ it("filters locally, keeps remote search explicit and restores the feed after an
     if (args.search) throw new Error("Unavailable");
     return [{ title: "The Final", description: "Recap", url: "https://example.com/game", sharers: ["fan.test"] }];
   });
+  const params = new URLSearchParams("topic=sports");
   const spies = [
     load,
     spyOn(Auth, "useAuth").mockReturnValue({ session, getOAuthSession: () => session } as unknown as ReturnType<typeof Auth.useAuth>),
     spyOn(Catalog, "useBlueskySocialCatalog").mockReturnValue({ data: { moderation } } as unknown as ReturnType<typeof Catalog.useBlueskySocialCatalog>),
-    spyOn(Navigation, "useSearchParams").mockReturnValue(new URLSearchParams("topic=sports") as ReturnType<typeof Navigation.useSearchParams>),
+    spyOn(Navigation, "useSearchParams").mockReturnValue(params as ReturnType<typeof Navigation.useSearchParams>),
     spyOn(Header, "FeedHeader").mockImplementation(({ children }) => <header>{children}</header>),
   ];
   restores.push(() => client.clear(), ...spies.map(spy => () => spy.mockRestore()));
-  render(<QueryClientProvider client={client}><TopicsPage /></QueryClientProvider>);
+  const view = render(<QueryClientProvider client={client}><TopicsPage /></QueryClientProvider>);
   expect(await screen.findByText("The Final")).toBeTruthy();
   expect(screen.queryByRole("navigation", { name: "Article Topics" })).toBeNull();
   expect(screen.getByText("Shared by @fan.test")).toBeTruthy();
@@ -44,4 +45,13 @@ it("filters locally, keeps remote search explicit and restores the feed after an
   fireEvent.change(filter, { target: { value: "fan.test" } });
   await waitFor(() => expect(screen.getByText("The Final")).toBeTruthy());
   expect(load).toHaveBeenCalledTimes(2);
+  for (const topic of ["sports", "finance", "wire", "circle"]) {
+    params.set("topic", topic);
+    view.rerender(<QueryClientProvider client={client}><TopicsPage /></QueryClientProvider>);
+    const sidebar = screen.getByRole("complementary", { name: "Search and Filter" });
+    expect(sidebar.contains(screen.getByLabelText("Filter Articles"))).toBe(true);
+    expect(sidebar.contains(await screen.findByText("The Final"))).toBe(false);
+    expect(sidebar.contains(screen.queryByLabelText("Stock or ETF"))).toBe(topic === "finance");
+    expect(sidebar.contains(screen.queryByLabelText("Team Name"))).toBe(topic === "sports");
+  }
 });
