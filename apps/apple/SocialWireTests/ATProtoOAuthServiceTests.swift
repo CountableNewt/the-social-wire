@@ -236,10 +236,12 @@ struct ATProtoOAuthServiceTests {
         #expect(!ATProtoOAuthService.hasRequiredFeatureScopes(previous))
     }
 
-    @Test("OAuth scopes include viewer moderation RPCs for the Bluesky AppView")
+    @Test("OAuth scopes allow topic and moderation reads on the selected AppView")
     func scopesIncludeViewerModerationRPCs() {
-        let audience = "?aud=did:web:api.bsky.app%23bsky_appview"
+        let audience = "?aud=*"
         let expected = [
+            "app.bsky.feed.getTimeline",
+            "app.bsky.feed.getFeed",
             "app.bsky.graph.getBlocks",
             "app.bsky.graph.getMutes",
             "app.bsky.graph.getListMutes",
