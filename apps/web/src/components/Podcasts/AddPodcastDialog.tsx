@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
 import { PrivatePodcastFeedError, usePodcastLibrary } from "@/hooks/usePodcastLibrary";
 import { searchPodcastDirectory } from "@/lib/podcasts/catalogClient";
@@ -68,7 +69,9 @@ export function AddPodcastDialog({ mode, onAdded }: { mode: "search" | "feed"; o
       <Icon aria-hidden />
       <span className="@max-[32rem]/podcasts:hidden">{directory ? "Search" : title}</span>
     </DialogTrigger>
-    <DialogContent aria-describedby={`${id}-description`} className="max-h-[85svh] overflow-y-auto">
+    <DialogContent aria-describedby={`${id}-description`} className={cn(
+      "max-h-[85svh] grid-cols-1 overflow-y-auto", directory && "sm:max-w-[min(42rem,calc(100%-1.5rem))]",
+    )}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription id={`${id}-description`}>
@@ -100,13 +103,13 @@ export function AddPodcastDialog({ mode, onAdded }: { mode: "search" | "feed"; o
           {results ? results.length ? <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto" aria-label="Search Results">
             {results.map(candidate => <li key={`${candidate.provider}-${candidate.id}`}>
               <button type="button" disabled={subscribe.isPending} onClick={() => void add(candidate.feedUrl)}
-                className="flex w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
-                <PodcastArtwork src={candidate.artworkUrl} className="size-12" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{candidate.title}</span>
+                className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-lg p-2 text-left sm:grid-cols-[auto_minmax(0,1fr)_auto] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+                <PodcastArtwork src={candidate.artworkUrl} className="row-span-2 size-12 self-start sm:row-span-1 sm:self-center" />
+                <span className="min-w-0 wrap-anywhere">
+                  <span className="block whitespace-normal text-sm font-medium">{candidate.title}</span>
                   {candidate.description ? <span className="line-clamp-2 text-xs text-muted-foreground">{candidate.description}</span> : null}
                 </span>
-                <span className="text-xs font-medium text-primary">Subscribe</span>
+                <span className="col-start-2 text-xs font-medium text-primary sm:col-start-3">Subscribe</span>
               </button>
             </li>)}
           </ul> : <p className="text-sm text-muted-foreground">No Podcasts Found.</p> : null}

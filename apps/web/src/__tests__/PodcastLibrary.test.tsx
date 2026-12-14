@@ -96,8 +96,9 @@ test("Search Podcasts finds directory shows and opens the subscribed feed", asyn
   const session = { did: library.did };
   spyOn(Auth, "useAuth").mockReturnValue({ session, getOAuthSession: () => session } as unknown as ReturnType<typeof Auth.useAuth>);
   const { subscription } = library.shows[0]!;
+  const longTitle = "Up First — " + "Podcast".repeat(25);
   const search = spyOn(Catalog, "searchPodcastDirectory").mockResolvedValue([{
-    provider: "podcastindex", id: "1", title: subscription.title, feedUrl: subscription.feedUrl,
+    provider: "podcastindex", id: "1", title: longTitle, feedUrl: subscription.feedUrl,
   }]);
   library.subscribe.mutateAsync.mockResolvedValueOnce({ subscription });
   renderLibrary();
@@ -108,7 +109,10 @@ test("Search Podcasts finds directory shows and opens the subscribed feed", asyn
   expect(submit.hasAttribute("disabled")).toBe(true);
   fireEvent.change(dialog.getByLabelText("Search"), { target: { value: "  Fixture  " } });
   fireEvent.click(submit);
-  fireEvent.click(await dialog.findByText("Subscribe"));
+  const title = await dialog.findByText(longTitle);
+  expect(title.classList.contains("truncate")).toBe(false);
+  expect(title.closest(".wrap-anywhere")).toBeTruthy();
+  fireEvent.click(dialog.getByText("Subscribe"));
   expect(search.mock.calls[0]?.[1]).toBe("Fixture");
   expect(library.subscribe.mutateAsync).toHaveBeenCalledWith({ url: subscription.feedUrl, asPrivate: false });
   expect(await screen.findByRole("button", { name: "Unsubscribe" })).toBeDefined();
