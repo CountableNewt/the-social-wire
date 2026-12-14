@@ -1794,6 +1794,8 @@ paths:
         Fetches a public HTTPS feed (only feed/format query parameters), an ATProto podcast record or a podcast-owning
         account and merges it into the shared public catalog. Feeds that may carry credentials fail with the PrivateFeed
         error so clients use resolvePrivateShow. Returns the newest 50 episodes and a cursor for getEpisodes.
+        With preview enabled, reads public HTTPS RSS without catalog access. Pass the returned cursor to
+        resolveShow with the same URL and preview enabled for subsequent pages.
       tags: [Podcasts]
       security: [{ATProtoOAuthDPoP: []}]
       x-lexicon: "../lexicons/app/thesocialwire/podcast/resolveShow.json"
@@ -1801,7 +1803,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [url], properties: {url: {type: string, maxLength: 4096}}}
+            schema: {type: object, required: [url], properties: {url: {type: string, maxLength: 4096}, preview: {type: boolean}, cursor: {type: string}}}
             example: {url: "https://example.com/podcast.xml"}
       responses:
         '200':
