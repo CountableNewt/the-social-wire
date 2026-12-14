@@ -33,8 +33,20 @@ function setup(cold = false) {
   for (const spy of [auth, resolve, privateResolve, fetch, save, list]) restores.push(() => spy.mockRestore());
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const { result } = renderHook(usePodcastLibrary, { wrapper });
-  return { result, client, wrapper, save, list, fetch, privateResolve };
+  return { result, client, wrapper, save, list, fetch, resolve, privateResolve };
 }
+
+it("saves public RSS before indexing and follows publisher cursors", async () => {
+  const env = setup();
+  env.resolve.mockResolvedValueOnce({ ...page, cursor: "rss:episode:1" });
+  const saved = await act(() => env.result.current.subscribe.mutateAsync({ url }));
+  expect(env.resolve.mock.calls[0]?.[3]).toEqual({});
+  expect(saved.subscription.kind).toBe("public");
+  const episodes = renderHook(() => useShowEpisodes({ subscription: saved.subscription, show }), { wrapper: env.wrapper });
+  await act(async () => { await episodes.result.current.fetchNextPage(); });
+  expect(env.resolve.mock.calls[1]?.[3]).toEqual({ cursor: "rss:episode:1" });
+  expect(env.fetch).not.toHaveBeenCalled();
+});
 
 for (const asPrivate of [false, true]) {
   it("opens the saved " + (asPrivate ? "private" : "public") + " show before library refresh without refetching episodes", async () => {
@@ -74,4 +86,14 @@ it("keeps saved public and private subscriptions usable on a catalog timeout unt
   await waitFor(() => expect(result.current.subscriptions.error).toBeNull());
   expect(result.current.shows[0]?.show).toEqual(show);
   expect(put).toHaveBeenCalledTimes(2);
+});
+
+it("enrolls newly indexed public shows after the initial snapshot", async () => {
+  const put = spyOn(Catalog, "putPodcastSubscriptions").mockResolvedValueOnce({ shows: [], missing: [show.id] }).mockResolvedValue({ shows: [show], missing: [] });
+  restores.push(() => put.mockRestore());
+  const { result, resolve } = setup(true);
+  await waitFor(() => expect(result.current.subscriptions.isSuccess).toBe(true));
+  expect(resolve.mock.calls[0]?.[3]).toBeUndefined();
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(put.mock.calls[1]?.[1]).toEqual([show.id]);
 });

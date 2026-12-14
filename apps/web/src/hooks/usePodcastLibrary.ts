@@ -62,13 +62,24 @@ export function usePodcastLibrary() {
       }
       const byId = new Map(catalog.shows.map(show => [show.id, show]));
       // A fresh catalog (or a new environment) may not know a show yet; resolve it from the stored feed.
+      let indexed = false;
       for (const id of catalog.missing.slice(0, 10)) {
         const row = publicRows.find(item => item.showId === id);
         if (!row) continue;
         try {
           const page = await resolvePodcast(oauth, row.feedUrl, signal);
           byId.set(id, page.show);
+          indexed = true;
         } catch { signal.throwIfAborted(); /* Otherwise keep the saved Space row. */ }
+      }
+      // The first snapshot cannot enroll shows that were still missing.
+      if (indexed && getOAuthSession() === oauth) {
+        signal.throwIfAborted();
+        try {
+          await putPodcastSubscriptions(oauth, publicRows.map(row => byId.get(row.showId!)?.id ?? row.showId!), signal);
+        } catch {
+          signal.throwIfAborted(); // Keep the indexed shows. The next library refresh reconciles enrollment.
+        }
       }
       return rows.map(subscription => ({ subscription, show: subscription.showId ? byId.get(subscription.showId) : undefined }));
     },
@@ -130,6 +141,15 @@ export function usePodcastLibrary() {
 
 export { PrivatePodcastFeedError };
 
+// A preview cursor belongs to the publisher feed even if indexing finishes mid-page.
+function publicEpisodes(oauth: Parameters<typeof resolvePodcast>[0], item: LibraryShow, cursor: string | undefined, signal: AbortSignal) {
+  const { feedUrl, showId } = item.subscription;
+  if (cursor?.startsWith("rss:") || (!cursor && !item.show && /^https:\/\//i.test(feedUrl))) {
+    return resolvePodcast(oauth, feedUrl, signal, { cursor });
+  }
+  return fetchShowEpisodes(oauth, item.show?.id ?? showId!, cursor, signal);
+}
+
 function showOptions(item: LibraryShow | null, auth: ReturnType<typeof useAuth>) {
   const { session, getOAuthSession } = auth;
   const did = session?.did ?? "";
@@ -148,8 +168,7 @@ function showOptions(item: LibraryShow | null, auth: ReturnType<typeof useAuth>)
         rememberEpisodes(did, page.episodes, page.show.title);
         return { episodes: page.episodes, cursor: page.cursor, show: page.show };
       }
-      const page = await fetchShowEpisodes(oauth, item.show?.id ?? subscription.showId!, pageParam, signal);
-      return page;
+      return publicEpisodes(oauth, item, pageParam, signal);
     },
   });
 }
@@ -181,7 +200,7 @@ export function useLatestEpisodes(shows: LibraryShow[]) {
       if (!oauth || oauth.did !== did) throw new Error("Sign In To Load Episodes.");
       const { subscription } = item;
       if (subscription.kind === "private") return resolvePrivatePodcast(oauth, subscription.feedUrl, cursor, signal);
-      return fetchShowEpisodes(oauth, item.show?.id ?? subscription.showId!, cursor, signal);
+      return publicEpisodes(oauth, item, cursor, signal);
     }, signal),
   });
 }

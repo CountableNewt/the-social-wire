@@ -60,7 +60,9 @@ func (s *Service) resolveRoute(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var input struct {
-		URL string `json:"url"`
+		URL     string `json:"url"`
+		Preview bool   `json:"preview,omitempty"`
+		Cursor  string `json:"cursor,omitempty"`
 	}
 	if err := httpx.DecodeJSON(r, &input, 8<<10); err != nil {
 		return err
@@ -69,7 +71,10 @@ func (s *Service) resolveRoute(w http.ResponseWriter, r *http.Request) error {
 	if raw == "" || len(raw) > 4096 {
 		return httpx.Errorf(http.StatusBadRequest, "Enter A Podcast Feed URL")
 	}
-	resolved, err := s.resolve(r.Context(), raw)
+	if input.Preview && !strings.HasPrefix(strings.ToLower(raw), "https://") || input.Cursor != "" && !input.Preview {
+		return httpx.Errorf(http.StatusBadRequest, "Preview Requires An HTTPS Feed")
+	}
+	resolved, err := s.resolveSource(r.Context(), raw, input.Preview, input.Cursor)
 	if err != nil {
 		return err
 	}
@@ -78,6 +83,10 @@ func (s *Service) resolveRoute(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) resolve(ctx context.Context, raw string) (resolveResult, error) {
+	return s.resolveSource(ctx, raw, false, "")
+}
+
+func (s *Service) resolveSource(ctx context.Context, raw string, preview bool, cursor string) (resolveResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var result resolveResult
@@ -98,6 +107,14 @@ func (s *Service) resolve(ctx context.Context, raw string) (resolveResult, error
 		if !ok {
 			return result, httpx.Errorf(http.StatusBadRequest, "Only HTTPS Podcast Feeds Are Supported")
 		}
+		// A Space subscription needs a validated feed, not a completed catalog import.
+		if preview {
+			page, err := s.fetchRSS(ctx, target, publicRSSAllowed)
+			if err != nil {
+				return page, err
+			}
+			return previewPage(page, cursor)
+		}
 		if page, found, err := s.freshRSSPage(ctx, target); err != nil || found {
 			return page, err
 		}
@@ -110,6 +127,36 @@ func (s *Service) resolve(ctx context.Context, raw string) (resolveResult, error
 		return result, err
 	}
 	return firstCatalogPage(ctx, s.Database.Writer(), result)
+}
+
+// Use episode IDs so new releases between requests do not shift page boundaries.
+func previewPage(page resolveResult, cursor string) (resolveResult, error) {
+	sortEpisodes(page.Episodes)
+	seen := make(map[string]bool)
+	items := page.Episodes[:0]
+	for _, episode := range page.Episodes {
+		if seen[episode.ID] {
+			continue
+		}
+		seen[episode.ID] = true
+		if cursor != "" {
+			if cursor == "rss:"+episode.ID {
+				cursor = ""
+			}
+			continue
+		}
+		if len(items) == firstPageSize {
+			next := "rss:" + items[len(items)-1].ID
+			page.Cursor = &next
+			break
+		}
+		items = append(items, episode)
+	}
+	if cursor != "" {
+		return resolveResult{}, httpx.Errorf(http.StatusBadRequest, "Invalid Cursor")
+	}
+	page.Episodes = items
+	return page, nil
 }
 
 func sortEpisodes(episodes []Episode) {

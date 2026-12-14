@@ -121,8 +121,9 @@ function parsePage(body: Record<string, unknown>): PodcastPage {
 }
 
 /** Resolve a public feed, ATProto show or handle into the shared catalog. */
-export async function resolvePodcast(session: OAuthSession, url: string, signal?: AbortSignal): Promise<PodcastPage> {
-  return parsePage(await call(session, "resolveShow", post({ url }, signal), "This Podcast Could Not Be Added."));
+export async function resolvePodcast(session: OAuthSession, url: string, signal?: AbortSignal, preview?: { cursor?: string }): Promise<PodcastPage> {
+  const input = preview ? { url, preview: true, cursor: preview.cursor } : { url };
+  return parsePage(await call(session, "resolveShow", post(input, signal), "This Podcast Could Not Be Added."));
 }
 
 /** Read a private (tokenized) feed for this request only; the AppView stores nothing. */
