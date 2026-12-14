@@ -10,3 +10,9 @@ export const articleTopics = [
 export function selectedTopic(id: string | null) {
   return articleTopics.find(topic => topic.id === id) ?? articleTopics[0];
 }
+
+type TopicId = (typeof articleTopics)[number]["id"];
+export type TopicNavigation = {
+  active: TopicId | null;
+  open: (id: TopicId) => void;
+};

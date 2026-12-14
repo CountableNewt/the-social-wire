@@ -1,5 +1,6 @@
 "use client";
 
+import { articleTopics, type TopicNavigation } from "@/lib/articleTopics";
 import { Newspaper, Users } from "lucide-react";
 
 import {
@@ -16,6 +17,7 @@ import { SidebarSectionUnreadBadge } from "./SidebarSectionUnreadBadge";
 import { SidebarReadBulkMenuWrap } from "./SidebarReadBulkMenuWrap";
 
 export function PublicationTabs({
+  topics,
   visibleFeeds,
   activeTab,
   onTabChange,
@@ -26,6 +28,7 @@ export function PublicationTabs({
   subscribedPublications = [],
   followingPublications = [],
 }: {
+  topics?: TopicNavigation;
   visibleFeeds?: ReadonlySet<ReaderNavigationFeed>;
   activeTab: PublicationTab | null;
   onTabChange: (tab: PublicationTab) => void;
@@ -37,7 +40,7 @@ export function PublicationTabs({
   followingPublications?: DiscoveredPublication[];
 }) {
   if (
-    visibleFeeds &&
+    !topics && visibleFeeds &&
     !(["subscribed", "following"] as const).some((feed) => visibleFeeds.has(feed))
   )
     return null;
@@ -47,7 +50,7 @@ export function PublicationTabs({
       <SidebarMenu
         className="gap-0.5"
         role="tablist"
-        aria-label="Publication Source"
+        aria-label="News"
       >
         {visibleFeeds?.has("subscribed") !== false ? (
           <SidebarMenuItem>
@@ -97,6 +100,21 @@ export function PublicationTabs({
             </SidebarReadBulkMenuWrap>
           </SidebarMenuItem>
         ) : null}
+        {topics && articleTopics.map(({ id, label, icon: Icon }) => (
+          <SidebarMenuItem key={id}>
+            <SidebarMenuButton
+              type="button"
+              role="tab"
+              tooltip={label}
+              aria-selected={topics.active === id}
+              isActive={topics.active === id}
+              onClick={() => topics.open(id)}
+            >
+              <Icon aria-hidden="true" />
+              <span>{label}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
       </SidebarMenu>
     </SidebarGroup>
   );

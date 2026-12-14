@@ -191,3 +191,21 @@ describe("PublicationTabs", () => {
     expect(dialog.isConnected).toBe(false);
   });
 });
+
+it("keeps the four topics in News even when both publication tabs are hidden", () => {
+  const open = mock(() => {});
+  const view = (hidden: boolean) => <SidebarProvider>
+    <PublicationTabs activeTab={null} onTabChange={() => {}} topics={{ active: "sports", open }}
+      visibleFeeds={hidden ? new Set() : undefined} />
+  </SidebarProvider>;
+  const { rerender } = render(view(false));
+  const news = within(screen.getByRole("tablist", { name: "News" }));
+  expect(news.getAllByRole("tab").map(tab => tab.textContent)).toEqual([
+    "Subscribed", "Following", "The Wire", "Your Circle", "Sports", "Finance",
+  ]);
+  rerender(view(true));
+  expect(news.getAllByRole("tab")).toHaveLength(4);
+  expect(news.getByRole("tab", { selected: true }).textContent).toBe("Sports");
+  fireEvent.click(news.getByText("Finance"));
+  expect(open).toHaveBeenCalledWith("finance");
+});
