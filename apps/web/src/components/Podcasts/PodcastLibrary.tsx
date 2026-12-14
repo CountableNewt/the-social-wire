@@ -85,7 +85,7 @@ export function PodcastLibrary() {
     <nav aria-label="Podcasts" className={cn("flex min-h-0 min-w-0 w-full flex-col @min-[40rem]/podcasts:w-64 @min-[40rem]/podcasts:shrink-0 @min-[40rem]/podcasts:border-r", pane !== "shows" && "hidden @min-[40rem]/podcasts:flex")}>
       <div className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 p-3">
         <h2 className="text-base font-semibold">Library</h2>
-        <AddPodcastDialog onAdded={() => setSelectedKey(null)} />
+        <AddPodcastDialog onAdded={selectShow} />
       </div>
       <ul className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-[calc(0.75rem+var(--mobile-navigation-clearance,0px))]">
         <li>

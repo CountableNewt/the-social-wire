@@ -13,7 +13,7 @@ import type { PodcastDirectoryCandidate } from "@/lib/podcasts/types";
 import { PodcastArtwork } from "./PodcastArtwork";
 
 /** Find a podcast by name, or add one from a feed URL, ATProto URI or handle. */
-export function AddPodcastDialog({ onAdded }: { onAdded?: (showId: string) => void }) {
+export function AddPodcastDialog({ onAdded }: { onAdded?: (rkey: string) => void }) {
   const { getOAuthSession } = useAuth();
   const { subscribe } = usePodcastLibrary();
   const [open, setOpen] = useState(false);
@@ -33,8 +33,8 @@ export function AddPodcastDialog({ onAdded }: { onAdded?: (showId: string) => vo
   const add = async (target: string, asPrivate = false) => {
     setError(null);
     try {
-      const page = await subscribe.mutateAsync({ url: target, asPrivate });
-      onAdded?.(page.show.id);
+      const { subscription } = await subscribe.mutateAsync({ url: target, asPrivate });
+      onAdded?.(subscription.rkey);
       setOpen(false);
     } catch (failure) {
       if (failure instanceof PrivatePodcastFeedError) { setPrivateFeed(target); return; }

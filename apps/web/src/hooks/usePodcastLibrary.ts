@@ -70,20 +70,33 @@ export function usePodcastLibrary() {
   const subscribe = useMutation({
     mutationFn: async ({ url, asPrivate }: { url: string; asPrivate?: boolean }) => {
       const oauth = getOAuthSession();
-      if (!oauth) throw new Error("Sign In To Add Podcasts.");
-      if (asPrivate) {
-        const page = await resolvePrivatePodcast(oauth, url);
-        await savePodcastSubscription(oauth, { kind: "private", feedUrl: url, title: page.show.title, ...(page.show.artworkUrl ? { artworkUrl: page.show.artworkUrl } : {}) });
-        return page;
-      }
-      const page = await resolvePodcast(oauth, url);
-      await savePodcastSubscription(oauth, {
-        kind: "public", showId: page.show.id, feedUrl: page.show.feedUrl ?? page.show.sourceUri ?? url,
+      if (!oauth || oauth.did !== did) throw new Error("Sign In To Add Podcasts.");
+      const page = asPrivate ? await resolvePrivatePodcast(oauth, url) : await resolvePodcast(oauth, url);
+      if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Try Again.");
+      const subscription = await savePodcastSubscription(oauth, {
+        ...(asPrivate ? { kind: "private", feedUrl: url } : {
+          kind: "public", showId: page.show.id, feedUrl: page.show.feedUrl ?? page.show.sourceUri ?? url,
+        }),
         title: page.show.title, ...(page.show.artworkUrl ? { artworkUrl: page.show.artworkUrl } : {}),
       });
-      return page;
+      if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Check Your Library.");
+      return { page, subscription };
     },
-    onSuccess: () => void refreshSubscriptions(),
+    onSuccess: async ({ page, subscription }) => {
+      const key = podcastSubscriptionsQueryKey(did);
+      const episodesKey = podcastEpisodesQueryKey(did, subscription.rkey);
+      await Promise.all([queryClient.cancelQueries({ queryKey: key }), queryClient.cancelQueries({ queryKey: episodesKey })]);
+      if (getOAuthSession()?.did !== did) return;
+      // Resolve already returned the first page. Show it as soon as the Space
+      // write succeeds, while the full library reconciles in the background.
+      queryClient.setQueryData(episodesKey, { pages: [page], pageParams: [undefined] });
+      queryClient.setQueryData<LibraryShow[]>(key, (rows = []) => [
+        ...rows.filter(row => row.subscription.rkey !== subscription.rkey),
+        { subscription, show: page.show },
+      ]);
+      if (subscription.kind === "private") rememberEpisodes(did, page.episodes, page.show.title);
+      void refreshSubscriptions();
+    },
   });
 
   const unsubscribe = useMutation({
