@@ -78,6 +78,7 @@ export async function loadTopicArticles(args: {
   session: OAuthSession;
   moderation: ModerationOpts;
   topic: Topic;
+  search?: string;
   signal?: AbortSignal;
 }): Promise<TopicArticle[]> {
   const { session, moderation, topic, signal } = args;
@@ -85,6 +86,12 @@ export async function loadTopicArticles(args: {
   if (session.did !== moderation.userDid) throw new Error("Your account changed. Please reload this feed.");
   const agent = createAuthenticatedAppViewAgent(session);
   agent.configureLabelers(moderation.prefs.labelers.map(labeler => labeler.did));
+  const q = args.search?.trim();
+  if (q && (topic === "sports" || topic === "finance")) {
+    const result = await agent.app.bsky.feed.searchPosts({ q, sort: "latest", limit: 50 }, { signal });
+    signal?.throwIfAborted();
+    return rankArticles(result.data.posts.map(post => ({ post })), moderation);
+  }
   const response = topic === "circle"
     ? await agent.getTimeline({ limit: 100 }, { signal })
     : await agent.app.bsky.feed.getFeed({ feed: topicFeeds[topic], limit: 100 }, { signal });

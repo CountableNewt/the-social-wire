@@ -103,3 +103,17 @@ describe("on-device topic articles", () => {
     expect(requests).toBe(0);
   });
 });
+
+it("searches for a pick only on request and moderates the matching links", async () => {
+  const calls: URL[] = [];
+  const session = mockSession(url => {
+    calls.push(url);
+    return Response.json({ posts: [post("team"), post("other"), post("unsafe", "javascript:void(0)")] });
+  });
+  const result = await loadTopicArticles({ session, moderation, topic: "sports", search: "Chicago Bears" });
+  expect(result.map(article => article.sharers)).toEqual([["team.test", "other.test"]]);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].pathname).toEndWith("app.bsky.feed.searchPosts");
+  expect(calls[0].searchParams.get("q")).toBe("Chicago Bears");
+  expect(calls[0].searchParams.get("limit")).toBe("50");
+});

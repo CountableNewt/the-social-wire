@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { TopicPicks } from "@/components/TopicPicks";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
 import { Button } from "@/components/ui/button";
@@ -31,11 +32,16 @@ function TopicReader({ topic }: { topic: ReturnType<typeof selectedTopic> }) {
   const provider = useSelectedAppView();
   const router = useRouter();
   const [filter, setFilter] = useState("");
+  const [search, setSearch] = useState("");
+  function changeFilter(value: string) {
+    setSearch("");
+    setFilter(value);
+  }
   const catalog = useBlueskySocialCatalog();
   const moderation = !catalog.isError && catalog.data?.moderation.userDid === session?.did
     ? catalog.data?.moderation : undefined;
   const articles = useQuery({
-    queryKey: ["blueskySocial", session?.did, "topics", provider.appViewDid, topic.id,
+    queryKey: ["blueskySocial", session?.did, "topics", provider.appViewDid, topic.id, search,
       oauthSessionReloadSeq, socialModerationScope(moderation)],
     enabled: !!session && !!moderation,
     staleTime: 120_000,
@@ -45,12 +51,12 @@ function TopicReader({ topic }: { topic: ReturnType<typeof selectedTopic> }) {
     queryFn: ({ signal }) => {
       const oauth = getOAuthSession();
       if (!oauth || !moderation || oauth.did !== moderation.userDid) throw new Error("Sign in again to load articles.");
-      return loadTopicArticles({ session: oauth, moderation, topic: topic.id, signal });
+      return loadTopicArticles({ session: oauth, moderation, topic: topic.id, search, signal });
     },
   });
   const query = filter.trim().toLowerCase();
   const results = moderation ? articles.data?.filter(item =>
-    !query || [item.title, item.description, new URL(item.url).hostname, ...item.sharers]
+    search || !query || [item.title, item.description, new URL(item.url).hostname, ...item.sharers]
       .some(value => value.toLowerCase().includes(query))) : undefined;
   const busy = catalog.isFetching || articles.isFetching;
   function refresh() {
@@ -72,10 +78,16 @@ function TopicReader({ topic }: { topic: ReturnType<typeof selectedTopic> }) {
               aria-current={topic.id === id ? "page" : undefined}
               onClick={() => router.push(`/topics?topic=${id}`)}><Icon />{label}</Button>)}
         </nav>
+        {(topic.id === "sports" || topic.id === "finance") &&
+          <TopicPicks topic={topic.id} onFilter={changeFilter} />}
         <Input type="search" aria-label="Filter Articles" placeholder="Filter by headline, site, or handle"
-          value={filter} onChange={event => setFilter(event.target.value)} />
+          maxLength={100} value={filter} onChange={event => changeFilter(event.target.value)} />
+        {(topic.id === "sports" || topic.id === "finance") && query &&
+          <Button variant="outline" onClick={() => setSearch(search ? "" : filter.trim())}>
+            {search ? "Back to Filtered Articles" : `Search ${provider.label} for More Articles`}
+          </Button>}
         {catalog.isError || articles.isError ? <div role="alert" className="space-y-3 p-4 text-sm">
-          <p>{catalog.isError ? "Couldn’t load moderation settings." : `Couldn’t load ${topic.label} from ${provider.label}.`}</p>
+          <p>{catalog.isError ? "Couldn’t load moderation settings." : search ? `Search is unavailable on ${provider.label}. You can still filter the feed.` : `Couldn’t load ${topic.label} from ${provider.label}.`}</p>
           <Button variant="outline" disabled={busy} onClick={refresh}>Retry</Button>
         </div> : !results ? <p role="status">Loading articles…</p>
           : !results.length ? <p role="status" className="p-6 text-center text-muted-foreground">
