@@ -94,6 +94,17 @@ test("the sidebar navigates from the profile to full-page Settings without openi
   pathname.mockRestore();
 });
 
+test("switching settings categories resets the panel without scrolling the navigation", () => {
+  render(<SettingsPage />);
+  const nav = screen.getByRole("navigation", { name: "Settings Categories" });
+  const panel = nav.nextElementSibling as HTMLElement;
+  expect(panel.classList.contains("overflow-y-auto")).toBe(true);
+  panel.scrollTop = 420;
+  fireEvent.click(screen.getByRole("button", { name: "Import & Storage" }));
+  expect(panel.scrollTop).toBe(0);
+  expect(panel.contains(screen.getByRole("region", { name: "Existing OPML Import" }))).toBe(true);
+});
+
 test("direct links select the target category and respond to subsequent hash navigation", async () => {
   window.history.replaceState(null, "", "/me/settings#opml-import");
   render(<SettingsPage />);
