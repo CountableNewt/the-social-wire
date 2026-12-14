@@ -147,6 +147,7 @@ describe("Social Post Rendering", () => {
     const value = item();
     value.reason = { $type: "app.bsky.feed.defs#reasonRepost", by: {
       did: "did:plc:reposter", handle: "reposter.test", displayName: "Reposter", pronouns: "she/her",
+      viewer: { followedBy: "at://did:plc:reposter/app.bsky.graph.follow/in", following: "at://did:plc:viewer/app.bsky.graph.follow/out" },
     }, indexedAt: value.post.indexedAt };
     const element = document.createElement("div");
     element.innerHTML = card(value);
@@ -154,7 +155,11 @@ describe("Social Post Rendering", () => {
     expect(pronouns.textContent).toBe("she/her");
     expect(pronouns.hasAttribute("data-pronouns")).toBe(true);
     expect(pronouns.closest("p")?.className).toContain("[&_[data-pronouns]]:text-inherit");
-    expect(pronouns.closest("a")!.textContent).toBe("Reposter she/her");
+    const link = pronouns.closest("a")!;
+    expect(link.textContent).toBe("Reposter she/her");
+    expect(link.nextElementSibling?.textContent).toBe("Mutuals");
+    expect(link.parentElement?.classList.contains("items-center")).toBe(true);
+    expect(link.parentElement?.classList.contains("flex-wrap")).toBe(true);
   });
   it("hides pronouns with moderated author and reposter identities", () => {
     const hidden = { ...author, pronouns: "private-pronouns", labels: [{
