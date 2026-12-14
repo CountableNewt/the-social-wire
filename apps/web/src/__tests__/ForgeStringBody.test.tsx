@@ -28,7 +28,8 @@ it("expands the original code inline and collapses it without opening the post",
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(toggle);
   expect(code.textContent).toBe(data.rawCode);
-  expect(code.children.length).toBe(0);
+  expect(code.querySelector("b")).toBeNull();
+  expect(code.querySelector(".token.tag")).toBeTruthy();
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("link", { name: "Open String" }).getAttribute("href")).toBe(data.href);
   expect(screen.getByRole("button", { name: "Copy Code" })).toBeTruthy();
@@ -44,4 +45,14 @@ it("resets expansion for another string and omits the control when the preview i
   expect(screen.getByRole("button", { name: /Show Full String/ }).getAttribute("aria-expanded")).toBe("false");
   view.rerender(<ForgeStringBody data={{ ...data, codePreview: ["short"], rawCode: "short", totalLines: 1 }} />);
   expect(screen.queryByRole("button", { name: /Show Full String|Collapse String/ })).toBeNull();
+});
+
+it("colors the preview and expanded string using the original file extension", () => {
+  const rawCode = "const view = <Widget />;\n// end\n";
+  const { container } = render(<ForgeStringBody data={{ ...data, filename: "view.tsx", language: "TypeScript", codePreview: [rawCode.split("\n")[0]], rawCode }} />);
+  expect(container.querySelector("code .token.keyword")?.textContent).toBe("const");
+  expect(container.querySelector("code .token.tag")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Show Full String/ }));
+  expect(container.querySelector("code .token.comment")?.textContent).toBe("// end");
+  expect(container.querySelector("code")?.textContent).toBe(rawCode);
 });
