@@ -43,9 +43,7 @@ function ReadIndexContent() {
 
   useEffect(() => {
     if (!isRetiredReaderFeed(requestedFeed)) return;
-    const next = new URLSearchParams(params.toString());
-    next.set("feed", "subscribed");
-    router.replace(`/read?${next.toString()}`);
+    router.replace(`/topics?topic=${requestedFeed}`);
   }, [requestedFeed, params, router]);
 
   useEffect(() => {
@@ -53,6 +51,7 @@ function ReadIndexContent() {
     router.replace(`/read?feed=${rememberedFeed}`);
   }, [feed, list, folder, rememberedFeed, router, selectionState.loaded]);
 
+  if (isRetiredReaderFeed(requestedFeed)) return null;
   if (list) return <ReadPubPage key={`list:${list}`} aggregateFeed={{kind:"list",id:list}} />;
   if (folder) {
     return (
