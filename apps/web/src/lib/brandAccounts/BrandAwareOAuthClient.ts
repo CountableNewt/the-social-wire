@@ -1,6 +1,5 @@
 import { hasDelegatedSpaceGrant } from "./delegatedSpaceGrant";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, validateProgressiveOAuthIntent } from "@/lib/progressiveOAuthIntent";
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { BrowserOAuthClient, OAuthClient, OAuthCallbackError, type BrowserOAuthClientLoadOptions, type BrowserOAuthClientOptions } from "@atproto/oauth-client-browser";
 import { assertOAuthDiscoverableClientId, atprotoLoopbackClientMetadata } from "@atproto/oauth-types";
 import { BRAND_LINK_STATE_PREFIX, assertBrandAccountAvailable, validateBrandLinkIntent } from "./brandAccountStorage";
@@ -95,17 +94,13 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
     // the regular SDK callback replaces an existing session for the returned DID.
     await this.stateStore.del(stateKey!);
     const appState = stored.appState;
-    const assertAvailable = () => { if (!brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available In This Environment."); };
     const requireOwnerSession = async () => {
-      assertAvailable();
       const intent = validateBrandLinkIntent(appState, this.primaryDid());
       const session = await OAuthClient.prototype.restore.call(this, intent.ownerDid);
-      assertAvailable();
       validateBrandLinkIntent(appState, this.primaryDid());
       if (session.did !== intent.ownerDid) throw new Error("Your Personal Account Changed. Reopen Delegated Accounts.");
     };
     try {
-      assertAvailable();
       validateBrandLinkIntent(appState, this.primaryDid());
       if (params.has("response")) throw new Error("JARM Is Not Supported.");
       if (params.has("error")) throw new OAuthCallbackError(params, undefined, appState);
@@ -117,7 +112,6 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
       const tokenSet = await server.exchangeCode(code, stored.verifier, options.redirect_uri ?? server.clientMetadata.redirect_uris[0]);
       let storeAttempted = false;
       try {
-        assertAvailable();
         const intent = validateBrandLinkIntent(appState, this.primaryDid());
         if (intent.targetDid && intent.targetDid !== tokenSet.sub) throw new Error("Delegated Authorization Returned A Different Account.");
         if (intent.requiresPersonalSpace && !hasDelegatedSpaceGrant(tokenSet.scope ?? "", tokenSet.sub)) {
@@ -127,7 +121,6 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
         await requireOwnerSession();
         const previous = await this.runtime.usingLock(`@atproto-oauth-client-${tokenSet.sub}`, async () => {
           const previous = await this.sessionGetter.getStored(tokenSet.sub);
-          assertAvailable();
           validateBrandLinkIntent(appState, this.primaryDid());
           assertBrandAccountAvailable(intent.ownerDid, tokenSet.sub);
           storeAttempted = true;
@@ -137,7 +130,6 @@ export class BrandAwareOAuthClient extends BrowserOAuthClient {
             // The SDK may delete the DID record when replacement storage fails.
             // Restore a removed prior grant while we still own the DID lock.
             if (previous && !(await this.sessionGetter.getStored(tokenSet.sub))) {
-              assertAvailable();
               validateBrandLinkIntent(appState, this.primaryDid());
               assertBrandAccountAvailable(intent.ownerDid, tokenSet.sub);
               await this.sessionGetter.setStored(tokenSet.sub, previous);

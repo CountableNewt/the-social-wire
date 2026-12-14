@@ -10,7 +10,6 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
-	"strings"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/config"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
@@ -36,10 +35,11 @@ type Service struct {
 	cipher cipher.AEAD
 }
 
-// FromEnvironment loads the existing draft storage contract. Disabled storage
-// is represented by a nil service.
+// Only standalone SQLite instances with no draft storage configured can
+// start without a vault. Hosted services must validate both credentials and key.
 func FromEnvironment(db *sqlitedb.DB, env config.Env) (*Service, error) {
-	if !strings.EqualFold(env["SOCIAL_DRAFTS_ENABLED"], "true") {
+	if env.StringOr("RUNTIME_MODE", "server") == "server" && env.StringOr("DATABASE_BACKEND", "sqlite") == "sqlite" &&
+		env["SOCIAL_DRAFT_STORAGE_KEY"] == "" && env["SOCIAL_DRAFT_STORAGE_BACKEND"] == "" && env["SOCIAL_DRAFT_S3_ENDPOINT"] == "" {
 		return nil, nil
 	}
 	objects, err := objectStoreFromEnvironment(env)

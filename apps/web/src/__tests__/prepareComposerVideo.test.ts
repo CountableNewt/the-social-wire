@@ -41,7 +41,7 @@ it("revokes local URLs after decode failure", async () => {
 });
 it("rejects unsupported inputs before making a local preview", async () => {
   const create = spyOn(URL, "createObjectURL"); restores.push(() => create.mockRestore());
-  await expect(prepareComposerVideo(attachment(new Blob(["not mp4"], { type: "video/webm" })))).rejects.toThrow("Choose An MP4");
+  await expect(prepareComposerVideo(attachment(new Blob(["not mp4"], { type: "video/webm" })))).rejects.toThrow("Choose A Valid");
   await expect(prepareComposerVideo(attachment(new Blob(["not mp4"], { type: "video/mp4" })))).rejects.toThrow();
   expect(create).not.toHaveBeenCalled();
 });
@@ -117,4 +117,22 @@ it("does not accept a compressed file that shortens the selected video", async (
   const video = attachment(original);
   await expect(prepareComposerVideo(video)).rejects.toThrow("Could Not Preserve Its Duration");
   expect(video.original).toBe(original);
+});
+
+it.each(["MOV", "webm", "m4v", "mkv"])("converts %s without relying on the file MIME type and validates the new MP4 before draft storage", async extension => {
+  decoder();
+  const compression = await import("@/lib/compressComposerVideo");
+  const inspect = spyOn(compression, "inspectComposerVideo").mockResolvedValue({ width: 720, height: 1280, duration: 5 });
+  const output = new Blob([mp4()], { type: "video/mp4" });
+  const convert = spyOn(compression, "compressComposerVideo").mockResolvedValue(output);
+  restores.push(() => inspect.mockRestore(), () => convert.mockRestore());
+  const input = { ...attachment(), name: `my.clip.${extension}` };
+  const ready = await prepareComposerVideo(input);
+  expect(inspect).toHaveBeenCalledTimes(1);
+  expect(convert.mock.calls[0][2]?.allowRemux).toBe(true);
+  expect(ready.name).toBe("my.clip.mp4");
+  expect(ready.original).toBe(output);
+  expect(ready.blob).toBe(output);
+  expect(ready.id).not.toBe(input.id);
+  expect(mediaReady(ready)).toBe(true);
 });

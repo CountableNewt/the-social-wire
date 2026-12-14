@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import * as Auth from "@/hooks/useAuth";
@@ -54,6 +55,21 @@ beforeEach(() => {
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 
 describe("article card actions", () => {
+  it("opens topic actions separately from the publisher link and uses the article URL", async () => {
+    const { TopicArticleCard } = await import("@/components/EntryList/TopicArticleCard");
+    const article = { title: "Cats &amp; Dogs", description: "Animal news", url: "https://example.org/news", sharers: [] };
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}><TopicArticleCard article={article} /></QueryClientProvider>);
+    const trigger = screen.getByRole("button", { name: "Article Actions" });
+    expect(trigger.closest("a")).toBeNull();
+    expect(screen.getByRole("link").getAttribute("href")).toBe(article.url);
+    expect(controller).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Save Cats & Dogs" }));
+    expect(action).toHaveBeenCalledWith(article.url);
+    client.clear();
+  });
+
   it("reuses the article reader action menu for feed cards", async () => {
     const { EntryCardActionMenu } = await import(
       "@/components/EntryList/EntryCardActionMenu"

@@ -1,13 +1,12 @@
 import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { OAuthClient, type OAuthSession } from "@atproto/oauth-client-browser";
 import { getOAuthClientForScopes, getSession, getStoredOAuthDid, localLoopbackCanonicalHref, redirectWithOptionalSkyreaderScope, resolveSignInGrant } from "@/lib/auth";
 import { observeOAuthScopeErrors } from "@/lib/oauthScopeRecovery";
 import { BRAND_ACCOUNT_OAUTH_SCOPES } from "./brandAccountScopes";
 import { assertBrandAccountAvailable, BRAND_LINK_STATE_PREFIX, cancelBrandLinkIntent, createBrandLinkIntent, listBrandAccounts as storedBrandAccounts, removeBrandAccount } from "./brandAccountStorage";
 export { onBrandAccountsChanged } from "./brandAccountStorage";
-export function listBrandAccounts(ownerDid: string): string[] { return brandAccountsEnabled() ? storedBrandAccounts(ownerDid) : []; }
-function requireOwner(ownerDid: string): void { if (!brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available In This Environment."); if (getStoredOAuthDid() !== ownerDid) throw new Error("Your Personal Account Changed. Reopen Delegated Accounts."); }
+export function listBrandAccounts(ownerDid: string): string[] { return storedBrandAccounts(ownerDid); }
+function requireOwner(ownerDid: string): void { if (getStoredOAuthDid() !== ownerDid) throw new Error("Your Personal Account Changed. Reopen Delegated Accounts."); }
 async function requireOwnerSession(ownerDid: string): Promise<void> {
   requireOwner(ownerDid);
   const ownerSession = await getSession();

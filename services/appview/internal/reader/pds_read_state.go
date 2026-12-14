@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
@@ -217,7 +218,10 @@ func (s *service) exportReadState(w http.ResponseWriter, r *http.Request) error 
 	return pdsJSON(w, result)
 }
 
+const maxPreparedPublications = 5000
+
 type preparedSelection struct {
+	State              readstate.OperationState     `json:"state,omitempty"`
 	ActedAt            string                       `json:"actedAt"`
 	Selection          readstate.Selection          `json:"selection"`
 	Boundaries         *[]readstate.Boundary        `json:"boundaries,omitempty"`
@@ -230,7 +234,11 @@ type preparedSelection struct {
 
 func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
-		Scope         bulkScope `json:"scope"`
+		State json.RawMessage `json:"state"`
+		Scope struct {
+			bulkScope
+			PublicationIDs []string `json:"publicationIds"`
+		} `json:"scope"`
 		Before        *string   `json:"before"`
 		TimeZone      *string   `json:"timeZone"`
 		ReferenceDate *string   `json:"referenceDate"`
@@ -239,18 +247,33 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 	if err := httpx.DecodeJSON(r, &body, 0); err != nil {
 		return err
 	}
-	if err := validateBulkScope(body.Scope); err != nil {
+	var state readstate.OperationState
+	if body.State != nil && (json.Unmarshal(body.State, &state) != nil || (state != readstate.StateRead && state != readstate.StateUnread)) {
+		return httpx.Errorf(http.StatusBadRequest, "Invalid read state")
+	}
+	unread := state == readstate.StateUnread
+	if unread && (body.Before != nil || body.TimeZone != nil || body.ReferenceDate != nil) {
+		return httpx.Errorf(http.StatusBadRequest, "Unread does not support calendar selection")
+	}
+	ids := body.Scope.PublicationIDs
+	if body.Scope.Kind == "publications" {
+		if !unread || body.Scope.PublicationID != "" || body.Scope.FolderRKey != "" || len(ids) == 0 || len(ids) > maxPreparedPublications || slices.ContainsFunc(ids, func(id string) bool { return strings.TrimSpace(id) == "" }) {
+			return httpx.Errorf(http.StatusBadRequest, "Unread publications scope requires 1 to 5000 publication IDs")
+		}
+	} else if ids != nil {
+		return httpx.Errorf(http.StatusBadRequest, "Unexpected publicationIds")
+	} else if err := validateBulkScope(body.Scope.bulkScope); err != nil {
 		return err
 	}
 	if body.Preview != nil && (len(*body.Preview) > 1000 || slices.ContainsFunc(*body.Preview, func(uri string) bool {
-		return uri == "" || len(uri) > 2048
+		return strings.TrimSpace(uri) == "" || len(uri) > 2048
 	})) {
 		return httpx.Errorf(http.StatusBadRequest, "Preview supports at most 1000 cached subject IDs")
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	auth := reqctx.AuthFrom(ctx)
-	requested, private, err := s.bulkSources(ctx, auth, body.Scope)
+	requested, private, err := s.selectionSources(ctx, auth, body.Scope.bulkScope, ids, unread)
 	if err != nil {
 		return err
 	}
@@ -266,19 +289,22 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 			return httpx.Named(http.StatusServiceUnavailable, "ReadStateNotReady", "Read state is syncing. Please retry shortly.")
 		}
 		result = preparedSelection{ActedAt: actedAt, LegacyRevision: status.LegacyRevision, ManifestCID: status.ManifestCID}
-		hasPrivateUnread := false
-		if len(private) > 0 {
+		if unread {
+			result.State = readstate.StateUnread
+		}
+		exactPrivate := unread && len(private) > 0
+		if !unread && len(private) > 0 {
 			if err := privateReadStates(ctx, tx, auth.DID, private); err != nil {
 				return err
 			}
 			for _, article := range private {
 				if !article.item.IsRead {
-					hasPrivateUnread = true
+					exactPrivate = true
 					break
 				}
 			}
 		}
-		if body.Before != nil || hasPrivateUnread {
+		if body.Before != nil || exactPrivate {
 			var cutoff time.Time
 			var calendar *readstate.CalendarSelection
 			if body.Before != nil {
@@ -307,11 +333,40 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 				}
 				return nil
 			}
-			if err := includePrivateUnread(private, collect); err != nil {
+			if unread {
+				for _, article := range private {
+					if err := collect(article.item.EntryID, time.Time{}); err != nil {
+						return err
+					}
+				}
+				err = forEachBulkURI(ctx, tx, auth.DID, requested, now, func(uri string) error {
+					return collect(uri, time.Time{})
+				})
+			} else if err = includePrivateUnread(private, collect); err != nil {
+				return err
+			} else if body.Before == nil {
+				err = forEachUnreadURI(ctx, tx, auth.DID, requested, func(uri string) error {
+					return collect(uri, time.Time{})
+				})
+			} else {
+				err = forEachUnread(ctx, tx, auth.DID, requested, collect)
+			}
+			if err != nil {
 				return err
 			}
-			if err := forEachUnread(ctx, tx, auth.DID, requested, collect); err != nil {
-				return err
+			if unread && body.Preview != nil {
+				wanted := make(map[string]bool, len(*body.Preview))
+				for _, uri := range *body.Preview {
+					wanted[uri] = true
+				}
+				preview := []string{}
+				for _, uri := range ids {
+					if wanted[uri] {
+						preview = append(preview, uri)
+						delete(wanted, uri)
+					}
+				}
+				result.PreviewSubjectURIs = &preview
 			}
 			result.Selection, result.SubjectURIs, result.Calendar = readstate.SelectionExact, &ids, calendar
 			return nil
@@ -319,6 +374,9 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 		boundaries, err := prepareBoundaries(ctx, tx, auth.DID, requested, now)
 		if err != nil {
 			return err
+		}
+		if !unread && body.Preview != nil && len(boundaries) > 1000 {
+			return httpx.Errorf(http.StatusRequestEntityTooLarge, "Select a smaller read scope")
 		}
 		result.Selection, result.Boundaries = readstate.SelectionBoundaries, &boundaries
 		if body.Preview != nil {
@@ -351,9 +409,8 @@ func sameOptionalString(a, b *string) bool {
 }
 
 func previewBoundaries(ctx context.Context, db rowsQueryer, boundaries []readstate.Boundary, subjectURIs []string) ([]string, error) {
-	if len(boundaries) > 1000 {
-		return nil, httpx.Errorf(http.StatusRequestEntityTooLarge, "Select a smaller read scope")
-	}
+	// A synthetic read distinguishes covered subjects from unmatched subjects,
+	// which resolve to unread by default even when no boundary applies.
 	operations := make([]readstate.Operation, len(boundaries))
 	for index, boundary := range boundaries {
 		operations[index] = readstate.NewBoundaryOperation("preview-"+strconv.Itoa(index), int64(index+1), readstate.StateRead,

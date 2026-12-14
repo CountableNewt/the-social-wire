@@ -1,4 +1,5 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { EntriesPage } from "@/hooks/useEntries";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { normalizeAtRepoParam } from "@/lib/atprotoClient";
 import { cancelViewerFeedRefreshes } from "@/lib/feedRefreshCoordinator";
 import type { OutboxState } from "@samclemente/social-wire-read-state";
@@ -21,10 +22,12 @@ export function pendingReadBoundaryPublications(snapshot: OutboxState | undefine
   const publications = new Set<string>();
   if (!viewerDid || snapshot?.viewerDid !== viewerDid) return publications;
   for (const entry of snapshot.entries) {
-    if (entry.intent.selection !== "boundaries" || entry.intent.state !== "read") continue;
+    if (entry.intent.selection !== "boundaries") continue;
     for (const boundary of entry.intent.boundaries) {
       if (boundary.scope.publicationId) {
-        publications.add(normalizeAtRepoParam(boundary.scope.publicationId));
+        const id = normalizeAtRepoParam(boundary.scope.publicationId);
+        if (entry.intent.state === "read") publications.add(id);
+        else publications.delete(id);
       }
     }
   }
@@ -44,4 +47,28 @@ export async function invalidateConfirmedReadStateQueries(queryClient: QueryClie
   queryClient.removeQueries({ type: "inactive", predicate: query => viewerFeed(query) && query.queryKey.at(-1) === "unread" });
   await queryClient.invalidateQueries({ predicate: query => viewerFeed(query)
     || (query.queryKey[0] === "publicationSidebarProjection" && query.queryKey.includes(viewerDid)) });
+}
+
+export const isViewerReadFeed = (key: readonly unknown[], viewer: string) =>
+  key[1] === viewer && (key[0] === "entries" || key[0] === "aggregateEntries");
+
+/** Patch only affected feeds so unrelated caches retain their freshness timestamps. */
+export function patchReadFeedRows(client: QueryClient, viewer: string, states: ReadonlyMap<string, boolean>) {
+  if (states.size === 0) return;
+  client.setQueriesData<InfiniteData<EntriesPage>>({ predicate: query => isViewerReadFeed(query.queryKey, viewer) }, current => {
+    if (!current) return undefined;
+    let changed = false;
+    const pages = current.pages.map(page => {
+      let entries: EntriesPage["entries"] | undefined;
+      page.entries.forEach((entry, index) => {
+        const read = states.get(entry.entryId);
+        if (read === undefined || read === entry.isRead) return;
+        entries ??= page.entries.slice();
+        entries[index] = { ...entry, isRead: read };
+        changed = true;
+      });
+      return entries ? { ...page, entries } : page;
+    });
+    return changed ? { ...current, pages } : undefined;
+  });
 }

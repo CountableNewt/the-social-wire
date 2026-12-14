@@ -83,27 +83,24 @@ describe("useCachedBulkReadActions", () => {
     restoreHookSpies = undefined;
   });
 
-  it("keeps bulk actions enabled without scanning the cache until the action is used", () => {
-    const queryClient = new QueryClient();
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    );
-
-    const scans = spyOn(queryClient, "getQueriesData");
-    const { result } = renderHook(
-      () => useCachedBulkReadActions([pub]),
-      { wrapper }
-    );
-
-    expect(result.current.bulkDisabled).toBe(false);
-    expect(scans).not.toHaveBeenCalled();
-    const entryId = "at://did:plc:alice/site.standard.document/just-loaded";
-    queryClient.setQueryData([...ENTRIES_QUERY_KEY(viewerDid, pub.publicationId), "all"], {
-      pages: [{ entries: [{ entryId }] }], pageParams: [undefined],
+  it("prepares one unread action for an entire section without requiring cached articles", async () => {
+    const client = new QueryClient();
+    const auth = spyOn(AuthHook, "useAuth").mockReturnValue({ session: { did: viewerDid }, getOAuthSession: () => oauth } as ReturnType<typeof AuthHook.useAuth>);
+    const gateway = spyOn(PublicationProjectionClient, "markAllUnreadOnGateway").mockResolvedValue({
+      pendingSync: true, validatedEntryIds: ["uncached"], marked: 0, boundaries: [], confirmedAt: "", unreadCounts: {},
     });
-    act(() => result.current.applyMarkAllUnread());
-    expect(scans).toHaveBeenCalledTimes(1);
-    expect(markEntriesUnread).toHaveBeenCalledWith([entryId], { publications: [pub] });
+    try {
+      const scans = spyOn(client.getQueryCache(), "findAll");
+      const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+      const { result } = renderHook(() => useCachedBulkReadActions([pub, pub, { ...pub, publicationId: "second" }]), { wrapper });
+      expect(result.current.bulkDisabled).toBe(false);
+      expect(scans).not.toHaveBeenCalled();
+      await act(async () => { expect(await result.current.applyMarkAllUnread()).toBe(true); });
+      expect(scans).toHaveBeenCalledTimes(1);
+      expect(gateway).toHaveBeenCalledTimes(1);
+      expect(gateway).toHaveBeenCalledWith(oauth, { kind: "publications", publicationIds: [pub.publicationId, "second"] }, []);
+      expect(markEntriesUnread).not.toHaveBeenCalled();
+    } finally { gateway.mockRestore(); auth.mockRestore(); }
   });
 
   it("marks cached entries read without per-entry AppView sync after confirmation", async () => {
@@ -426,23 +423,24 @@ describe("useCachedBulkReadActions", () => {
     } finally { auth.mockRestore(); gateway.mockRestore(); }
   });
 
-  it("requests validated cached previews without marking unverified boundary members optimistically", async () => {
+  it("keeps only validated rows read through the handoff to a delayed refetch", async () => {
     const queryClient = new QueryClient();
     const queryKey = [...ENTRIES_QUERY_KEY(viewerDid, pub.publicationId), "all"];
     const entry = { entryId: "at://did:plc:alice/site.standard.document/cached", title: "Cached", publishedAt: "2026-01-01T00:00:00Z", isRead: false };
-    queryClient.setQueryData(queryKey, { pages: [{ entries: [entry] }], pageParams: [undefined] });
+    const fresh = { ...entry, entryId: "fresh" };
+    queryClient.setQueryData(queryKey, { pages: [{ entries: [entry, fresh] }], pageParams: [undefined] });
     queryClient.setQueryData(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(viewerDid), sidebarProjection(12));
     const enabled = spyOn(PDSState, "pdsReadStateEnabled").mockReturnValue(true);
     const oauth = { did: viewerDid } as unknown as NonNullable<ReturnType<ReturnType<typeof AuthHook.useAuth>["getOAuthSession"]>>;
     const auth = spyOn(AuthHook, "useAuth").mockReturnValue({ session: { did: viewerDid }, getOAuthSession: () => oauth } as ReturnType<typeof AuthHook.useAuth>);
-    const gateway = spyOn(PublicationProjectionClient, "markAllReadOnGateway").mockResolvedValue({ marked: 0, confirmedAt: "2026-01-02T00:00:00Z", pendingSync: true, boundaries: [{ publicationId: pub.publicationId, createdAt: "2026-01-02T00:00:00Z" }], unreadCounts: {} });
+    const gateway = spyOn(PublicationProjectionClient, "markAllReadOnGateway").mockResolvedValue({ marked: 0, confirmedAt: "2026-01-02T00:00:00Z", pendingSync: true, validatedEntryIds: [entry.entryId], boundaries: [{ publicationId: pub.publicationId, createdAt: "2026-01-02T00:00:00Z" }], unreadCounts: {} });
     try {
       const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
       const hook = renderHook(() => useCachedBulkReadActions([pub], { gatewayScopes: [{ kind: "subscribed" }] }), { wrapper });
       await act(async () => { await hook.result.current.applyMarkAllRead(); });
-      await waitFor(() => expect(gateway).toHaveBeenCalledWith(oauth, { kind: "subscribed" }, [entry.entryId]));
+      await waitFor(() => expect(gateway).toHaveBeenCalledWith(oauth, { kind: "subscribed" }, [entry.entryId, fresh.entryId]));
       expect(markEntriesRead).not.toHaveBeenCalled();
-      expect(queryClient.getQueryData<unknown>(queryKey)).toEqual({ pages: [{ entries: [entry] }], pageParams: [undefined] });
+      expect(queryClient.getQueryData<unknown>(queryKey)).toEqual({ pages: [{ entries: [{ ...entry, isRead: true }, fresh] }], pageParams: [undefined] });
       const projection = queryClient.getQueryData<PublicationSidebarProjection>(PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(viewerDid));
       expect(projection?.unreadCountsByPublicationId?.[pub.publicationId]).toBe(0);
       expect(projection?.subscribedUnfoldered[0]?.unreadCount).toBe(0);

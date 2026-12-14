@@ -69,11 +69,11 @@ describe("Social Bookmarks Workspace", () => {
   const read = spyOn(Client, "getBlueskyBookmarks").mockResolvedValue({ bookmarks: [{ subject: { uri: post.uri, cid: post.cid }, item: { $type: "app.bsky.feed.defs#blockedPost", uri: post.uri, blocked: true } }], cursor: "same" });
   restores.push(() => read.mockRestore());
   await show();
-  await waitFor(() => expect(screen.getByText("Bookmarked post unavailable.")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText("Bookmarked Post unavailable.")).toBeTruthy());
   expect(screen.queryByText("My Saved Social Post")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Load More" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Load More" })).toBeNull());
-  expect(screen.getAllByText("Bookmarked post unavailable.")).toHaveLength(1);
+  expect(screen.getAllByText("Bookmarked Post unavailable.")).toHaveLength(1);
  });
  it("retries failed private reads without opening OAuth or showing an empty list", async () => {
   const read = spyOn(Client, "getBlueskyBookmarks").mockRejectedValueOnce(new Error(SCOPE_RECOVERY_MESSAGE))

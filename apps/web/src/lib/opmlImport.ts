@@ -113,8 +113,8 @@ function fallbackFeedTitle(feedUrl: string): string {
   }
 }
 
-/** Parse valid RSS/Atom outlines from an OPML document in document order. */
-export function parseOpmlFeeds(xml: string): ParsedOpmlFeed[] {
+/** Read raw outlines in document order. Each destination applies its own feed URL and privacy policy. */
+export function* opmlOutlines(xml: string) {
   if (/<!DOCTYPE\b/i.test(xml)) {
     throw new Error("OPML files with DOCTYPE declarations are not supported.");
   }
@@ -137,8 +137,6 @@ export function parseOpmlFeeds(xml: string): ParsedOpmlFeed[] {
     throw new Error("This OPML document is missing its body.");
   }
 
-  const feeds: ParsedOpmlFeed[] = [];
-  let sourceIndex = 0;
   let outlineCount = 0;
   const stack = childElementsNamed(body, "outline")
     .toReversed()
@@ -155,24 +153,9 @@ export function parseOpmlFeeds(xml: string): ParsedOpmlFeed[] {
       );
     }
 
-    const xmlUrl = attributeValue(outline, "xmlUrl");
-    const feedUrl = xmlUrl ? normalizeOpmlFeedUrl(xmlUrl) : null;
     const label = outlineLabel(outline);
-
-    if (feedUrl) {
-      const htmlUrl = normalizeOptionalSiteUrl(attributeValue(outline, "htmlUrl"));
-      feeds.push({
-        feedUrl,
-        title: label || fallbackFeedTitle(feedUrl),
-        ...(htmlUrl ? { htmlUrl } : {}),
-        categoryPath,
-        sourceIndex,
-      });
-      sourceIndex += 1;
-      if (feeds.length > MAX_OPML_FEEDS) {
-        throw new Error(`This OPML file contains more than ${MAX_OPML_FEEDS.toLocaleString()} feeds.`);
-      }
-    }
+    const xmlUrl = attributeValue(outline, "xmlUrl");
+    if (xmlUrl) yield { xmlUrl, label, categoryPath, htmlUrl: attributeValue(outline, "htmlUrl"), privateFeed: /^(true|1)$/i.test(attributeValue(outline, "private")) };
 
     const children = childElementsNamed(outline, "outline");
     const childCategoryPath =
@@ -183,7 +166,27 @@ export function parseOpmlFeeds(xml: string): ParsedOpmlFeed[] {
       stack.push({ outline: children[index]!, categoryPath: childCategoryPath });
     }
   }
+}
 
+/** Parse valid RSS/Atom outlines from an OPML document in document order. */
+export function parseOpmlFeeds(xml: string): ParsedOpmlFeed[] {
+  const feeds: ParsedOpmlFeed[] = [];
+  for (const outline of opmlOutlines(xml)) {
+    if (outline.privateFeed) continue;
+    const feedUrl = normalizeOpmlFeedUrl(outline.xmlUrl);
+    if (!feedUrl) continue;
+    const htmlUrl = normalizeOptionalSiteUrl(outline.htmlUrl);
+    feeds.push({
+      feedUrl,
+      title: outline.label || fallbackFeedTitle(feedUrl),
+      ...(htmlUrl ? { htmlUrl } : {}),
+      categoryPath: outline.categoryPath,
+      sourceIndex: feeds.length,
+    });
+    if (feeds.length > MAX_OPML_FEEDS) {
+      throw new Error(`This OPML file contains more than ${MAX_OPML_FEEDS.toLocaleString()} feeds.`);
+    }
+  }
   return feeds;
 }
 

@@ -31,6 +31,7 @@ func xmlName(n xml.Name) string {
 func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
 	stack, texts := []string{}, []string{}
+	feedBase, _ := url.Parse(feedURL)
 	showFields := map[string]string{}
 	items := []rssItem{}
 	hosts := []Person{}
@@ -90,15 +91,22 @@ func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 				personAttributes = a
 			}
 			if key == "podcast:chapters" && inItem {
-				if s := safeURL(mapValue(a, "url")); s != nil {
+				if s := chapterURL(feedBase, mapValue(a, "url")); s != nil {
 					item.fields["chapterSourceUrl"] = *s
 				}
 			}
 			if key == "psc:chapter" && inItem && len(item.chapters) < 1000 {
 				start := ParseDuration(mapValue(a, "start"))
-				title, ok := a["title"]
-				if start != nil && ok {
-					item.chapters = append(item.chapters, Chapter{StartSeconds: *start, Title: prefix(title, 512), ArtworkURL: safeURL(mapValue(a, "image")), URL: safeURL(mapValue(a, "href"))})
+				if start != nil && strings.TrimSpace(a["start"]) != "" {
+					title := strings.TrimSpace(a["title"])
+					if title == "" {
+						title = "Chapter"
+					}
+					item.chapters = append(item.chapters, Chapter{
+						StartSeconds: *start, Title: prefix(title, 512),
+						ArtworkURL: chapterURL(feedBase, firstField(a, "image", "img")),
+						URL:        chapterURL(feedBase, mapValue(a, "href")),
+					})
 				}
 			}
 			if key == "itunes:image" {
@@ -162,8 +170,13 @@ func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 				if clean != "" {
 					item.fields[key] = clean
 				}
-			} else if clean != "" && parent == "channel" && (key == "title" || key == "description" || key == "podcast:guid") {
-				showFields[key] = clean
+			} else if clean != "" && (parent == "channel" || parent == "feed") {
+				switch key {
+				case "title", "description", "itunes:summary", "subtitle", "podcast:guid", "itunes:author", "dc:creator":
+					showFields[key] = clean
+				}
+			} else if key == "name" && parent == "author" && len(stack) == 2 && stack[0] == "feed" {
+				showFields["atomAuthor"] = clean
 			} else if key == "url" && parent == "image" {
 				showFields["artwork"] = clean
 			}
@@ -180,7 +193,13 @@ func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 	if s, ok := showFields["title"]; ok {
 		title = s
 	}
-	show := Show{ID: "podcast:" + Identity(identity), Title: title, Description: mapValue(showFields, "description"), ArtworkURL: mapValue(showFields, "artwork"), FeedURL: pointer(feedURL), SourceKind: "rss", Guid: mapValue(showFields, "podcast:guid"), Hosts: hosts}
+	// Publisher credits are not necessarily people who host the show.
+	if len(hosts) == 0 {
+		if author := firstField(showFields, "itunes:author", "dc:creator", "atomAuthor"); author != nil {
+			hosts = []Person{{Name: prefix(*author, 128), Role: pointer("author")}}
+		}
+	}
+	show := Show{ID: "podcast:" + Identity(identity), Title: title, Description: firstField(showFields, "description", "itunes:summary", "subtitle"), ArtworkURL: mapValue(showFields, "artwork"), FeedURL: pointer(feedURL), SourceKind: "rss", Guid: mapValue(showFields, "podcast:guid"), Hosts: hosts}
 	episodes := []Episode{}
 	for _, item := range items {
 		f := item.fields
@@ -202,10 +221,7 @@ func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 		if s, ok := f["title"]; ok {
 			title = s
 		}
-		description := mapValue(f, "description")
-		if description == nil {
-			description = mapValue(f, "summary")
-		}
+		description := firstField(f, "content:encoded", "description", "itunes:summary", "summary", "content")
 		art := mapValue(f, "artwork")
 		if art == nil {
 			art = show.ArtworkURL
@@ -218,6 +234,15 @@ func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 	}
 	return show, episodes, nil
 }
+func firstField(fields map[string]string, keys ...string) *string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(fields[key]); value != "" {
+			return &value
+		}
+	}
+	return nil
+}
+
 func mapValue(m map[string]string, key string) *string {
 	s, ok := m[key]
 	if !ok {

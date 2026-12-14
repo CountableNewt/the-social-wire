@@ -205,8 +205,7 @@ func (s *service) feed(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return skyreaderFeedError(w, r, err)
 		}
-		w.Header().Set("Cache-Control", "private, no-store")
-		return httpx.OK(w, page)
+		return page.writeFeed(w)
 	}
 	setFeedPhase(r.Context(), "db")
 	ctx, cancel := readerQueryContext(r.Context(), s.db.IsRemote())
@@ -314,7 +313,7 @@ func (s *service) entries(w http.ResponseWriter, r *http.Request) error {
 				if err != nil {
 					return err
 				}
-				return httpx.OK(w, page)
+				return httpx.OK(w, page.EntryListResponse)
 			}
 		}
 	}

@@ -8,7 +8,7 @@ const metadata = { width: 1920, height: 1080, duration: 600 };
 function fixture(options: { audio?: boolean; nativeAac?: boolean; audioCodec?: string; dropAudio?: boolean; videoEncoding?: boolean; oversizedAttempts?: number; onExecute?: () => void } = {}) {
   let inputs = 0, disposals = 0, executions = 0, cancellations = 0;
   const conversions: ConversionOptions[] = [], sourceOptions: unknown[] = [], formats: unknown[] = [];
-  const video = { canDecode: async () => true, getDisplayWidth: async () => 1080, getDisplayHeight: async () => 1920, computePacketStats: async () => ({ averagePacketRate: 24 }) };
+  const video = { getCodec: async () => "avc", canDecode: async () => true, getDisplayWidth: async () => 1080, getDisplayHeight: async () => 1920, computePacketStats: async () => ({ averagePacketRate: 24 }) };
   const audio = { canDecode: async () => true, getNumberOfChannels: async () => 2, getCodec: async () => options.audioCodec ?? "aac", computePacketStats: async () => ({ averageBitrate: 192_000 }) };
   class Input {
     constructor() { inputs++; }
@@ -146,4 +146,12 @@ describe("browser video compression", () => {
     const f = fixture();
     await expect(compressComposerVideoWithEngine(f.engine, new Blob(["source"]), metadata, { signal: AbortSignal.abort() })).rejects.toThrow(); expect(f.inputs).toBe(0);
   });
+});
+
+it("repackages H.264 and AAC from QuickTime without requiring browser encoders", async () => {
+  const f = fixture({ nativeAac: false, videoEncoding: false });
+  await compressComposerVideoWithEngine(f.engine, new Blob(["mov"], { type: "video/quicktime" }), metadata, { allowRemux: true });
+  expect(f.conversions[0].video).toEqual({ codec: "avc" });
+  expect(f.conversions[0].audio).toEqual({ codec: "aac" });
+  expect(f.executions).toBe(1);
 });

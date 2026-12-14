@@ -25,12 +25,10 @@ export function decodeHtmlEntities(text: string): string {
   if (!withoutTags.includes("&")) return withoutTags;
 
   return withoutTags
-    .replace(/&#(\d+);/g, (_, code: string) =>
-      String.fromCodePoint(Number(code))
-    )
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) =>
-      String.fromCodePoint(parseInt(hex, 16))
-    )
+    .replace(/&#(\d+|x[0-9a-f]+);/gi, (match, raw: string) => {
+      const code = /^x/i.test(raw) ? parseInt(raw.slice(1), 16) : Number(raw);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    })
     .replace(/&([a-z]+);/gi, (match, name: string) => {
       const decoded = NAMED_HTML_ENTITIES[name.toLowerCase()];
       return decoded ?? match;

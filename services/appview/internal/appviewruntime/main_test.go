@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/config"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 )
@@ -20,7 +21,6 @@ func TestInitializeOnlyIsRepeatable(t *testing.T) {
 		"SCHEDULING_PUBLIC_ORIGIN":          "https://routing-fixture.example",
 		"SCHEDULING_STORAGE_KEY":            base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"PDS_ATTESTATION_RECEIPT_SECRET":    "startup-fixture-attestation-secret",
-		"SOCIAL_DRAFTS_ENABLED":             "true",
 		"SOCIAL_DRAFT_STORAGE_KEY":          base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"SOCIAL_DRAFT_S3_ENDPOINT":          "https://example.com",
 		"SOCIAL_DRAFT_S3_BUCKET":            "fixture",
@@ -39,6 +39,9 @@ func TestInitializeOnlyIsRepeatable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if podcastService(ctx, db, &atproto.RepoClient{}, slog.Default()) == nil {
+		t.Fatal("initialized catalog should be available without opt-in")
+	}
 	for _, table := range []string{"content_items", "operations_service_state", "private_social_draft_accounts", "creator_analytics_items"} {
 		var name string
 		if err := db.Reader().QueryRowContext(ctx, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = ?", table).Scan(&name); err != nil {

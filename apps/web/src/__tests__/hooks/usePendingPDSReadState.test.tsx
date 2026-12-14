@@ -63,6 +63,10 @@ test("boundary previews use only server-validated IDs, with later exact actions 
   expect(pendingReadStateOverlay(pending, bob.did).size).toBe(0);
   expect([...pendingReadBoundaryPublications(pending, alice.did)]).toEqual(["publication"]);
   expect(pendingReadBoundaryPublications(pending, bob.did).size).toBe(0);
+  const earlier = pending.entries[0];
+  pending.entries.push({ ...earlier, intent: { ...earlier.intent, actionId: "reverse", state: "unread" } });
+  expect(pendingReadBoundaryPublications(pending, alice.did).size).toBe(0);
+  expect(pendingReadStateOverlay(pending, alice.did).get("confirmed-scope")).toBe(false);
 });
 
 test("confirmation discards stale inactive unread feeds without touching another viewer", async () => {

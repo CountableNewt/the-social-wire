@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
 import { MessagesSquare } from "lucide-react";
@@ -13,6 +14,7 @@ import { socialReplyMetadata } from "@/lib/socialReplyMetadata";
 import { isSocialInteractionHidden } from "@/lib/socialInteractionModeration";
 
 export function InteractiveSocialPost({ item, moderation, showReplyParentActions = true }: { item: AppBskyFeedDefs.FeedViewPost; moderation: ModerationOpts; showReplyParentActions?: boolean }) {
+  const terms = useSocialTerminology();
   const resolvedItem = { ...item, reply: socialReplyMetadata(item) };
   const navigation = useSocialPostNavigation();
   if (isSocialInteractionHidden(resolvedItem, moderation)) return null;
@@ -23,7 +25,7 @@ export function InteractiveSocialPost({ item, moderation, showReplyParentActions
   const root = resolvedItem.reply?.root;
   const threadUri = root && "uri" in root && typeof root.uri === "string" ? root.uri : item.post.uri;
   const openPost = (post: AppBskyFeedDefs.PostView) => navigation.openPost(post.uri);
-  return <div aria-label={grouped ? "Post Conversation" : undefined} className={`relative flex min-w-0 shrink-0 flex-col gap-3 ${grouped ? "rounded-2xl border bg-card p-4 text-card-foreground" : ""}`}>
+  return <div aria-label={grouped ? `${terms.post} Conversation` : undefined} className={`relative flex min-w-0 shrink-0 flex-col gap-3 ${grouped ? "rounded-2xl border bg-card p-4 text-card-foreground" : ""}`}>
     {grouped ? <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
       <MessagesSquare aria-hidden="true" className="size-3.5" />
       <span>Conversation</span>

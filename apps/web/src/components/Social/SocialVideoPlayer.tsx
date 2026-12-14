@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AppBskyEmbedVideo } from "@atproto/api";
 import { useSocialVideoSource } from "./useSocialVideoSource";
@@ -25,6 +26,7 @@ export function SocialVideoPlayer({
   author?: string;
   captionTracks?: ReactNode;
 }) {
+  const terms = useSocialTerminology();
   const ref = useRef<HTMLVideoElement>(null);
   const source = useSocialVideoSource(ref, src);
   const ratio = video.aspectRatio;
@@ -58,7 +60,7 @@ export function SocialVideoPlayer({
     source.attempt,
     transcriptOpen,
   );
-  const heading = title?.trim() || "Post Video";
+  const heading = title?.trim() || `${terms.post} Video`;
   const expanded = theater || fullscreen;
   useEffect(() => {
     const changed = () =>
@@ -241,7 +243,7 @@ export function SocialVideoPlayer({
               preload="metadata"
               poster={socialHttpsUrl(video.thumbnail)}
               tabIndex={0}
-              aria-label={video.alt || "Post Video"}
+              aria-label={video.alt || `${terms.post} Video`}
               width={validRatio ? ratio.width : undefined}
               height={validRatio ? ratio.height : undefined}
               onClick={togglePlay}

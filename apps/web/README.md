@@ -240,7 +240,7 @@ Set `NEXT_PUBLIC_SITE_URL` to the Web origin in the same row. The public domains
 
 For the one-project Vercel Services source target, root `vercel.ts` / `scripts/vercel-config.ts` installs the root Bun workspace with the frozen lockfile, builds the Next.js app, and pins Functions to `sfo1`. Set the retained project Root Directory to the repository root; Web is the `apps/web` service. Configure `main` as the production branch and branch-specific Preview settings for `dev` in the same project; retain required CI and Development-first promotion. Keep Development and Production variables, domains and private credentials isolated. Initialize Development databases explicitly outside Preview builds; remote serving never performs startup DDL.
 
-Set `APP_ENV`/`NEXT_PUBLIC_APP_ENV` explicitly for Production and the `dev` branch Preview in each project. Development/preview must use testing API endpoints and credentials. Keep `NEXT_PUBLIC_LIVESTREAM_ENABLED=true` in Development and `false` in Production. Livestream defaults off in Production when the flag is missing.
+Set `APP_ENV`/`NEXT_PUBLIC_APP_ENV` explicitly for Production and the `dev` branch Preview in each project. Development/preview must use testing API endpoints and credentials. Livestream is available in both environments.
 
 `NEXT_PUBLIC_SITE_URL` controls social-card metadata only and should use the stable domain. Without it, `VERCEL_URL` provides a deployment-specific metadata fallback; it does not change OAuth client IDs. OAuth remains same-origin, including preview callbacks. Signed-in previews additionally require explicitly approved API CORS/client origins; metadata alone does not grant API access, and backend trust must not be wildcard-relaxed.
 

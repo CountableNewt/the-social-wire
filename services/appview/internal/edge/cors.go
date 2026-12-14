@@ -19,6 +19,7 @@ var requestHeaders = strings.Join([]string{
 
 var exposedHeaders = strings.Join([]string{
 	auth.SessionNonceHeader, auth.ReceiptHeader, auth.RequiredHeader, auth.PreparedHeader,
+	"X-AppView-Private-RSS-Partial", "X-AppView-Private-RSS-More",
 	// Podcast clip extraction reports where its bounded audio slice begins.
 	"X-Clip-Source-Start-Seconds",
 }, ", ")

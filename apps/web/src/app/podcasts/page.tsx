@@ -1,10 +1,9 @@
 "use client";
 
-import { notFound } from "next/navigation";
+import { useAuth } from "@/hooks/useAuth";
 import { PodcastLibrary } from "@/components/Podcasts/PodcastLibrary";
-import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 
 export default function PodcastsPage() {
-  if (!podcastsEnabled()) notFound();
-  return <PodcastLibrary />;
+  const { session } = useAuth();
+  return <PodcastLibrary key={session?.did} />;
 }

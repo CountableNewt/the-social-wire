@@ -12,12 +12,19 @@ import * as FeedSettings from "@/components/Account/FeedSettingsSection";
 import * as HistorySettings from "@/components/Account/PDSReadStateSettingsSection";
 import * as ImportSettings from "@/components/Account/OpmlImportSection";
 import * as Navigation from "next/navigation";
+import type { NextRouter } from "next/router";
+import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
+import { SidebarSettingsLink } from "@/components/AppSidebar/SidebarSettingsLink";
 import { AccountSettingsContent } from "@/components/Account/AccountSettingsContent";
 import { AccountSettingsDialog } from "@/components/Account/AccountSettingsDialog";
 import { AccountHeader } from "@/components/Account/AccountHeader";
-import { SidebarProvider } from "@/components/ui/sidebar";
+import { SidebarMenu, SidebarProvider } from "@/components/ui/sidebar";
 import SettingsPage from "@/app/me/settings/page";
 
+import { PodcastPlayerProvider } from "@/components/Podcasts/PodcastPlayerProvider";
+import * as PodcastSpace from "@/lib/podcasts/spaceState";
+
+let settingsSession: OAuthSession | null;
 let cache: QueryClient;
 function render(ui: ReactElement) { return renderUI(ui, { wrapper: ({ children }) => <QueryClientProvider client={cache}>{children}</QueryClientProvider> }); }
 
@@ -25,19 +32,20 @@ const restoreGlobals: (() => void)[] = [];
 const signOut = mock(async () => {});
 
 beforeEach(() => {
+  settingsSession = null;
   cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   spyOn(Suggestions, "useLoginHandleSuggestions").mockReturnValue({ data: [], isFetching: false } as unknown as ReturnType<typeof Suggestions.useLoginHandleSuggestions>);
   window.history.replaceState(null, "", "/me");
   const mediaDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
   Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   restoreGlobals.push(() => { if (mediaDescriptor) Object.defineProperty(window, "matchMedia", mediaDescriptor); else Reflect.deleteProperty(window, "matchMedia"); });
-  for (const [name, value] of Object.entries({ HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement, Element: window.Element, Node: window.Node, MutationObserver: window.MutationObserver, DOMRect: window.DOMRect, getComputedStyle: window.getComputedStyle.bind(window), requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0), cancelAnimationFrame: clearTimeout })) {
+  for (const [name, value] of Object.entries({ PointerEvent: window.PointerEvent, HTMLElement: window.HTMLElement, HTMLInputElement: window.HTMLInputElement, Element: window.Element, Node: window.Node, MutationObserver: window.MutationObserver, DOMRect: window.DOMRect, getComputedStyle: window.getComputedStyle.bind(window), requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0), cancelAnimationFrame: clearTimeout })) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, value });
     restoreGlobals.push(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
   }
   signOut.mockReset().mockImplementation(async () => {});
-  spyOn(Auth, "useAuth").mockReturnValue({ session: { did: "did:plc:settings-viewer" }, signOut, isLoading: false, oauthSessionReloadSeq: 0, applyOAuthSession() {}, getOAuthSession: () => null, getAuthFetch: () => null, reconcileOAuthSession: async () => false, signIn: async () => {} });
+  spyOn(Auth, "useAuth").mockReturnValue({ session: { did: "did:plc:settings-viewer" }, signOut, isLoading: false, oauthSessionReloadSeq: 0, applyOAuthSession() {}, getOAuthSession: () => settingsSession, getAuthFetch: () => null, reconcileOAuthSession: async () => false, signIn: async () => {} });
   spyOn(Profile, "useViewerProfile").mockReturnValue({ data: { handle: "reader.test" } } as ReturnType<typeof Profile.useViewerProfile>);
   spyOn(FeedSettings, "FeedSettingsSection").mockImplementation(() => <section aria-label="Existing Feed Settings">Existing Preference Controls</section>);
   spyOn(HistorySettings, "PDSReadStateSettingsSection").mockImplementation(() => <section id="read-history">History Controls</section>);
@@ -63,6 +71,47 @@ test("settings route renders the existing preferences, import, and account contr
   expect(screen.getByText("@reader.test")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Podcasts" })).toBeNull();
   expect(screen.getByRole("button", { name: "Edit Profile" })).toBeTruthy();
+});
+
+test("the sidebar navigates from the profile to full-page Settings without opening its dialog", async () => {
+  const pathname = spyOn(Navigation, "usePathname").mockImplementation(() => window.location.pathname);
+  const push = mock((href: string) => window.history.pushState(null, "", href));
+  const router = { pathname: "/me", asPath: "/me", push } as unknown as NextRouter;
+  const account = () => (
+    <RouterContext.Provider value={router}>
+      <SidebarProvider>
+        <SidebarMenu><SidebarSettingsLink pathname={window.location.pathname} /></SidebarMenu>
+        <AccountHeader />
+        <main>{window.location.pathname === "/me/settings" && <SettingsPage />}</main>
+      </SidebarProvider>
+    </RouterContext.Provider>
+  );
+  const view = render(account());
+  expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+  expect(push.mock.calls[0][0]).toBe("/me/settings");
+  view.rerender(account());
+  await screen.findByRole("heading", { name: "Settings", level: 1 });
+  expect(within(screen.getByRole("main")).getByRole("navigation", { name: "Settings Categories" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Back to Profile" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+  pathname.mockRestore();
+});
+
+test("switching settings categories resets the panel without scrolling the navigation", () => {
+  render(<SettingsPage />);
+  const nav = screen.getByRole("navigation", { name: "Settings Categories" });
+  expect(nav.classList.contains("overflow-x-auto")).toBe(false);
+  for (const category of within(nav).getAllByRole("button")) {
+    expect(category.classList.contains("whitespace-normal")).toBe(true);
+  }
+  const panel = nav.nextElementSibling as HTMLElement;
+  expect(panel.classList.contains("overflow-y-auto")).toBe(true);
+  panel.scrollTop = 420;
+  fireEvent.click(screen.getByRole("button", { name: "Import & Storage" }));
+  expect(panel.scrollTop).toBe(0);
+  expect(panel.contains(screen.getByRole("region", { name: "Existing OPML Import" }))).toBe(true);
 });
 
 test("direct links select the target category and respond to subsequent hash navigation", async () => {
@@ -197,4 +246,20 @@ test("Edit Profile opens inside Settings and Cancel returns to the settings dial
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
   expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
   expect(load).toHaveBeenCalledTimes(1);
+});
+
+test("Podcasts links playback defaults to the player without replacing Up Next", async () => {
+  settingsSession = { did: "did:plc:settings-viewer" } as unknown as OAuthSession;
+  const saved = PodcastSpace.normalizeSettings({ playbackRate: 135, queue: [{ showId: "show", episodeId: "next" }] });
+  spyOn(PodcastSpace, "readPodcastSettings").mockResolvedValue(saved);
+  spyOn(PodcastSpace, "listPodcastSubscriptions").mockResolvedValue([]);
+  const write = spyOn(PodcastSpace, "writePodcastSettings").mockResolvedValue(saved);
+  window.history.replaceState(null, "", "/me/settings#podcasts");
+  render(<PodcastPlayerProvider><SettingsPage /></PodcastPlayerProvider>);
+  const speed = await screen.findByRole<HTMLSelectElement>("combobox", { name: /Default Playback Speed/ });
+  await waitFor(() => expect(speed.value).toBe("135"));
+  fireEvent.change(speed, { target: { value: "175" } });
+  fireEvent.click(screen.getByRole("switch", { name: "Skip Silences by Default" }));
+  await waitFor(() => expect(write).toHaveBeenLastCalledWith(settingsSession, { ...saved, playbackRate: 175, skipSilence: true }));
+  expect(screen.getByText(/Export OPML/)).toBeTruthy();
 });

@@ -213,18 +213,12 @@ test("falls back to personal analytics when the active delegated account is unli
   expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
 });
 
-
-let previousBrandAccountsFlag: string | undefined;
-beforeEach(() => { previousBrandAccountsFlag = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true"; });
-afterEach(() => { if (previousBrandAccountsFlag === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrandAccountsFlag; });
-
-test("hides brand integrations and keeps personal Analytics when the flag is off", async () => {
-  delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-  brands = ["did:plc:brand"];
+test("shows account management and the personal tab with no linked accounts", async () => {
+  brands = [];
   const spy = await mount();
-  expect(screen.queryByRole("link", { name: "Manage Delegated Accounts" })).toBeNull();
-  expect(screen.queryByRole("tablist", { name: "Analytics Accounts" })).toBeNull();
-  expect(screen.queryByRole("region", { name: "Analytics for did:plc:brand" })).toBeNull();
-  expect(screen.getByRole("region", { name: "Analytics for did:plc:alice" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Manage Delegated Accounts" })).toBeTruthy();
+  expect(screen.getByRole("tablist", { name: "Analytics Accounts" })).toBeTruthy();
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(screen.getByRole("tab", { name: "Personal Account" }).getAttribute("aria-selected")).toBe("true");
   expect(spy.mock.calls.every(([, did]) => did === "did:plc:alice")).toBe(true);
 });

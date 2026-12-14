@@ -14,6 +14,8 @@ import {
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { ArticleModerationProvider } from "@/contexts/ArticleModerationContext";
 import { SocialVerificationProvider } from "@/contexts/SocialVerificationContext";
+import { SocialTerminologySync } from "@/components/SocialTerminologySync";
+import { SocialTerminologyProvider } from "@/hooks/useSocialTerminology";
 import { AuthProvider } from "@/hooks/useAuth";
 import { PodcastPlayerProvider } from "@/components/Podcasts/PodcastPlayerProvider";
 import { AppearanceProvider } from "@/hooks/useAppearance";
@@ -86,15 +88,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
         }}
       >
         <AuthProvider>
-          <StreamPlayerProvider>
-            <SocialViewerCacheCleanup />
-            <PostAuthMigrationGate publicContent={children}>
-              <AnalyticsTrafficObserver />
-              <Suspense fallback={null}><TabUsageObserver /></Suspense>
-              <PortableAppearanceSync />
-              <PodcastPlayerProvider><ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider></PodcastPlayerProvider>
-            </PostAuthMigrationGate>
-          </StreamPlayerProvider>
+          <SocialTerminologyProvider>
+            <StreamPlayerProvider>
+              <SocialViewerCacheCleanup />
+              <PostAuthMigrationGate publicContent={children}>
+                <AnalyticsTrafficObserver />
+                <Suspense fallback={null}><TabUsageObserver /></Suspense>
+                <PortableAppearanceSync />
+                <SocialTerminologySync />
+                <PodcastPlayerProvider><ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider></PodcastPlayerProvider>
+              </PostAuthMigrationGate>
+            </StreamPlayerProvider>
+          </SocialTerminologyProvider>
         </AuthProvider>
       </PersistQueryClientProvider>
     </AppearanceProvider>

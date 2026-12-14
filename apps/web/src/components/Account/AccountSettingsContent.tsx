@@ -1,9 +1,10 @@
 "use client";
 
-import { BookOpen, ChevronDown, Database, Palette, ShieldCheck, UserRound } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { BookOpen, ChevronDown, Database, Headphones, Palette, ShieldCheck, UserRound } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AccountProfileSettings } from "./AccountProfileSettings";
+import { SocialTerminologySettings } from "./SocialTerminologySettings";
 import { AppearanceSettingsSection } from "./AppearanceSettingsSection";
 import { ArticleModerationSettingsSection } from "./ArticleModerationSettingsSection";
 import { FeedSettingsSection } from "./FeedSettingsSection";
@@ -14,6 +15,7 @@ import { PrivateContentSettingsSection } from "./PrivateContentSettingsSection";
 import { SocialAppViewSwitcher } from "@/components/Social/SocialAppViewSwitcher";
 import { SocialModerationSettingsSection } from "./SocialModerationSettingsSection";
 import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSection";
+import { PodcastSettingsSection } from "./PodcastSettingsSection";
 import { settingsCategoryForHash } from "./settingsAnchor";
 
 const categories = [
@@ -25,11 +27,18 @@ const categories = [
     render: () => <FeedSettingsSection />,
   },
   {
+    id: "podcasts",
+    label: "Podcasts",
+    summary: "Playback defaults and OPML subscriptions",
+    Icon: Headphones,
+    render: () => <PodcastSettingsSection />,
+  },
+  {
     id: "appearance",
     label: "Appearance",
-    summary: "Theme, color, and typography",
+    summary: "Theme, fonts, and Social terminology",
     Icon: Palette,
-    render: () => <AppearanceSettingsSection />,
+    render: () => <><AppearanceSettingsSection /><SocialTerminologySettings /></>,
   },
   {
     id: "moderation",
@@ -69,15 +78,17 @@ type Category = (typeof categories)[number]["id"];
 
 export function AccountSettingsContent({ compact = false }: { compact?: boolean }) {
   const prefix = useId();
+  const panel = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Category | null>("reading");
   const [anchor, setAnchor] = useState("");
   // A visited panel keeps its in-progress forms and import results when switching categories.
   const [visited, setVisited] = useState<ReadonlySet<Category>>(() => new Set(["reading"]));
 
-  const selectCategory = (id: Category | null) => {
+  const selectCategory = useCallback((id: Category | null) => {
+    if (!compact && panel.current) panel.current.scrollTop = 0;
     setSelected(id);
     if (id) setVisited(previous => previous.has(id) ? previous : new Set([...previous, id]));
-  };
+  }, [compact]);
 
   useEffect(() => {
     const followHash = () => {
@@ -89,23 +100,31 @@ export function AccountSettingsContent({ compact = false }: { compact?: boolean 
     followHash();
     window.addEventListener("hashchange", followHash);
     return () => window.removeEventListener("hashchange", followHash);
-  }, []);
+  }, [selectCategory]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!anchor || selected !== settingsCategoryForHash(anchor)) return;
-    const frame = requestAnimationFrame(() => document.getElementById(anchor.slice(1))?.scrollIntoView?.({ block: "start" }));
-    return () => cancelAnimationFrame(frame);
-  }, [selected, anchor]);
+    const target = document.getElementById(anchor.slice(1));
+    const pane = panel.current;
+    if (!target || !pane) return;
+    if (compact) {
+      target.scrollIntoView?.({ block: "start" });
+    } else if (pane.contains(target)) {
+      // Keep deep links inside the panel so the account header stays in place.
+      const inset = parseFloat(window.getComputedStyle(pane).paddingTop) || 0;
+      pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - inset;
+    }
+  }, [selected, anchor, compact]);
 
-  return <div id="settings" className="mx-auto w-full max-w-5xl">
+  return <div id="settings" className={compact ? "min-w-0 w-full wrap-anywhere" : "@container/settings mx-auto flex min-h-0 min-w-0 wrap-anywhere w-full max-w-5xl flex-1 flex-col"}>
     <PersonalSpaceCleanupNotice />
-    <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-w-0 gap-5 p-4 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-6 md:p-6"}>
-      {!compact && <nav aria-label="Settings Categories" className="flex min-w-0 gap-1 overflow-x-auto border-b pb-2 md:sticky md:top-4 md:flex-col md:self-start md:border-r md:border-b-0 md:pr-3">
-        {categories.map(({ id, label, Icon }) => <Button key={id} variant={selected === id ? "secondary" : "ghost"} aria-pressed={selected === id} aria-controls={prefix + id} className="justify-start" onClick={() => selectCategory(id)}>
+    <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,auto)_minmax(0,1fr)] px-4 @[44rem]/settings:grid-cols-[minmax(12rem,max-content)_minmax(0,1fr)] @[44rem]/settings:grid-rows-1 @[44rem]/settings:gap-6 @[44rem]/settings:px-6"}>
+      {!compact && <nav aria-label="Settings Categories" className="grid min-w-0 max-h-[40svh] grid-cols-2 gap-1 overflow-y-auto border-b py-2 @[36rem]/settings:grid-cols-3 @[44rem]/settings:flex @[44rem]/settings:max-h-none @[44rem]/settings:my-4 @[44rem]/settings:min-h-0 @[44rem]/settings:flex-col @[44rem]/settings:pt-0 @[44rem]/settings:border-r @[44rem]/settings:border-b-0 @[44rem]/settings:pr-3">
+        {categories.map(({ id, label, Icon }) => <Button key={id} variant={selected === id ? "secondary" : "ghost"} aria-pressed={selected === id} aria-controls={prefix + id} className="h-auto min-h-9 min-w-0 shrink-0 justify-start px-2 py-1.5 text-left whitespace-normal" onClick={() => selectCategory(id)}>
           <Icon aria-hidden="true" />{label}
         </Button>)}
       </nav>}
-      <div className={compact ? "divide-y" : "min-w-0"}>
+      <div ref={panel} className={compact ? "divide-y" : "min-h-0 min-w-0 overflow-y-auto overscroll-contain scroll-pt-4 pt-4 pb-[calc(1.5rem+var(--mobile-navigation-clearance,0px))]"}>
         {categories.map(({ id, label, summary, Icon, render }) => {
           const active = selected === id;
           return <div key={id}>

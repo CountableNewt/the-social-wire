@@ -117,7 +117,6 @@ export async function runtimeSmoke(image, {
   const fixtureKey = Buffer.alloc(32, 7).toString('base64');
   const environment = {
     APP_ENV: 'dev', PORT: '8081',
-    SOCIAL_DRAFTS_ENABLED: 'true',
     SCHEDULING_PUBLIC_ORIGIN: 'https://smoke.invalid',
     SCHEDULING_STORAGE_KEY: fixtureKey,
     PDS_ATTESTATION_RECEIPT_SECRET: 'smoke-fixture-attestation-secret-at-least-32-bytes',

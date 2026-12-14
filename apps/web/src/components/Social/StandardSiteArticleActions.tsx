@@ -3,6 +3,7 @@
 import { Check, Plus, Star } from "lucide-react";
 import { useStandardSiteArticleActions } from "@/hooks/useStandardSiteArticleActions";
 import type { StandardSiteEmbed } from "@/lib/standardSiteEmbedClient";
+import { StandardSiteReadLaterButton } from "./StandardSiteReadLaterButton";
 import { StandardSiteArticleCard } from "./StandardSiteArticleCard";
 
 export function StandardSiteArticleActions({
@@ -73,6 +74,7 @@ export function StandardSiteArticleActions({
       thumb={thumb}
       anchorUrl={anchorUrl}
       headerActions={headerActions}
+      readLaterAction={<StandardSiteReadLaterButton metadata={metadata} />}
       footerActions={footerActions}
       statusNotice={statusNotice}
     />

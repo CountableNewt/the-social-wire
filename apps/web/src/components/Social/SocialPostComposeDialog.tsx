@@ -1,10 +1,13 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { AppBskyFeedDefs, moderateProfile, type ModerationOpts } from "@atproto/api";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, XIcon } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useComposerDraft } from "@/hooks/useComposerDraft";
+import { socialPostUrl } from "./socialUrls";
+import { MoveToBlogPrompt } from "./Composer/MoveToBlogPrompt";
 import { useAuth } from "@/hooks/useAuth";
 import { useBrandAccounts, useBrandAccountSession } from "@/hooks/useBrandAccounts";
 import { getStoredOAuthDid } from "@/lib/auth";
@@ -46,6 +49,7 @@ export function SocialPostComposeDialog(props: ComposeProps) {
 }
 
 function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initialActor, onClose }: ComposeProps) {
+  const terms = useSocialTerminology();
   const { session, getOAuthSession } = useAuth();
   const cache = useQueryClient();
   const [open, setOpen] = useState(!!initialActor);
@@ -92,7 +96,7 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
           header={
             <>
               <div className="min-w-0">
-                <DialogTitle className="text-sm font-semibold">{quote ? "Quote Post" : "Reply"}</DialogTitle>
+                <DialogTitle className="text-sm font-semibold">{quote ? `Quote ${terms.post}` : "Reply"}</DialogTitle>
                 <DialogDescription className="text-xs">{quote ? "Quoting" : "Replying To"} {recipient}</DialogDescription>
               </div>
               {!pending ? <DialogClose aria-label="Close" className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"><XIcon className="size-4" /></DialogClose> : null}
@@ -101,11 +105,11 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
         >
         {open && session ? <PostComposerEditor ownerDid={session.did} initialActor={initialActor} post={post}
           moderation={moderation} mode={mode} pending={pending} setPending={setPending}
-          finish={actorDids => finish(session.did, actorDids)} /> : null}
+          close={() => { setOpen(false); onClose?.(); }} finish={actorDids => finish(session.did, actorDids)} /> : null}
         </SocialComposerFolio>
       </DialogContent>
     </Dialog>
-    {published ? <p role="status" className="mt-2 text-xs text-muted-foreground">{quote ? "Quote Post Published" : "Reply Published"}</p> : null}
+    {published ? <p role="status" className="mt-2 text-xs text-muted-foreground">{quote ? `Quote ${terms.post} Published` : "Reply Published"}</p> : null}
   </>;
 }
 
@@ -113,10 +117,12 @@ type EditorProps = Pick<ComposeProps, "post" | "moderation" | "mode" | "initialA
   ownerDid: string;
   pending: boolean;
   setPending: (pending: boolean) => void;
+  close: () => void;
   finish: (actorDids: string[]) => void;
 };
 
-function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pending, setPending, finish }: EditorProps) {
+function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pending, setPending, close, finish }: EditorProps) {
+  const terms = useSocialTerminology();
   const accounts = useBrandAccounts(ownerDid);
   const { getOAuthSession } = useAuth();
   const [segments, setSegments] = useState<ThreadSegment[]>([{ id: "first", text: "", actorDid: initialActor ?? ownerDid }]);
@@ -153,6 +159,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
   });
   const actorModeration = needsActorTarget ? catalog.data?.moderation : moderation;
 
+  const [moving, setMoving] = useState(false);
   const [locked, setLocked] = useState(false);
   const [completed, setCompleted] = useState(0);
   const [discardRequested, setDiscardRequested] = useState(false);
@@ -204,10 +211,10 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
         if (needsActorTarget) {
           const { thread: targetThread } = await getBlueskyPostThread({ session: oauth, moderation: actorModeration, uri: post.uri, depth: 0, parentHeight: 0 });
           assertCurrentAccount();
-          if (!AppBskyFeedDefs.isThreadViewPost(targetThread) || targetThread.post.uri !== post.uri) throw new Error(quote ? "The Quoted Post Is Unavailable." : "The Reply Target Is Unavailable.");
+          if (!AppBskyFeedDefs.isThreadViewPost(targetThread) || targetThread.post.uri !== post.uri) throw new Error(quote ? `The Quoted ${terms.post} Is Unavailable.` : "The Reply Target Is Unavailable.");
           target = targetThread.post;
           const visibility = moderateSocialPost(target, actorModeration).ui("contentList");
-          if (visibility.filter || visibility.blur || visibility.noOverride) throw new Error(quote ? "The Quoted Post Is Unavailable For This Account." : "The Reply Target Is Unavailable For This Account.");
+          if (visibility.filter || visibility.blur || visibility.noOverride) throw new Error(quote ? `The Quoted ${terms.post} Is Unavailable For This Account.` : "The Reply Target Is Unavailable For This Account.");
         }
         const previews = await Promise.all(segments.map(segment => previewResolvers.current.get(segment.id)?.()));
         assertCurrentAccount();
@@ -247,7 +254,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
   }
 
   function accountPicker(segment: ThreadSegment, index: number) {
-    return <SocialComposeAccountPicker label={index === 0 ? (quote ? "Quote As" : "Reply As") : `Post ${index + 1} As`}
+    return <SocialComposeAccountPicker label={index === 0 ? (quote ? "Quote As" : "Reply As") : `${terms.post} ${index + 1} As`}
       ownerDid={ownerDid} accounts={accounts} actorDid={segment.actorDid ?? actorDid} disabled={disabled}
       onChange={did => { updateSegment(segment.id, previous => ({ ...previous, actorDid: did })); setError(undefined); }} />;
   }
@@ -256,9 +263,9 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
 
   return <>
     {accountPicker(segments[0], 0)}
-    {locked ? <p role="status">{thread ? `${completed} of ${segments.length} Posts Published. Retry Continues This Thread.` : "Retry Continues The Same Post Without Duplicating It."}</p> : null}
+    {locked ? <p role="status">{thread ? `${completed} of ${segments.length} ${terms.posts} Published. Retry Continues This Thread.` : `Retry Continues The Same ${terms.post} Without Duplicating It.`}</p> : null}
     {locked && !pending ? discardRequested ? <div className="rounded-xl border p-3 text-sm">
-      <p>Discard This Draft? A Post With An Unconfirmed Result May Already Be Published.</p>
+      <p>Discard This Draft? A {terms.post} With An Unconfirmed Result May Already Be Published.</p>
       <Button type="button" variant="destructive" onClick={() => { void draft.clear().then(() => {
         publication.current = undefined;
         setLocked(false);
@@ -293,15 +300,19 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
             rememberRemovedUrl={removedLinkUrl => updateSegment(segment.id, previous => ({ ...previous, removedLinkUrl }))}
             registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} />;
         })}
-        <button type="button" disabled={disabled} onClick={() => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous[previous.length - 1].actorDid ?? actorDid }])} className="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45"><Plus aria-hidden="true" className="size-3.5" />Add Post</button>
+        <button type="button" disabled={disabled} onClick={() => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous[previous.length - 1].actorDid ?? actorDid }])} className="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45"><Plus aria-hidden="true" className="size-3.5" />Add {terms.post}</button>
+        {!locked && <MoveToBlogPrompt contextUrl={socialPostUrl(post.uri)} hasQuote={quote} ownerDid={ownerDid} segments={segments} disabled={disabled}
+          checkpoint={draft.checkpoint} clear={draft.clear} close={close}
+          setMoving={value => { setMoving(value); busy.current = value; setPending(value); }}
+        />}
         {draft.storageError ? <div role="alert">{draft.storageError}<Button type="button" variant="outline" onClick={() => void draft.checkpoint().catch(() => {})}>Retry Saving Draft</Button></div> : null}
         {mediaProgress ? <p role="status">{mediaProgress}</p> : null}
-        {altWarning ? <div role="alert" className="rounded-xl border p-3 text-sm"><p>A Post Has An Attachment With No Alt Text. Add A Description Before Posting.</p><Button type="button" variant="outline" onClick={() => setAltWarning(false)}>Add Description</Button><Button type="button" onClick={() => void publish(true)}>Post Without Description</Button></div> : null}
+        {altWarning ? <div role="alert" className="rounded-xl border p-3 text-sm"><p>A {terms.post} Has An Attachment With No Alt Text. Add A Description Before Posting.</p><Button type="button" variant="outline" onClick={() => setAltWarning(false)}>Add Description</Button><Button type="button" onClick={() => void publish(true)}>Post Without Description</Button></div> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
 
         <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-3">
           <DialogClose disabled={pending} className="rounded-full border border-border/80 px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Cancel</DialogClose>
-          <Button type="submit" className="rounded-full px-4" disabled={pending || !draft.loaded || !valid}>{pending ? "Publishing…" : thread ? "Post Thread" : quote ? "Post Quote" : "Post Reply"}</Button>
+          <Button type="submit" className="rounded-full px-4" disabled={pending || !draft.loaded || !valid}>{moving ? "Moving…" : pending ? "Publishing…" : thread ? "Post Thread" : quote ? "Post Quote" : "Post Reply"}</Button>
         </div>
       </form>}
   </>;

@@ -54,7 +54,7 @@ export function schemaTaskConfiguration(context, challengeHash, expiresAt) {
     env: { APP_ENV: 'dev', RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external',
       DEPLOY_SCHEMA_INITIALIZATION: 'false', DEVELOPMENT_SCHEMA_TASK: 'true', SCHEMA_TASK_CHALLENGE_HASH: challengeHash,
       SCHEMA_TASK_REVISION: context.sha, SCHEMA_TASK_EXPIRES_AT: expiresAt, SCHEDULING_PUBLIC_ORIGIN: 'https://api.testing.thesocialwire.app',
-      SOCIAL_DRAFTS_ENABLED: 'true', SOCIAL_DRAFT_STORAGE_BACKEND: 'vercel-blob' },
+      SOCIAL_DRAFT_STORAGE_BACKEND: 'vercel-blob' },
     services: { 'schema-initializer': { root: 'services/appview', framework: 'go', entrypoint: 'cmd/schema-initialize/main.go',
       buildCommand: 'go build -trimpath -ldflags="-s -w" -o "$VERCEL_OUTPUT_FILE" ./cmd/schema-initialize',
       functions: { 'cmd/schema-initialize/main.go': { maxDuration: 300, regions: ['sfo1'] } } } },

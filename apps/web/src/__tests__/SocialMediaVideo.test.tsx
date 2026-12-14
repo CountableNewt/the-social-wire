@@ -113,3 +113,14 @@ it("keeps encoding progress out of persisted composer edits", async () => {
   expect(screen.getByLabelText("Video Compression").getAttribute("value")).toBe("60");
   expect(changed).toHaveBeenCalledTimes(1);
 });
+
+it("offers supported video containers and recognizes dropped MKV files without a MIME type", async () => {
+  const prepare = spyOn(preparation, "prepareComposerVideo").mockImplementation(async video => ready(video));
+  restores.push(() => prepare.mockRestore());
+  render(<Harness />);
+  const formats = screen.getByLabelText("Choose Video").getAttribute("accept")?.split(",");
+  for (const format of [".mp4", ".mov", ".m4v", ".webm", ".mkv", "video/quicktime"]) expect(formats).toContain(format);
+  const file = new File(["sample"], "clip.MKV");
+  fireEvent.drop(screen.getByTestId("state"), { dataTransfer: { files: [file] } });
+  await waitFor(() => expect(prepare.mock.calls[0][0].original).toBe(file));
+});

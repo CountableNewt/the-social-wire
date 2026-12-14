@@ -20,7 +20,7 @@ import {
 } from "@atproto/oauth-client-browser";
 import { pdsSupportsPersonalSpaces, personalSpaceAwareScopes } from "@/lib/personalSpaceCapability";
 import { buildAtprotoLoopbackClientId } from "@atproto/oauth-types";
-import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { AT_PROTO_OAUTH_SCOPES, FORGE_STAR_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { PROGRESSIVE_OAUTH_STATE_PREFIX, readProgressiveOAuthIntent, clearProgressiveOAuthIntent, validateProgressiveOAuthIntent, safePermissionReturnPath } from "@/lib/progressiveOAuthIntent";
 import { notifyOAuthSessionUpdated, oauthSessionRevision, isCurrentOAuthSession, assertCurrentOAuthSession, trackOAuthSession } from "@/lib/oauthSessionUpdates";
 export { onOAuthSessionUpdated, notifyOAuthSessionUpdated } from "@/lib/oauthSessionUpdates";
@@ -29,7 +29,6 @@ import { resolveHostedOAuthClientId } from "@/lib/oauthClientMetadata";
 import { createOAuthHandleResolverFetch } from "@/lib/oauthHandleResolverFetch";
 import { atprotoScopesForNetwork, getAtprotoNetwork, localLoopbackOAuthScopes, authorizationScopesForClient, compactLoopbackClientId } from "@/lib/atprotoNetwork";
 
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { BRAND_ACCOUNT_OAUTH_SCOPES } from "@/lib/brandAccounts/brandAccountScopes";
 import { BrandAwareOAuthClient } from "@/lib/brandAccounts/BrandAwareOAuthClient";
 import { BRAND_ACCOUNTS_PATH, BRAND_LINK_STATE_PREFIX, cancelBrandLinkIntent, completeBrandLinkIntent, readBrandLinkIntent } from "@/lib/brandAccounts/brandAccountStorage";
@@ -198,12 +197,17 @@ function resolveClientId(scopes = AT_PROTO_OAUTH_SCOPES): string {
       throw new Error("Local OAuth client ID resolution is browser-only.");
     }
 
+    // Personal and delegated sessions share the same loopback client ID.
+    // Append optional permissions after compaction so they cannot merge into
+    // a required multi-collection grant and change its literal spelling.
+    const requested = localLoopbackOAuthScopes(atprotoScopesForNetwork(scopes));
+    const declared = scopes === AT_PROTO_OAUTH_SCOPES ? [requested, ...Object.values(FORGE_STAR_SCOPES)].join(" ") : requested;
     const explicitRedirect = process.env.NEXT_PUBLIC_LOCAL_REDIRECT_URI?.trim();
     return compactLoopbackClientId(buildAtprotoLoopbackClientId({
       redirect_uris: explicitRedirect
         ? [explicitRedirect]
         : [buildDefaultLocalCallbackUrl()],
-      scope: localLoopbackOAuthScopes(atprotoScopesForNetwork(scopes)),
+      scope: declared,
     }));
   }
   return resolveHostedClientId();
@@ -497,8 +501,7 @@ export async function handleCallback(): Promise<OAuthSession> {
 
     const work = (async () => {
       _clientPromise = null;
-      if (!brandAccountsEnabled()) cancelBrandLinkIntent();
-      const pendingLink = brandAccountsEnabled() ? readBrandLinkIntent() : null;
+      const pendingLink = readBrandLinkIntent();
       pendingLinkNonce = pendingLink?.nonce;
       const permissionIntent = readProgressiveOAuthIntent();
       if (permissionIntent) callbackDestination = safePermissionReturnPath(permissionIntent.returnPath);
@@ -523,7 +526,7 @@ export async function handleCallback(): Promise<OAuthSession> {
           localStorage.setItem(ATPRO_BROWSER_OAUTH_SUB_STORAGE_KEY, session.did);
           clearProgressiveOAuthIntent(permissionIntent.nonce);
         } else if (state?.startsWith(BRAND_LINK_STATE_PREFIX)) {
-          if (!brandAccountsEnabled()) throw new Error("Delegated Accounts Are Not Available In This Environment.");
+
           callbackDestination = BRAND_ACCOUNTS_PATH;
           completeBrandLinkIntent(state, session.did, getStoredOAuthDid());
         } else {
@@ -537,7 +540,7 @@ export async function handleCallback(): Promise<OAuthSession> {
         if (permissionIntent) { callbackDestination = safePermissionReturnPath(permissionIntent.returnPath); clearProgressiveOAuthIntent(permissionIntent.nonce); }
         const state = error && typeof error === "object" && "state" in error ? error.state : null;
         if (typeof state === "string" && state.startsWith(BRAND_LINK_STATE_PREFIX)) {
-          callbackDestination = brandAccountsEnabled() ? BRAND_ACCOUNTS_PATH : null;
+          callbackDestination = BRAND_ACCOUNTS_PATH;
           pendingLinkNonce = state.slice(BRAND_LINK_STATE_PREFIX.length);
         }
         throw error;

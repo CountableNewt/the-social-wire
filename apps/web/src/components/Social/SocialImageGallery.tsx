@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { CachedImage } from "@/components/shared/CachedImage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -13,6 +14,7 @@ import { SocialPhotoGrid } from "./SocialPhotoGrid";
 import { createCarouselWheelHandler } from "./socialCarouselWheel";
 
 export function SocialImageGallery({ images }: { images: readonly AppBskyEmbedImages.ViewImage[] }) {
+  const terms = useSocialTerminology();
   const safeImages = useMemo(() => images.filter(image => socialHttpsUrl(image.thumb)), [images]);
   const [gallery, setGallery] = useState({ active: 0, displayedThumb: "", loaded: new Set<string>(), failed: new Set<string>() });
   const navigate = useCallback((next: number | ((previous: number) => number)) => {
@@ -54,7 +56,7 @@ export function SocialImageGallery({ images }: { images: readonly AppBskyEmbedIm
   const selectedIndex = selected === null ? null : Math.min(selected, safeImages.length - 1);
   return <>
     {safeImages.length > 1 && !multiple ? <SocialPhotoGrid images={safeImages} onOpen={setSelected} /> :
-    <div ref={carousel} role="group" aria-roledescription={multiple ? "carousel" : undefined} aria-label="Post Images" className="flex min-w-0 flex-col gap-2"
+    <div ref={carousel} role="group" aria-roledescription={multiple ? "carousel" : undefined} aria-label={`${terms.post} Images`} className="flex min-w-0 flex-col gap-2"
       style={{ touchAction: "pan-y" }}
       onClickCapture={event => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}
       onPointerDown={event => {

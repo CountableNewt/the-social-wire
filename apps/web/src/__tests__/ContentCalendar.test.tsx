@@ -46,9 +46,8 @@ function mount() { return render(<QueryClientProvider client={cache}><SidebarPro
 function setSchedules(account: typeof state, items: SkejScheduleSummary[]) {
   return { ...account, schedules: { ...account.schedules, data: items } as typeof account.schedules };
 }
-test("rejects the direct Content Calendar route when scheduling is disabled", () => {
-  delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING;
-  expect(() => ContentCalendarPage()).toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+test("allows the direct Content Calendar route", () => {
+  expect(ContentCalendarPage()).toBeTruthy();
   expect(Scheduling.useSkejScheduling).not.toHaveBeenCalled();
 });
 test("renders selected day posts and confirms cancellation before calling the selected account", async () => {
@@ -194,18 +193,8 @@ test("keeps the shared refresh action outside the scrolling calendar", () => {
   expect(header.nextElementSibling!.classList.contains("overflow-y-auto")).toBe(true);
 });
 
-let previousSchedulingFlag: string | undefined;
-beforeEach(() => { previousSchedulingFlag = process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "true"; });
-afterEach(() => { if (previousSchedulingFlag === undefined) delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; else process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = previousSchedulingFlag; });
-
-
-let previousBrandAccountsFlag: string | undefined;
-beforeEach(() => { previousBrandAccountsFlag = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true"; });
-afterEach(() => { if (previousBrandAccountsFlag === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrandAccountsFlag; });
-
-test("loads only personal scheduling when delegated accounts are disabled", () => {
-  spyOn(Accounts, "useBrandAccounts").mockReturnValue([brand]);
-  delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
+test("loads only personal scheduling without linked accounts", () => {
+  spyOn(Accounts, "useBrandAccounts").mockReturnValue([]);
   mount();
   expect(Scheduling.useSkejScheduling).toHaveBeenLastCalledWith(owner, owner);
   expect(Scheduling.useSkejScheduling).not.toHaveBeenCalledWith(owner, brand);
@@ -232,7 +221,7 @@ test("retrying failed calendar sharing keeps the scheduled content intact", asyn
   state = setSchedules(state, []);
   delegated = { ...setSchedules(delegated, [entry]), sharing: { [entry.scheduleUri]: { status: "failed" } }, shareToOperator: retry as unknown as typeof delegated.shareToOperator, sharingStorageAvailable: false };
   mount();
-  expect(screen.getByText(/This post is scheduled. Its personal calendar hold/)).toBeTruthy();
+  expect(screen.getByText(/This Post is scheduled. Its personal calendar hold/)).toBeTruthy();
   expect(screen.getByText(/Sharing status could not be saved on this device/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry Sharing" }));
   await waitFor(() => expect(retry).toHaveBeenCalledWith(entry));

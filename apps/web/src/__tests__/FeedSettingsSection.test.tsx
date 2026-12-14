@@ -34,7 +34,7 @@ beforeEach(() => {
       rssArticleOpenMode: "reader",
       visibleFeeds: ["readLater", "archive"],
     },
-    setFeedVisible, setFeedUnreadCountVisible,
+    setFeedVisible, setFeedUnreadCountVisible, setNavigationVisible: () => undefined,
     setToolsSectionVisible: () => undefined, setToolVisible: () => undefined,
     setDiscoveryFeedVisible: () => undefined,
     setRssArticleOpenInReader,
@@ -50,21 +50,18 @@ afterEach(() => {
   mock.restore();
 });
 
-test("active feeds expose independent visibility controls without retired products", () => {
+test("Feed Display starts with six compact sections and expands to the individual tabs", () => {
   render(<FeedSettingsSection />);
-  expect(screen.queryByText("Always Visible")).toBeNull();
-  for (const label of ["Social", "Podcasts", "Subscribed", "Following"]) {
+  for (const name of ["Social", "Read Later", "News", "Media", "Tools", "Lists"]) {
+    expect(screen.getByRole("switch", { name: `Show ${name} Section` })).toBeDefined();
+  }
+  expect(screen.queryByText("The Wire")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "News" }));
+  for (const label of ["Subscribed", "Following", "The Wire", "Your Circle", "Finance", "Sports"]) {
     expect(screen.getByRole("switch", { name: `Show ${label}` })).toBeDefined();
   }
-  expect(screen.queryByRole("switch", { name: "Show The Wire" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Show Your Circle" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Show Finance" })).toBeNull();
-  expect(screen.queryByRole("switch", { name: "Show Sports" })).toBeNull();
-  expect(screen.queryByText("Finance")).toBeNull();
-  expect(screen.queryByText("Sports")).toBeNull();
-  expect(screen.queryByText("The Wire")).toBeNull();
-  expect(screen.queryByText("Your Circle")).toBeNull();
-  fireEvent.click(screen.getByRole("switch", { name: "Show Read Later" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read Later" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Show Saved" }));
   expect(setFeedVisible).toHaveBeenCalledWith("readLater", false);
   fireEvent.click(screen.getByRole("switch", { name: "Show Archive" }));
   expect(setFeedVisible).toHaveBeenCalledWith("archive", false);
@@ -72,6 +69,7 @@ test("active feeds expose independent visibility controls without retired produc
 
 test("disables counts for explicitly hidden feeds", () => {
   render(<FeedSettingsSection />);
+  fireEvent.click(screen.getByRole("button", { name: "News" }));
   fireEvent.click(screen.getByRole("switch", { name: "Show Subscribed Count" }));
   expect(setFeedUnreadCountVisible).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("switch", { name: "Show Following Count" }));
@@ -87,6 +85,13 @@ test("retired Finance options are absent while RSS reader preferences remain ava
   expect(setRssArticleOpenInReader.mock.calls[0]?.[0]).toBe(false);
 });
 
+
+test("reading switches have room for the 12px touch extension inside the scroll panel", () => {
+  render(<FeedSettingsSection />);
+  for (const name of ["Automatically Mark As Read", "Open RSS Articles in Reader"]) {
+    expect(screen.getByRole("switch", { name }).closest("section")?.classList.contains("px-4")).toBe(true);
+  }
+});
 
 test("automatic read marking defaults on and can be explicitly disabled", () => {
   render(<FeedSettingsSection />);

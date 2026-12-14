@@ -278,7 +278,14 @@ export const LEGACY_WEB_OAUTH_SCOPES = [
   "rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler",
 ].filter(scope => !AT_PROTO_OAUTH_SCOPES.split(" ").includes(scope));
 
+/** Optional public stars. Only a foreground star action requests its own forge. */
+export const FORGE_STAR_SCOPES = {
+  "org.tangled.feed.star": "repo:org.tangled.feed.star?action=create&action=delete",
+  "dev.knotless.star": "repo:dev.knotless.star?action=create&action=delete",
+} as const;
+
 export const AT_PROTO_OAUTH_METADATA_SCOPES = [
   AT_PROTO_OAUTH_SCOPES,
   ...LEGACY_WEB_OAUTH_SCOPES,
+  ...Object.values(FORGE_STAR_SCOPES),
 ].join(" ");

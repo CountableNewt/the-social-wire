@@ -5,6 +5,21 @@ import preferences from "../app/thesocialwire/preferences.json";
 const lexicons = new Lexicons([preferences as never]);
 const record = { $type: "app.thesocialwire.preferences", createdAt: "2026-11-10T00:00:00Z", updatedAt: "2026-11-10T00:00:00Z" };
 
+test("Personal Space terminology accepts independent, case-sensitive singular choices", () => {
+  const validate = (socialTerminology: unknown) => lexicons.assertValidRecord(record.$type, { ...record, socialTerminology });
+  for (const post of ["Post", "Poast", "Skeet"]) {
+    for (const follower of ["Follower", "oomf"]) {
+      for (const mutual of ["Mutual", "moot"]) {
+        expect(() => validate({ post, follower, mutual })).not.toThrow();
+      }
+    }
+  }
+  expect(() => validate({ follower: "oomf" })).not.toThrow();
+  for (const invalid of [{ post: "post" }, { post: "Poasts" }, { follower: "Oomf" }, { mutual: "Moot" }, { mutual: "moots" }, "Skeet"]) {
+    expect(() => validate(invalid)).toThrow();
+  }
+});
+
 test("automatic read preference is an optional boolean for compatible existing records", () => {
   expect(() => lexicons.assertValidRecord(record.$type, record)).not.toThrow();
   for (const automaticallyMarkAsRead of [true, false]) expect(() => lexicons.assertValidRecord(record.$type, { ...record, automaticallyMarkAsRead })).not.toThrow();

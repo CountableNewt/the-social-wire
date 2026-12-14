@@ -1,6 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
 
-import { QueryClient, type InfiniteData } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, type InfiniteData } from "@tanstack/react-query";
 
 import { ENTRIES_QUERY_KEY, type EntriesPage } from "@/hooks/useEntries";
 import type { EntryListItem } from "@/lib/atprotoClient";
@@ -133,10 +133,22 @@ describe("distinctCachedEntryIdsForPublications", () => {
       .toEqual([selected.entryId, "at://alice/doc/three"]);
   });
 
+  it("prioritizes active rows over older prefetched feeds for bounded previews", () => {
+    const client = new QueryClient();
+    const publicationId = "did:plc:alice";
+    const key = ["entries", viewerDid, publicationId];
+    client.setQueryData([...key, "all"], { pages: [{ entries: [makeEntry("older")] }] });
+    client.setQueryData([...key, "unread"], { pages: [{ entries: [makeEntry("visible")] }] });
+    const observer = new QueryObserver(client, { queryKey: [...key, "unread"], staleTime: Infinity });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      expect(distinctCachedEntryIdsForPublications(client, viewerDid, [{ publicationId }]))
+        .toEqual(["visible", "older"]);
+    } finally { unsubscribe(); }
+  });
+
   it("returns empty when cache is missing", () => {
-    const queryClient = {
-      getQueriesData: () => [],
-    } as unknown as import("@tanstack/react-query").QueryClient;
+    const queryClient = new QueryClient();
     expect(
       distinctCachedEntryIdsForPublications(queryClient, viewerDid, [
         { publicationId: "did:plc:none" },

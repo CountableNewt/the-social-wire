@@ -23,7 +23,7 @@ const schemaRevision = "0123456789012345678901234567890123456789"
 
 func schemaTaskFixture(now time.Time) config.Env {
 	hash := sha256.Sum256([]byte(schemaChallenge))
-	return config.Env{"DEVELOPMENT_SCHEMA_TASK": "true", "APP_ENV": "dev", "VERCEL_ENV": "preview", "VERCEL_GIT_COMMIT_REF": "dev", "DATABASE_BACKEND": "turso", "RUNTIME_MODE": "serverless", "JOBS_RUNNER_MODE": "external", "SCHEDULING_PUBLIC_ORIGIN": "https://api.testing.thesocialwire.app", "TURSO_DATABASE_URL": developmentAppViewDatabase, "TURSO_AUTH_TOKEN": "private-app-token", "SCHEDULING_TURSO_DATABASE_URL": developmentSchedulingDatabase, "SCHEDULING_TURSO_AUTH_TOKEN": "private-scheduler-token", "SCHEDULING_STORAGE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)), "PDS_ATTESTATION_RECEIPT_SECRET": "private-attestation", "JOBS_SECRET": strings.Repeat("j", 32), "CRON_SECRET": strings.Repeat("c", 32), "SCHEMA_TASK_CHALLENGE_HASH": hex.EncodeToString(hash[:]), "SCHEMA_TASK_REVISION": schemaRevision, "SCHEMA_TASK_EXPIRES_AT": now.Add(15 * time.Minute).Format(time.RFC3339)}
+	return config.Env{"DEVELOPMENT_SCHEMA_TASK": "true", "APP_ENV": "dev", "VERCEL_ENV": "preview", "VERCEL_GIT_COMMIT_REF": "dev", "DATABASE_BACKEND": "turso", "RUNTIME_MODE": "serverless", "JOBS_RUNNER_MODE": "external", "SCHEDULING_PUBLIC_ORIGIN": "https://api.testing.thesocialwire.app", "TURSO_DATABASE_URL": developmentAppViewDatabase, "TURSO_AUTH_TOKEN": "private-app-token", "SCHEDULING_TURSO_DATABASE_URL": developmentSchedulingDatabase, "SCHEDULING_TURSO_AUTH_TOKEN": "private-scheduler-token", "SOCIAL_DRAFT_STORAGE_BACKEND": "vercel-blob", "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_teststore_testsecret", "SOCIAL_DRAFT_STORAGE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)), "SCHEDULING_STORAGE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)), "PDS_ATTESTATION_RECEIPT_SECRET": "private-attestation", "JOBS_SECRET": strings.Repeat("j", 32), "CRON_SECRET": strings.Repeat("c", 32), "SCHEMA_TASK_CHALLENGE_HASH": hex.EncodeToString(hash[:]), "SCHEMA_TASK_REVISION": schemaRevision, "SCHEMA_TASK_EXPIRES_AT": now.Add(15 * time.Minute).Format(time.RFC3339)}
 }
 func schemaTaskRequest(t *testing.T, handler http.Handler, action string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -72,7 +72,7 @@ func TestDevelopmentSchemaTaskPreflightHasNoDatabaseSideEffectsAndSuccessIsIdemp
 }
 func TestDevelopmentSchemaTaskFailsClosedForUnsafeOrIncompleteRuntime(t *testing.T) {
 	now := time.Now()
-	for _, key := range []string{"DEVELOPMENT_SCHEMA_TASK", "APP_ENV", "VERCEL_ENV", "VERCEL_GIT_COMMIT_REF", "DATABASE_BACKEND", "RUNTIME_MODE", "JOBS_RUNNER_MODE", "SCHEDULING_PUBLIC_ORIGIN", "TURSO_DATABASE_URL", "SCHEDULING_TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "SCHEDULING_TURSO_AUTH_TOKEN", "SCHEDULING_STORAGE_KEY", "PDS_ATTESTATION_RECEIPT_SECRET", "JOBS_SECRET", "CRON_SECRET", "SCHEMA_TASK_CHALLENGE_HASH", "SCHEMA_TASK_REVISION", "SCHEMA_TASK_EXPIRES_AT"} {
+	for _, key := range []string{"DEVELOPMENT_SCHEMA_TASK", "APP_ENV", "VERCEL_ENV", "VERCEL_GIT_COMMIT_REF", "DATABASE_BACKEND", "RUNTIME_MODE", "JOBS_RUNNER_MODE", "SCHEDULING_PUBLIC_ORIGIN", "TURSO_DATABASE_URL", "SCHEDULING_TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "SCHEDULING_TURSO_AUTH_TOKEN", "SCHEDULING_STORAGE_KEY", "SOCIAL_DRAFT_STORAGE_KEY", "BLOB_READ_WRITE_TOKEN", "PDS_ATTESTATION_RECEIPT_SECRET", "JOBS_SECRET", "CRON_SECRET", "SCHEMA_TASK_CHALLENGE_HASH", "SCHEMA_TASK_REVISION", "SCHEMA_TASK_EXPIRES_AT"} {
 		t.Run(key, func(t *testing.T) {
 			env := schemaTaskFixture(now)
 			env[key] = ""
@@ -104,9 +104,7 @@ func TestDevelopmentSchemaTaskAcceptsNormalizedDevEndpointsButChecksDraftSecrets
 	if w := schemaTaskRequest(t, handler, "preflight"); w.Code != 200 {
 		t.Fatal("normalized verified Dev endpoints rejected")
 	}
-	env["SOCIAL_DRAFTS_ENABLED"] = "true"
-	env["SOCIAL_DRAFT_STORAGE_BACKEND"] = "vercel-blob"
-	env["SOCIAL_DRAFT_STORAGE_KEY"] = base64.StdEncoding.EncodeToString(make([]byte, 32))
+	delete(env, "BLOB_READ_WRITE_TOKEN")
 	handler = newDevelopmentSchemaTask(env, func() time.Time { return now }, func(context.Context) error { t.Fatal("missing draft secret initialized"); return nil })
 	if w := schemaTaskRequest(t, handler, "preflight"); w.Code != 404 {
 		t.Fatal("missing Blob token accepted")

@@ -103,14 +103,9 @@ test("personal unread errors do not masquerade as a fully known combined total",
   expect(screen.queryByText("5 Unread")).toBeNull();
 });
 
-
-let previousBrandAccountsFlag: string | undefined;
-beforeEach(() => { previousBrandAccountsFlag = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true"; });
-afterEach(() => { if (previousBrandAccountsFlag === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrandAccountsFlag; });
-
-test("does not mount brand notifications or add their unread counts when disabled", () => {
+test("does not mount brand notifications or add their unread counts without linked accounts", () => {
   setIncludeBrandNotifications(owner, true);
-  delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
+  accounts = [];
   mount();
   expect(screen.queryByRole("checkbox", { name: "Include Delegated Accounts" })).toBeNull();
   expect(screen.queryByText("For @brand.test")).toBeNull();

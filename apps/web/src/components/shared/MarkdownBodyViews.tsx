@@ -2,7 +2,7 @@
 
 import { useId, useMemo, type ReactNode, type RefObject } from "react";
 import { BlockDocumentRenderer, MarkdownBlockEditor, importMarkdownDocument, type BlockEditorHandle } from "@samclemente/markdown-editor";
-import { Button } from "@/components/ui/button";
+import { useEditorFacets } from "@/hooks/useEditorFacets";
 
 export type MarkdownBodyMode = "editor" | "markdown" | "viewer";
 
@@ -26,6 +26,7 @@ export function MarkdownBodyViews({ documentId, markdown, mode, onModeChange, on
   compact?: boolean;
 }) {
   const id = useId();
+  const editor = useEditorFacets(markdown, mode);
   const document = useMemo(() => mode === "viewer" && viewer === undefined ? importMarkdownDocument(markdown) : undefined, [markdown, mode, viewer]);
   return <>
     <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -39,7 +40,7 @@ export function MarkdownBodyViews({ documentId, markdown, mode, onModeChange, on
             aria-pressed={active}
             aria-controls={id}
             onClick={() => onModeChange(value)}
-            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${active ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${compact && controls ? "@max-[19rem]/editor:px-1 @max-[16rem]/editor:px-0.5 @max-[16rem]/editor:text-[11px]" : ""} ${active ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
           >
             {value === "editor" ? "Editor" : value === "markdown" ? "Markdown" : viewerLabel}
           </button>;
@@ -47,7 +48,7 @@ export function MarkdownBodyViews({ documentId, markdown, mode, onModeChange, on
       </div>
       {controls}
     </div>
-    <div id={id} className={`article-body typeset-block-editor min-w-0 ${compact ? "[&_[contenteditable]]:min-h-20" : ""}`}>
+    <div ref={editor} id={id} className={`article-body typeset-block-editor relative min-w-0 ${compact ? "[&_[contenteditable]]:min-h-20" : ""}`}>
       {mode === "editor" ? <div aria-label={`${label} Editor`} className={readOnly ? "pointer-events-none opacity-80" : undefined} inert={readOnly || undefined}>
         <MarkdownBlockEditor key={documentId} ref={editorRef} value={markdown} onChange={onChange} resolveImageURL={resolveImageURL} onImageFiles={onImageFiles} />
       </div> : mode === "markdown" ? sourceEditor ?? <textarea aria-label={`${label} Markdown`} value={markdown} onChange={event => onChange(event.target.value)} disabled={readOnly} spellCheck={false} className="min-h-80 w-full resize-y rounded-lg border bg-background p-3 font-mono text-sm leading-relaxed [tab-size:2]" /> : viewer ?? <article aria-label={viewerLabel} className="article-content min-w-0 py-2"><BlockDocumentRenderer document={document!} resolveImageURL={resolveImageURL} /></article>}

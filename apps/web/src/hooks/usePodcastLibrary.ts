@@ -1,16 +1,18 @@
 "use client";
 
+import { latestPage, type ShowPage } from "@/lib/podcasts/latest";
 import { useCallback, useMemo } from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import {
   fetchShowEpisodes, PrivatePodcastFeedError, putPodcastSubscriptions, resolvePodcast, resolvePrivatePodcast,
 } from "@/lib/podcasts/catalogClient";
+import { resolvePodcastSubscription } from "@/lib/podcasts/resolveSubscription";
 import { rememberEpisodes } from "@/lib/podcasts/episodeCache";
 import {
   deletePodcastSubscription, listPodcastProgress, listPodcastSubscriptions, savePodcastSubscription,
 } from "@/lib/podcasts/spaceState";
-import type { PodcastEpisode, PodcastProgressRecord, PodcastShow, PodcastSubscription } from "@/lib/podcasts/types";
+import type { PodcastProgressRecord, PodcastShow, PodcastSubscription } from "@/lib/podcasts/types";
 
 export const podcastSubscriptionsQueryKey = (did: string) => ["podcasts", did, "subscriptions"] as const;
 export const podcastProgressQueryKey = (did: string) => ["podcasts", did, "progress"] as const;
@@ -70,20 +72,28 @@ export function usePodcastLibrary() {
   const subscribe = useMutation({
     mutationFn: async ({ url, asPrivate }: { url: string; asPrivate?: boolean }) => {
       const oauth = getOAuthSession();
-      if (!oauth) throw new Error("Sign In To Add Podcasts.");
-      if (asPrivate) {
-        const page = await resolvePrivatePodcast(oauth, url);
-        await savePodcastSubscription(oauth, { kind: "private", feedUrl: url, title: page.show.title, ...(page.show.artworkUrl ? { artworkUrl: page.show.artworkUrl } : {}) });
-        return page;
-      }
-      const page = await resolvePodcast(oauth, url);
-      await savePodcastSubscription(oauth, {
-        kind: "public", showId: page.show.id, feedUrl: page.show.feedUrl ?? page.show.sourceUri ?? url,
-        title: page.show.title, ...(page.show.artworkUrl ? { artworkUrl: page.show.artworkUrl } : {}),
-      });
-      return page;
+      if (!oauth || oauth.did !== did) throw new Error("Sign In To Add Podcasts.");
+      const { page, record } = await resolvePodcastSubscription(oauth, url, asPrivate);
+      if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Try Again.");
+      const subscription = await savePodcastSubscription(oauth, record);
+      if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Check Your Library.");
+      return { page, subscription };
     },
-    onSuccess: () => void refreshSubscriptions(),
+    onSuccess: async ({ page, subscription }) => {
+      const key = podcastSubscriptionsQueryKey(did);
+      const episodesKey = podcastEpisodesQueryKey(did, subscription.rkey);
+      await Promise.all([queryClient.cancelQueries({ queryKey: key }), queryClient.cancelQueries({ queryKey: episodesKey })]);
+      if (getOAuthSession()?.did !== did) return;
+      // Resolve already returned the first page. Show it as soon as the Space
+      // write succeeds, while the full library reconciles in the background.
+      queryClient.setQueryData(episodesKey, { pages: [page], pageParams: [undefined] });
+      queryClient.setQueryData<LibraryShow[]>(key, (rows = []) => [
+        ...rows.filter(row => row.subscription.rkey !== subscription.rkey),
+        { subscription, show: page.show },
+      ]);
+      if (subscription.kind === "private") rememberEpisodes(did, page.episodes, page.show.title);
+      void refreshSubscriptions();
+    },
   });
 
   const unsubscribe = useMutation({
@@ -101,19 +111,18 @@ export function usePodcastLibrary() {
 
 export { PrivatePodcastFeedError };
 
-/** Episodes for one subscribed show, newest first. */
-export function useShowEpisodes(item: LibraryShow | null) {
-  const { session, getOAuthSession } = useAuth();
+function showOptions(item: LibraryShow | null, auth: ReturnType<typeof useAuth>) {
+  const { session, getOAuthSession } = auth;
   const did = session?.did ?? "";
-  return useInfiniteQuery({
+  return infiniteQueryOptions({
     queryKey: podcastEpisodesQueryKey(did, item?.subscription.rkey ?? "none"),
     enabled: !!did && !!item,
     staleTime: 10 * 60_000,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: { cursor?: string }) => last.cursor,
-    queryFn: async ({ pageParam, signal }): Promise<{ episodes: PodcastEpisode[]; cursor?: string; show?: PodcastShow }> => {
+    queryFn: async ({ pageParam, signal }): Promise<ShowPage> => {
       const oauth = getOAuthSession();
-      if (!oauth || !item) return { episodes: [] };
+      if (!oauth || oauth.did !== did || !item) throw new Error("Sign In To Load Episodes.");
       const { subscription } = item;
       if (subscription.kind === "private") {
         const page = await resolvePrivatePodcast(oauth, subscription.feedUrl, pageParam, signal);
@@ -123,5 +132,37 @@ export function useShowEpisodes(item: LibraryShow | null) {
       const page = await fetchShowEpisodes(oauth, item.show?.id ?? subscription.showId!, pageParam, signal);
       return page;
     },
+  });
+}
+
+export function useShowEpisodes(item: LibraryShow | null) {
+  return useInfiniteQuery(showOptions(item, useAuth()));
+}
+
+export function useLatestEpisodes(shows: LibraryShow[]) {
+  const auth = useAuth();
+  const client = useQueryClient();
+  const did = auth.session?.did;
+  const byKey = new Map(shows.map(item => [item.subscription.rkey, item]));
+  const keys = [...byKey.keys()].sort();
+  return useInfiniteQuery({
+    queryKey: ["podcasts", did, "latest", keys],
+    enabled: !!did && !!keys.length,
+    staleTime: 5 * 60_000,
+    initialPageParam: keys.map(key => ({ key })) as Parameters<typeof latestPage>[0],
+    getNextPageParam: (last: Awaited<ReturnType<typeof latestPage>>) => last.next,
+    queryFn: ({ pageParam, signal }) => latestPage(pageParam, async (key, cursor) => {
+      const item = byKey.get(key)!;
+      if (!cursor) {
+        // Share the first page with the individual show and the subscribe dialog.
+        const result = await client.fetchInfiniteQuery(showOptions(item, auth));
+        return result.pages[0];
+      }
+      const oauth = auth.getOAuthSession();
+      if (!oauth || oauth.did !== did) throw new Error("Sign In To Load Episodes.");
+      const { subscription } = item;
+      if (subscription.kind === "private") return resolvePrivatePodcast(oauth, subscription.feedUrl, cursor, signal);
+      return fetchShowEpisodes(oauth, item.show?.id ?? subscription.showId!, cursor, signal);
+    }, signal),
   });
 }

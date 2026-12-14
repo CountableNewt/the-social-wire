@@ -153,8 +153,23 @@ func TestPrivateBlobBoundsAndCancellation(t *testing.T) {
 	}
 }
 
+func TestDraftStorageRequiresHostedCredentials(t *testing.T) {
+	if service, err := FromEnvironment(nil, config.Env{}); service != nil || err != nil {
+		t.Fatal("an unconfigured standalone SQLite instance should still start")
+	}
+	for _, env := range []config.Env{
+		{"RUNTIME_MODE": "serverless"},
+		{"DATABASE_BACKEND": "turso"},
+		{"SOCIAL_DRAFT_STORAGE_BACKEND": "vercel-blob", "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_teststore_testsecret"},
+	} {
+		if _, err := FromEnvironment(nil, env); err == nil {
+			t.Fatal("missing draft storage credentials accepted")
+		}
+	}
+}
+
 func TestPrivateBlobEnvironmentRequiresExplicitBackendAndKey(t *testing.T) {
-	env := config.Env{"SOCIAL_DRAFTS_ENABLED": "true", "SOCIAL_DRAFT_STORAGE_BACKEND": "vercel-blob", "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_teststore_testsecret", "SOCIAL_DRAFT_STORAGE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32))}
+	env := config.Env{"SOCIAL_DRAFT_STORAGE_BACKEND": "vercel-blob", "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_teststore_testsecret", "SOCIAL_DRAFT_STORAGE_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32))}
 	s, err := FromEnvironment(nil, env)
 	if err != nil || s == nil {
 		t.Fatal("valid private Blob configuration", err)

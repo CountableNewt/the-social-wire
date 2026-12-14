@@ -1,5 +1,6 @@
 "use client";
 
+import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { useEffect, useRef, type ComponentProps } from "react";
 import type { AppBskyActorDefs, ModerationOpts } from "@atproto/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,12 +32,13 @@ export function SocialFollowButton({ actor, moderation, variant = "outline" }: {
       try { session = requireSession(); } catch { return; }
       if (session.did !== viewerDid) return;
       cache.setQueryData(key, uri);
-      void cache.invalidateQueries({ predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === viewerDid && ["explore", "profile", "timeline", "catalog"].includes(String(query.queryKey[2])) });
+      void cache.invalidateQueries({ predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === viewerDid && ["explore", "profile", "timeline", "catalog", "streamFollows"].includes(String(query.queryKey[2])) });
     },
     onSettled: () => { busy.current = false; },
   });
   const error = follow.variables === did && follow.error ? socialErrorMessage(follow.error) : undefined;
   return <>
+    {allowed && actor.handle ? <SocialRelationshipBadge actor={actor} viewerDid={did} profileFollowing={!!following.data} /> : null}
     {allowed ? <Button variant={following.data ? "outline" : variant} className="shrink-0" aria-label={`${following.data ? "Following" : "Follow"} ${actor.handle ? `@${actor.handle}` : "Account"}`} disabled={!!following.data || follow.isPending} onClick={() => {
       if (busy.current || following.data) return;
       busy.current = true;

@@ -1,0 +1,28 @@
+.player {
+  --player-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+  right: 1rem;
+  bottom: var(--player-bottom);
+  width: min(21rem, 100vw - 2rem);
+  max-height: calc(100dvh - var(--player-bottom) - var(--environment-banner-height, 0px) - 1rem);
+}
+
+body:has([data-podcast-preview]) .player {
+  visibility: hidden;
+}
+
+/* Leave room for the 16:9 livestream player above the mobile navigation. */
+@media (width < 48rem) {
+  body:has([data-mini="true"]) .player {
+    --player-bottom: calc(6.25rem + env(safe-area-inset-bottom) + min(45vw, 11.8125rem));
+  }
+}
+
+@media (width >= 48rem) {
+  .player {
+    --player-bottom: 1.25rem;
+  }
+
+  body:has([data-mini="true"]) .player {
+    right: 23rem;
+  }
+}

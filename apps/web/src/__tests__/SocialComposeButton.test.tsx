@@ -1,13 +1,14 @@
 import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import * as cloudDrafts from "@/lib/blueskyDraftClient";
+import * as deletions from "@/lib/socialDraftDeletionStorage";
 import * as draftStorage from "@/lib/composerDraftStorage";
 import * as attachments from "@/lib/socialDraftAttachmentClient";
 import * as photos from "@/lib/prepareComposerPhoto";
 import * as gifs from "@/lib/klipyClient";
 import type { GifAsset } from "@/lib/composerMedia";
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as auth from "@/hooks/useAuth";
@@ -104,31 +105,9 @@ async function open() {
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
   return await loadedField();
 }
-it.each([false, true])("keeps personal posting available with Delegated Accounts and scheduling disabled (paid: %s)", async paid => {
-  const previousBrands = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-  process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "false";
-  process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "false";
-  linkedAvailable = paid;
-  const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/released", cid: "cid" }); restores.push(() => publish.mockRestore());
-  try {
-    fireEvent.change(await open(), { target: { value: "Ordinary Production Post" } });
-    expect(screen.queryByRole("combobox", { name: "Post As" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
-    expect(screen.queryByText(/Multi-account support/)).toBeNull();
-    expect(profiles.getBrandAccountPublicProfile).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Post" }));
-    await waitForDialogClosed();
-    expect(publish).toHaveBeenCalledTimes(1);
-    expect(profiles.getBrandAccountPublicProfile).not.toHaveBeenCalled();
-  } finally {
-    if (previousBrands === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-    else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrands;
-  }
-});
-it("keeps immediate posting available without scheduling controls when the flag is off", async () => {
-  delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING;
+it("keeps immediate posting available alongside scheduling", async () => {
   fireEvent.change(await open(), { target: { value: "Publish Now" } });
-  expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Schedule" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Connect Scheduling" })).toBeNull();
   expect(screen.getByRole("button", { name: "Post" }).hasAttribute("disabled")).toBe(false);
 });
@@ -331,8 +310,7 @@ it("prevents duplicate submission and closing while a post is pending", async ()
   await act(async () => resolve({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" }));
 });
 
-it.each(["true", "false"])("publishes and resolves mentions as the selected brand without replacing personal auth (scheduling: %s)", async flag => {
-  process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = flag;
+it("publishes, schedules and resolves mentions as the selected brand without replacing personal auth", async () => {
   const brand = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:brand" } as unknown as OAuthSession;
   const linked = spyOn(brands, "useBrandAccounts").mockReturnValue([brand.did]); restores.push(() => linked.mockRestore());
   let allowed = true;
@@ -348,7 +326,6 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
   expect((picker as HTMLSelectElement).value).toBe(oauth.did);
   fireEvent.change(picker, { target: { value: brand.did } });
   const field = await screen.findByRole("textbox", { name: "Delegated Post Text" });
-  if (flag === "false") expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
   fireEvent.focus(field);
   fireEvent.change(field, { target: { value: "Hi @person", selectionStart: 10 } });
   fireEvent.click(await screen.findByRole("option", { name: /@person\.test$/ }));
@@ -368,13 +345,9 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
   const schedule = mockSchedule("pending");
   fireEvent.change(await screen.findByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   fireEvent.change(await screen.findByRole("textbox", { name: "Delegated Post Text" }), { target: { value: "Brand Scheduled" } });
-  if (flag === "false") {
-    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
-    expect(schedule).not.toHaveBeenCalled();
-    expect(post).toHaveBeenCalledTimes(1);
-    return;
-  }
-  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  const actions = within(screen.getByRole("button", { name: "Add Post" }).parentElement!);
+  expect(actions.getByRole("button", { name: "Post Now" })).toBeTruthy();
+  fireEvent.click(actions.getByRole("button", { name: "Schedule" }));
   const value = localDateTimeValue(new Date(Math.ceil((Date.now() + 3_600_000) / 900_000) * 900_000));
   fireEvent.change(screen.getByLabelText("Publish At"), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule Post" }));
@@ -527,7 +500,6 @@ it("waits for the pasted link's metadata when Post is clicked before the preview
   expect(publish.mock.calls[0][0].linkPreview).toMatchObject({ uri: "https://example.com/quick", title: "Quick Story" });
 });
 
-
 it("adds, edits, reorders and deletes thread segments with per-post limits", async () => {
   const field = await open();
   fireEvent.change(field, { target: { value: "First Segment" } });
@@ -573,7 +545,6 @@ it("preserves a thread on dismissal and retries its original publication after p
   expect(calls[0].publication).toBe(calls[1].publication);
   expect(calls[0].publication.segments.map(segment => segment.draft.text)).toEqual(["Thread Root", "Thread Reply"]);
 });
-
 
 it("preserves removed segment cards across dismissal and unlocks a thread that failed before any write", async () => {
   const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockImplementation(card("Dismissed Card", "Summary"));
@@ -755,25 +726,12 @@ it("publishes when draft sync is down using the durable local publication journa
   expect((await loadedField()).value).toBe("");
 });
 
-let previousSchedulingFlag: string | undefined;
-beforeEach(() => { previousSchedulingFlag = process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "true"; });
-afterEach(() => { if (previousSchedulingFlag === undefined) delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; else process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = previousSchedulingFlag; });
-
-
-let previousBrandAccountsFlag: string | undefined;
-beforeEach(() => { previousBrandAccountsFlag = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true"; });
-afterEach(() => { if (previousBrandAccountsFlag === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrandAccountsFlag; });
-
-it("keeps posting personal and hides brand controls when the flag is disabled", async () => {
-  delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
+it("keeps posting personal by default with linked accounts", async () => {
+  const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" });
+  restores.push(() => publish.mockRestore());
   const linked = spyOn(brands, "useBrandAccounts").mockReturnValue(["did:plc:brand"]); restores.push(() => linked.mockRestore());
-  const connection = spyOn(brands, "useBrandAccountSession"); restores.push(() => connection.mockRestore());
-  const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" }); restores.push(() => publish.mockRestore());
   fireEvent.change(await open(), { target: { value: "Personal Post" } });
-  expect(screen.queryByRole("combobox", { name: "Post As" })).toBeNull();
-  expect(screen.queryByText(/Multi-account support/)).toBeNull();
-  expect(connection).not.toHaveBeenCalled();
-  expect(profiles.getBrandAccountPublicProfile).not.toHaveBeenCalled();
+  expect((screen.getByRole("combobox", { name: "Post As" }) as HTMLSelectElement).value).toBe(oauth.did);
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
   await waitForDialogClosed();
   expect(publish).toHaveBeenCalledTimes(1);
@@ -851,4 +809,54 @@ it("starts a thread from a delegated composition and inherits its author for the
   for (const name of ["Post 1 As", "Post 2 As"]) {
     expect((screen.getByRole("combobox", { name }) as HTMLSelectElement).value).toBe(brand.did);
   }
+});
+
+it("opens a saved draft in the composer only after saving the current edits", async () => {
+  const recovery = spyOn(deletions, "pendingDraftDeletions").mockResolvedValue([]);
+  restores.push(() => recovery.mockRestore());
+  remoteDrafts.set("resume", cloudView("resume", { posts: [{ text: "Saved cloud text" }] }));
+  const field = await open();
+  expect(cloudDrafts.listSocialDrafts).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "Unfinished post" } });
+  fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+  const choice = await screen.findByRole("button", { name: "Open Draft: Saved cloud text" });
+  expect(screen.queryByText("Delete Draft")).toBeNull();
+  fireEvent.click(choice);
+  await screen.findByText("Edit Post Draft");
+  expect((await loadedField()).value).toBe("Saved cloud text");
+  expect(remoteDrafts.get("draft-1")?.draft.posts[0].text).toBe("Unfinished post");
+  fireEvent.change(await loadedField(), { target: { value: "Updated existing draft" } });
+  await dismissComposer();
+  expect(remoteDrafts.get("resume")?.draft.posts[0].text).toBe("Updated existing draft");
+  expect(remoteDrafts.size).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
+  expect((await loadedField()).value).toBe("");
+});
+
+it("keeps current edits when saving before a draft switch fails", async () => {
+  const recovery = spyOn(deletions, "pendingDraftDeletions").mockResolvedValue([]);
+  const create = spyOn(cloudDrafts, "createSocialDraft").mockRejectedValue(new Error("Offline"));
+  restores.push(() => recovery.mockRestore(), () => create.mockRestore());
+  remoteDrafts.set("other", cloudView("other", { posts: [{ text: "Other draft" }] }));
+  const field = await open();
+  fireEvent.change(field, { target: { value: "Keep editing this" } });
+  fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Draft: Other draft" }));
+  await screen.findByText(/Couldn’t save your current draft/);
+  expect(field.value).toBe("Keep editing this");
+  expect(remoteDrafts.get("other")?.draft.posts[0].text).toBe("Other draft");
+  expect(cloudDrafts.updateSocialDraft).not.toHaveBeenCalled();
+});
+
+it("keeps Drafts beside the editor tabs and each character count in its media row", async () => {
+  fireEvent.change(await open(), { target: { value: "Hi 👋" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Post" }));
+  const rows = screen.getAllByRole("group", { name: "Post Controls" });
+  expect(rows).toHaveLength(2);
+  for (const [index, row] of rows.entries()) {
+    for (const name of ["Add Photos", "Add Video", "GIF"]) expect(within(row).getByRole("button", { name })).toBeTruthy();
+    expect(within(row).getByText(index === 0 ? "4/300" : "0/300")).toBeTruthy();
+  }
+  const tabs = screen.getAllByRole("button", { name: "Markdown" })[0].parentElement!;
+  expect(screen.getByRole("button", { name: "Drafts" }).parentElement).toBe(tabs.parentElement);
 });

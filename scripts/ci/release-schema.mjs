@@ -80,7 +80,7 @@ export function taskConfiguration(context, challengeHash, expiresAt) {
       APP_ENV: context.appEnv, RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external', DEPLOY_SCHEMA_INITIALIZATION: 'false',
       [production ? 'PRODUCTION_SCHEMA_TASK' : 'DEVELOPMENT_SCHEMA_TASK']: 'true', SCHEMA_TASK_CHALLENGE_HASH: challengeHash,
       SCHEMA_TASK_REVISION: context.sha, SCHEMA_TASK_EXPIRES_AT: expiresAt, SCHEDULING_PUBLIC_ORIGIN: apiOrigins[context.branch],
-      SOCIAL_DRAFTS_ENABLED: 'true', SOCIAL_DRAFT_STORAGE_BACKEND: 'vercel-blob',
+      SOCIAL_DRAFT_STORAGE_BACKEND: 'vercel-blob',
     },
     // Keep the static dispatcher declared so the task deploy cannot delete it.
     schedules: { maintenance: { schedule: production ? '*/15 * * * *' : '0 * * * *', path: '/internal/schedules/maintenance', requestMethod: 'GET', timezone: 'UTC', jitter: 15 } },

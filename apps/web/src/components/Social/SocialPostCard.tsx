@@ -1,5 +1,8 @@
 "use client";
 
+import { bridgedPostRecord } from "./bridgedPostRecord";
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
+import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { CachedImage } from "@/components/shared/CachedImage";
 import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
@@ -50,8 +53,9 @@ export function SocialPostCard({
   embedded?: boolean;
   analyticsSurface?: "social-feed" | "post-viewer" | "messages";
 }) {
+  const terms = useSocialTerminology();
   const post = useManagedSocialPost(item.post, moderation.userDid);
-  if (!post) return <p role="status" className="rounded-2xl border p-4 text-sm text-muted-foreground">Post Deleted</p>;
+  if (!post) return <p role="status" className="rounded-2xl border p-4 text-sm text-muted-foreground">{terms.post} Deleted</p>;
   const reply = socialReplyMetadata(item);
   if (isSocialInteractionHidden({ ...item, post, reply }, moderation)) return null;
   const record = validateSocialPostRecord(post.record);
@@ -61,9 +65,10 @@ export function SocialPostCard({
   if (!record.success)
     return (
       <article className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
-        Post unavailable.
+        {terms.post} unavailable.
       </article>
     );
+  const displayRecord = bridgedPostRecord(record.value);
   const author = moderateProfile(post.author, moderation);
   const avatar = author.ui("avatar");
   const identity = author.ui("displayName");
@@ -104,9 +109,7 @@ export function SocialPostCard({
         if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, input, video, audio') && !window.getSelection()?.toString()) { event.stopPropagation(); onOpen(); }
       } : undefined}>
       {repost ? (
-        <SocialAttributionChip reason="repost" label={showReposter ? "Reposted by" : "Reposted by an account"} moderation={moderation} author={showReposter ? repost : undefined}>
-          {showReposter && <SocialProfileLink actor={repost.did} className="hover:underline"><ProfileDisplayName name={repost.displayName || repost.handle} pronouns={repost.pronouns} subject={repost} /></SocialProfileLink>}
-        </SocialAttributionChip>
+        <SocialAttributionChip reason="repost" label={showReposter ? "Reposted by" : "Reposted by an account"} moderation={moderation} author={showReposter ? repost : undefined} />
       ) : null}
       {reply ? (
         <SocialReplyLabel reply={reply} moderation={moderation} onOpenPost={onOpenPost} />
@@ -139,16 +142,19 @@ export function SocialPostCard({
               <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
             </SocialProfileLink>
             {!identity.blur && !identity.filter && !identity.noOverride ? (
-              <SocialProfileLink actor={post.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
-                @{post.author.handle}
-              </SocialProfileLink>
+              <div className="flex max-w-full items-center gap-1.5">
+                <SocialProfileLink actor={post.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
+                  @{post.author.handle}
+                </SocialProfileLink>
+                <SocialRelationshipBadge actor={post.author} viewerDid={moderation.userDid} />
+              </div>
             ) : null}
           </div>
         </div>
         {!detailedTimestamp ? <SocialPostTimestamp timestamp={timestamp} /> : null}
       </div>
       <SocialPostLabels post={post} moderation={moderation} />
-      <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={record.value} cashtags /></div>
+      <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={displayRecord} markdown={displayRecord === record.value} cashtags /></div>
       <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
         <SocialContentWarning decision={media} label="Media">
@@ -158,7 +164,7 @@ export function SocialPostCard({
       {detailedTimestamp && !Number.isNaN(date.getTime()) ? (
         <time className="text-xs text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString()}</time>
       ) : null}
-      {href ? <a href={href} aria-label="Open Post" onClick={onOpen ? event => { event.preventDefault(); onOpen(); } : undefined} className="sr-only focus:not-sr-only focus:rounded focus:px-2 focus:text-primary">Open Post</a> : null}
+      {href ? <a href={href} aria-label={`Open ${terms.post}`} onClick={onOpen ? event => { event.preventDefault(); onOpen(); } : undefined} className="sr-only focus:not-sr-only focus:rounded focus:px-2 focus:text-primary">Open {terms.post}</a> : null}
       {actions ? <div data-social-feed-section="actions" className="min-w-0">{actions}</div> : null}
     </article>
     </SocialContentWarning>

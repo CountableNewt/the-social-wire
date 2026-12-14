@@ -117,7 +117,7 @@ it("Explore filters blocked posts and actors and fails closed when moderation re
   const fetch = spyOn(Client, "getSocialExplorePage").mockResolvedValue({ actors: [blocked], posts: [post("secret", blocked)] }); restoreSpy(fetch);
   render(<SocialExplore />, { wrapper: Wrapper });
   await screen.findByText("No matching people to show.");
-  await screen.findByText("No matching posts to show.");
+  await screen.findByText("No matching Posts to show.");
   expect(screen.queryByText("Blocked Person")).toBeNull(); expect(screen.queryByText("secret")).toBeNull();
   catalog.mockRejectedValue(new Error("Your moderation settings could not be loaded. Please retry."));
   await act(async () => { await queryClient.invalidateQueries({ queryKey: ["blueskySocial", alice, "catalog"] }); });

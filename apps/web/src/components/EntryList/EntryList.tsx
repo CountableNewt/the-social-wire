@@ -87,9 +87,28 @@ export function EntryList({
   const positionKey = readerFeedPositionKey(aggregateFeed?.kind, effectiveFilter);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isScrolling = useScrollActivity(scrollContainerRef);
+  const pendingReadPublications = useReadStateOptional()?.pendingReadPublications;
+  const activeFeedScope = useReadSidebarScopeOptional()?.activeFeedScope;
+
+  // Suppress auto-pagination into pre-confirmation pages while a pending bulk
+  // mark-all-read boundary covers this feed; confirmation refetches the feed.
+  const pendingBulkReadCoversFeed = useMemo(() => {
+    if (effectiveFilter !== "unread" || !pendingReadPublications?.size) return false;
+    if (pubId) return pendingReadPublications.has(normalizeAtRepoParam(pubId));
+    if (!aggregateFeed || !activeFeedScope?.publications.length) return false;
+    const scopeMatchesFeed =
+      (aggregateFeed.kind === "subscribed" && activeFeedScope.gatewayScope?.kind === "subscribed") ||
+      (aggregateFeed.kind === "following" && activeFeedScope.gatewayScope?.kind === "following") ||
+      (aggregateFeed.kind === "folder" && activeFeedScope.gatewayScope?.kind === "folder" && activeFeedScope.gatewayScope.folderRkey === aggregateFeed.id);
+    if (!scopeMatchesFeed) return false;
+    return activeFeedScope.publications.every((pub) =>
+      pendingReadPublications.has(normalizeAtRepoParam(pub.publicationId))
+    );
+  }, [activeFeedScope, aggregateFeed, effectiveFilter, pendingReadPublications, pubId]);
+
   // Scroll anchoring keeps the visible article in place when rows land above it,
-  // so background refreshes only wait out an active scroll gesture.
-  const canBackgroundRefresh = useCallback(() => !isScrolling(), [isScrolling]);
+  // but a pending boundary must also keep stale unread pages out.
+  const canBackgroundRefresh = useCallback(() => !pendingBulkReadCoversFeed && !isScrolling(), [isScrolling, pendingBulkReadCoversFeed]);
 
   // AppView performs the bounded unread scan. The local read-state overlay still
   // suppresses rows immediately while read-mark write-through catches up.
@@ -143,25 +162,6 @@ export function EntryList({
     ? aggregateQuery.isFetchNextPageError
     : isFetchNextPageError;
   const { allPublicationRows } = useSidebarProjection();
-  const pendingReadPublications = useReadStateOptional()?.pendingReadPublications;
-  const activeFeedScope = useReadSidebarScopeOptional()?.activeFeedScope;
-
-  // Suppress auto-pagination into pre-confirmation pages while a pending bulk
-  // mark-all-read boundary covers this feed; confirmation refetches the feed.
-  const pendingBulkReadCoversFeed = useMemo(() => {
-    if (effectiveFilter !== "unread" || !pendingReadPublications?.size) return false;
-    if (pubId) return pendingReadPublications.has(normalizeAtRepoParam(pubId));
-    if (!aggregateFeed || !activeFeedScope?.publications.length) return false;
-    const scopeMatchesFeed =
-      (aggregateFeed.kind === "subscribed" && activeFeedScope.gatewayScope?.kind === "subscribed") ||
-      (aggregateFeed.kind === "following" && activeFeedScope.gatewayScope?.kind === "following") ||
-      (aggregateFeed.kind === "folder" && activeFeedScope.gatewayScope?.kind === "folder" && activeFeedScope.gatewayScope.folderRkey === aggregateFeed.id);
-    if (!scopeMatchesFeed) return false;
-    return activeFeedScope.publications.every((pub) =>
-      pendingReadPublications.has(normalizeAtRepoParam(pub.publicationId))
-    );
-  }, [activeFeedScope, aggregateFeed, effectiveFilter, pendingReadPublications, pubId]);
-
   const publicationById = useMemo(() => {
     const map = new Map<
       string,

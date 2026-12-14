@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
 import { useBlueskyPostThread } from "@/hooks/useBlueskyPostThread";
 import { useBlueskyProfile } from "@/hooks/useBlueskyProfile";
@@ -29,6 +30,7 @@ export function SocialChatPostPreview({ text, moderation }: { text: string; mode
 }
 
 function ResolvedPostPreview({ reference, moderation }: { reference: { actor: string; rkey: string }; moderation?: ModerationOpts }) {
+  const terms = useSocialTerminology();
   const navigation = useSocialPostNavigation();
   const profile = useBlueskyProfile(reference && !reference.actor.startsWith("did:") ? reference.actor : undefined, moderation);
   const actor = reference?.actor.startsWith("did:") ? reference.actor : !profile.isError ? profile.data?.did : undefined;
@@ -37,10 +39,10 @@ function ResolvedPostPreview({ reference, moderation }: { reference: { actor: st
   const query = useBlueskyPostThread(uri, moderation);
   const thread = !query.isError && moderation ? query.data?.thread : undefined;
   if (!reference) return null;
-  if (!moderation || query.isPending || (!actor && profile.isPending)) return <p className="text-xs text-muted-foreground">Post preview unavailable.</p>;
+  if (!moderation || query.isPending || (!actor && profile.isPending)) return <p className="text-xs text-muted-foreground">{terms.post} preview unavailable.</p>;
   const post = AppBskyFeedDefs.isThreadViewPost(thread) ? (thread as AppBskyFeedDefs.ThreadViewPost).post : undefined;
-  if (!post) return <p className="text-xs text-muted-foreground">Post preview unavailable.</p>;
+  if (!post) return <p className="text-xs text-muted-foreground">{terms.post} preview unavailable.</p>;
   const content = moderateSocialPost(post, moderation).ui("contentList");
-  if (content.filter || content.blur || content.noOverride) return <p className="text-xs text-muted-foreground">Post preview withheld.</p>;
+  if (content.filter || content.blur || content.noOverride) return <p className="text-xs text-muted-foreground">{terms.post} preview withheld.</p>;
   return <div className="mt-1 min-w-0"><SocialPostCard analyticsSurface="messages" item={{ post }} moderation={moderation} onOpen={() => navigation.openPost(post.uri)} onOpenPost={post => navigation.openPost(post.uri)} /></div>;
 }

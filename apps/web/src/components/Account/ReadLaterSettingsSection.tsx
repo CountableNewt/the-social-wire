@@ -109,7 +109,7 @@ export function ReadLaterSettingsSection() {
         Later list. Switching providers does not delete either provider&apos;s
         saved data.
       </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
         <Button
           type="button"
           variant={selectedProvider === "latr-link" ? "default" : "outline"}
@@ -136,7 +136,7 @@ export function ReadLaterSettingsSection() {
         </Button>
       </div>
       {selectedProvider === "semble" ? (
-        <label className="mt-4 grid gap-1.5 text-sm font-medium">
+        <label className="mt-4 grid grid-cols-1 gap-1.5 text-sm font-medium">
           Semble Collection
           <span className="relative">
             <select
@@ -148,7 +148,7 @@ export function ReadLaterSettingsSection() {
                 if (collectionUri)
                   mutation.mutate({ serviceId: "semble", collectionUri });
               }}
-              className="h-10 w-full appearance-none rounded-md border border-input bg-background pl-3 pr-10 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full min-w-0 truncate appearance-none rounded-md border border-input bg-background pl-3 pr-10 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">Choose A Collection</option>
               {collectionsQuery.collections.map((collection) => (

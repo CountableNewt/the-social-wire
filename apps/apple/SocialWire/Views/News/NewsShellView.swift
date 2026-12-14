@@ -180,6 +180,21 @@ struct NewsShellView: View {
                 bulkReadScope: .unavailable,
                 usesSidebarNavigation: usesSidebarNavigation
             )
+        } else if case .topic(let topic) = slot {
+#if canImport(Feeds)
+            NavigationStack {
+                socialContent { environment in
+                    ArticleTopicView(topic: topic, environment: environment)
+                        .id(topic)
+                }
+                .navigationTitle(topic.rawValue)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        NewsFeedPicker(items: navigationItems, selection: selection)
+                    }
+                }
+            }
+#endif
         } else if let feed = slot.primaryFeed {
             destinationView(
                 title: feed.title,
@@ -221,7 +236,7 @@ struct NewsShellView: View {
                 sectionPager(.readLater, items: readLaterNavigationItems)
             }
             Tab("News", systemImage: "newspaper", value: NewsRootSection.feeds) {
-                sectionPager(.feeds, items: feedDestinations.map(NewsNavigationItem.init(feed:)))
+                sectionPager(.feeds, items: navigationItems(for: .feeds))
             }
             Tab("Lists", systemImage: "list.bullet", value: NewsRootSection.lists) {
                 listsWorkspace
@@ -378,12 +393,20 @@ struct NewsShellView: View {
         )
     }
 
+    private var topicItems: [NewsNavigationItem] {
+#if canImport(Feeds)
+        ArticleTopic.allCases.map { NewsNavigationItem(slot: .topic($0), title: $0.rawValue, systemImage: $0.symbol) }
+#else
+        []
+#endif
+    }
+
     private func navigationItems(for section: NewsRootSection) -> [NewsNavigationItem] {
         switch section {
         case .readLater:
             readLaterNavigationItems
         case .feeds:
-            feedDestinations.map(NewsNavigationItem.init(feed:))
+            feedDestinations.map(NewsNavigationItem.init(feed:)) + topicItems
         case .lists:
             standardListNavigationItems
         case .social, .messages, .podcasts:
@@ -463,6 +486,7 @@ struct NewsShellView: View {
 
     private func rememberDestination() {
         guard isTabConfigurationLoaded, let viewerDID = appModel.viewerDID, selectedSection.isReaderSection else { return }
+        if case .topic = selectedSlot { return }
         let destination: NewsStartupDestination
         if selectedSection == .lists { destination = .lists }
         else if selectedSlot == .archive { destination = .archive }
@@ -496,6 +520,7 @@ struct NewsShellView: View {
     private func rootSection(for slot: NewsTabSlot) -> NewsRootSection? {
         if slot.savedListSource != nil { return .readLater }
         if case .standardList = slot { return .lists }
+        if case .topic = slot { return .feeds }
         guard slot.primaryFeed != nil else { return nil }
         return .feeds
     }

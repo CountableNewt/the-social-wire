@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -27,6 +28,7 @@ export function SocialExplore() {
 }
 
 function SocialExploreViewer() {
+  const terms = useSocialTerminology();
   const { session } = useAuth();
   const params = useSearchParams();
   const router = useRouter();
@@ -74,7 +76,7 @@ function SocialExploreViewer() {
 
   function renderResults(kind: "posts" | "people") {
     const results = kind === "posts" ? postResults : peopleResults;
-    const title = kind === "posts" ? "Posts" : query ? "People" : "Suggested People";
+    const title = kind === "posts" ? terms.posts : query ? "People" : "Suggested People";
     const resultError = results.isError ? socialDiscoveryErrorMessage(results.error, "Explore") : undefined;
     const count = kind === "posts" ? posts.length : actors.length;
     return <section aria-label={title} className={`${floatingGlassClasses} flex flex-col gap-4 p-3 sm:p-4`}>
@@ -86,7 +88,7 @@ function SocialExploreViewer() {
           <p className="text-sm text-muted-foreground">{resultError}</p>
           <Button variant="outline" onClick={() => { void (results.isFetchNextPageError ? results.fetchNextPage() : results.refetch()); }}>Retry {title}</Button>
         </div> : <>
-          {!count ? <p className="py-8 text-center text-sm text-muted-foreground">{query ? `No matching ${kind} to show.` : "No suggestions to show right now."}</p> : null}
+          {!count ? <p className="py-8 text-center text-sm text-muted-foreground">{query ? `No matching ${kind === "posts" ? terms.posts : kind} to show.` : "No suggestions to show right now."}</p> : null}
           {results.hasNextPage ? <Button variant="outline" disabled={results.isFetchingNextPage} onClick={() => { void results.fetchNextPage(); }}>{results.isFetchingNextPage ? "Loading…" : `Load More ${title}`}</Button> : null}
         </>}
       </>}
@@ -100,7 +102,7 @@ function SocialExploreViewer() {
         <section aria-label="Search" className={`${floatingGlassClasses} flex flex-col gap-4 p-3 sm:p-4`}>
           <h2 className="text-lg font-semibold">Search</h2>
           <form className="flex gap-2" onSubmit={event => { event.preventDefault(); search(draft.trim()); }}>
-            <Input ref={searchInputRef} aria-label="Search Bluesky" placeholder="Search Posts and People" value={draft} maxLength={500} onChange={event => setDraft(event.target.value)} />
+            <Input ref={searchInputRef} aria-label="Search Bluesky" placeholder={`Search ${terms.posts} and People`} value={draft} maxLength={500} onChange={event => setDraft(event.target.value)} />
             <Button type="submit">Search</Button>
           </form>
         </section>

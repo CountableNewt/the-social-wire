@@ -27,9 +27,14 @@ export function unionOAuthScopes(granted: string, required: readonly string[]): 
 /** Existing limited sessions approve the full catalog once, preserving prior grants. */
 export function fullOAuthPermissionUpgradeScope(granted: string): string {
   const current = atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES).split(/\s+/);
+  return additiveOAuthPermissionScope(granted, current);
+}
+
+/** Preserve existing grants without requesting unrelated permissions. */
+export function additiveOAuthPermissionScope(granted: string, required: readonly string[]): string {
   const declared = atprotoScopesForNetwork(AT_PROTO_OAUTH_METADATA_SCOPES).split(/\s+/);
   const spellings = new Map<string, string>();
-  for (const scope of [...current, ...declared]) {
+  for (const scope of [...required, ...declared]) {
     const normalized = normalizeAtprotoOauthScopeValue(scope);
     if (normalized && !spellings.has(normalized)) spellings.set(normalized, scope);
   }
@@ -41,7 +46,7 @@ export function fullOAuthPermissionUpgradeScope(granted: string): string {
     const normalized = normalizeAtprotoOauthScopeValue(scope);
     return normalized ? spellings.get(normalized) ?? scope : scope;
   }).join(" ");
-  return unionOAuthScopes(previous, current);
+  return unionOAuthScopes(previous, required);
 }
 export function coversOAuthScope(granted: string, required: string): boolean {
   const tokens = new Set(granted.split(/\s+/));

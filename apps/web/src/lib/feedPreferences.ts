@@ -105,12 +105,17 @@ export function normalizeFeedDisplayPreferences(
   };
 }
 
+export function feedIsVisible(preferences: FeedDisplayPreferences, feed: TopLevelFeed) {
+  const section = feed === "archive" || feed === "readLater" ? "section:readLater" : "section:news";
+  return preferences.visibleFeeds.includes(feed) && !preferences.hiddenTools.includes(section);
+}
+
 export function feedDisplaysUnreadCount(
   preferences: FeedDisplayPreferences,
   feed: TopLevelFeed,
 ): boolean {
   return (
-    preferences.visibleFeeds.includes(feed) &&
+    feedIsVisible(preferences, feed) &&
     preferences.feedsWithUnreadCounts.includes(feed)
   );
 }

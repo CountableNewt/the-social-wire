@@ -22,7 +22,7 @@ Imported tracking records are [Tangled #354](https://tangled.org/samclemente.me/
 
 The [issue crosswalk](../migrations/github-to-tangled-issues.json) maps all 355 original issue numbers to their actual Tangled record URIs and browser URLs. It contains public identifiers only; private snapshots and verification receipts remain outside Git. The verified snapshot covered 731 comments and 17 labels; the two later GitHub comments on #994 were separately preserved with original author, date and URL.
 
-Turso databases, Blob stores, domains and encryption keys must be preserved. The combined topology cutover requires the documented maintenance handover, with no database import or initialization. L@tr provisioning is authorized: verify canonical bookmark APIs and preserve existing official-client credentials when adding Social Wire keys. Restore Delegated Accounts through `NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED=true` in branch-scoped Development first, then Production after acceptance; this is a build-time flag.
+Turso databases, Blob stores, domains and encryption keys must be preserved. The combined topology cutover requires the documented maintenance handover, with no database import or initialization. L@tr provisioning is authorized: verify canonical bookmark APIs and preserve existing official-client credentials when adding Social Wire keys. Verify Delegated Accounts in Development before Production.
 
 ## Verification
 

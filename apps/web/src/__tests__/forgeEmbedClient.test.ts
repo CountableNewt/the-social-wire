@@ -331,6 +331,7 @@ test("fetches Knotless repo and commit metadata via knotless.dev XRPC", async ()
       if (url.pathname.endsWith("dev.knotless.getRepo")) {
         return Response.json({
           uri: `at://${KNOTLESS_DID}/dev.knotless.repo/webauthn-pds`,
+          key: "3n44sv7nyggjk",
           owner: { did: KNOTLESS_DID, handle: "johnandersen777.bsky.social" },
           name: "webauthn-pds",
           description: "Browser-hosted atproto PDS secured by WebAuthn passkeys",
@@ -393,6 +394,7 @@ test("fetches Knotless repo and commit metadata via knotless.dev XRPC", async ()
     provider: "knotless",
     kind: "repo",
     ownerHandle: "johnandersen777.bsky.social",
+    repoKey: "3n44sv7nyggjk",
     name: "webauthn-pds",
     stars: 12,
     forks: 3,
@@ -422,4 +424,12 @@ test("fetches Knotless repo and commit metadata via knotless.dev XRPC", async ()
     filesChanged: 1,
     diffFile: "app/deno.json",
   });
+});
+
+test("never exposes a public star target for a private Knotless repository", async () => {
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(mockFetch(async () => Response.json({
+    uri: `at://${KNOTLESS_DID}/dev.knotless.repo/hidden`, name: "hidden", key: "3n44sv7nyggjk", private: true,
+  })));
+  restores.push(() => fetchSpy.mockRestore());
+  await expect(fetchForgeEmbed({ href: `https://knotless.dev/${KNOTLESS_DID}/hidden` })).rejects.toThrow("Public Knotless repository not found");
 });

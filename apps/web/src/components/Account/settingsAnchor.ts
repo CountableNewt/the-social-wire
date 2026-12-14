@@ -1,5 +1,8 @@
+
 const settingsAnchors = {
+  "#podcasts": "podcasts",
   "#settings": "reading",
+  "#social-terminology": "appearance",
   "#read-history": "storage",
   "#private-content": "storage",
   "#opml-import": "storage",

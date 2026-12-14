@@ -4,15 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/publications"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/reqctx"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
 )
 
@@ -43,6 +43,10 @@ func validateBulkScope(scope bulkScope) error {
 }
 
 func (s *service) bulkSources(ctx context.Context, auth *reqctx.Auth, scope bulkScope) ([]thinstore.PublicationScope, []privateArticle, error) {
+	return s.selectionSources(ctx, auth, scope, nil, false)
+}
+
+func (s *service) selectionSources(ctx context.Context, auth *reqctx.Auth, scope bulkScope, ids []string, unread bool) ([]thinstore.PublicationScope, []privateArticle, error) {
 	sidebar, err := s.publications.Cached(ctx, auth.DID)
 	if err != nil {
 		return nil, nil, err
@@ -54,16 +58,50 @@ func (s *service) bulkSources(ctx context.Context, auth *reqctx.Auth, scope bulk
 		}
 	}
 	rows := sidebar.ScopeFor(scope.Kind, scope.PublicationID, scope.FolderRKey)
-	privateRows := slices.DeleteFunc(slices.Clone(rows), func(r publications.Row) bool { return !isSkyreaderPrivate(r) })
+	if scope.Kind == "publications" {
+		// Match ScopeFor("publication") once per ID in a single sidebar pass.
+		wanted := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			wanted[id] = true
+		}
+		for _, row := range sidebar.AllRows {
+			if wanted[row.PublicationID] {
+				rows = append(rows, row)
+				delete(wanted, row.PublicationID)
+			}
+		}
+		if len(wanted) != 0 {
+			return nil, nil, httpx.Errorf(http.StatusBadRequest, "Unknown publication in read scope")
+		}
+	}
+	public, private := splitBulkRows(rows)
 	// Selection responses already limit exact read marks to 100,000 subjects.
-	if len(privateRows) > 500 {
+	scopes := publicationScopes(auth.DID, public)
+	if len(private) > 500 || (unread && len(scopes)+len(private) > maxPreparedPublications) {
 		return nil, nil, httpx.Errorf(http.StatusRequestEntityTooLarge, "Select a smaller read scope")
 	}
-	articles, err := s.privateArticles(ctx, privateRows, false, len(privateRows) == len(rows))
+	articles, err := s.privateArticles(ctx, private, false, unread || len(public) == 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	return publicationScopes(auth.DID, slices.DeleteFunc(slices.Clone(rows), isSkyreaderPrivate)), articles, nil
+	return scopes, articles, nil
+}
+
+// Sidebar membership can repeat a publication across sections. Work on each
+// private feed once, preserving the sidebar's merged subscription metadata.
+func splitBulkRows(rows []publications.Row) (public, private []publications.Row) {
+	seen := make(map[string]bool)
+	for _, row := range rows {
+		if !isSkyreaderPrivate(row) {
+			public = append(public, row)
+			continue
+		}
+		if !seen[row.PublicationID] {
+			private = append(private, row)
+			seen[row.PublicationID] = true
+		}
+	}
+	return public, private
 }
 
 func (s *service) readAgeOptions(w http.ResponseWriter, r *http.Request) error {
@@ -270,6 +308,43 @@ func forEachUnread(ctx context.Context, db rowsQueryer, viewer string, requested
 // unreadCandidates returns the distinct unread (uri, created_at, published_at)
 // rows for the requested scopes as a subquery with its arguments.
 func unreadCandidates(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope) (string, []any, error) {
+	return bulkCandidateQuery(ctx, db, viewer, requested, true, time.Time{})
+}
+
+// A mixed Mark All selection needs exact IDs, but never a publication date.
+// Keep the same scope and read predicates and sort before returning just URIs.
+func forEachUnreadURI(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, visit func(string) error) error {
+	return forEachBulkURI(ctx, db, viewer, requested, time.Time{}, visit)
+}
+
+// Marking unread must cover pending client reads too. A nonzero allThrough
+// selects every live scoped entry through the action time regardless of marks.
+func forEachBulkURI(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, allThrough time.Time, visit func(string) error) error {
+	if len(requested) == 0 {
+		return nil
+	}
+	query, args, err := bulkCandidateQuery(ctx, db, viewer, requested, false, allThrough)
+	if err != nil {
+		return err
+	}
+	rows, err := db.QueryContext(ctx, query+" ORDER BY "+thinstore.FeedTimestampSQL("created_at")+" DESC, uri DESC", args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uri string
+		if err := rows.Scan(&uri); err != nil {
+			return err
+		}
+		if err := visit(uri); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func bulkCandidateQuery(ctx context.Context, db rowsQueryer, viewer string, requested []thinstore.PublicationScope, includePublished bool, allThrough time.Time) (string, []any, error) {
 	matched, migrated, err := readerScopeSnapshot(ctx, db, viewer, requested)
 	if err != nil {
 		return "", nil, err
@@ -282,6 +357,12 @@ func unreadCandidates(ctx context.Context, db rowsQueryer, viewer string, reques
 			general = append(general, scope)
 		}
 	}
+	columns := "uri"
+	selectColumns := "ci.uri,ci.created_at"
+	if includePublished {
+		columns += ",created_at,published_at"
+		selectColumns += `,CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at`
+	}
 	var branches []string
 	var args []any
 	now := thinstore.CursorTimestamp(time.Now())
@@ -293,21 +374,25 @@ func unreadCandidates(ctx context.Context, db rowsQueryer, viewer string, reques
 		if err != nil {
 			return err
 		}
+		if !allThrough.IsZero() {
+			branches = append(branches, `SELECT `+selectColumns+`,0 AS is_read FROM `+readerScopeRows+`
+				CROSS JOIN content_items ci `+index+` ON ci.author_did=scopes.author AND `+predicate+`
+				WHERE ci.expires_at>? AND ci.created_at_us<=?`)
+			args = append(args, string(scopeJSON), now, sqlitedb.TimeMicroseconds(allThrough))
+			return nil
+		}
 		// Resolve the publication floor once before walking its content. A
 		// single-site scope seeks the author/site index instead of filtering
 		// every feed belonging to a shared RSS author through json_each.
 		if migrated {
-			branches = append(branches, `SELECT ci.uri,ci.created_at,
-				CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at,
-				0 AS is_read FROM `+readerScopeRows+`
+			branches = append(branches, `SELECT `+selectColumns+`,0 AS is_read FROM `+readerScopeRows+`
 				CROSS JOIN content_items ci `+index+` ON ci.author_did=scopes.author AND `+predicate+`
 				LEFT JOIN read_marks rm ON rm.viewer_did=? AND rm.subject_uri=ci.uri
 				WHERE ci.expires_at>? AND rm.subject_uri IS NULL`)
 			args = append(args, string(scopeJSON), viewer, now)
 			return nil
 		}
-		branches = append(branches, `SELECT ci.uri,ci.created_at,
-			CASE WHEN json_valid(ci.render_json) THEN json_extract(ci.render_json,'$.publishedAt') END AS published_at, `+
+		branches = append(branches, `SELECT `+selectColumns+`, `+
 			readExpression+` AS is_read FROM `+readerScopeRows+`
 			LEFT JOIN appview_publication_read_floors floor ON floor.viewer_did=? AND floor.publication_id=scopes.pub
 			CROSS JOIN content_items ci `+index+` ON ci.author_did=scopes.author AND `+predicate+`
@@ -324,9 +409,12 @@ func unreadCandidates(ctx context.Context, db rowsQueryer, viewer string, reques
 		return "", nil, err
 	}
 	if len(branches) == 0 {
+		if !includePublished {
+			return "SELECT DISTINCT uri FROM content_items WHERE 0", nil, nil
+		}
 		return "SELECT uri,created_at,NULL AS published_at FROM content_items WHERE 0", nil, nil
 	}
-	return "SELECT DISTINCT uri,created_at,published_at FROM (" + strings.Join(branches, " UNION ALL ") + ") candidates WHERE is_read=0", args, nil
+	return "SELECT DISTINCT " + columns + " FROM (" + strings.Join(branches, " UNION ALL ") + ") candidates WHERE is_read=0", args, nil
 }
 
 // unreadAgeHistogram buckets unread entries by local-day age in the database,

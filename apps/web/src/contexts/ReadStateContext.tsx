@@ -14,7 +14,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { invalidateConfirmedReadStateQueries, pendingReadStateOverlay } from "@/lib/pendingReadStateOverlay";
+import { invalidateConfirmedReadStateQueries, pendingReadStateOverlay, isViewerReadFeed, patchReadFeedRows } from "@/lib/pendingReadStateOverlay";
 import { usePendingPDSReadStateDetails } from "@/hooks/usePendingPDSReadState";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -26,9 +26,7 @@ import {
 } from "@/lib/entryReadStateStorage";
 import type { DiscoveredPublication } from "@/lib/atprotoClient";
 import {
-  applyBulkPublicationUnreadCountDeltas,
   applyPublicationUnreadCountDelta,
-  bulkUnreadDeltasForPublications,
   clearPublicationUnreadCounts,
 } from "@/lib/optimisticUnreadCounts";
 import {
@@ -52,28 +50,13 @@ type LocalReadAction = {
   phase: "saving" | "pds";
 };
 
-const isViewerReadFeed = (key: readonly unknown[], viewer: string) =>
-  key[1] === viewer && (key[0] === "entries" || key[0] === "aggregateEntries");
-
-/** One cache pass for any number of entries; per-entry passes made bulk changes quadratic. */
-function patchReadFeedRows(client: ReturnType<typeof useQueryClient>, viewer: string, states: ReadonlyMap<string, boolean>) {
-  if (states.size === 0) return;
-  client.setQueriesData<InfiniteData<EntriesPage>>({ predicate: query => isViewerReadFeed(query.queryKey, viewer) }, current => current ? {
-    ...current,
-    pages: current.pages.map(page => ({ ...page, entries: page.entries.map(entry => {
-      const read = states.get(entry.entryId);
-      return read === undefined ? entry : { ...entry, isRead: read };
-    }) })),
-  } : current);
-}
-
 export type MarkEntryReadOptions = {
   publicationId?: string;
 };
 
 export type MarkEntriesReadOptions = {
   publications?: DiscoveredPublication[];
-  /** When false, skip per-entry AppView writes; bulk mark-all-read uses the scoped AppView endpoint instead. */
+  /** Scoped actions already queued by the gateway set this to false to avoid duplicate writes. */
   syncToAppView?: boolean;
 };
 
@@ -432,68 +415,18 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
       if (entryIds.length === 0) return;
       if (viewerDid) void cancelViewerFeedRefreshes(queryClient, viewerDid);
       const unique = [...new Set(entryIds)];
-      const unreadIds = new Set(unique);
-      synchronizeEntryStates(unique, false);
-      if (viewerDid) {
-        queryClient.setQueriesData<InfiniteData<EntriesPage>>(
-          {
-            predicate: ({ queryKey }) =>
-              (queryKey[0] === "entries" ||
-                queryKey[0] === "aggregateEntries") &&
-              queryKey[1] === viewerDid,
-          },
-          (current) =>
-            current
-              ? {
-                  ...current,
-                  pages: current.pages.map((page) => ({
-                    ...page,
-                    entries: page.entries.map((entry) =>
-                      unreadIds.has(entry.entryId)
-                        ? { ...entry, isRead: false }
-                        : entry
-                    ),
-                  })),
-                }
-              : current
-        );
-      }
-      const bulkDeltasRef: { current: Map<string, number> | null } = {
-        current: null,
-      };
-      setReadMap((prev) => {
-        const next = { ...prev };
-        const removed: string[] = [];
-        for (const id of unique) {
-          if (next[id]) {
-            delete next[id];
-            removed.push(id);
-          }
-        }
-        if (removed.length === 0) return prev;
-        if (typeof window !== "undefined") {
-          saveReadState(window.localStorage, next, storageKey);
-        }
-        if (viewerDid && options?.publications?.length) {
-          bulkDeltasRef.current = bulkUnreadDeltasForPublications(
-            queryClient,
-            viewerDid,
-            options.publications,
-            (entryId) => Boolean(prev[entryId])
-          );
-        }
-        return next;
-      });
-      if (bulkDeltasRef.current && bulkDeltasRef.current.size > 0) {
+      if (options?.syncToAppView !== false) synchronizeEntryStates(unique, false);
+      else if (viewerDid) {
+        patchReadFeedRows(queryClient, viewerDid, new Map(unique.map(id => [id, false])));
         bumpReadEpoch();
       }
-      if (viewerDid && bulkDeltasRef.current && bulkDeltasRef.current.size > 0) {
-        applyBulkPublicationUnreadCountDeltas(
-          queryClient,
-          viewerDid,
-          bulkDeltasRef.current
-        );
-      }
+      setReadMap(prev => {
+        if (!unique.some(id => prev[id])) return prev;
+        const next = { ...prev };
+        for (const id of unique) delete next[id];
+        if (typeof window !== "undefined") saveReadState(window.localStorage, next, storageKey);
+        return next;
+      });
     },
     [bumpReadEpoch, queryClient, setReadMap, storageKey, synchronizeEntryStates, viewerDid]
   );

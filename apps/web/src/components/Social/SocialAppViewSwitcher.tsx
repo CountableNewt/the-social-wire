@@ -169,10 +169,11 @@ export function SocialAppViewSwitcher({
           size="sm"
           variant={appView.id === "custom" ? "default" : "outline"}
           aria-pressed={appView.id === "custom"}
+          className="max-w-full"
           onClick={openCustomDialog}
         >
           <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-          {appView.id === "custom" ? appView.label : "Custom"}
+          <span className="min-w-0 truncate">{appView.id === "custom" ? appView.label : "Custom"}</span>
         </Button>
       </div>
 

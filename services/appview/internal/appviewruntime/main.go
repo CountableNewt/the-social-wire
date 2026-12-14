@@ -167,7 +167,7 @@ func runAll(ctx context.Context, args []string, env config.Env, logger *slog.Log
 		discovery = ingest.NewMicrocosm(client, contentStore, db)
 	}
 	analyticsStore := analytics.NewStore(db, core.GatewayAppViewInternalSecret)
-	podcastCatalog := podcastService(ctx, env, db, repo, logger)
+	podcastCatalog := podcastService(ctx, db, repo, logger)
 	maintenance, err := newMaintenanceRunner(db, env.String("JOBS_SECRET"), schedulingService, draftService, discovery, maintenanceOptions{ingestion: ingestion, analytics: analyticsStore, podcasts: podcastCatalog, environment: environment, env: env, recovery: reader.NewRecoveryWorker(db, repo).RunOnce})
 	if err != nil {
 		return err

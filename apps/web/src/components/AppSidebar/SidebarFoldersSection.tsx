@@ -51,12 +51,7 @@ function SidebarFoldersSectionInner({
     <SidebarMenuItem>
       <SidebarReadBulkMenuWrap
         publications={allFolderedPublicationsForBulk}
-        markAllReadConfirmation={
-          <>
-            This marks every cached article across all folders as read. Entries
-            that have not been loaded yet stay unchanged until you open them.
-          </>
-        }
+        scopeName="all folders"
       >
         <div className="flex h-6 w-full min-w-0 items-center gap-2 pl-2 pr-1 text-xs font-medium text-sidebar-foreground/70">
           <span className="min-w-0 flex-1 truncate">Folders</span>

@@ -88,7 +88,11 @@ func TestMicrocosmInsertsVerifiedScopedRecordsOnly(t *testing.T) {
 
 func assertStored(t *testing.T, ctx context.Context, store thinstore.SQLiteIngestStore, uri string, want bool) {
 	t.Helper()
-	have, err := store.HasContentItem(ctx, uri)
+	items, err := store.KnownContentItems(ctx, []string{uri, "missing"})
+	have := items[uri]
+	if items["missing"] {
+		t.Fatal("unknown record reported as indexed")
+	}
 	if err != nil || have != want {
 		t.Fatalf("content stored=%v want=%v error=%v", have, want, err)
 	}

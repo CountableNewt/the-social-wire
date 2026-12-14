@@ -75,8 +75,8 @@ describe("Social Post Interactions", () => {
     parent: { uri: `${post.uri}parent`, cid }, root: { uri: `${post.uri}root`, cid },
   } } } });
   expect(screen.getByLabelText("Post Conversation")).toBeTruthy();
-  expect(screen.queryByText("Original post unavailable.")).toBeNull();
-  expect(screen.queryByText("Replying To an unavailable post")).toBeNull();
+  expect(screen.queryByText("Original Post unavailable.")).toBeNull();
+  expect(screen.queryByText("Replying To an unavailable Post")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show Thread" }));
   expect(push).toHaveBeenCalledWith(socialPostPageHref(`${post.uri}root`, "/social"));
  });
@@ -108,8 +108,8 @@ describe("Social Post Interactions", () => {
   ]} moderation={moderation} /></QueryClientProvider>);
   expect(screen.getAllByText("Available Parent")).toHaveLength(1);
   expect(screen.getByLabelText("Post Conversation").textContent).toContain("Replying To @other.test");
-  expect(screen.queryByText("Original post unavailable.")).toBeNull();
-  expect(screen.queryByText("Replying To an unavailable post")).toBeNull();
+  expect(screen.queryByText("Original Post unavailable.")).toBeNull();
+  expect(screen.queryByText("Replying To an unavailable Post")).toBeNull();
  });
  it("shows the reply parent and navigates internally without a post dialog", () => {
   const parent = { ...post, uri: `${post.uri}parent`, record: { $type: "app.bsky.feed.post", text: "Original Parent", createdAt: "2026-10-10T00:00:00Z" } };
@@ -140,7 +140,7 @@ describe("Social Post Interactions", () => {
   expect(screen.queryByLabelText("Post Conversation")).toBeNull();
   expect(screen.queryByText("Conversation")).toBeNull();
   view.rerender(<QueryClientProvider client={new QueryClient()}><InteractiveSocialPost item={{ post, reply: { parent: { $type: "app.bsky.feed.defs#notFoundPost", uri: parent.uri, notFound: true }, root: { ...parent, uri: `${parent.uri}root`, author: post.author } } }} moderation={moderation} /></QueryClientProvider>);
-  expect(screen.getByText("Original post unavailable.")).toBeTruthy();
+  expect(screen.getByText("Original Post unavailable.")).toBeTruthy();
   expect(screen.getByText("Conversation")).toBeTruthy();
  });
  it("opens quoted content internally without opening the enclosing post", () => {

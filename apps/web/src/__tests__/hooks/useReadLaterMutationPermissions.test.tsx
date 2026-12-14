@@ -1,8 +1,11 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { StandardSiteArticleCard } from "@/components/Social/StandardSiteArticleCard";
+import { StandardSiteReadLaterButton } from "@/components/Social/StandardSiteReadLaterButton";
+import { accountPreferencesQueryKey } from "@/hooks/useReadLaterPreferences";
 import * as Auth from "@/hooks/useAuth";
 import * as PDS from "@/hooks/usePDSClient";
 import { READER_OAUTH_SCOPES } from "@/lib/progressiveOAuthScopes";
@@ -24,7 +27,7 @@ function fixture(initial = READER_OAUTH_SCOPES) {
   restores.push(() => auth.mockRestore(), () => client.mockRestore());
   const qc = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
   function wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={qc}>{children}</QueryClientProvider>; }
-  return { wrapper, oauth, grant: (next: string) => { scope = next; } };
+  return { wrapper, oauth, qc, grant: (next: string) => { scope = next; } };
 }
 it("L@tr save relies on PDS authorization and only retries on an explicit new mutation", async () => {
   const f = fixture();
@@ -79,3 +82,48 @@ it("background migration lets the PDS deny its request once without opening OAut
   await waitFor(() => expect(result.current.isError).toBe(true));
   expect(migrate).toHaveBeenCalledTimes(1);
 });
+
+for (const service of ["latr-link", "semble"] as const) {
+  it(`saves the Standard.site article to the selected ${service} service only once`, async () => {
+    const f = fixture();
+    const metadata = {
+      documentUri: "at://did:plc:author/site.standard.document/story",
+      publicationUri: "at://did:plc:author/site.standard.publication/main",
+      authorDid: "did:plc:author", publicationName: "Example", publicationUrl: "https://example.test",
+      articleUrl: "https://example.test/article", title: "Article", description: "Summary",
+    };
+    const collectionUri = "at://did:plc:reader/network.cosmik.collection/read";
+    f.qc.setQueryData(accountPreferencesQueryKey(f.oauth.did), {
+      uri: `at://${f.oauth.did}/app.thesocialwire.preferences/self`,
+      value: { readLaterService: service, readLaterConnections: { semble: { collectionUri } } },
+    });
+    const latr = spyOn(LatrBookmarksClient.prototype, "save").mockResolvedValue({} as MergedLatrSave);
+    const list = spyOn(LatrBookmarksClient.prototype, "listAll").mockResolvedValue([]);
+    const semble = spyOn(SemblePDSClient.prototype, "saveUrl").mockResolvedValue({
+      card: { uri: "card", cid: "c" }, link: { uri: "link", cid: "l" }, normalizedUrl: metadata.articleUrl,
+    });
+    restores.push(() => latr.mockRestore(), () => semble.mockRestore(), () => list.mockRestore(), () => f.qc.clear());
+    render(<StandardSiteArticleCard metadata={metadata} readLaterAction={<StandardSiteReadLaterButton metadata={metadata} />} />, { wrapper: f.wrapper });
+    const button = screen.getByRole("button", { name: "Read Later" });
+    expect(button.previousElementSibling).toBe(screen.getByRole("link", { name: "Open Article" }));
+    expect(list).not.toHaveBeenCalled();
+    if (service === "latr-link") {
+      latr.mockRejectedValueOnce(new Error("offline"));
+      fireEvent.click(button);
+      await screen.findByRole("alert");
+      latr.mockClear();
+    }
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect((await screen.findByRole("button", { name: "Saved" }) as HTMLButtonElement).disabled).toBe(true);
+    if (service === "semble") {
+      expect(semble).toHaveBeenCalledTimes(1);
+      expect(semble).toHaveBeenCalledWith({ collectionUri, url: metadata.articleUrl });
+      expect(latr).not.toHaveBeenCalled();
+    } else {
+      expect(latr).toHaveBeenCalledTimes(1);
+      expect(latr.mock.calls[0][0]).toBe(metadata.articleUrl);
+      expect(semble).not.toHaveBeenCalled();
+    }
+  });
+}

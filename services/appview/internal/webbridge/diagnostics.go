@@ -41,7 +41,7 @@ func (g gateway) diagnostics(w http.ResponseWriter, r *http.Request) error {
 	}
 	ok, status, code, reason := false, 0, "missing_env", credentialsHelp
 	if g.authMode != "none" && g.base != "" {
-		response, err := g.send(r.Context(), "GET", "/xrpc/link.latr.preview.getOpenGraph?url=https%3A%2F%2Fexample.com", nil, http.Header{"Accept": {"application/json"}})
+		response, err := g.send(r.Context(), "GET", "/xrpc/link.latr.auth.probe", nil, http.Header{"Accept": {"application/json"}})
 		if err != nil {
 			code, reason = "gateway_unreachable", "Could not reach the gateway."
 		} else {
@@ -53,6 +53,10 @@ func (g gateway) diagnostics(w http.ResponseWriter, r *http.Request) error {
 			status = response.StatusCode
 			// A diagnostics request must never reflect arbitrary upstream strings.
 			switch result.Error {
+			case "AuthRequired":
+				code = "missing_auth"
+			case "ClientAuthRequired":
+				code = "invalid_client_credential"
 			case "", "missing_auth", "invalid_client_credential", "client_forbidden", "missing_client_credential":
 				code = result.Error
 			default:

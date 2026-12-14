@@ -325,11 +325,16 @@ export function distinctCachedEntryIdsForPublications(
   const seen = new Set<string>();
   // Scan aggregate pages once. Calling getCachedEntriesForPublication for every
   // subscription scans the entire aggregate feed once per publication.
-  const queries = queryClient.getQueriesData<InfiniteData<EntriesPage>>({
+  // Give active feeds first access to the gateway's bounded preview.
+  const queries = queryClient.getQueryCache().findAll({
     predicate: ({ queryKey }) => queryKey[1] === viewerDid &&
       (queryKey[0] === "entries" || queryKey[0] === "aggregateEntries"),
   });
-  for (const [key, data] of queries) {
+  const active = queries.filter(query => query.isActive());
+  const inactive = queries.filter(query => !query.isActive());
+  for (const query of [...active, ...inactive]) {
+    const key = query.queryKey;
+    const data = query.state.data as InfiniteData<EntriesPage> | undefined;
     const publicationQuery = key[0] === "entries" && typeof key[2] === "string"
       && publicationIds.has(normalizeAtRepoParam(key[2]));
     if (key[0] === "entries" && !publicationQuery) continue;

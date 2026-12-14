@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useEffect, useRef } from "react";
 import { Quote, Repeat2 } from "lucide-react";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
@@ -54,6 +55,7 @@ function SocialRepostMenuTrigger({
   onRepost: () => void;
   onQuote: () => void;
 }) {
+  const terms = useSocialTerminology();
   const hostRef = useRef<HTMLSpanElement>(null);
   const actionsRef = useRef({ onRepost, onQuote, disabled, quoteDisabled });
   useEffect(() => {
@@ -84,7 +86,7 @@ function SocialRepostMenuTrigger({
       <DropdownMenuContent align="start" className="min-w-40" onClick={event => event.stopPropagation()}>
         <DropdownMenuGroup>
           <DropdownMenuItem disabled={pending} onClick={onRepost}><Repeat2 aria-hidden="true" />{reposted ? "Undo Repost" : "Repost"}</DropdownMenuItem>
-          <DropdownMenuItem disabled={pending || quoteDisabled} onClick={onQuote}><Quote aria-hidden="true" />Quote Post</DropdownMenuItem>
+          <DropdownMenuItem disabled={pending || quoteDisabled} onClick={onQuote}><Quote aria-hidden="true" />Quote {terms.post}</DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

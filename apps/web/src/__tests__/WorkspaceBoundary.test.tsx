@@ -11,7 +11,7 @@ import { WorkspaceBoundary } from "@/components/WorkspaceBoundary";
 afterEach(cleanup);
 
 test("signed-in navigation retains sidebar bootstrap and read sync, isolated by viewer", async () => {
-  let pathname = "/read";
+  let pathname = "/topics";
   let did = "did:plc:one";
   const counts = { sidebar: 0, reader: 0 };
   function instrument(name: keyof typeof counts) {
@@ -31,10 +31,12 @@ test("signed-in navigation retains sidebar bootstrap and read sync, isolated by 
     const route = () => <WorkspaceBoundary><main>{pathname}</main></WorkspaceBoundary>;
     const view = render(route());
     await screen.findByTestId("reader");
-    pathname = "/social/messages";
-    view.rerender(route());
-    expect(screen.getByTestId("reader").textContent).toBe(pathname);
-    expect(counts).toEqual({ sidebar: 1, reader: 1 });
+    for (pathname of ["/read", "/social/messages", "/topics"]) {
+      view.rerender(route());
+      expect(screen.getByTestId("sidebar").textContent).toBe(pathname);
+      expect(screen.getByTestId("reader").textContent).toBe(pathname);
+      expect(counts).toEqual({ sidebar: 1, reader: 1 });
+    }
     did = "did:plc:two";
     view.rerender(route());
     expect(counts).toEqual({ sidebar: 2, reader: 2 });

@@ -89,12 +89,7 @@ export function FolderBranch({
           gatewayScopes={
             folderRkey ? [{ kind: "folder", folderRkey }] : undefined
           }
-          markAllReadConfirmation={
-            <>
-              This marks every cached article in the folder &quot;{folder.name}&quot; as read.
-              Entries that have not been loaded yet stay unchanged until you open them.
-            </>
-          }
+          scopeName={`the folder “${folder.name}”`}
           menuActions={[
             {
               label: "Edit Folder",

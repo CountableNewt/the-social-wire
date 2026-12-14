@@ -186,6 +186,27 @@
               }
             }
           },
+          "socialTerminology": {
+            "type": "object",
+            "description": "Singular display names shared by Social clients through the account’s Personal Space only. Clients use Post, Follower and Mutual for missing choices.",
+            "properties": {
+              "post": {
+                "type": "string",
+                "enum": ["Post", "Poast", "Skeet"],
+                "maxLength": 5
+              },
+              "follower": {
+                "type": "string",
+                "enum": ["Follower", "oomf"],
+                "maxLength": 8
+              },
+              "mutual": {
+                "type": "string",
+                "enum": ["Mutual", "moot"],
+                "maxLength": 6
+              }
+            }
+          },
           "webAppearance": {
             "type": "object",
             "properties": {
