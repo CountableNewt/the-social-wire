@@ -10,7 +10,7 @@ export type CachedEpisode = { episode: PodcastEpisode; showTitle?: string };
  * show private episodes without re-reading their feeds. Nothing here is sent
  * anywhere.
  */
-function read(viewerDid: string): Record<string, CachedEpisode> {
+export function cachedEpisodes(viewerDid: string): Record<string, CachedEpisode> {
   try {
     const raw = window.localStorage.getItem(`${PREFIX}:${viewerDid}`);
     const value = raw ? JSON.parse(raw) as unknown : null;
@@ -20,7 +20,7 @@ function read(viewerDid: string): Record<string, CachedEpisode> {
 
 export function rememberEpisodes(viewerDid: string, episodes: PodcastEpisode[], showTitle?: string) {
   if (!episodes.length || typeof window === "undefined") return;
-  const stored = read(viewerDid);
+  const stored = cachedEpisodes(viewerDid);
   for (const episode of episodes) {
     const prior = stored[episode.id];
     delete stored[episode.id];
@@ -33,5 +33,5 @@ export function rememberEpisodes(viewerDid: string, episodes: PodcastEpisode[], 
 
 export function cachedEpisode(viewerDid: string, episodeId: string): CachedEpisode | undefined {
   if (typeof window === "undefined") return undefined;
-  return read(viewerDid)[episodeId];
+  return cachedEpisodes(viewerDid)[episodeId];
 }

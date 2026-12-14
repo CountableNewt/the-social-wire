@@ -5,8 +5,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { cachedEpisode, rememberEpisodes } from "@/lib/podcasts/episodeCache";
-import { getDownload } from "@/lib/podcasts/downloads";
-import { analyzeSilence, silenceAt, type SilenceInterval } from "@/lib/podcasts/silence";
+import { usePodcastSilence } from "@/hooks/usePodcastSilence";
+import { getDownload, podcastDownloadQueryKey } from "@/lib/podcasts/downloads";
+import { silenceAt, type SilenceInterval } from "@/lib/podcasts/silence";
 import {
   DEFAULT_PODCAST_SETTINGS, MAX_PODCAST_QUEUE, readPodcastProgress, readPodcastSettings, writePodcastProgress, writePodcastSettings,
 } from "@/lib/podcasts/spaceState";
@@ -24,9 +25,9 @@ type PodcastPlayer = {
   currentTime: number;
   duration: number;
   settings: PodcastSettingsRecord;
-  silenceStatus: "off" | "analyzing" | "active" | "unavailable";
+  silenceStatus: ReturnType<typeof usePodcastSilence>["status"];
   queue: PodcastQueueItem[];
-  play: (episode: PodcastEpisode, show: { title: string; artworkUrl?: string }) => Promise<void>;
+  play: (episode: PodcastEpisode, show: { title: string; artworkUrl?: string }, startSeconds?: number) => Promise<void>;
   toggle: () => void;
   seek: (seconds: number) => void;
   skip: (deltaSeconds: number) => void;
@@ -62,13 +63,15 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
   const objectUrl = useRef<string | null>(null);
   const lastSaved = useRef(0);
   const silence = useRef<SilenceInterval[]>([]);
-  const silenceCache = useRef(new Map<string, SilenceInterval[]>());
+  const playRequest = useRef<symbol | null>(null);
+  const settingsWrite = useRef(Promise.resolve());
   const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [settings, setSettings] = useState<PodcastSettingsRecord>({ ...DEFAULT_PODCAST_SETTINGS, updatedAt: new Date(0).toISOString() });
-  const [silenceStatus, setSilenceStatus] = useState<PodcastPlayer["silenceStatus"]>("off");
+  const { status: silenceStatus, intervals } = usePodcastSilence(viewerDid ?? "", nowPlaying?.episode.id ?? "", settings.skipSilence);
+  useEffect(() => { silence.current = intervals ?? []; }, [intervals]);
   // Event handlers read the latest values through refs; they are written only
   // alongside their state updates, never during render.
   const settingsRef = useRef(settings);
@@ -78,18 +81,31 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const oauth = getOAuthSession();
-    if (!viewerDid || !oauth) return;
+    if (!viewerDid || oauth?.did !== viewerDid) return;
     let cancelled = false;
-    readPodcastSettings(oauth).then(value => { if (!cancelled) applySettings(value); }, () => undefined);
+    const initial = settingsRef.current;
+    readPodcastSettings(oauth).then(value => {
+      if (!cancelled && initial === settingsRef.current) applySettings(value);
+    }, () => undefined);
     return () => { cancelled = true; };
   }, [viewerDid, getOAuthSession, applySettings]);
 
-  useEffect(() => { if (audio.current) audio.current.playbackRate = settings.playbackRate / 100; }, [settings.playbackRate, nowPlaying]);
+  useEffect(() => {
+    const element = audio.current;
+    if (!element) return;
+    element.defaultPlaybackRate = settings.playbackRate / 100;
+    element.playbackRate = element.defaultPlaybackRate;
+  }, [settings.playbackRate]);
 
   const persistSettings = useCallback((next: PodcastSettingsRecord) => {
     applySettings(next);
     const oauth = getOAuthSession();
-    if (oauth) void writePodcastSettings(oauth, next).catch(() => undefined);
+    if (oauth) {
+      // A queue change and a speed change share one record. Preserve edit order.
+      settingsWrite.current = settingsWrite.current.then(async () => {
+        if (getOAuthSession() === oauth) await writePodcastSettings(oauth, next);
+      }).catch(() => undefined);
+    }
   }, [applySettings, getOAuthSession]);
 
   const saveProgress = useCallback(async (completed = false) => {
@@ -107,39 +123,42 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     } catch { /* progress is best effort; the next save retries */ }
   }, [getOAuthSession, queryClient]);
 
-  const prepareSilence = useCallback(async (episode: PodcastEpisode) => {
-    silence.current = [];
-    if (!settingsRef.current.skipSilence) { setSilenceStatus("off"); return; }
-    const cached = silenceCache.current.get(episode.id);
-    if (cached) { silence.current = cached; setSilenceStatus("active"); return; }
-    const download = viewerDid ? await getDownload(viewerDid, episode.id) : undefined;
-    if (!download) { setSilenceStatus("unavailable"); return; }
-    setSilenceStatus("analyzing");
-    try {
-      const intervals = await analyzeSilence(download.audio);
-      silenceCache.current.set(episode.id, intervals);
-      if (nowPlayingRef.current?.episode.id === episode.id) { silence.current = intervals; setSilenceStatus("active"); }
-    } catch { setSilenceStatus("unavailable"); }
-  }, [viewerDid]);
-
-  const play = useCallback(async (episode: PodcastEpisode, show: { title: string; artworkUrl?: string }) => {
+  const play = useCallback(async (episode: PodcastEpisode, show: { title: string; artworkUrl?: string }, startSeconds?: number) => {
     const element = audio.current;
     if (!element) return;
-    if (nowPlayingRef.current?.episode.id === episode.id) { void element.play(); return; }
-    if (nowPlayingRef.current) await saveProgress();
-    if (viewerDid) rememberEpisodes(viewerDid, [episode], show.title);
-    if (objectUrl.current) { URL.revokeObjectURL(objectUrl.current); objectUrl.current = null; }
-    const download = viewerDid ? await getDownload(viewerDid, episode.id) : undefined;
-    if (download) objectUrl.current = URL.createObjectURL(download.audio);
-    applyNowPlaying({ episode, showTitle: show.title, artworkUrl: episode.artworkUrl ?? show.artworkUrl });
-    element.src = objectUrl.current ?? episode.audioUrl;
-    element.playbackRate = settingsRef.current.playbackRate / 100;
-    const oauth = getOAuthSession();
-    const progress = oauth ? await readPodcastProgress(oauth, episode.id).catch(() => null) : null;
-    if (progress && !progress.completed && progress.positionMs > 5_000) element.currentTime = progress.positionMs / 1000;
-    void prepareSilence(episode);
-    await element.play().catch(() => undefined);
-  }, [applyNowPlaying, getOAuthSession, prepareSilence, saveProgress, viewerDid]);
+    const request = Symbol();
+    playRequest.current = request;
+    const active = () => request === playRequest.current && element === audio.current;
+    if (nowPlayingRef.current?.episode.id !== episode.id) {
+      if (nowPlayingRef.current) void saveProgress();
+      const oauth = getOAuthSession();
+      const [download, progress] = await Promise.all([
+        viewerDid ? getDownload(viewerDid, episode.id) : undefined,
+        oauth && startSeconds === undefined ? readPodcastProgress(oauth, episode.id).catch(() => null) : null,
+      ]);
+      if (!active()) return;
+      if (viewerDid) {
+        rememberEpisodes(viewerDid, [episode], show.title);
+        queryClient.setQueryData(podcastDownloadQueryKey(viewerDid, episode.id), !!download);
+      }
+      if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+      objectUrl.current = download ? URL.createObjectURL(download.audio) : null;
+      silence.current = [];
+      applyNowPlaying({ episode, showTitle: show.title, artworkUrl: episode.artworkUrl ?? show.artworkUrl });
+      element.src = objectUrl.current ?? episode.audioUrl;
+      element.playbackRate = settingsRef.current.playbackRate / 100;
+      setDuration(0);
+      setCurrentTime(0);
+      if (progress && !progress.completed && progress.positionMs > 5_000) startSeconds = progress.positionMs / 1000;
+    }
+    if (startSeconds !== undefined && Number.isFinite(startSeconds)) element.currentTime = Math.max(0, startSeconds);
+    try { await element.play(); } catch { return; }
+    if (!active()) return;
+    const current = settingsRef.current;
+    if (current.queue.some(item => item.episodeId === episode.id)) {
+      persistSettings({ ...current, queue: current.queue.filter(item => item.episodeId !== episode.id) });
+    }
+  }, [applyNowPlaying, getOAuthSession, persistSettings, queryClient, saveProgress, viewerDid]);
 
   const queuedEpisode = useCallback((episodeId: string) => viewerDid ? cachedEpisode(viewerDid, episodeId)?.episode : undefined, [viewerDid]);
   const queuedShowTitle = useCallback((episodeId: string) => viewerDid ? cachedEpisode(viewerDid, episodeId)?.showTitle : undefined, [viewerDid]);
@@ -147,9 +166,8 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
   const playQueued = useCallback(async (episodeId: string) => {
     const episode = queuedEpisode(episodeId);
     if (!episode) return;
-    persistSettings({ ...settingsRef.current, queue: settingsRef.current.queue.filter(item => item.episodeId !== episodeId) });
     await play(episode, { title: queuedShowTitle(episodeId) ?? "", artworkUrl: episode.showArtworkUrl });
-  }, [persistSettings, play, queuedEpisode, queuedShowTitle]);
+  }, [play, queuedEpisode, queuedShowTitle]);
 
   const playNext = useCallback(async () => {
     const next = settingsRef.current.queue.find(item => queuedEpisode(item.episodeId));
@@ -161,22 +179,28 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     if (!element) return;
     let frame = 0;
     let reported = element.currentTime;
-    const tick = () => {
-      if (settingsRef.current.skipSilence && silence.current.length) {
+    const report = () => {
+      if (!element.seeking && settingsRef.current.skipSilence && silence.current.length) {
         const gap = silenceAt(silence.current, element.currentTime);
         if (gap) element.currentTime = gap.end;
       }
       // Report four times a second; per-frame state would re-render every consumer.
       if (Math.abs(element.currentTime - reported) >= 0.25) { reported = element.currentTime; setCurrentTime(reported); }
       if (Date.now() - lastSaved.current > SAVE_INTERVAL_MS) void saveProgress();
+    };
+    const tick = () => {
+      report();
       frame = requestAnimationFrame(tick);
     };
+    // Background tabs suspend animation frames, but audio keeps playing.
+    const onTimeUpdate = () => { if (document.hidden && !element.paused) report(); };
     const onPlay = () => { setPlaying(true); cancelAnimationFrame(frame); frame = requestAnimationFrame(tick); };
     const onPause = () => { setPlaying(false); cancelAnimationFrame(frame); setCurrentTime(element.currentTime); void saveProgress(); };
     const onEnded = () => { setPlaying(false); cancelAnimationFrame(frame); void saveProgress(true).then(playNext); };
     const onDuration = () => setDuration(Number.isFinite(element.duration) ? element.duration : 0);
     const onSeeked = () => setCurrentTime(element.currentTime);
     element.addEventListener("play", onPlay);
+    element.addEventListener("timeupdate", onTimeUpdate);
     element.addEventListener("pause", onPause);
     element.addEventListener("ended", onEnded);
     element.addEventListener("durationchange", onDuration);
@@ -186,6 +210,7 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     return () => {
       cancelAnimationFrame(frame);
       element.removeEventListener("play", onPlay);
+      element.removeEventListener("timeupdate", onTimeUpdate);
       element.removeEventListener("pause", onPause);
       element.removeEventListener("ended", onEnded);
       element.removeEventListener("durationchange", onDuration);
@@ -203,7 +228,7 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
   const toggle = useCallback(() => {
     const element = audio.current;
     if (!element || !nowPlayingRef.current) return;
-    if (element.paused) void element.play(); else element.pause();
+    if (element.paused) void element.play().catch(() => undefined); else element.pause();
   }, []);
 
   useEffect(() => {
@@ -223,17 +248,29 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     return () => { for (const [action] of handlers) { try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ } } };
   }, [nowPlaying, playNext, seek, skip]);
 
-  useEffect(() => () => { if (objectUrl.current) URL.revokeObjectURL(objectUrl.current); }, []);
   useEffect(() => {
-    // A different account must never inherit the previous viewer's playback.
-    if (!viewerDid && audio.current) { audio.current.pause(); audio.current.removeAttribute("src"); applyNowPlaying(null); }
-  }, [applyNowPlaying, viewerDid]);
+    const element = audio.current;
+    return () => {
+      // Cancel a pending load before a new viewer can see the old player.
+      playRequest.current = null;
+      if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+      objectUrl.current = null;
+      if (element?.hasAttribute("src")) {
+        if (!element.paused) element.pause();
+        element.removeAttribute("src");
+      }
+      applyNowPlaying(null);
+      applySettings({ ...DEFAULT_PODCAST_SETTINGS, updatedAt: new Date(0).toISOString() });
+      setPlaying(false);
+      setCurrentTime(0);
+      setDuration(0);
+    };
+  }, [applyNowPlaying, applySettings, viewerDid]);
 
   const updateSettings = useCallback<PodcastPlayer["updateSettings"]>(change => {
     const next = { ...settingsRef.current, ...change };
     persistSettings(next);
-    if ("skipSilence" in change && nowPlayingRef.current) void prepareSilence(nowPlayingRef.current.episode);
-  }, [persistSettings, prepareSilence]);
+  }, [persistSettings]);
 
   const enqueue = useCallback((episode: PodcastEpisode, showTitle?: string) => {
     if (viewerDid) rememberEpisodes(viewerDid, [episode], showTitle);

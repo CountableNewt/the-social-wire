@@ -4,7 +4,6 @@ import { Suspense, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { appMobileNavigationPaddingClasses, appViewportHeightClasses } from "@/components/shared/appViewportStyles";
 import { AppSidebar } from "@/components/AppSidebar/AppSidebar";
-import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -24,8 +23,6 @@ export default function PodcastsLayout({ children }: { children: React.ReactNode
       <AppSidebar selectedPubId={null} showPublicationsRail={false} onSelectPub={pubId => router.push(`/read/${encodeURIComponent(pubId)}`)} />
     </Suspense>
     <SidebarInset className={`flex min-h-0 flex-1 flex-col overflow-hidden ${appMobileNavigationPaddingClasses}`}>
-      <FeedHeader title="Podcasts" />
-      {/* Each pane scrolls independently. Keep fixed pane controls below the header. */}
       <main className="@container/podcasts flex min-h-0 min-w-0 flex-1 overflow-hidden">{children}</main>
     </SidebarInset>
   </SidebarProvider>;

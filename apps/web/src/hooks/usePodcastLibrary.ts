@@ -1,7 +1,8 @@
 "use client";
 
+import { latestPage, type ShowPage } from "@/lib/podcasts/latest";
 import { useCallback, useMemo } from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import {
   fetchShowEpisodes, PrivatePodcastFeedError, putPodcastSubscriptions, resolvePodcast, resolvePrivatePodcast,
@@ -10,7 +11,7 @@ import { rememberEpisodes } from "@/lib/podcasts/episodeCache";
 import {
   deletePodcastSubscription, listPodcastProgress, listPodcastSubscriptions, savePodcastSubscription,
 } from "@/lib/podcasts/spaceState";
-import type { PodcastEpisode, PodcastProgressRecord, PodcastShow, PodcastSubscription } from "@/lib/podcasts/types";
+import type { PodcastProgressRecord, PodcastShow, PodcastSubscription } from "@/lib/podcasts/types";
 
 export const podcastSubscriptionsQueryKey = (did: string) => ["podcasts", did, "subscriptions"] as const;
 export const podcastProgressQueryKey = (did: string) => ["podcasts", did, "progress"] as const;
@@ -114,19 +115,18 @@ export function usePodcastLibrary() {
 
 export { PrivatePodcastFeedError };
 
-/** Episodes for one subscribed show, newest first. */
-export function useShowEpisodes(item: LibraryShow | null) {
-  const { session, getOAuthSession } = useAuth();
+function showOptions(item: LibraryShow | null, auth: ReturnType<typeof useAuth>) {
+  const { session, getOAuthSession } = auth;
   const did = session?.did ?? "";
-  return useInfiniteQuery({
+  return infiniteQueryOptions({
     queryKey: podcastEpisodesQueryKey(did, item?.subscription.rkey ?? "none"),
     enabled: !!did && !!item,
     staleTime: 10 * 60_000,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: { cursor?: string }) => last.cursor,
-    queryFn: async ({ pageParam, signal }): Promise<{ episodes: PodcastEpisode[]; cursor?: string; show?: PodcastShow }> => {
+    queryFn: async ({ pageParam, signal }): Promise<ShowPage> => {
       const oauth = getOAuthSession();
-      if (!oauth || !item) return { episodes: [] };
+      if (!oauth || oauth.did !== did || !item) throw new Error("Sign In To Load Episodes.");
       const { subscription } = item;
       if (subscription.kind === "private") {
         const page = await resolvePrivatePodcast(oauth, subscription.feedUrl, pageParam, signal);
@@ -136,5 +136,37 @@ export function useShowEpisodes(item: LibraryShow | null) {
       const page = await fetchShowEpisodes(oauth, item.show?.id ?? subscription.showId!, pageParam, signal);
       return page;
     },
+  });
+}
+
+export function useShowEpisodes(item: LibraryShow | null) {
+  return useInfiniteQuery(showOptions(item, useAuth()));
+}
+
+export function useLatestEpisodes(shows: LibraryShow[]) {
+  const auth = useAuth();
+  const client = useQueryClient();
+  const did = auth.session?.did;
+  const byKey = new Map(shows.map(item => [item.subscription.rkey, item]));
+  const keys = [...byKey.keys()].sort();
+  return useInfiniteQuery({
+    queryKey: ["podcasts", did, "latest", keys],
+    enabled: !!did && !!keys.length,
+    staleTime: 5 * 60_000,
+    initialPageParam: keys.map(key => ({ key })) as Parameters<typeof latestPage>[0],
+    getNextPageParam: (last: Awaited<ReturnType<typeof latestPage>>) => last.next,
+    queryFn: ({ pageParam, signal }) => latestPage(pageParam, async (key, cursor) => {
+      const item = byKey.get(key)!;
+      if (!cursor) {
+        // Share the first page with the individual show and the subscribe dialog.
+        const result = await client.fetchInfiniteQuery(showOptions(item, auth));
+        return result.pages[0];
+      }
+      const oauth = auth.getOAuthSession();
+      if (!oauth || oauth.did !== did) throw new Error("Sign In To Load Episodes.");
+      const { subscription } = item;
+      if (subscription.kind === "private") return resolvePrivatePodcast(oauth, subscription.feedUrl, cursor, signal);
+      return fetchShowEpisodes(oauth, item.show?.id ?? subscription.showId!, cursor, signal);
+    }, signal),
   });
 }

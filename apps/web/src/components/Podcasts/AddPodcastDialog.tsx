@@ -52,10 +52,10 @@ export function AddPodcastDialog({ onAdded }: { onAdded?: (rkey: string) => void
   };
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogTrigger render={<Button variant="outline" size="sm" />}><CirclePlus aria-hidden="true" />Add Podcast</DialogTrigger>
+    <DialogTrigger render={<Button variant="outline" size="sm" />}><CirclePlus aria-hidden="true" />New Podcast</DialogTrigger>
     <DialogContent aria-describedby={`${id}-description`} className="max-h-[85svh] overflow-y-auto">
       <DialogHeader>
-        <DialogTitle>Add Podcast</DialogTitle>
+        <DialogTitle>New Podcast</DialogTitle>
         <DialogDescription id={`${id}-description`}>
           Subscriptions are saved privately in your personal Space. Episodes play straight from each publisher.
         </DialogDescription>
