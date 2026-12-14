@@ -118,11 +118,11 @@ export function AccountSettingsContent({ compact = false }: { compact?: boolean 
     }
   }, [selected, anchor, compact]);
 
-  return <div id="settings" className={compact ? "w-full" : "mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col"}>
+  return <div id="settings" className={compact ? "min-w-0 w-full wrap-anywhere" : "@container/settings mx-auto flex min-h-0 min-w-0 wrap-anywhere w-full max-w-5xl flex-1 flex-col"}>
     <PersonalSpaceCleanupNotice />
-    <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] px-4 md:grid-cols-[minmax(12rem,max-content)_minmax(0,1fr)] md:grid-rows-1 md:gap-6 md:px-6"}>
-      {!compact && <nav aria-label="Settings Categories" className="flex min-w-0 gap-1 overflow-x-auto border-b pt-2 pb-2 md:my-4 md:min-h-0 md:flex-col md:pt-0 md:overflow-y-auto md:border-r md:border-b-0 md:pr-3">
-        {categories.map(({ id, label, Icon }) => <Button key={id} variant={selected === id ? "secondary" : "ghost"} aria-pressed={selected === id} aria-controls={prefix + id} className="shrink-0 justify-start" onClick={() => selectCategory(id)}>
+    <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,auto)_minmax(0,1fr)] px-4 @[44rem]/settings:grid-cols-[minmax(12rem,max-content)_minmax(0,1fr)] @[44rem]/settings:grid-rows-1 @[44rem]/settings:gap-6 @[44rem]/settings:px-6"}>
+      {!compact && <nav aria-label="Settings Categories" className="grid min-w-0 max-h-[40svh] grid-cols-2 gap-1 overflow-y-auto border-b py-2 @[36rem]/settings:grid-cols-3 @[44rem]/settings:flex @[44rem]/settings:max-h-none @[44rem]/settings:my-4 @[44rem]/settings:min-h-0 @[44rem]/settings:flex-col @[44rem]/settings:pt-0 @[44rem]/settings:border-r @[44rem]/settings:border-b-0 @[44rem]/settings:pr-3">
+        {categories.map(({ id, label, Icon }) => <Button key={id} variant={selected === id ? "secondary" : "ghost"} aria-pressed={selected === id} aria-controls={prefix + id} className="h-auto min-h-9 min-w-0 shrink-0 justify-start px-2 py-1.5 text-left whitespace-normal" onClick={() => selectCategory(id)}>
           <Icon aria-hidden="true" />{label}
         </Button>)}
       </nav>}

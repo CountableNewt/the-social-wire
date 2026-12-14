@@ -102,6 +102,10 @@ test("the sidebar navigates from the profile to full-page Settings without openi
 test("switching settings categories resets the panel without scrolling the navigation", () => {
   render(<SettingsPage />);
   const nav = screen.getByRole("navigation", { name: "Settings Categories" });
+  expect(nav.classList.contains("overflow-x-auto")).toBe(false);
+  for (const category of within(nav).getAllByRole("button")) {
+    expect(category.classList.contains("whitespace-normal")).toBe(true);
+  }
   const panel = nav.nextElementSibling as HTMLElement;
   expect(panel.classList.contains("overflow-y-auto")).toBe(true);
   panel.scrollTop = 420;

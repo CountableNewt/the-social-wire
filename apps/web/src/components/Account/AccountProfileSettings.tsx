@@ -33,7 +33,7 @@ export function AccountProfileSettings() {
       <div className="mx-auto flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2">
         <h3 className="text-sm font-bold">Profile</h3>
         <p className="min-w-0 break-all text-sm text-muted-foreground">{handle ? (handle.startsWith("did:") ? handle : `@${handle}`) : session?.did}</p>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <ProfileEditDialog />
           <Button variant="destructive" disabled={!session || signingOut} onClick={() => { setError(null); setConfirming(true); }}>Log Out</Button>
         </div>

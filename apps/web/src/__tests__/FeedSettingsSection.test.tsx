@@ -86,6 +86,13 @@ test("retired Finance options are absent while RSS reader preferences remain ava
 });
 
 
+test("reading switches have room for the 12px touch extension inside the scroll panel", () => {
+  render(<FeedSettingsSection />);
+  for (const name of ["Automatically Mark As Read", "Open RSS Articles in Reader"]) {
+    expect(screen.getByRole("switch", { name }).closest("section")?.classList.contains("px-4")).toBe(true);
+  }
+});
+
 test("automatic read marking defaults on and can be explicitly disabled", () => {
   render(<FeedSettingsSection />);
   const control = screen.getByRole("switch", { name: "Automatically Mark As Read" });

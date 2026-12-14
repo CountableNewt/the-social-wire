@@ -119,9 +119,9 @@ export function AppearanceSettingsSection() {
   } = useAppearance();
 
   return (
-    <section className="rounded-2xl border bg-card p-4 shadow-[var(--soft-elevation)]">
+    <section className="@container rounded-2xl border bg-card p-4 shadow-[var(--soft-elevation)]">
       <h2 className="text-sm font-bold">Appearance</h2>
-      <div className="mt-4 grid gap-5">
+      <div className="mt-4 grid grid-cols-1 gap-5">
         <div>
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-sm font-medium text-foreground">Theme</h3>
@@ -136,7 +136,7 @@ export function AppearanceSettingsSection() {
           <div
             role="radiogroup"
             aria-label="Theme"
-            className="mt-3 grid gap-2 sm:grid-cols-3"
+            className="mt-3 grid grid-cols-1 gap-2 @[29rem]:grid-cols-3"
           >
             {themeOptions.map((option) => {
               const active = option.value === theme;
@@ -181,7 +181,7 @@ export function AppearanceSettingsSection() {
           <div
             role="radiogroup"
             aria-label="Theme Color"
-            className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
+            className="mt-3 grid grid-cols-1 gap-2 @[19rem]:grid-cols-2 @[29rem]:grid-cols-3 @[39rem]:grid-cols-4"
           >
             {ACCENT_COLOR_PREFERENCES.map((accent) => {
               const active = accent === accentColor;
@@ -228,7 +228,7 @@ export function AppearanceSettingsSection() {
           <div
             role="radiogroup"
             aria-label="Font Family"
-            className="mt-3 grid gap-2 sm:grid-cols-2"
+            className="mt-3 grid grid-cols-1 gap-2 @[25rem]:grid-cols-2"
           >
             {fontFamilyOptions.map((option) => {
               const active = option.value === fontFamily;
@@ -267,7 +267,7 @@ export function AppearanceSettingsSection() {
           <div
             role="radiogroup"
             aria-label="Font"
-            className="mt-2 grid gap-2 sm:grid-cols-3"
+            className="mt-2 grid grid-cols-1 gap-2 @[29rem]:grid-cols-3"
           >
             {fontOptions.map((option) => {
               const active = option.value === font;

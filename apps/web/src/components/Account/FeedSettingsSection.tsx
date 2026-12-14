@@ -16,7 +16,7 @@ export function FeedSettingsSection() {
 
   return (
     <div className="flex flex-col gap-4">
-      <section className="divide-y">
+      <section className="divide-y px-4">
         <div className="flex min-h-12 items-center justify-between gap-4 py-3">
           <div className="min-w-0">
             <p className="text-sm font-medium text-foreground">Automatically Mark As Read</p>

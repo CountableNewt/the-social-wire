@@ -20,12 +20,12 @@ export function PDSReadStateSettingsSection() {
       : <p className="mt-2 text-sm text-muted-foreground">Migration includes your existing read and unread history and is verified before your PDS becomes authoritative.</p>}
     <div className="mt-3 flex flex-wrap items-center gap-3">
       {(status?.authority !== "pds" || migrating) && (
-        <Button aria-busy={migrating || undefined} disabled={!status || migrating || validation?.pending} onClick={() => { void migrate(); }}>
+        <Button className="h-auto min-h-8 max-w-full whitespace-normal" aria-busy={migrating || undefined} disabled={!status || migrating || validation?.pending} onClick={() => { void migrate(); }}>
           {migrating && <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />}
           {migrating ? "Retrying Read History Sync…" : "Retry Read History Sync"}
         </Button>
       )}
-      <Button variant="outline" aria-busy={validation?.pending || undefined} disabled={migrating || validation?.pending} onClick={() => { void validate(); }}>
+      <Button className="h-auto min-h-8 max-w-full whitespace-normal" variant="outline" aria-busy={validation?.pending || undefined} disabled={migrating || validation?.pending} onClick={() => { void validate(); }}>
         {validation?.pending && <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />}
         {validation?.pending ? "Validating Read History…" : "Validate Read History Sync"}
       </Button>

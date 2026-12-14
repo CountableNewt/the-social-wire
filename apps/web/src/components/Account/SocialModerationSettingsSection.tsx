@@ -55,8 +55,8 @@ function SocialModerationControls() {
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={data.moderation.prefs.adultContentEnabled} disabled={busy} onChange={event => change.mutate({type:"adult",enabled:event.target.checked})} />Enable Adult Content</label>
       {(Object.entries(BUILTIN_SOCIAL_LABELS) as [keyof typeof BUILTIN_SOCIAL_LABELS,string][]).map(([label,name]) => {
         const current = socialLabelVisibility(LABELS[label]!,data.moderation);
-        return <fieldset key={label} disabled={busy || current.disabled} className="space-y-1"><legend className="text-sm font-medium">{name}</legend>
-          <div className="flex gap-1">{(["ignore","warn","hide"] as const).map((visibility,index) => <Button key={visibility} size="sm" variant={current.visibility===visibility?"default":"outline"} aria-pressed={current.visibility===visibility} onClick={() => change.mutate({type:"builtin",label,visibility})}>{["Show","Warn","Hide"][index]}</Button>)}</div>
+        return <fieldset key={label} disabled={busy || current.disabled} className="min-w-0 space-y-1"><legend className="text-sm font-medium">{name}</legend>
+          <div className="flex flex-wrap gap-1">{(["ignore","warn","hide"] as const).map((visibility,index) => <Button key={visibility} size="sm" variant={current.visibility===visibility?"default":"outline"} aria-pressed={current.visibility===visibility} onClick={() => change.mutate({type:"builtin",label,visibility})}>{["Show","Warn","Hide"][index]}</Button>)}</div>
           {current.disabled ? <p className="text-xs text-muted-foreground">Adult Content Is Disabled.</p> : null}
         </fieldset>;
       })}
@@ -80,7 +80,7 @@ function SocialModerationControls() {
         })}
       </div>)}
       {removing ? <div role="group" aria-label="Confirm Labeler Removal" className="rounded-xl border p-3 text-sm">
-        <p>Remove This Labeler?</p><div className="mt-2 flex gap-2"><Button variant="outline" disabled={busy} onClick={() => setRemoving(undefined)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => { change.mutate({ type: "unsubscribe", did: removing }, { onSuccess: () => setRemoving(undefined) }); }}>Confirm Removal</Button></div>
+        <p>Remove This Labeler?</p><div className="mt-2 flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => setRemoving(undefined)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => { change.mutate({ type: "unsubscribe", did: removing }, { onSuccess: () => setRemoving(undefined) }); }}>Confirm Removal</Button></div>
       </div> : null}
       <form className="flex flex-col gap-2" onSubmit={event => { event.preventDefault(); lookup.mutate(actor); }}>
         <label htmlFor="social-labeler-search" className="text-sm font-semibold">Add Labeler</label>
