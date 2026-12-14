@@ -1,6 +1,7 @@
 package podcasts
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -256,5 +257,20 @@ func TestDirectoryQueryRejectsURLsAndSecrets(t *testing.T) {
 	}
 	if _, err := ValidateDirectoryQuery(SearchRequest{Query: "history podcasts", Scope: &scope}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCatalogDeadlineResponse(t *testing.T) {
+	_, router := newTestService(t)
+	for method, body := range map[string]string{"putSubscriptions": `{"subscriptions":[]}`, "resolveShow": `{"url":"https://feeds.example/rss"}`} {
+		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Minute))
+		req := httptest.NewRequestWithContext(reqctx.WithAuth(ctx, &reqctx.Auth{DID: "did:plc:listener"}), "POST", rpcPrefix+method, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		cancel()
+		if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), "UpstreamTimeout") {
+			t.Fatalf("%s: %d %s", method, w.Code, w.Body.String())
+		}
 	}
 }

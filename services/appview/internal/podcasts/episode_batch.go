@@ -22,7 +22,13 @@ type episodeTransaction interface {
 // Each batch sees earlier writes in the same show transaction. Within a batch,
 // update the identity map in feed order so repeated GUIDs inherit the same
 // canonical ID, protocol source and chapters as sequential inserts.
-func savePublicEpisodes(ctx context.Context, tx episodeTransaction, showID string, episodes []Episode, now float64) error {
+func savePublicEpisodes(ctx context.Context, tx episodeTransaction, showID string, episodes []Episode, now float64, newShow bool) error {
+	// A new show cannot have prior episodes. Carry GUIDs between batches
+	// locally instead of querying the remote database under a write lock.
+	var seen map[string]Episode
+	if newShow {
+		seen = make(map[string]Episode)
+	}
 	for len(episodes) > 0 {
 		n, keyBytes := 0, 0
 		for n < len(episodes) && n < episodeBatchRows {
@@ -32,7 +38,15 @@ func savePublicEpisodes(ctx context.Context, tx episodeTransaction, showID strin
 			}
 			n++
 		}
-		if err := saveEpisodeBatch(ctx, tx, showID, episodes[:n], now); err != nil {
+		prior := seen
+		if !newShow {
+			var err error
+			prior, err = episodesByGUID(ctx, tx, showID, episodes[:n])
+			if err != nil {
+				return err
+			}
+		}
+		if err := saveEpisodeBatch(ctx, tx, showID, episodes[:n], now, prior); err != nil {
 			return err
 		}
 		episodes = episodes[n:]
@@ -40,11 +54,7 @@ func savePublicEpisodes(ctx context.Context, tx episodeTransaction, showID strin
 	return nil
 }
 
-func saveEpisodeBatch(ctx context.Context, tx episodeTransaction, showID string, episodes []Episode, now float64) error {
-	prior, err := episodesByGUID(ctx, tx, showID, episodes)
-	if err != nil {
-		return err
-	}
+func saveEpisodeBatch(ctx context.Context, tx episodeTransaction, showID string, episodes []Episode, now float64, prior map[string]Episode) error {
 	var aliases, values []any
 	size := 0
 	flush := func() error {
@@ -94,10 +104,11 @@ func saveEpisodeBatch(ctx context.Context, tx episodeTransaction, showID string,
 		return err
 	}
 	if len(aliases) > 0 {
-		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO podcast_catalog_aliases(alias,canonical_id,entity_kind) VALUES `+
+		_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO podcast_catalog_aliases(alias,canonical_id,entity_kind) VALUES `+
 			strings.TrimSuffix(strings.Repeat("(?,?,'episode'),", len(aliases)/2), ","), aliases...)
+		return err
 	}
-	return err
+	return nil
 }
 
 func episodesByGUID(ctx context.Context, tx episodeTransaction, showID string, episodes []Episode) (map[string]Episode, error) {

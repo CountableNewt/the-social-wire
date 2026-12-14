@@ -108,3 +108,64 @@ func TestSubscriptionBatchMaximumAndRollback(t *testing.T) {
 		t.Fatalf("failed replacement must roll back updates and deletes, got %d unchanged (%v)", unchanged, err)
 	}
 }
+
+func TestSubscriptionSnapshotSkipsWriterAndRenewsStaleEnrollments(t *testing.T) {
+	service, router := newTestService(t)
+	db := service.Database.Writer()
+	const viewer = "did:plc:listener"
+	const other = "did:plc:other"
+	const empty = `{"subscriptions":[]}`
+	const unknown = `{"subscriptions":[{"showId":"missing"}]}`
+	const first = `{"subscriptions":[{"showId":"a"}]}`
+	const second = `{"subscriptions":[{"showId":"b"}]}`
+	const duplicate = `{"subscriptions":[{"showId":"alias-a"},{"showId":"missing"},{"showId":"a"}]}`
+	put := func(did, input string) string {
+		t.Helper()
+		return call(t, router, did, http.MethodPost, "putSubscriptions", input, 200)
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO podcast_catalog_shows(id,source_kind,show_json,updated_at) VALUES
+		('a','rss','{"id":"a","title":"A","sourceKind":"rss"}',0),('b','rss','{"id":"b","title":"B","sourceKind":"rss"}',0)`)
+	exec(`INSERT INTO podcast_catalog_aliases VALUES('alias-a','a','show')`)
+	put(viewer, first)
+	initial := service.now()
+	service.Now = func() time.Time { return initial.Add(time.Hour) }
+	// OpenMemory shares a single connection. Any mutation, even an UPDATE
+	// or DELETE matching zero rows, will fail on this connection.
+	exec("PRAGMA query_only = ON")
+	put(other, empty)
+	put(other, unknown)
+	body := put(viewer, duplicate)
+	var result struct {
+		Shows   []Show   `json:"shows"`
+		Missing []string `json:"missing"`
+	}
+	if err := json.Unmarshal([]byte(body), &result); err != nil || len(result.Shows) != 1 || result.Shows[0].ID != "a" || !slices.Equal(result.Missing, []string{"missing"}) {
+		t.Fatalf("unexpected snapshot %s (%v)", body, err)
+	}
+	exec("PRAGMA query_only = OFF")
+	service.Now = func() time.Time { return initial.Add(25 * time.Hour) }
+	put(viewer, first)
+	var renewed float64
+	if err := db.QueryRow(`SELECT updated_at FROM podcast_catalog_enrollments WHERE viewer_did=? AND show_id='a'`, viewer).Scan(&renewed); err != nil || renewed != service.unixNow() {
+		t.Fatalf("timestamp = %f (%v)", renewed, err)
+	}
+	put(viewer, second)
+	var id string
+	if err := db.QueryRow(`SELECT group_concat(show_id) FROM podcast_catalog_enrollments WHERE viewer_did=?`, viewer).Scan(&id); err != nil || id != "b" {
+		t.Fatalf("equal-size replacement = %q (%v)", id, err)
+	}
+	for _, input := range []string{empty, unknown} {
+		put(viewer, first)
+		put(viewer, input)
+		var count int
+		if err := db.QueryRow(`SELECT count(*) FROM podcast_catalog_enrollments WHERE viewer_did=?`, viewer).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("expected removal, got %d (%v)", count, err)
+		}
+	}
+}

@@ -46,7 +46,7 @@ func TestEpisodeBatchStatementsAndAliases(t *testing.T) {
 		}
 		err := s.Database.Write(ctx, func(tx *sql.Tx) error {
 			count := &countedEpisodeTx{Tx: tx}
-			if err := savePublicEpisodes(ctx, count, show.ID, episodes, s.unixNow()); err != nil {
+			if err := savePublicEpisodes(ctx, count, show.ID, episodes, s.unixNow(), false); err != nil {
 				return err
 			}
 			if count.queries != 5 || count.writes != 5*(pass+1) {
@@ -125,7 +125,7 @@ func TestEpisodeBatchSplitsLargeBodiesWithoutGUIDs(t *testing.T) {
 	}
 	if err := s.Database.Write(ctx, func(tx *sql.Tx) error {
 		count := &countedEpisodeTx{Tx: tx}
-		if err := savePublicEpisodes(ctx, count, show.ID, items, s.unixNow()); err != nil {
+		if err := savePublicEpisodes(ctx, count, show.ID, items, s.unixNow(), false); err != nil {
 			return err
 		}
 		if count.queries != 0 || count.writes != 2 {
@@ -155,5 +155,33 @@ func TestEpisodeBatchFailureRollsBackEntireShow(t *testing.T) {
 	}
 	if _, err := s.loadEpisode(t.Context(), result.Episodes[0].ID); err != sql.ErrNoRows {
 		t.Fatalf("expected rollback, got %v", err)
+	}
+}
+
+func TestNewShowAvoidsRemoteLookupsAcrossBatches(t *testing.T) {
+	s, _ := newTestService(t)
+	show := seed(t, s).Show
+	items := make([]Episode, episodeBatchRows+1)
+	for i := range items {
+		items[i] = batchEpisode(i)
+	}
+	items[0].Chapters = []Chapter{{Title: "Intro"}}
+	last := &items[episodeBatchRows]
+	last.Guid = items[0].Guid
+	err := s.Database.Write(t.Context(), func(tx *sql.Tx) error {
+		count := &countedEpisodeTx{Tx: tx}
+		if err := savePublicEpisodes(t.Context(), count, show.ID, items, s.unixNow(), true); err != nil {
+			return err
+		}
+		if count.queries != 0 || count.writes != 3 {
+			t.Fatalf("queries %d, writes %d", count.queries, count.writes)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last.ID != items[0].ID || len(last.Chapters) != 1 {
+		t.Fatal("lost duplicate GUID identity or chapter metadata")
 	}
 }
