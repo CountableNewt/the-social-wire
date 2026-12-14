@@ -279,7 +279,7 @@ describe("Social Post Rendering", () => {
   });
   it("opens the attributed parent or quote from its chip without opening the enclosing post", () => {
     const value = item();
-    const author = { did: "did:plc:jules", handle: "jules.test", avatar: "https://example.com/jules.jpg" };
+    const author = { did: "did:plc:jules", handle: "jules.test", displayName: "Jules Test", pronouns: " they/them ", avatar: "https://example.com/jules.jpg" };
     const parent = { ...value.post, $type: "app.bsky.feed.defs#postView" as const, author, uri: `${value.post.uri}parent` };
     const quote = { $type: "app.bsky.embed.record#viewRecord" as const, author, uri: `${value.post.uri}quote`,
       cid: parent.cid, value: parent.record, indexedAt: parent.indexedAt };
@@ -289,7 +289,9 @@ describe("Social Post Rendering", () => {
     render(<SocialPostCard item={value} moderation={moderation} onOpen={() => opened.push(value.post.uri)} onOpenPost={post => opened.push(post.uri)} />);
     try {
       for (const label of ["Replying To", "Quoted Post"]) {
-        const chip = screen.getByRole("link", { name: label + " @jules.test" });
+        const chip = screen.getByRole("link", { name: label + " Jules Test they/them" });
+        expect(chip.textContent).toContain("Jules Test they/them");
+        expect(chip.textContent).not.toContain("@jules.test");
         expect(chip.querySelector('img[width="18"]')).not.toBeNull();
         fireEvent.click(chip);
       }

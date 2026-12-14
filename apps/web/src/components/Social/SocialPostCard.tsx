@@ -109,9 +109,7 @@ export function SocialPostCard({
         if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, input, video, audio') && !window.getSelection()?.toString()) { event.stopPropagation(); onOpen(); }
       } : undefined}>
       {repost ? (
-        <SocialAttributionChip reason="repost" label={showReposter ? "Reposted by" : "Reposted by an account"} moderation={moderation} author={showReposter ? repost : undefined}>
-          {showReposter && <><SocialProfileLink actor={repost.did} className="hover:underline"><ProfileDisplayName name={repost.displayName || repost.handle} pronouns={repost.pronouns} subject={repost} /></SocialProfileLink> <SocialRelationshipBadge actor={repost} viewerDid={moderation.userDid} /></>}
-        </SocialAttributionChip>
+        <SocialAttributionChip reason="repost" label={showReposter ? "Reposted by" : "Reposted by an account"} moderation={moderation} author={showReposter ? repost : undefined} />
       ) : null}
       {reply ? (
         <SocialReplyLabel reply={reply} moderation={moderation} onOpenPost={onOpenPost} />

@@ -1,27 +1,37 @@
-import type { ReactNode } from "react";
+import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import { SocialActionGlyph } from "./SocialActionGlyph";
 import { SocialAttributionAvatar } from "./SocialAttributionAvatar";
+import { SocialProfileLink } from "./SocialProfileLink";
+import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { socialPostUrl } from "./socialUrls";
 
-export function SocialAttributionChip({ reason, label, author, moderation, children, post, onOpenPost }: {
+export function SocialAttributionChip({ reason, label, author, moderation, post, onOpenPost }: {
   reason: "reply" | "quote" | "repost";
   label: string;
   author?: AppBskyFeedDefs.PostView["author"];
   moderation: ModerationOpts;
-  children?: ReactNode;
   post?: AppBskyFeedDefs.PostView;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
 }) {
-  const style = "inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded-full border border-(--purple-border) bg-(--purple-surface) px-2 py-1 text-xs text-(--purple-foreground) [&_[data-pronouns]]:text-inherit [&_[data-pronouns]]:[font:inherit]";
+  const style = "inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded-2xl border border-(--purple-border) bg-(--purple-surface) px-2 py-1 text-xs text-(--purple-foreground) [&_[data-pronouns]]:text-inherit [&_[data-pronouns]]:[font:inherit]";
+  const name = author && (author.displayName?.trim() || `@${author.handle}`);
+  const pronouns = author?.pronouns?.trim();
+  const identity = author && name && <ProfileDisplayName name={name} pronouns={pronouns} wrap
+    subject={reason === "repost" ? author : undefined} />;
   const content = <>
     <SocialActionGlyph reason={reason} />
-    <span className={author ? "shrink-0" : "min-w-0 truncate"}>{label}{children ? " " : ""}</span>
+    <span className={author ? "shrink-0" : "min-w-0 truncate"}>{label}{author ? " " : ""}</span>
     {author && <SocialAttributionAvatar author={author} moderation={moderation} size={18} />}
-    {children && <span className="min-w-0 truncate">{children}</span>}
+    {author && <span className="min-w-0 [overflow-wrap:anywhere] [&_span:has(>[data-pronouns])]:flex-wrap [&_[data-pronouns]]:min-w-0">
+      {reason === "repost" ? <>
+        <SocialProfileLink actor={author.did} className="hover:underline">{identity}</SocialProfileLink>{" "}
+        <SocialRelationshipBadge actor={author} viewerDid={moderation.userDid} />
+      </> : <strong>{identity}</strong>}
+    </span>}
   </>;
   const href = post && socialPostUrl(post.uri);
-  if (post && href) return <a aria-label={author ? `${label} @${author.handle}` : label} className={style + " hover:underline"} href={href} onClick={onOpenPost ? event => {
+  if (post && href) return <a aria-label={[label, name, pronouns].filter(Boolean).join(" ")} className={style + " hover:underline"} href={href} onClick={onOpenPost ? event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     onOpenPost(post);
