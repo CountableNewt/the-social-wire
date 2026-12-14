@@ -52,7 +52,7 @@ export function PodcastLibrary() {
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
           {subscriptions.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
             {subscriptions.error.message}
-            <Button variant="outline" size="sm" onClick={() => void subscriptions.refetch()}>Retry</Button>
+            <Button variant="outline" size="sm" disabled={subscriptions.isFetching} onClick={() => void subscriptions.refetch()}>Retry</Button>
           </div>}
           {active === CLIPS ? <><h2 className="text-xl font-semibold">My Clips</h2><PodcastClipsList /></>
             : active === UP_NEXT ? <PodcastQueue {...feedProps} />

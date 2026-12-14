@@ -35,12 +35,31 @@ export function usePodcastLibrary() {
     queryKey: podcastSubscriptionsQueryKey(did),
     enabled: !!did,
     staleTime: 5 * 60_000,
+    retry: false, // A retry would replay the catalog write. Offer a manual retry instead.
     queryFn: async ({ signal }): Promise<LibraryShow[]> => {
       const oauth = getOAuthSession();
-      if (!oauth) throw new Error("Sign In To Use Podcasts.");
+      if (!oauth || oauth.did !== did) throw new Error("Sign In To Use Podcasts.");
       const rows = await listPodcastSubscriptions(oauth);
       const publicRows = rows.filter(row => row.kind === "public" && row.showId);
-      const catalog = publicRows.length ? await putPodcastSubscriptions(oauth, publicRows.map(row => row.showId!), signal) : { shows: [], missing: [] };
+      signal.throwIfAborted();
+      if (!publicRows.length) return rows.map(subscription => ({ subscription }));
+      let catalog: Awaited<ReturnType<typeof putPodcastSubscriptions>>;
+      try {
+        catalog = await putPodcastSubscriptions(oauth, publicRows.map(row => row.showId!), signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (getOAuthSession()?.did !== did) throw error;
+        // Space owns membership. Keep its rows and known show details while
+        // surfacing a refetch error so the library still offers Retry.
+        queryClient.setQueryData<LibraryShow[]>(podcastSubscriptionsQueryKey(did), previous => {
+          const known = new Map(previous?.map(item => [item.subscription.showId, item.show]));
+          return rows.map(subscription => ({
+            subscription,
+            show: subscription.showId ? known.get(subscription.showId) : undefined,
+          }));
+        });
+        throw new Error("Couldn’t refresh the podcast catalog. Showing your saved subscriptions.", { cause: error });
+      }
       const byId = new Map(catalog.shows.map(show => [show.id, show]));
       // A fresh catalog (or a new environment) may not know a show yet; resolve it from the stored feed.
       for (const id of catalog.missing.slice(0, 10)) {
@@ -49,7 +68,7 @@ export function usePodcastLibrary() {
         try {
           const page = await resolvePodcast(oauth, row.feedUrl, signal);
           byId.set(id, page.show);
-        } catch { /* the show stays listed from its Space record */ }
+        } catch { signal.throwIfAborted(); /* Otherwise keep the saved Space row. */ }
       }
       return rows.map(subscription => ({ subscription, show: subscription.showId ? byId.get(subscription.showId) : undefined }));
     },
