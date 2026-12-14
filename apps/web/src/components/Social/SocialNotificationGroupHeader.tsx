@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { moderateProfile, type ModerationOpts } from "@atproto/api";
 import { Fragment } from "react";
 import { Avatar } from "@/components/shared/Avatar";
@@ -9,9 +10,9 @@ import { SocialProfileLink } from "./SocialProfileLink";
 import { socialHttpsUrl } from "./socialUrls";
 import { SocialActionGlyph } from "./SocialActionGlyph";
 
-const reasons: Record<string, string> = { like: "Liked Your Post", repost: "Reposted Your Post", follow: "Followed You", mention: "Mentioned You", reply: "Replied to Your Post", quote: "Quoted Your Post", "starterpack-joined": "Joined Your Starter Pack", verified: "Verified Your Account", unverified: "Removed Your Verification", "like-via-repost": "Liked a Post You Reposted", "repost-via-repost": "Reposted a Post You Reposted", "subscribed-post": "Posted an Update", "contact-match": "Joined Bluesky" };
-
 export function SocialNotificationGroupHeader({ group, moderation }: { group: SocialNotificationGroup; moderation: ModerationOpts }) {
+  const terms = useSocialTerminology();
+  const reasons: Record<string, string> = { like: `Liked Your ${terms.post}`, repost: `Reposted Your ${terms.post}`, follow: "Followed You", mention: "Mentioned You", reply: `Replied to Your ${terms.post}`, quote: `Quoted Your ${terms.post}`, "starterpack-joined": "Joined Your Starter Pack", verified: "Verified Your Account", unverified: "Removed Your Verification", "like-via-repost": `Liked a ${terms.post} You Reposted`, "repost-via-repost": `Reposted a ${terms.post} You Reposted`, "subscribed-post": "Posted an Update", "contact-match": "Joined Bluesky" };
   const identities = group.authors.map(author => {
     const decision = moderateProfile(author, moderation).ui("displayName");
     const withheld = decision.filter || decision.blur || decision.noOverride;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { useSocialNavigationTiming } from "@/hooks/useSocialNavigationTiming";
 import { useFeedFirstContentTiming } from "@/hooks/useFeedFirstContentTiming";
@@ -30,6 +31,7 @@ import { groupSocialFeedItems } from "@/lib/socialFeedGrouping";
 import { resetSocialFeedViewport, SocialFeedViewportBoundary } from "./SocialFeedViewportBoundary";
 
 export function SocialTimeline() {
+  const terms = useSocialTerminology();
   const params = useSearchParams();
   let feed = SOCIAL_FOLLOWING_FEED;
   let routeError: string | undefined;
@@ -184,10 +186,10 @@ export function SocialTimeline() {
           <GroupedSocialFeedPosts items={posts} moderation={moderation} focusedIdentity={focusedPost ? socialPostIdentity(focusedPost) : null} />
         </SocialFeedViewportBoundary>
         {posts.length === 0 ? <section className="flex flex-col gap-2 px-2 py-10 text-center">
-          <h2 className="text-lg font-semibold">No Posts to Show</h2>
-          <p className="text-sm text-muted-foreground">{timeline.data?.pages.some(page => page.feed.length) ? "Posts on this page are hidden by your moderation settings." : "New posts will appear here when this feed updates."}</p>
+          <h2 className="text-lg font-semibold">No {terms.posts} to Show</h2>
+          <p className="text-sm text-muted-foreground">{timeline.data?.pages.some(page => page.feed.length) ? `${terms.posts} on this page are hidden by your moderation settings.` : `New ${terms.posts} will appear here when this feed updates.`}</p>
         </section> : null}
-        {timeline.isFetchNextPageError ? <p role="alert" className="px-2 text-sm text-destructive">Older posts could not be loaded. {socialErrorMessage(timeline.error)} Use Load More to retry.</p> : null}
+        {timeline.isFetchNextPageError ? <p role="alert" className="px-2 text-sm text-destructive">Older {terms.posts} could not be loaded. {socialErrorMessage(timeline.error)} Use Load More to retry.</p> : null}
         {timeline.hasNextPage ? <Button variant="outline" disabled={timeline.isFetchingNextPage || timeline.isRefreshing} onClick={() => { void timeline.fetchNextPage(); }}>{timeline.isFetchingNextPage ? "Loading…" : "Load More"}</Button> : null}
       </div> : null}
     </div>

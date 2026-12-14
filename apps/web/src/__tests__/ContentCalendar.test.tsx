@@ -232,7 +232,7 @@ test("retrying failed calendar sharing keeps the scheduled content intact", asyn
   state = setSchedules(state, []);
   delegated = { ...setSchedules(delegated, [entry]), sharing: { [entry.scheduleUri]: { status: "failed" } }, shareToOperator: retry as unknown as typeof delegated.shareToOperator, sharingStorageAvailable: false };
   mount();
-  expect(screen.getByText(/This post is scheduled. Its personal calendar hold/)).toBeTruthy();
+  expect(screen.getByText(/This Post is scheduled. Its personal calendar hold/)).toBeTruthy();
   expect(screen.getByText(/Sharing status could not be saved on this device/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry Sharing" }));
   await waitFor(() => expect(retry).toHaveBeenCalledWith(entry));

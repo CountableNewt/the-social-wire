@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { memo, useLayoutEffect, useState, type ReactNode } from "react";
 import { usePageReadDelay } from "@/hooks/usePageReadDelay";
 import { AppBskyFeedDefs, moderateProfile, type AppBskyFeedDefs as FeedTypes } from "@atproto/api";
@@ -47,6 +48,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   brandDid: string;
   reportNotifications?: ReportDelegatedNotifications;
 }) {
+  const terms = useSocialTerminology();
   const notificationsOnly = !!reportNotifications;
   const [tab, setTab] = useState<"posts" | "notifications">("notifications");
   const [threadUri, setThreadUri] = useState<string>();
@@ -62,7 +64,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   const safeName = profile && moderation && !["filter", "blur", "noOverride"].some(flag => moderateProfile(profile, moderation).ui("displayName")[flag as "filter" | "blur" | "noOverride"]) ? profile.displayName : undefined;
   function actions(post: FeedTypes.PostView) {
     const interaction = brand.interactions[post.uri] ?? post.viewer;
-    return <div className="flex gap-5 text-sm text-muted-foreground" aria-label="Post Actions"><button disabled={mutation.isPending} className="flex items-center gap-2 rounded-lg p-1 hover:bg-accent" onClick={() => setCompose({ parent: post })} aria-label="Reply as Delegated Account"><MessageCircle className="size-4" />{post.replyCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.repost} className="flex items-center gap-2 rounded-lg p-1 hover:bg-accent" aria-label="Repost as Delegated Account" onClick={() => { void mutation.mutateAsync({ kind: "repost", post }).catch(() => {}); }}><Repeat2 className="size-4" />{post.repostCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.like} className="flex items-center gap-2 rounded-lg p-1 hover:bg-accent" aria-label="Like as Delegated Account" onClick={() => { void mutation.mutateAsync({ kind: "like", post }).catch(() => {}); }}><Heart className={`size-4 ${interaction?.like ? "fill-current text-rose-500" : ""}`} />{post.likeCount ?? 0}</button></div>;
+    return <div className="flex gap-5 text-sm text-muted-foreground" aria-label={`${terms.post} Actions`}><button disabled={mutation.isPending} className="flex items-center gap-2 rounded-lg p-1 hover:bg-accent" onClick={() => setCompose({ parent: post })} aria-label="Reply as Delegated Account"><MessageCircle className="size-4" />{post.replyCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.repost} className="flex items-center gap-2 rounded-lg p-1 hover:bg-accent" aria-label="Repost as Delegated Account" onClick={() => { void mutation.mutateAsync({ kind: "repost", post }).catch(() => {}); }}><Repeat2 className="size-4" />{post.repostCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.like} className="flex items-center gap-2 rounded-lg p-1 hover:bg-accent" aria-label="Like as Delegated Account" onClick={() => { void mutation.mutateAsync({ kind: "like", post }).catch(() => {}); }}><Heart className={`size-4 ${interaction?.like ? "fill-current text-rose-500" : ""}`} />{post.likeCount ?? 0}</button></div>;
   }
   function card(item: FeedTypes.FeedViewPost) {
     if (!moderation) return null;
@@ -85,7 +87,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   const notificationRows = groupSocialNotifications(notifications).map(group => {
     const uri = notificationPostUri(group.latest);
     const { item, warning } = moderateSocialNotification(group.latest, posts, unavailablePosts, moderation!);
-    const body = item ? card(item) : uri ? <Button size="sm" variant="outline" onClick={() => setThreadUri(uri)}>View Post</Button> : null;
+    const body = item ? card(item) : uri ? <Button size="sm" variant="outline" onClick={() => setThreadUri(uri)}>View {terms.post}</Button> : null;
     return {
       group,
       content: <>
@@ -142,7 +144,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   if (notificationsOnly) return <>
     {threadUri && moderation ? <Dialog open onOpenChange={open => { if (!open) setThreadUri(undefined); }}>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogTitle>Post Conversation · {recipient}</DialogTitle>
+        <DialogTitle>{terms.post} Conversation · {recipient}</DialogTitle>
         {conversation}
       </DialogContent>
     </Dialog> : null}
@@ -160,24 +162,24 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
       </div>
       <div className="flex flex-wrap gap-2">
         {reauthorizeButton}
-        <Button size="sm" disabled={!moderation || mutation.isPending} onClick={() => setCompose({})}>Compose Post</Button>
+        <Button size="sm" disabled={!moderation || mutation.isPending} onClick={() => setCompose({})}>Compose {terms.post}</Button>
         <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void brand.refresh(); }}>Refresh</Button>
         <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void mutation.mutateAsync({ kind: "seen" }).catch(() => {}); }}>Mark Notifications Read</Button>
       </div>
       <div className="flex gap-2">
         <Button size="sm" variant={tab === "notifications" ? "default" : "outline"} onClick={() => setTab("notifications")}>Notifications{brand.unread.data != null ? ` · ${brand.unread.data}` : ""}</Button>
-        <Button size="sm" variant={tab === "posts" ? "default" : "outline"} onClick={() => setTab("posts")}>Posts</Button>
+        <Button size="sm" variant={tab === "posts" ? "default" : "outline"} onClick={() => setTab("posts")}>{terms.posts}</Button>
       </div>
     </header>
     {status}
     {!moderation ? !error ? <p role="status" className="p-8 text-center">Loading Delegated Account…</p> : null : threadUri ? <section className="space-y-3">
       <Button variant="outline" size="sm" onClick={() => setThreadUri(undefined)}>Back</Button>
-      <h3 className="font-semibold">Post Conversation</h3>
+      <h3 className="font-semibold">{terms.post} Conversation</h3>
       {conversation}
     </section> : tab === "posts" ? <>
       {[...ownPosts.values()].map(card)}
-      {brand.posts.isPending ? <p role="status">Loading Posts…</p> : !ownPosts.size ? <p>No Posts Yet</p> : null}
-      {brand.posts.hasNextPage ? <Button variant="outline" disabled={brand.posts.isFetchingNextPage} onClick={() => { void brand.posts.fetchNextPage(); }}>Load More Posts</Button> : null}
+      {brand.posts.isPending ? <p role="status">Loading {terms.posts}…</p> : !ownPosts.size ? <p>No {terms.posts} Yet</p> : null}
+      {brand.posts.hasNextPage ? <Button variant="outline" disabled={brand.posts.isFetchingNextPage} onClick={() => { void brand.posts.fetchNextPage(); }}>Load More {terms.posts}</Button> : null}
     </> : <>
       {notificationRows.map(({ group, content }) => <section key={group.key} className="space-y-3 rounded-2xl border p-3">{content}</section>)}
       {brand.notifications.isPending ? <p role="status">Loading Notifications…</p> : !notifications.length ? <p>No Notifications Yet</p> : null}

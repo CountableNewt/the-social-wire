@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Video } from "lucide-react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -16,6 +17,7 @@ import { SocialPhotoPreview } from "./SocialPhotoPreview";
 
 type Update = (change: (previous?: ComposerMedia) => ComposerMedia | undefined) => void;
 export function SocialMediaControls({ media, update, session, disabled, hasLink, removeLink, photosOnly = false, registerIntake }: { media?: ComposerMedia; photosOnly?: boolean; update: Update; session?: OAuthSession | null; disabled: boolean; hasLink: boolean; removeLink: () => void; registerIntake?: React.RefObject<((files: File[]) => void) | undefined> }) {
+  const terms = useSocialTerminology();
   const files = useRef<HTMLInputElement>(null);
   const videos = useRef<HTMLInputElement>(null);
   const [picker, setPicker] = useState(false);
@@ -79,14 +81,14 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
     const videoFiles = selected.filter(file => file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(file.name));
     if (videoFiles.length) {
       if (photosOnly) return;
-      if (selected.length !== 1) { setError("Choose One Video Or Up To Four Photos Per Post"); return; }
+      if (selected.length !== 1) { setError(`Choose One Video Or Up To Four Photos Per ${terms.post}`); return; }
       intakeVideo(videoFiles[0]);
       return;
     }
     replacing(() => {
       setError(undefined);
       const available = 4 - (media?.kind === "photos" ? media.photos.length : 0);
-      if (selected.length > available) setError(`Only ${available} More Photos Can Be Added To This Post`);
+      if (selected.length > available) setError(`Only ${available} More Photos Can Be Added To This ${terms.post}`);
       const added = selected.slice(0, available).map(original => ({ id: crypto.randomUUID(), name: original.name, original, alt: "", status: "preparing" as const }));
       update(previous => ({ kind: "photos", photos: [...(previous?.kind === "photos" ? previous.photos : []), ...added].slice(0, 4) }));
       added.forEach(photo => void prepare(photo));
@@ -138,7 +140,7 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
       </div>
     </div> : null}
     {picker && session ? <SocialGifPicker session={session} onClose={() => setPicker(false)} onSelect={selectGif} /> : null}
-    {replace ? <Dialog open onOpenChange={open => { if (!open) setReplace(undefined); }}><DialogContent onKeyDown={event => event.stopPropagation()}><DialogTitle>Replace Current Attachment?</DialogTitle><DialogDescription>Each Post Supports Photos, One Video, One GIF, Or A Link Preview. Your Text Will Be Kept.</DialogDescription><Button type="button" onClick={() => { removeLink(); replace(); setReplace(undefined); }}>Replace Attachment</Button><DialogClose>Keep Current Attachment</DialogClose></DialogContent></Dialog> : null}
+    {replace ? <Dialog open onOpenChange={open => { if (!open) setReplace(undefined); }}><DialogContent onKeyDown={event => event.stopPropagation()}><DialogTitle>Replace Current Attachment?</DialogTitle><DialogDescription>Each {terms.post} Supports Photos, One Video, One GIF, Or A Link Preview. Your Text Will Be Kept.</DialogDescription><Button type="button" onClick={() => { removeLink(); replace(); setReplace(undefined); }}>Replace Attachment</Button><DialogClose>Keep Current Attachment</DialogClose></DialogContent></Dialog> : null}
     {altID ? <Dialog open onOpenChange={open => { if (!open) setAltID(undefined); }}><DialogContent onKeyDown={event => event.stopPropagation()}><DialogTitle>Describe This {media?.kind === "gif" ? "GIF" : media?.kind === "video" ? "Video" : "Photo"}</DialogTitle><DialogDescription>Describe The Meaningful Content For People Who Cannot See It.</DialogDescription><label className="flex flex-col gap-2 text-sm">Alt Text<textarea autoFocus rows={5} maxLength={media?.kind === "video" ? 1000 : 2000} value={alt} onChange={event => setAlt(event.target.value)} className="rounded-xl border bg-background p-3" /></label><p className="text-xs">{alt.length}/{media?.kind === "video" ? 1000 : 2000}</p><Button type="button" onClick={() => { update(previous => previous && previous.kind !== "photos" ? { ...previous, alt } : previous?.kind === "photos" ? { ...previous, photos: previous.photos.map(photo => photo.id === altID ? { ...photo, alt } : photo) } : previous); setAltID(undefined); }}>Save Description</Button><DialogClose>Cancel</DialogClose></DialogContent></Dialog> : null}
   </div>;
 }

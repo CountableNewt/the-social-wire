@@ -232,7 +232,7 @@ it("shows loading, a persistent generic error, then recovers through Retry to an
   list.mockResolvedValue({ drafts: [] });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("No Drafts Yet");
-  expect(screen.getByText("Your posts are autosaved as drafts while you write.")).toBeTruthy();
+  expect(screen.getByText("Your Posts are autosaved as drafts while you write.")).toBeTruthy();
   fireEvent.click(screen.getAllByRole("button", { name: "New Post" })[1]);
   expect(opened).toMatchObject({ autoOpen: true, hideTrigger: true });
 });

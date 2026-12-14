@@ -1,7 +1,8 @@
 "use client";
 
-import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { bridgedPostRecord } from "./bridgedPostRecord";
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
+import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { CachedImage } from "@/components/shared/CachedImage";
 import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
@@ -52,8 +53,9 @@ export function SocialPostCard({
   embedded?: boolean;
   analyticsSurface?: "social-feed" | "post-viewer" | "messages";
 }) {
+  const terms = useSocialTerminology();
   const post = useManagedSocialPost(item.post, moderation.userDid);
-  if (!post) return <p role="status" className="rounded-2xl border p-4 text-sm text-muted-foreground">Post Deleted</p>;
+  if (!post) return <p role="status" className="rounded-2xl border p-4 text-sm text-muted-foreground">{terms.post} Deleted</p>;
   const reply = socialReplyMetadata(item);
   if (isSocialInteractionHidden({ ...item, post, reply }, moderation)) return null;
   const record = validateSocialPostRecord(post.record);
@@ -63,7 +65,7 @@ export function SocialPostCard({
   if (!record.success)
     return (
       <article className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
-        Post unavailable.
+        {terms.post} unavailable.
       </article>
     );
   const displayRecord = bridgedPostRecord(record.value);
@@ -164,7 +166,7 @@ export function SocialPostCard({
       {detailedTimestamp && !Number.isNaN(date.getTime()) ? (
         <time className="text-xs text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString()}</time>
       ) : null}
-      {href ? <a href={href} aria-label="Open Post" onClick={onOpen ? event => { event.preventDefault(); onOpen(); } : undefined} className="sr-only focus:not-sr-only focus:rounded focus:px-2 focus:text-primary">Open Post</a> : null}
+      {href ? <a href={href} aria-label={`Open ${terms.post}`} onClick={onOpen ? event => { event.preventDefault(); onOpen(); } : undefined} className="sr-only focus:not-sr-only focus:rounded focus:px-2 focus:text-primary">Open {terms.post}</a> : null}
       {actions ? <div data-social-feed-section="actions" className="min-w-0">{actions}</div> : null}
     </article>
     </SocialContentWarning>

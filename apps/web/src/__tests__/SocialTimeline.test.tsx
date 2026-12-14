@@ -203,7 +203,7 @@ describe("Social timeline page", () => {
     await screen.findByText("Retained head");
     posts.mockRejectedValueOnce(new Error("Network unavailable"));
     fireEvent.click(screen.getByRole("button", { name: "Load More" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Older posts could not be loaded"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Older Posts could not be loaded"));
     expect(screen.getByText("Retained head")).toBeTruthy();
     posts.mockResolvedValueOnce({ feed: [item("recovered-older", "Recovered older post")] });
     fireEvent.click(screen.getByRole("button", { name: "Load More" }));

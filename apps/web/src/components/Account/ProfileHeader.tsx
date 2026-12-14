@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { Avatar } from "@/components/shared/Avatar";
 import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
 import { Button } from "@/components/ui/button";
@@ -12,11 +13,12 @@ import { ProfileBio } from "./ProfileBio";
 import { ProfileTealListeningChip } from "./ProfileTealListeningChip";
 
 export function ProfileHeader({ viewer, loading = false, onRetry, actions, labels, showLinks = true }: { viewer?: ViewerProfileSlice | null; loading?: boolean; onRetry: () => void; actions?: ReactNode; labels?: ReactNode; showLinks?: boolean }) {
+  const terms = useSocialTerminology();
   const name = viewer?.displayName?.trim() || viewer?.handle || "Your Profile";
   const banner = socialHttpsUrl(viewer?.banner);
   const counts = [
-    { label: "Posts", value: viewer?.postsCount },
-    { label: "Followers", value: viewer?.followersCount },
+    { label: viewer?.postsCount === 1 ? terms.post : terms.posts, value: viewer?.postsCount },
+    { label: viewer?.followersCount === 1 ? terms.follower : terms.followers, value: viewer?.followersCount },
     { label: "Following", value: viewer?.followsCount },
   ];
 

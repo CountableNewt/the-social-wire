@@ -1,3 +1,6 @@
+"use client";
+
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import type { AppBskyEmbedImages } from "@atproto/api";
 import { useState } from "react";
 import { CachedImage } from "@/components/shared/CachedImage";
@@ -7,8 +10,9 @@ export function SocialPhotoGrid({ images, onOpen }: {
   images: readonly AppBskyEmbedImages.ViewImage[];
   onOpen: (index: number) => void;
 }) {
+  const terms = useSocialTerminology();
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
-  return <div role="group" aria-label="Post Images" className="grid aspect-[3/2] grid-cols-2 gap-1 overflow-hidden rounded-xl">
+  return <div role="group" aria-label={`${terms.post} Images`} className="grid aspect-[3/2] grid-cols-2 gap-1 overflow-hidden rounded-xl">
     {images.map((image, index) => <div key={`${index}:${image.thumb}`}
       className={`relative min-h-0 min-w-0 ${images.length === 3 && index === 0 ? "row-span-2" : ""}`}>
       <button type="button" aria-label={`Open Image ${index + 1}${image.alt ? `: ${image.alt}` : ""}`}

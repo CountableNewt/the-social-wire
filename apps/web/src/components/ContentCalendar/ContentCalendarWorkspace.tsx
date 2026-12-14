@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useCallback, useState } from "react";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { SchedulingReadiness } from "@/components/Social/SchedulingReadiness";
@@ -21,6 +22,7 @@ export function ContentCalendarWorkspace() {
 }
 
 function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
+  const terms = useSocialTerminology();
   const linked = useBrandAccounts(ownerDid);
   const accountIds = [...new Set([ownerDid, ...(brandAccountsEnabled() ? linked : [])])];
   const showIdentity = accountIds.length > 1;
@@ -100,15 +102,15 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
             {(!account.readiness.data?.connected || account.readiness.isError) ? <SchedulingReadiness connected={account.readiness.data?.connected}
               pending={account.readiness.isPending} failed={account.readiness.isError} connectUrl={account.connectUrl}
               retry={() => { void account.readiness.refetch(); }} /> : null}
-            {account.schedules.isError ? <p role="alert" className="rounded-xl border border-destructive/40 p-3 text-sm">Scheduled Posts Could Not Be Loaded. <button className="underline" onClick={() => { void account.schedules.refetch(); }}>Retry</button></p> : null}
+            {account.schedules.isError ? <p role="alert" className="rounded-xl border border-destructive/40 p-3 text-sm">Scheduled {terms.posts} Could Not Be Loaded. <button className="underline" onClick={() => { void account.schedules.refetch(); }}>Retry</button></p> : null}
           </div>;
         })}
-        {loading ? <p role="status" className="text-sm text-muted-foreground">Loading Scheduled Posts…</p> : null}
+        {loading ? <p role="status" className="text-sm text-muted-foreground">Loading Scheduled {terms.posts}…</p> : null}
         <CalendarMonth month={month} selectedDay={day} counts={counts} onMonthChange={setMonth} onSelectDay={setDay} />
         <section className="space-y-3">
           <h2 className="font-semibold">{new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</h2>
           {!selected.length && !loading && sources.some(account => account.readiness.data?.connected) && !sources.some(account => account.readiness.isError || account.schedules.isError)
-            ? <p className="py-6 text-center text-sm text-muted-foreground">No Posts Scheduled for This Day</p> : null}
+            ? <p className="py-6 text-center text-sm text-muted-foreground">No {terms.posts} Scheduled for This Day</p> : null}
           {selected.map(({ account, item, time }) => <article key={`${item.did}:${item.scheduleUri}`} className="rounded-2xl border bg-card p-4">
             <header className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -122,18 +124,18 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
             {item.lastError?.message ? <p className="mt-2 text-sm text-destructive">{item.lastError.message}</p> : null}
             {item.did !== ownerDid ? <div className="mt-3 space-y-2 text-sm">
               {account.sharing?.[item.scheduleUri]?.status === "shared" ? <p role="status">Shared With Your Personal Calendar</p> : <>
-                {account.sharing?.[item.scheduleUri]?.status === "failed" ? <p role="alert">This post is scheduled. Its personal calendar hold could not be shared.</p> : account.sharing?.[item.scheduleUri]?.status === "pending" ? <p role="status">This post is scheduled. Calendar sharing is pending; the service will retry.</p> : null}
+                {account.sharing?.[item.scheduleUri]?.status === "failed" ? <p role="alert">This {terms.post} is scheduled. Its personal calendar hold could not be shared.</p> : account.sharing?.[item.scheduleUri]?.status === "pending" ? <p role="status">This {terms.post} is scheduled. Calendar sharing is pending; the service will retry.</p> : null}
                 <Button size="sm" variant="outline" disabled={account.pending} onClick={() => {
                   setError(undefined);
-                  void account.shareToOperator(item).catch(() => setError("This post is still scheduled. Calendar sharing could not be completed. Retry Sharing."));
+                  void account.shareToOperator(item).catch(() => setError(`This ${terms.post} is still scheduled. Calendar sharing could not be completed. Retry Sharing.`));
                 }}>{account.sharing?.[item.scheduleUri] ? "Retry Sharing" : "Share To My Calendar"}</Button>
               </>}
-              {account.sharingStorageAvailable === false ? <p role="alert">Sharing status could not be saved on this device. Your scheduled post is intact; check or retry sharing before leaving.</p> : null}
+              {account.sharingStorageAvailable === false ? <p role="alert">Sharing status could not be saved on this device. Your scheduled {terms.post} is intact; check or retry sharing before leaving.</p> : null}
             </div> : null}
             {["draft", "scheduled", "blocked", "failed"].includes(item.status) ? <div className="mt-3 flex gap-2">
               <Button size="sm" variant="outline" disabled={account.pending} onClick={() => setEditing(item)}>Reschedule</Button>
               <Button size="sm" variant="ghost" disabled={account.pending} onClick={() => { setError(undefined); setCanceling(item); }}>
-                {isSkejArticleSchedule(item) ? "Cancel Scheduled Article" : "Cancel Scheduled Post"}
+                {isSkejArticleSchedule(item) ? "Cancel Scheduled Article" : `Cancel Scheduled ${terms.post}`}
               </Button>
             </div> : null}
           </article>)}
@@ -145,12 +147,12 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
       save={instant => editingAccount.reschedule(editing, instant)} close={() => setEditing(undefined)} /> : null}
     <Dialog open={!!cancelingAccount} onOpenChange={value => { if (!value && !cancelPending) setCanceling(undefined); }}>
       <DialogContent showCloseButton={!cancelPending}>
-        <DialogTitle>{canceling && isSkejArticleSchedule(canceling) ? "Cancel Scheduled Article?" : "Cancel Scheduled Post?"}</DialogTitle>
+        <DialogTitle>{canceling && isSkejArticleSchedule(canceling) ? "Cancel Scheduled Article?" : `Cancel Scheduled ${terms.post}?`}</DialogTitle>
         <DialogDescription>This Content Will Not Be Published by Skej. The Schedule Record Has Already Been Public.</DialogDescription>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
           <DialogClose disabled={cancelPending} className="rounded-xl border px-3 py-2">Keep Scheduled</DialogClose>
-          <Button variant="destructive" disabled={cancelPending} onClick={() => { void cancel(); }}>{cancelPending ? "Canceling…" : canceling && isSkejArticleSchedule(canceling) ? "Cancel Scheduled Article" : "Cancel Scheduled Post"}</Button>
+          <Button variant="destructive" disabled={cancelPending} onClick={() => { void cancel(); }}>{cancelPending ? "Canceling…" : canceling && isSkejArticleSchedule(canceling) ? "Cancel Scheduled Article" : `Cancel Scheduled ${terms.post}`}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

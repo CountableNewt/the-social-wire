@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { useComposeLinkPreview } from "@/hooks/useComposeLinkPreview";
@@ -13,7 +14,7 @@ import { SocialMediaControls } from "./SocialMediaControls";
 import { SocialComposerCharRing } from "./Composer/SocialComposerCharRing";
 import { Button } from "@/components/ui/button";
 
-export function SocialThreadSegment({ text, index, total, disabled, session, open, onChange, onMove, onDelete, registerPreview, removedUrl, rememberRemovedUrl, media, updateMedia, mediaDisabled, savedPreview, firstLabel = "Post Text", firstPlaceholder = "What's Happening?", preserveFirst = false, accountPicker, suggestionActor, beforeEditor, afterEditor }: {
+export function SocialThreadSegment({ text, index, total, disabled, session, open, onChange, onMove, onDelete, registerPreview, removedUrl, rememberRemovedUrl, media, updateMedia, mediaDisabled, savedPreview, firstLabel: customFirstLabel, firstPlaceholder = "What's Happening?", preserveFirst = false, accountPicker, suggestionActor, beforeEditor, afterEditor }: {
   accountPicker?: ReactNode;
   beforeEditor?: ReactNode;
   afterEditor?: ReactNode;
@@ -26,6 +27,8 @@ export function SocialThreadSegment({ text, index, total, disabled, session, ope
   removedUrl?: string; rememberRemovedUrl: (url: string | undefined) => void;
   registerPreview: (resolve: (() => Promise<ComposeLinkPreview | undefined>) | undefined) => void;
 }) {
+  const terms = useSocialTerminology();
+  const firstLabel = customFirstLabel ?? `${terms.post} Text`;
   const intake = useRef<((files: File[]) => void) | undefined>(undefined);
   const link = useComposeLinkPreview(text, session, open && !media, removedUrl);
   const saved = !media && savedPreview?.uri !== removedUrl ? savedPreview : undefined;
@@ -36,21 +39,21 @@ export function SocialThreadSegment({ text, index, total, disabled, session, ope
     return () => registerPreview(undefined);
   });
   const { graphemes, bytes } = postTextLength(text);
-  return <section className={`flex min-w-0 flex-col gap-3 ${index > 0 ? "border-t border-border/70 pt-3" : ""}`} aria-label={`Post ${index + 1}`} onDragOver={event => { if (!disabled && !mediaDisabled && event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={event => { if (!disabled && !mediaDisabled && event.dataTransfer.files.length) { event.preventDefault(); intake.current?.(Array.from(event.dataTransfer.files)); } }} onPaste={event => { const files = Array.from(event.clipboardData.files); if (!disabled && !mediaDisabled && files.length) { event.preventDefault(); intake.current?.(files); } }}>
-    {total > 1 ? <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-muted-foreground">Post {index + 1} of {total}</span><div className="flex gap-1">
-      <Button type="button" variant="ghost" size="sm" disabled={disabled || index === 0 || (preserveFirst && index === 1)} onClick={() => onMove(-1)} aria-label={`Move Post ${index + 1} Up`}>Move Up</Button>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled || index === total - 1 || (preserveFirst && index === 0)} onClick={() => onMove(1)} aria-label={`Move Post ${index + 1} Down`}>Move Down</Button>
-      <Button type="button" variant="ghost" size="sm" disabled={disabled || (preserveFirst && index === 0)} onClick={onDelete} aria-label={`Delete Post ${index + 1}`}>Delete</Button>
+  return <section className={`flex min-w-0 flex-col gap-3 ${index > 0 ? "border-t border-border/70 pt-3" : ""}`} aria-label={`${terms.post} ${index + 1}`} onDragOver={event => { if (!disabled && !mediaDisabled && event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={event => { if (!disabled && !mediaDisabled && event.dataTransfer.files.length) { event.preventDefault(); intake.current?.(Array.from(event.dataTransfer.files)); } }} onPaste={event => { const files = Array.from(event.clipboardData.files); if (!disabled && !mediaDisabled && files.length) { event.preventDefault(); intake.current?.(files); } }}>
+    {total > 1 ? <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-muted-foreground">{terms.post} {index + 1} of {total}</span><div className="flex gap-1">
+      <Button type="button" variant="ghost" size="sm" disabled={disabled || index === 0 || (preserveFirst && index === 1)} onClick={() => onMove(-1)} aria-label={`Move ${terms.post} ${index + 1} Up`}>Move Up</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={disabled || index === total - 1 || (preserveFirst && index === 0)} onClick={() => onMove(1)} aria-label={`Move ${terms.post} ${index + 1} Down`}>Move Down</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={disabled || (preserveFirst && index === 0)} onClick={onDelete} aria-label={`Delete ${terms.post} ${index + 1}`}>Delete</Button>
     </div></div> : null}
     {beforeEditor}
     {accountPicker}
-    <SocialMarkdownComposer suggestionActor={suggestionActor} label={index === 0 ? firstLabel : `Post ${index + 1} Text`} autoFocus={index === 0} value={text} disabled={disabled} onChange={onChange} rows={total > 1 ? 4 : 5} placeholder={index === 0 ? firstPlaceholder : "Continue Your Thread…"} />
+    <SocialMarkdownComposer suggestionActor={suggestionActor} label={index === 0 ? firstLabel : `${terms.post} ${index + 1} Text`} autoFocus={index === 0} value={text} disabled={disabled} onChange={onChange} rows={total > 1 ? 4 : 5} placeholder={index === 0 ? firstPlaceholder : "Continue Your Thread…"} />
     {afterEditor}
     {updateMedia ? <SocialMediaControls media={media} update={updateMedia} session={session} disabled={disabled || !!mediaDisabled} hasLink={!!preview || link.loading} removeLink={removeLink} registerIntake={intake} /> : null}
     <SocialComposeLinkCard preview={preview} loading={!saved && link.loading} unavailable={!saved && link.unavailable} remove={removeLink} disabled={disabled} />
     <div className="flex items-center justify-end">
       <SocialComposerCharRing count={graphemes} />
     </div>
-    {bytes > 3000 ? <p className="text-sm text-destructive">{index === 0 ? firstLabel : "Post Text"} Exceeds the Size Limit</p> : null}
+    {bytes > 3000 ? <p className="text-sm text-destructive">{index === 0 ? firstLabel : `${terms.post} Text`} Exceeds the Size Limit</p> : null}
   </section>;
 }

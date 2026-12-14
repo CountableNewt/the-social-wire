@@ -1,8 +1,9 @@
 "use client";
 
+import { bridgedPostRecord } from "./bridgedPostRecord";
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { AppBskyEmbedRecord, type AppBskyFeedDefs, type ModerationOpts, moderateProfile } from "@atproto/api";
-import { bridgedPostRecord } from "./bridgedPostRecord";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
 import { moderateSocialPost } from "./socialModeration";
@@ -23,8 +24,9 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
   depth: number;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
 }) {
+  const terms = useSocialTerminology();
   const post = useManagedSocialPost({ uri: quote.uri, cid: quote.cid, author: quote.author, record: quote.value, labels: quote.labels, indexedAt: quote.indexedAt, embed: quote.embeds?.[0] }, moderation.userDid);
-  if (!post) return <p className="rounded-xl border p-3 text-sm text-muted-foreground">Quoted Post Deleted</p>;
+  if (!post) return <p className="rounded-xl border p-3 text-sm text-muted-foreground">Quoted {terms.post} Deleted</p>;
   const record = validateSocialPostRecord(post.record);
   if (!record.success)
     return (
@@ -106,7 +108,7 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
           onClick={onOpenPost ? event => { event.preventDefault(); event.stopPropagation(); onOpenPost(post); } : undefined}
           className="sr-only focus:not-sr-only focus:text-primary"
         >
-          Open Quoted Post
+          Open Quoted {terms.post}
         </a>
       ) : null}
     </blockquote>

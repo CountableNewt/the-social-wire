@@ -1,16 +1,18 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePrivateContentMigration } from "@/contexts/PrivateContentMigrationContext";
 
 export function PrivateContentSettingsSection() {
+  const terms = useSocialTerminology();
   const migration = usePrivateContentMigration();
   if (!migration) return null;
   const { report, verify } = migration;
   return <section className="rounded-2xl border bg-card p-4" id="private-content">
     <h2 className="text-sm font-bold">Draft and Schedule Storage</h2>
-    <p className="mt-2 text-sm text-muted-foreground">Post drafts use Bluesky’s draft service. Article drafts and schedules use each publishing account’s personal Space.</p>
+    <p className="mt-2 text-sm text-muted-foreground">{terms.post} drafts use Bluesky’s draft service. Article drafts and schedules use each publishing account’s personal Space.</p>
     <Button className="mt-3" variant="outline" disabled={report.running} aria-busy={report.running} onClick={verify}>
       {report.running && <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />}
       {report.running ? "Verifying Storage…" : "Verify Drafts and Schedules"}

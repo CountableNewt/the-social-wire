@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useSkejScheduling } from "@/hooks/useSkejScheduling";
@@ -13,6 +14,7 @@ type Outcome = { state: "shared" | "pending" | "failed"; message?: string };
 export function CalendarBackfillDialog({ ownerDid, accounts, close }: {
   ownerDid: string; accounts: CalendarBackfillAccount[]; close: () => void;
 }) {
+  const terms = useSocialTerminology();
   const [targetDid, setTargetDid] = useState(ownerDid);
   const scheduler = useSkejScheduling(ownerDid, targetDid, { includeSchedules: false });
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
@@ -57,7 +59,7 @@ export function CalendarBackfillDialog({ ownerDid, accounts, close }: {
   return <Dialog open onOpenChange={open => { if (!open && !pending) close(); }}>
     <DialogContent showCloseButton={!pending} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
       <DialogTitle>Backfill Calendar Holds?</DialogTitle>
-      <DialogDescription>Copy existing holds from your connected accounts into the selected calendar. Each copy links to the original schedule and stays in sync. No posts will be scheduled again.</DialogDescription>
+      <DialogDescription>Copy existing holds from your connected accounts into the selected calendar. Each copy links to the original schedule and stays in sync. No {terms.posts} will be scheduled again.</DialogDescription>
       <label className="grid gap-2 text-sm">Target Calendar
         <span className="relative"><select name="targetCalendar" aria-label="Target Calendar" value={targetDid} disabled={pending} onChange={event => { setTargetDid(event.target.value); setOutcomes({}); }} className="w-full appearance-none rounded-xl border bg-background py-2 pl-3 pr-9">
           {targets.map(account => <option key={account.did} value={account.did}>{account.label}{account.did === ownerDid ? " (Signed In)" : ""}</option>)}

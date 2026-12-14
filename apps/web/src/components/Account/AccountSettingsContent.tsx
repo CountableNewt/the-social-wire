@@ -4,6 +4,7 @@ import { BookOpen, ChevronDown, Database, Palette, ShieldCheck, UserRound } from
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AccountProfileSettings } from "./AccountProfileSettings";
+import { SocialTerminologySettings } from "./SocialTerminologySettings";
 import { AppearanceSettingsSection } from "./AppearanceSettingsSection";
 import { ArticleModerationSettingsSection } from "./ArticleModerationSettingsSection";
 import { FeedSettingsSection } from "./FeedSettingsSection";
@@ -27,9 +28,9 @@ const categories = [
   {
     id: "appearance",
     label: "Appearance",
-    summary: "Theme, color, and typography",
+    summary: "Theme, fonts, and Social terminology",
     Icon: Palette,
-    render: () => <AppearanceSettingsSection />,
+    render: () => <><AppearanceSettingsSection /><SocialTerminologySettings /></>,
   },
   {
     id: "moderation",

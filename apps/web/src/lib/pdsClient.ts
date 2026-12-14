@@ -7,6 +7,7 @@
  * The agent handles DPoP signing and transparent token refresh.
  */
 
+import type { SocialTerminology } from "./socialTerminology";
 import { withPreferenceWriteLock } from "./preferenceWriteLock";
 import type { ReaderFeedPosition } from "./readerFeedPosition";
 import { TID } from "@atproto/common-web";
@@ -211,6 +212,7 @@ export interface PreferencesRecord {
   >;
   rssArticleOpenMode?: "reader" | "original";
   automaticallyMarkAsRead?: boolean;
+  socialTerminology?: Partial<SocialTerminology>;
   webAppearance?: { theme: "system" | "light" | "dark"; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; accentColor?: AccentColorPreference };
   appleAppearance?: { theme: "system" | "light" | "dark"; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
   articleLabelPreferences?: Partial<Record<"sexual" | "ai-generated", "show" | "warn" | "hide">>;
@@ -289,6 +291,7 @@ export function mergePreferencesRecord(
       : {}),
     ...(previous?.feedPositions ? { feedPositions: previous.feedPositions } : {}),
     ...(previous?.articleLabelPreferences ? { articleLabelPreferences: previous.articleLabelPreferences } : {}),
+    ...(previous?.socialTerminology ? { socialTerminology: previous.socialTerminology } : {}),
     ...(previous?.webAppearance ? { webAppearance: previous.webAppearance } : {}),
     ...(previous?.appleAppearance ? { appleAppearance: previous.appleAppearance } : {}),
     ...updates,
@@ -1246,6 +1249,7 @@ export class PDSClient {
 
       // A cached private singleton must never supply reading history to a public write.
       delete record.feedPositions;
+      delete record.socialTerminology;
       const updated = current
         ? await this.records.putRecord({
             repo: this.did,

@@ -1,4 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
+import * as Terminology from "@/hooks/useSocialTerminology";
+import { socialTerms } from "@/lib/socialTerminology";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { interpretLabelValueDefinition, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
@@ -268,7 +270,7 @@ describe("Social Post Rendering", () => {
     expect(html.indexOf("Replying To")).toBeLessThan(html.indexOf("Open Profile: Other"));
     const unavailable = card({ ...value, reply: { root: parent, parent: { $type: "app.bsky.feed.defs#notFoundPost", uri: value.post.uri, notFound: true } } });
     expect(unavailable).toContain("lucide-message-circle");
-    expect(unavailable).toContain("Replying To an unavailable post");
+    expect(unavailable).toContain("Replying To an unavailable Post");
     const withheld = card({ ...value, reply: { root: parent, parent: { ...parent, author: { ...author, viewer: { muted: true } } } } });
     expect(withheld).toBe("");
   });
@@ -298,7 +300,7 @@ describe("Social Post Rendering", () => {
       root: { uri: "at://did:plc:parent/app.bsky.feed.post/root", cid: value.post.cid },
     } };
     const html = card(value);
-    expect(html).not.toContain("Replying To an unavailable post");
+    expect(html).not.toContain("Replying To an unavailable Post");
     expect(html).toContain("lucide-message-circle");
   });
   it("does not attribute ordinary feed posts to a like or quote", () => {
@@ -632,5 +634,28 @@ it("only badges mutual relationships in the feed", () => {
   expect(mutual).not.toContain("Follows You");
   for (const viewer of [{ followedBy }, { following }, {}]) {
     expect(card(item({ author: { ...author, viewer } }))).not.toMatch(/Mutuals|Follows You/);
+  }
+});
+
+it("uses the chosen terminology in feed controls and badges while preserving the author's words", () => {
+  const terms = spyOn(Terminology, "useSocialTerminology").mockReturnValue({
+    ...socialTerms({ post: "Skeet", follower: "oomf", mutual: "moot" }),
+    update: () => {},
+  });
+  try {
+    const viewer = {
+      followedBy: "at://did:plc:other/app.bsky.graph.follow/incoming",
+      following: "at://did:plc:viewer/app.bsky.graph.follow/outgoing",
+    };
+    const html = card(item({
+      author: { ...author, viewer, displayName: "Post Malone" },
+      record: { $type: "app.bsky.feed.post", text: "Posts and Mutuals", createdAt: "2026-10-09T10:00:00.000Z" },
+    }));
+    expect(html).toContain('aria-label="Open Skeet"');
+    expect(html).toContain(">moots<");
+    expect(html).toContain("Post Malone");
+    expect(html).toContain("Posts and Mutuals");
+  } finally {
+    terms.mockRestore();
   }
 });

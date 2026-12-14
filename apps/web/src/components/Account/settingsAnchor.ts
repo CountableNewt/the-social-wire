@@ -1,5 +1,6 @@
 const settingsAnchors = {
   "#settings": "reading",
+  "#social-terminology": "appearance",
   "#read-history": "storage",
   "#private-content": "storage",
   "#opml-import": "storage",
