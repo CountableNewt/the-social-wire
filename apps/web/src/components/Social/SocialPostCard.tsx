@@ -1,5 +1,6 @@
 "use client";
 
+import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { bridgedPostRecord } from "./bridgedPostRecord";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { CachedImage } from "@/components/shared/CachedImage";
@@ -107,7 +108,7 @@ export function SocialPostCard({
       } : undefined}>
       {repost ? (
         <SocialAttributionChip reason="repost" label={showReposter ? "Reposted by" : "Reposted by an account"} moderation={moderation} author={showReposter ? repost : undefined}>
-          {showReposter && <SocialProfileLink actor={repost.did} className="hover:underline"><ProfileDisplayName name={repost.displayName || repost.handle} pronouns={repost.pronouns} subject={repost} /></SocialProfileLink>}
+          {showReposter && <><SocialProfileLink actor={repost.did} className="hover:underline"><ProfileDisplayName name={repost.displayName || repost.handle} pronouns={repost.pronouns} subject={repost} /></SocialProfileLink> <SocialRelationshipBadge actor={repost} viewerDid={moderation.userDid} /></>}
         </SocialAttributionChip>
       ) : null}
       {reply ? (
@@ -141,9 +142,12 @@ export function SocialPostCard({
               <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
             </SocialProfileLink>
             {!identity.blur && !identity.filter && !identity.noOverride ? (
-              <SocialProfileLink actor={post.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
-                @{post.author.handle}
-              </SocialProfileLink>
+              <div className="flex max-w-full items-center gap-1.5">
+                <SocialProfileLink actor={post.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
+                  @{post.author.handle}
+                </SocialProfileLink>
+                <SocialRelationshipBadge actor={post.author} viewerDid={moderation.userDid} />
+              </div>
             ) : null}
           </div>
         </div>

@@ -623,3 +623,14 @@ describe("Social Post Rendering", () => {
     ).toBe(true);
   });
 });
+
+it("only badges mutual relationships in the feed", () => {
+  const followedBy = "at://did:plc:other/app.bsky.graph.follow/incoming";
+  const following = "at://did:plc:viewer/app.bsky.graph.follow/outgoing";
+  const mutual = card(item({ author: { ...author, viewer: { followedBy, following } } }));
+  expect(mutual).toContain("Mutuals");
+  expect(mutual).not.toContain("Follows You");
+  for (const viewer of [{ followedBy }, { following }, {}]) {
+    expect(card(item({ author: { ...author, viewer } }))).not.toMatch(/Mutuals|Follows You/);
+  }
+});

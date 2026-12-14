@@ -1,5 +1,6 @@
 "use client";
 
+import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { AppBskyEmbedRecord, type AppBskyFeedDefs, type ModerationOpts, moderateProfile } from "@atproto/api";
 import { bridgedPostRecord } from "./bridgedPostRecord";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
@@ -71,9 +72,12 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
             <SocialProfileLink actor={quote.author.did} className="block max-w-full truncate text-sm font-medium hover:underline">
               <ProfileDisplayName name={quote.author.displayName || quote.author.handle} pronouns={quote.author.pronouns} subject={quote.author} />
             </SocialProfileLink>
-            <SocialProfileLink actor={quote.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
-              @{quote.author.handle}
-            </SocialProfileLink>
+            <div className="flex max-w-full items-center gap-1.5">
+              <SocialProfileLink actor={quote.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
+                @{quote.author.handle}
+              </SocialProfileLink>
+              <SocialRelationshipBadge actor={quote.author} viewerDid={moderation.userDid} />
+            </div>
           </div>
         </div>
       )}

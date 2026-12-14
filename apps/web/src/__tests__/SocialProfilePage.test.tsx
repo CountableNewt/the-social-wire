@@ -119,9 +119,13 @@ describe("other-user profile page", () => {
     const follow = mock(async () => ({ uri: `at://${did}/app.bsky.graph.follow/one`, cid: "cid" }));
     const agent = spyOn(Atproto, "createOAuthAgent").mockReturnValue({ follow } as unknown as ReturnType<typeof Atproto.createOAuthAgent>);
     restores.push(() => agent.mockRestore());
+    profileValue.viewer = { followedBy: "at://did:plc:other/app.bsky.graph.follow/incoming" };
     show();
+    expect(screen.getByText("Follows You")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Follow @other.test" }));
     await screen.findByRole("button", { name: "Following @other.test" });
+    expect(screen.getByText("Mutuals")).toBeTruthy();
+    expect(screen.queryByText("Follows You")).toBeNull();
     expect(follow).toHaveBeenCalledTimes(1);
     expect(follow).toHaveBeenCalledWith(post.author.did);
     expect(cache.getQueryData<string>(["blueskySocial", did, "following", 0, post.author.did])).toBe(`at://${did}/app.bsky.graph.follow/one`);
