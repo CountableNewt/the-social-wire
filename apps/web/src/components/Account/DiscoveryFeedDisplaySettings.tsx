@@ -1,44 +1,58 @@
 "use client";
 
-import { Switch } from "@/components/ui/switch";
-import type { FeedDisplayPreferences } from "@/lib/feedPreferences";
+import type { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
+import { articleTopics } from "@/lib/articleTopics";
+import { TOP_LEVEL_FEED_LABELS, type TopLevelFeed } from "@/lib/feedPreferences";
 import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
+import { SOCIAL_DESTINATIONS, type NavigationID } from "@/lib/sidebarNavigation";
+import { FeedDisplayGroup, type DisplayRow } from "./FeedDisplayGroup";
+import { ToolsVisibilitySettings } from "./ToolsVisibilitySettings";
 
-const feeds = [
-  { id: "social", label: "Social", preference: "showSocial" },
-  { id: "podcasts", label: "Podcasts", preference: "showPodcasts" },
-] as const;
+type Props = Pick<ReturnType<typeof useFeedDisplayPreferences>,
+  "preferences" | "isPending" | "setDiscoveryFeedVisible" | "setNavigationVisible" |
+  "setFeedVisible" | "setFeedUnreadCountVisible" | "setToolsSectionVisible" | "setToolVisible"
+> & { savedLabel: string };
 
-type DiscoveryFeedDisplaySettingsProps = {
-  preferences: Pick<FeedDisplayPreferences, (typeof feeds)[number]["preference"]>;
-  isPending: boolean;
-  onVisibilityChange: (feed: (typeof feeds)[number]["id"], visible: boolean) => void;
-};
+export function DiscoveryFeedDisplaySettings(props: Props) {
+  const { preferences, isPending, setDiscoveryFeedVisible, setNavigationVisible } = props;
+  const item = (id: NavigationID) => ({
+    visible: !preferences.hiddenTools.includes(id),
+    onChange: (value: boolean) => setNavigationVisible(id, value),
+  });
+  const feed = (id: TopLevelFeed): DisplayRow => ({
+    label: id === "readLater" ? props.savedLabel : TOP_LEVEL_FEED_LABELS[id],
+    visible: preferences.visibleFeeds.includes(id),
+    onChange: value => props.setFeedVisible(id, value),
+    count: {
+      visible: preferences.feedsWithUnreadCounts.includes(id),
+      onChange: value => props.setFeedUnreadCountVisible(id, value),
+    },
+  });
+  const media: DisplayRow[] = [{ label: "Streams", ...item("media:streams") }];
+  if (podcastsEnabled()) media.push({
+    label: "Podcasts",
+    visible: preferences.showPodcasts,
+    onChange: value => setDiscoveryFeedVisible("podcasts", value),
+  });
 
-export function DiscoveryFeedDisplaySettings({
-  preferences,
-  isPending,
-  onVisibilityChange,
-}: DiscoveryFeedDisplaySettingsProps) {
-  return feeds.filter(({ id }) => id !== "podcasts" || podcastsEnabled()).map(({ id, label, preference }) => (
-    <div
-      key={id}
-      className="grid min-h-12 grid-cols-[minmax(0,1fr)_5.5rem_5.5rem] items-center py-2 text-sm"
-    >
-      <span>{label}</span>
-      <Switch
-        className="justify-self-center"
-        checked={preferences[preference]}
-        disabled={isPending}
-        onCheckedChange={visible => onVisibilityChange(id, visible)}
-        aria-label={`Show ${label}`}
-      />
-      <span
-        className="justify-self-center text-muted-foreground"
-        aria-label="Unread Count Not Available"
-      >
-        —
-      </span>
+  return (
+    <div className="mt-2 divide-y">
+      <FeedDisplayGroup label="Read Later" disabled={isPending} {...item("section:readLater")}
+        rows={[feed("readLater"), feed("archive")]} />
+      <FeedDisplayGroup label="Social" disabled={isPending} visible={preferences.showSocial}
+        onChange={value => setDiscoveryFeedVisible("social", value)}
+        rows={SOCIAL_DESTINATIONS.map(({ section, name }) => ({
+          label: name,
+          ...item(`social:${section}`),
+          count: section === "notifications" || section === "messages" ? item(`count:${section}`) : undefined,
+        }))} />
+      <FeedDisplayGroup label="News" disabled={isPending} {...item("section:news")}
+        rows={[feed("subscribed"), feed("following"), ...articleTopics.map(({ id, label }) => ({
+          label, ...item(`topic:${id}`),
+        }))]} />
+      <FeedDisplayGroup label="Media" disabled={isPending} {...item("section:media")} rows={media} />
+      <ToolsVisibilitySettings {...props} />
+      <FeedDisplayGroup label="Lists" disabled={isPending} {...item("section:lists")} />
     </div>
-  ));
+  );
 }

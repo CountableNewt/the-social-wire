@@ -21,6 +21,7 @@ test("only exposes available tools, preserves switch states while hidden, and di
       isPending={isPending} setToolVisible={setToolVisible} setToolsSectionVisible={setToolsSectionVisible}
     />;
     const { rerender } = render(controls(true, false));
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
     expect(screen.queryByRole("switch", { name: "Show Content Calendar" })).toBeNull();
     const toggle = (name: string) => screen.getByRole("switch", { name });
     fireEvent.click(toggle("Show Analytics"));

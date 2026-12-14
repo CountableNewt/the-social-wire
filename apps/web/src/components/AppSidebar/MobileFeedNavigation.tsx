@@ -61,7 +61,9 @@ export function MobileFeedNavigation({
   ];
   const primaryItems = orderedItems.slice(0, 4);
   const overflowItems = orderedItems.slice(4);
-  const overflowActive = !!topics?.active || streamsActive || podcastsActive || listsActive || overflowItems.some(({ feed }) => feed === currentFeed);
+  const overflowActive = !!topics?.active || (onOpenStreams && streamsActive) ||
+    (onOpenPodcasts && podcastsActive) || (onOpenLists && listsActive) ||
+    overflowItems.some(({ feed }) => feed === currentFeed);
 
   return (
     <nav
@@ -106,7 +108,7 @@ export function MobileFeedNavigation({
               <>
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>News</DropdownMenuLabel>
-                  {articleTopics.map(({ id, label, icon: Icon }) => (
+                  {(topics.items ?? articleTopics).map(({ id, label, icon: Icon }) => (
                     <DropdownMenuItem key={id} aria-current={topics.active === id ? "page" : undefined}
                       className="min-h-11" onClick={() => topics.open(id)}>
                       <Icon className="size-4" aria-hidden="true" />{label}

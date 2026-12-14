@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, mock } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { DEFAULT_FEED_DISPLAY_PREFERENCES } from "@/lib/feedPreferences";
 import { DiscoveryFeedDisplaySettings } from "@/components/Account/DiscoveryFeedDisplaySettings";
 
 beforeAll(() => {
@@ -15,36 +16,59 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_PODCASTS_ENABLED = configuredPodcasts;
 });
 
+function setup(isPending = false) {
+  const setDiscoveryFeedVisible = mock(() => undefined);
+  const setNavigationVisible = mock(() => undefined);
+  render(<DiscoveryFeedDisplaySettings preferences={DEFAULT_FEED_DISPLAY_PREFERENCES} isPending={isPending}
+    setDiscoveryFeedVisible={setDiscoveryFeedVisible} setNavigationVisible={setNavigationVisible}
+    setFeedVisible={mock()} setFeedUnreadCountVisible={mock()} setToolsSectionVisible={mock()} setToolVisible={mock()}
+    savedLabel="Saved" />);
+  return { setDiscoveryFeedVisible, setNavigationVisible };
+}
+
+const toggle = (name: string) => fireEvent.click(screen.getByRole("switch", { name: `Show ${name}` }));
+const expand = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
 describe("discovery feed display settings", () => {
-  it("shows visibility switches and preserves each explicit choice", () => {
+  it("controls every group, social destination, count, and available media tab", () => {
     process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "false";
-    const onVisibilityChange = mock(() => undefined);
-    render(<DiscoveryFeedDisplaySettings preferences={{ showSocial: true, showPodcasts: true }} isPending={false} onVisibilityChange={onVisibilityChange} />);
-    expect(screen.queryByText("Always Visible")).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Show The Wire" })).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Show Your Circle" })).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Show Finance" })).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Show Sports" })).toBeNull();
+    const { setDiscoveryFeedVisible, setNavigationVisible } = setup();
+    expand("Media");
     expect(screen.queryByRole("switch", { name: "Show Podcasts" })).toBeNull();
-    fireEvent.click(screen.getByRole("switch", { name: "Show Social" }));
-    expect(onVisibilityChange).toHaveBeenCalledWith("social", false);
-    expect(screen.getAllByLabelText("Unread Count Not Available")).toHaveLength(1);
+    toggle("Streams");
+    expect(setNavigationVisible).toHaveBeenCalledWith("media:streams", false);
+    toggle("Social Section");
+    expect(setDiscoveryFeedVisible).toHaveBeenCalledWith("social", false);
+    expand("Social");
+    for (const label of ["Home", "Explore", "Messages", "Notifications", "Lists", "Feeds", "Drafts", "Bookmarks"]) {
+      toggle(label);
+      expect(setNavigationVisible).toHaveBeenCalledWith(`social:${label.toLowerCase()}`, false);
+    }
+    toggle("Notifications Count");
+    toggle("Messages Count");
+    expect(setNavigationVisible).toHaveBeenCalledWith("count:notifications", false);
+    expect(setNavigationVisible).toHaveBeenCalledWith("count:messages", false);
+    toggle("News Section");
+    expect(setNavigationVisible).toHaveBeenCalledWith("section:news", false);
+    expand("News");
+    toggle("The Wire");
+    expect(setNavigationVisible).toHaveBeenCalledWith("topic:wire", false);
   });
 
   it("offers a Podcasts switch where podcasts are enabled", () => {
     process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "true";
-    const onVisibilityChange = mock(() => undefined);
-    render(<DiscoveryFeedDisplaySettings preferences={{ showSocial: true, showPodcasts: true }} isPending={false} onVisibilityChange={onVisibilityChange} />);
-    fireEvent.click(screen.getByRole("switch", { name: "Show Podcasts" }));
-    expect(onVisibilityChange).toHaveBeenCalledWith("podcasts", false);
+    const { setDiscoveryFeedVisible } = setup();
+    expand("Media");
+    toggle("Podcasts");
+    expect(setDiscoveryFeedVisible).toHaveBeenCalledWith("podcasts", false);
   });
 
   it("disables every active discovery control while preferences are saving", () => {
-    const onVisibilityChange = mock(() => undefined);
-    render(<DiscoveryFeedDisplaySettings preferences={{ showSocial: true, showPodcasts: true }} isPending={true} onVisibilityChange={onVisibilityChange} />);
-    const control = screen.getByRole("switch", { name: "Show Social" });
-    expect(control.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(control);
-    expect(onVisibilityChange).not.toHaveBeenCalled();
+    const { setDiscoveryFeedVisible, setNavigationVisible } = setup(true);
+    expand("Social");
+    toggle("Social Section");
+    toggle("Home");
+    expect(setDiscoveryFeedVisible).not.toHaveBeenCalled();
+    expect(setNavigationVisible).not.toHaveBeenCalled();
   });
 });

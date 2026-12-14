@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   fetchShowEpisodes, PrivatePodcastFeedError, putPodcastSubscriptions, resolvePodcast, resolvePrivatePodcast,
 } from "@/lib/podcasts/catalogClient";
+import { resolvePodcastSubscription } from "@/lib/podcasts/resolveSubscription";
 import { rememberEpisodes } from "@/lib/podcasts/episodeCache";
 import {
   deletePodcastSubscription, listPodcastProgress, listPodcastSubscriptions, savePodcastSubscription,
@@ -72,14 +73,9 @@ export function usePodcastLibrary() {
     mutationFn: async ({ url, asPrivate }: { url: string; asPrivate?: boolean }) => {
       const oauth = getOAuthSession();
       if (!oauth || oauth.did !== did) throw new Error("Sign In To Add Podcasts.");
-      const page = asPrivate ? await resolvePrivatePodcast(oauth, url) : await resolvePodcast(oauth, url);
+      const { page, record } = await resolvePodcastSubscription(oauth, url, asPrivate);
       if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Try Again.");
-      const subscription = await savePodcastSubscription(oauth, {
-        ...(asPrivate ? { kind: "private", feedUrl: url } : {
-          kind: "public", showId: page.show.id, feedUrl: page.show.feedUrl ?? page.show.sourceUri ?? url,
-        }),
-        title: page.show.title, ...(page.show.artworkUrl ? { artworkUrl: page.show.artworkUrl } : {}),
-      });
+      const subscription = await savePodcastSubscription(oauth, record);
       if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Check Your Library.");
       return { page, subscription };
     },

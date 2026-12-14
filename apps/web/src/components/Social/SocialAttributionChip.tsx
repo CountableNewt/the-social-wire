@@ -17,7 +17,7 @@ export function SocialAttributionChip({ reason, label, author, moderation, post,
   const style = "inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded-2xl border border-(--purple-border) bg-(--purple-surface) px-2 py-1 text-xs text-(--purple-foreground) [&_[data-pronouns]]:text-inherit [&_[data-pronouns]]:[font:inherit]";
   const name = author && (author.displayName?.trim() || `@${author.handle}`);
   const pronouns = author?.pronouns?.trim();
-  const identity = author && name && <ProfileDisplayName name={name} pronouns={pronouns} wrap
+  const identity = author && name && <ProfileDisplayName name={name} pronouns={pronouns} wrap emphasizeName={reason !== "repost"}
     subject={reason === "repost" ? author : undefined} />;
   const content = <>
     <SocialActionGlyph reason={reason} />
@@ -27,7 +27,7 @@ export function SocialAttributionChip({ reason, label, author, moderation, post,
       {reason === "repost" ? <>
         <SocialProfileLink actor={author.did} className="hover:underline">{identity}</SocialProfileLink>{" "}
         <SocialRelationshipBadge actor={author} viewerDid={moderation.userDid} />
-      </> : <strong>{identity}</strong>}
+      </> : identity}
     </span>}
   </>;
   const href = post && socialPostUrl(post.uri);

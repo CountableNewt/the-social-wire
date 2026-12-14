@@ -291,6 +291,8 @@ describe("Social Post Rendering", () => {
       for (const label of ["Replying To", "Quoted Post"]) {
         const chip = screen.getByRole("link", { name: label + " Jules Test they/them" });
         expect(chip.textContent).toContain("Jules Test they/them");
+        expect(chip.querySelector("strong")?.textContent).toBe("Jules Test");
+        expect(chip.querySelector("[data-pronouns]")?.closest("strong")).toBeNull();
         expect(chip.textContent).not.toContain("@jules.test");
         expect(chip.querySelector('img[width="18"]')).not.toBeNull();
         fireEvent.click(chip);

@@ -100,7 +100,7 @@ export function PublicationTabs({
             </SidebarReadBulkMenuWrap>
           </SidebarMenuItem>
         ) : null}
-        {topics && articleTopics.map(({ id, label, icon: Icon }) => (
+        {topics && (topics.items ?? articleTopics).map(({ id, label, icon: Icon }) => (
           <SidebarMenuItem key={id}>
             <SidebarMenuButton
               type="button"

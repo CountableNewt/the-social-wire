@@ -14,9 +14,9 @@ it("groups Streams and Podcasts in Media and respects both podcast visibility co
   spyOn(Mobile, "useIsMobile").mockReturnValue(false);
   const enabled = spyOn(Podcasts, "podcastsEnabled").mockReturnValue(true);
   const navigate = mock((href: string) => href);
-  const menu = (showPodcasts: boolean, pathname = "/podcasts/shows") => (
+  const menu = (showPodcasts: boolean, pathname = "/podcasts/shows", showStreams = true) => (
     <SidebarProvider>
-      <SidebarMediaSection showPodcasts={showPodcasts} pathname={pathname} onNavigate={navigate} />
+      <SidebarMediaSection showStreams={showStreams} showPodcasts={showPodcasts} pathname={pathname} onNavigate={navigate} />
     </SidebarProvider>
   );
   const view = render(menu(true));
@@ -32,8 +32,13 @@ it("groups Streams and Podcasts in Media and respects both podcast visibility co
   view.rerender(menu(false, "/media/streams"));
   expect(streams.getAttribute("aria-current")).toBe("page");
   expect(media.queryByText("Podcasts")).toBeNull();
+  view.rerender(menu(true, "/podcasts", false));
+  expect(media.queryByText("Streams")).toBeNull();
+  expect(media.getByText("Podcasts")).toBeTruthy();
   enabled.mockReturnValue(false);
   view.rerender(menu(true));
   expect(media.queryByText("Podcasts")).toBeNull();
   expect(media.getByText("Streams")).toBeTruthy();
+  view.rerender(menu(true, "/podcasts", false));
+  expect(screen.queryByText("Media")).toBeNull();
 });

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { LogOut, Bookmark, Archive } from "lucide-react";
+import { sidebarNavigation } from "@/lib/sidebarNavigation";
 import { selectedTopic, type TopicNavigation } from "@/lib/articleTopics";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -109,10 +110,7 @@ export function AppSidebar({
   const { session, signOut } = useAuth();
   const socialUnread = useSocialUnreadCounts();
   const { setOpenMobile } = useSidebar();
-  const topics: TopicNavigation = {
-    active: pathname === "/topics" ? selectedTopic(searchParams.get("topic")).id : null,
-    open: id => { setOpenMobile(false); router.push(`/topics?topic=${id}`); },
-  };
+
   const readerLists = useStandardReaderLists();
   const viewerDidRef = useRef(session?.did);
   const creatorSearchEpoch = useRef(0);
@@ -437,14 +435,15 @@ export function AppSidebar({
       : readLaterUnread
     : 0;
   const displayedArchiveUnread = showFeedCount("archive") ? archiveUnread : 0;
-  const visible = new Set<ReaderNavigationFeed>(
-    (clientHydrated
-      ? feedPreferences.visibleFeeds
-      : DEFAULT_FEED_DISPLAY_PREFERENCES.visibleFeeds).filter(feed => !isRetiredReaderFeed(feed)),
-  );
   const displayPreferences = clientHydrated ? feedPreferences : DEFAULT_FEED_DISPLAY_PREFERENCES;
-
-  if (displayPreferences.showSocial) visible.add("social");
+  const navigation = sidebarNavigation(displayPreferences);
+  const visible = new Set<ReaderNavigationFeed>(navigation.feeds.filter(feed => !isRetiredReaderFeed(feed)));
+  if (navigation.social.length) visible.add("social");
+  const topics: TopicNavigation | undefined = navigation.topics.length ? {
+    items: navigation.topics,
+    active: pathname === "/topics" ? navigation.topics.find(topic => topic.id === selectedTopic(searchParams.get("topic")).id)?.id ?? null : null,
+    open: id => { setOpenMobile(false); router.push(`/topics?topic=${id}`); },
+  } : undefined;
 
   const openSocialHome = () => {
     if (pathname !== "/social") startSocialNavigationTiming();
@@ -453,7 +452,12 @@ export function AppSidebar({
   };
 
   const selectTopLevelFeed = (feed: ReaderNavigationFeed) => {
-    if (feed === "social") { openSocialHome(); return; }
+    if (feed === "social") {
+      const first = navigation.social[0];
+      if (first?.section === "home") openSocialHome();
+      else if (first) { setOpenMobile(false); router.push(first.href); }
+      return;
+    }
     setSelectedFolderUri(null);
     if (feed === "readLater") {
       router.push("/saved");
@@ -647,8 +651,9 @@ export function AppSidebar({
           </SidebarGroup>
           ) : null}
           {visible.has("social") ? <SidebarSocialSection
-            notificationCount={socialUnread.notificationCount}
-            messageCount={socialUnread.messageCount}
+            destinations={navigation.social}
+            notificationCount={navigation.notificationsCount ? socialUnread.notificationCount : 0}
+            messageCount={navigation.messagesCount ? socialUnread.messageCount : 0}
             active={currentFeed === "social"}
             activeSection={pathname.split("/")[2] || "home"}
             onNavigate={href => { setOpenMobile(false); router.push(href); }}
@@ -672,12 +677,13 @@ export function AppSidebar({
             followingPublications={followingTabPublications}
           />
           <SidebarMediaSection
-            showPodcasts={displayPreferences.showPodcasts}
+            showStreams={navigation.streams}
+            showPodcasts={navigation.podcasts}
             pathname={pathname}
             onNavigate={href => { setOpenMobile(false); router.push(href); }}
           />
           <SidebarToolsSection preferences={displayPreferences} pathname={pathname} onNavigate={href => { setOpenMobile(false); router.push(href); }} />
-          <SidebarListsSection
+          {navigation.lists && <SidebarListsSection
             key={session?.did || "signed-out"}
             lists={readerLists.lists}
             skyreaderList={skyreaderList}
@@ -709,7 +715,7 @@ export function AppSidebar({
             onResolveCreator={readerLists.resolveCreator}
             publications={listCreationPublications}
             onRefresh={readerLists.refresh}
-          />
+          />}
         </div>
         {!desktopPublicationRail ? publicationsRail : null}
       </SidebarContent>
@@ -778,11 +784,11 @@ export function AppSidebar({
       currentFeed={currentFeed}
       listsActive={!!selectedListUri}
       topics={topics}
-      onOpenStreams={() => router.push("/media/streams")}
+      onOpenStreams={navigation.streams ? () => router.push("/media/streams") : undefined}
       streamsActive={pathname === "/media/streams"}
-      onOpenPodcasts={podcastsEnabled() && displayPreferences.showPodcasts ? () => router.push("/podcasts") : undefined}
+      onOpenPodcasts={podcastsEnabled() && navigation.podcasts ? () => router.push("/podcasts") : undefined}
       podcastsActive={pathname === "/podcasts" || pathname.startsWith("/podcasts/")}
-      onOpenLists={() => setOpenMobile(true)}
+      onOpenLists={navigation.lists ? () => setOpenMobile(true) : undefined}
       visibleFeeds={visible}
       onSelect={selectTopLevelFeed}
       readLaterLabel={

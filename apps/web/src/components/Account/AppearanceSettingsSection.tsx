@@ -77,7 +77,7 @@ const fontFamilyOptions: Array<{
 
 /** Light-mode primaries from globals.css `[data-accent]`, used as swatches. */
 const accentSwatches: Record<AccentColorPreference, string> = {
-  red: "oklch(0.58 0.22 27)",
+  red: "oklch(0.56 0.22 22)",
   orange: "oklch(0.72 0.18 55)",
   yellow: "oklch(0.85 0.17 92)",
   green: "oklch(0.56 0.17 150)",

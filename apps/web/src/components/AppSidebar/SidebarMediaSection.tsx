@@ -5,18 +5,21 @@ import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, Sideba
 import { PodcastSidebarItem } from "./PodcastSidebarItem";
 import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 
-export function SidebarMediaSection({ showPodcasts, pathname, onNavigate }: {
+export function SidebarMediaSection({ showStreams = true, showPodcasts, pathname, onNavigate }: {
+  showStreams?: boolean;
   showPodcasts: boolean;
   pathname: string;
   onNavigate: (href: string) => void;
 }) {
+  const podcasts = showPodcasts && podcastsEnabled();
+  if (!showStreams && !podcasts) return null;
   const streamsActive = pathname === "/media/streams";
   const podcastsActive = pathname === "/podcasts" || pathname.startsWith("/podcasts/");
   return (
     <SidebarGroup className="pb-1 pt-1">
       <SidebarGroupLabel>Media</SidebarGroupLabel>
       <SidebarMenu className="gap-0.5" aria-label="Media">
-        <SidebarMenuItem>
+        {showStreams && <SidebarMenuItem>
           <SidebarMenuButton
             type="button"
             tooltip="Streams"
@@ -27,8 +30,8 @@ export function SidebarMediaSection({ showPodcasts, pathname, onNavigate }: {
             <TvMinimalPlay aria-hidden="true" />
             <span>Streams</span>
           </SidebarMenuButton>
-        </SidebarMenuItem>
-        {showPodcasts && podcastsEnabled() && (
+        </SidebarMenuItem>}
+        {podcasts && (
           <PodcastSidebarItem active={podcastsActive} onNavigate={() => onNavigate("/podcasts")} />
         )}
       </SidebarMenu>

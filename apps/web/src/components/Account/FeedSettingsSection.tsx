@@ -1,36 +1,18 @@
 "use client";
 
-import { ToolsVisibilitySettings } from "./ToolsVisibilitySettings";
 import { Switch } from "@/components/ui/switch";
 import { DiscoveryFeedDisplaySettings } from "@/components/Account/DiscoveryFeedDisplaySettings";
 import { ReadLaterSettingsSection } from "@/components/Account/ReadLaterSettingsSection";
 import { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
 import { useConfiguredReadLaterService } from "@/hooks/useReadLaterPreferences";
-import {
-  TOP_LEVEL_FEEDS,
-  TOP_LEVEL_FEED_LABELS,
-} from "@/lib/feedPreferences";
 
 export function FeedSettingsSection() {
   const configuredReadLater = useConfiguredReadLaterService();
-  const {
-    preferences,
-    setFeedVisible,
-    setToolsSectionVisible,
-    setToolVisible,
-    setDiscoveryFeedVisible,
-    setFeedUnreadCountVisible,
-    setRssArticleOpenInReader,
-    setAutomaticallyMarkAsRead,
-    automaticReadReady,
-    isPending,
-    error,
-  } = useFeedDisplayPreferences();
-  const displayedFeeds = TOP_LEVEL_FEEDS;
-  const feedLabel = (feed: (typeof TOP_LEVEL_FEEDS)[number]) =>
-    feed === "readLater" && configuredReadLater.serviceId === "semble"
-      ? configuredReadLater.sembleConnection?.collectionName || "Semble Collection"
-      : TOP_LEVEL_FEED_LABELS[feed];
+  const settings = useFeedDisplayPreferences();
+  const { preferences, setRssArticleOpenInReader, setAutomaticallyMarkAsRead, automaticReadReady, isPending, error } = settings;
+  const savedLabel = configuredReadLater.serviceId === "semble"
+    ? configuredReadLater.sembleConnection?.collectionName || "Semble Collection"
+    : "Saved";
 
   return (
     <div className="flex flex-col gap-4">
@@ -71,55 +53,8 @@ export function FeedSettingsSection() {
       </section>
       <section className="rounded-2xl border bg-card p-4 shadow-[var(--soft-elevation)]">
         <h2 className="text-sm font-bold">Feed Display</h2>
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5.5rem_5.5rem] items-center border-b pb-2 text-xs font-semibold text-muted-foreground">
-          <span>Feed</span>
-          <span className="justify-self-center">Show Feed</span>
-          <span className="justify-self-center">Show Count</span>
-        </div>
-        <div className="mt-3 divide-y">
-          <DiscoveryFeedDisplaySettings
-            preferences={preferences}
-            isPending={isPending}
-            onVisibilityChange={setDiscoveryFeedVisible}
-          />
-          {displayedFeeds.map((feed) => {
-            const feedVisible = preferences.visibleFeeds.includes(feed);
-            const countVisible =
-              preferences.feedsWithUnreadCounts.includes(feed);
-            return (
-              <div
-                key={feed}
-                className="grid min-h-12 grid-cols-[minmax(0,1fr)_5.5rem_5.5rem] items-center py-2 text-sm"
-              >
-                <span>{feedLabel(feed)}</span>
-                <Switch
-                  className="justify-self-center"
-                  checked={feedVisible}
-                  disabled={isPending}
-                  onCheckedChange={(value) =>
-                    setFeedVisible(feed, value)
-                  }
-                  aria-label={`Show ${feedLabel(feed)}`}
-                />
-                <Switch
-                  className="justify-self-center"
-                  checked={countVisible}
-                  disabled={isPending || !feedVisible}
-                  onCheckedChange={(value) =>
-                    setFeedUnreadCountVisible(feed, value)
-                  }
-                  aria-label={`Show ${feedLabel(feed)} Count`}
-                />
-              </div>
-            );
-          })}
-        </div>
-        <ToolsVisibilitySettings
-          preferences={preferences}
-          isPending={isPending}
-          setToolsSectionVisible={setToolsSectionVisible}
-          setToolVisible={setToolVisible}
-        />
+        <p className="mt-1 text-xs text-muted-foreground">Expand a section to choose tabs and unread counts.</p>
+        <DiscoveryFeedDisplaySettings {...settings} savedLabel={savedLabel} />
       </section>
       <ReadLaterSettingsSection />
       {error ? (

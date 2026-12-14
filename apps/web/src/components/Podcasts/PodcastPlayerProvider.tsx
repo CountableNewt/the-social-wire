@@ -5,11 +5,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { cachedEpisode, rememberEpisodes } from "@/lib/podcasts/episodeCache";
+import { usePodcastSettings } from "@/hooks/usePodcastSettings";
 import { usePodcastSilence } from "@/hooks/usePodcastSilence";
 import { getDownload, podcastDownloadQueryKey } from "@/lib/podcasts/downloads";
 import { silenceAt, type SilenceInterval } from "@/lib/podcasts/silence";
 import {
-  DEFAULT_PODCAST_SETTINGS, MAX_PODCAST_QUEUE, readPodcastProgress, readPodcastSettings, writePodcastProgress, writePodcastSettings,
+  MAX_PODCAST_QUEUE, readPodcastProgress, writePodcastProgress,
 } from "@/lib/podcasts/spaceState";
 import type { PodcastEpisode, PodcastQueueItem, PodcastSettingsRecord, PodcastShow } from "@/lib/podcasts/types";
 import { podcastProgressQueryKey } from "@/hooks/usePodcastLibrary";
@@ -28,6 +29,8 @@ type PodcastPlayer = {
   currentTime: number;
   duration: number;
   settings: PodcastSettingsRecord;
+  settingsStatus: ReturnType<typeof usePodcastSettings>["settingsStatus"];
+  retrySettings: () => void;
   silenceStatus: ReturnType<typeof usePodcastSilence>["status"];
   queue: PodcastQueueItem[];
   play: (episode: PodcastEpisode, show: PlaybackShow, startSeconds?: number) => Promise<void>;
@@ -67,31 +70,17 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
   const lastSaved = useRef(0);
   const silence = useRef<SilenceInterval[]>([]);
   const playRequest = useRef<symbol | null>(null);
-  const settingsWrite = useRef(Promise.resolve());
   const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [settings, setSettings] = useState<PodcastSettingsRecord>({ ...DEFAULT_PODCAST_SETTINGS, updatedAt: new Date(0).toISOString() });
+  const { settings, settingsRef, settingsStatus, retrySettings, persistSettings } = usePodcastSettings();
   const { status: silenceStatus, intervals } = usePodcastSilence(viewerDid ?? "", nowPlaying?.episode.id ?? "", settings.skipSilence);
   useEffect(() => { silence.current = intervals ?? []; }, [intervals]);
   // Event handlers read the latest values through refs; they are written only
   // alongside their state updates, never during render.
-  const settingsRef = useRef(settings);
   const nowPlayingRef = useRef(nowPlaying);
-  const applySettings = useCallback((next: PodcastSettingsRecord) => { settingsRef.current = next; setSettings(next); }, []);
   const applyNowPlaying = useCallback((next: NowPlaying | null) => { nowPlayingRef.current = next; setNowPlaying(next); }, []);
-
-  useEffect(() => {
-    const oauth = getOAuthSession();
-    if (!viewerDid || oauth?.did !== viewerDid) return;
-    let cancelled = false;
-    const initial = settingsRef.current;
-    readPodcastSettings(oauth).then(value => {
-      if (!cancelled && initial === settingsRef.current) applySettings(value);
-    }, () => undefined);
-    return () => { cancelled = true; };
-  }, [viewerDid, getOAuthSession, applySettings]);
 
   useEffect(() => {
     const element = audio.current;
@@ -99,17 +88,6 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     element.defaultPlaybackRate = settings.playbackRate / 100;
     element.playbackRate = element.defaultPlaybackRate;
   }, [settings.playbackRate]);
-
-  const persistSettings = useCallback((next: PodcastSettingsRecord) => {
-    applySettings(next);
-    const oauth = getOAuthSession();
-    if (oauth) {
-      // A queue change and a speed change share one record. Preserve edit order.
-      settingsWrite.current = settingsWrite.current.then(async () => {
-        if (getOAuthSession() === oauth) await writePodcastSettings(oauth, next);
-      }).catch(() => undefined);
-    }
-  }, [applySettings, getOAuthSession]);
 
   const saveProgress = useCallback(async (completed = false) => {
     const element = audio.current, current = nowPlayingRef.current, oauth = getOAuthSession();
@@ -159,9 +137,9 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     if (!active()) return;
     const current = settingsRef.current;
     if (current.queue.some(item => item.episodeId === episode.id)) {
-      persistSettings({ ...current, queue: current.queue.filter(item => item.episodeId !== episode.id) });
+      persistSettings(previous => ({ ...previous, queue: previous.queue.filter(item => item.episodeId !== episode.id) }));
     }
-  }, [applyNowPlaying, getOAuthSession, persistSettings, queryClient, saveProgress, viewerDid]);
+  }, [applyNowPlaying, getOAuthSession, persistSettings, queryClient, saveProgress, settingsRef, viewerDid]);
 
   const queuedEpisode = useCallback((episodeId: string) => viewerDid ? cachedEpisode(viewerDid, episodeId)?.episode : undefined, [viewerDid]);
   const queuedShowTitle = useCallback((episodeId: string) => viewerDid ? cachedEpisode(viewerDid, episodeId)?.showTitle : undefined, [viewerDid]);
@@ -175,7 +153,7 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
   const playNext = useCallback(async () => {
     const next = settingsRef.current.queue.find(item => queuedEpisode(item.episodeId));
     if (next) await playQueued(next.episodeId);
-  }, [playQueued, queuedEpisode]);
+  }, [playQueued, queuedEpisode, settingsRef]);
 
   useEffect(() => {
     const element = audio.current;
@@ -227,7 +205,7 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
       element.removeEventListener("seeked", onSeeked);
       document.removeEventListener("visibilitychange", onHide);
     };
-  }, [playNext, saveProgress]);
+  }, [playNext, saveProgress, settingsRef]);
 
   const seek = useCallback((seconds: number) => {
     const element = audio.current;
@@ -256,7 +234,7 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     ];
     for (const [action, handler] of handlers) { try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* unsupported action */ } }
     return () => { for (const [action] of handlers) { try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ } } };
-  }, [nowPlaying, playNext, seek, skip]);
+  }, [nowPlaying, playNext, seek, settingsRef, skip]);
 
   const resetPlayback = useCallback((element: HTMLAudioElement | null) => {
     playRequest.current = null;
@@ -277,9 +255,8 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
     const element = audio.current;
     return () => {
       resetPlayback(element);
-      applySettings({ ...DEFAULT_PODCAST_SETTINGS, updatedAt: new Date(0).toISOString() });
     };
-  }, [resetPlayback, applySettings, viewerDid]);
+  }, [resetPlayback, viewerDid]);
 
   function closePlayer() {
     void saveProgress();
@@ -287,23 +264,25 @@ function EnabledPodcastPlayer({ children }: { children: React.ReactNode }) {
   }
 
   const updateSettings = useCallback<PodcastPlayer["updateSettings"]>(change => {
-    const next = { ...settingsRef.current, ...change };
-    persistSettings(next);
+    persistSettings(previous => ({ ...previous, ...change }));
   }, [persistSettings]);
 
   const enqueue = useCallback((episode: PodcastEpisode, showTitle?: string) => {
     if (viewerDid) rememberEpisodes(viewerDid, [episode], showTitle);
-    const queue = settingsRef.current.queue.filter(item => item.episodeId !== episode.id);
-    persistSettings({ ...settingsRef.current, queue: [...queue, { episodeId: episode.id, showId: episode.showId }].slice(-MAX_PODCAST_QUEUE) });
+    const queued = { episodeId: episode.id, showId: episode.showId };
+    persistSettings(previous => {
+      const queue = previous.queue.filter(item => item.episodeId !== queued.episodeId);
+      return { ...previous, queue: [...queue, queued].slice(-MAX_PODCAST_QUEUE) };
+    });
   }, [persistSettings, viewerDid]);
   const dequeue = useCallback((episodeId: string) => {
-    persistSettings({ ...settingsRef.current, queue: settingsRef.current.queue.filter(item => item.episodeId !== episodeId) });
+    persistSettings(previous => ({ ...previous, queue: previous.queue.filter(item => item.episodeId !== episodeId) }));
   }, [persistSettings]);
 
   const value = useMemo<PodcastPlayer>(() => ({
-    nowPlaying, playing, currentTime, duration, settings, silenceStatus, queue: settings.queue,
+    nowPlaying, playing, currentTime, duration, settings, settingsStatus, retrySettings, silenceStatus, queue: settings.queue,
     play, toggle, seek, skip, updateSettings, enqueue, dequeue, queuedEpisode, queuedShowTitle, playQueued,
-  }), [nowPlaying, playing, currentTime, duration, settings, silenceStatus, play, toggle, seek, skip, updateSettings, enqueue, dequeue, queuedEpisode, queuedShowTitle, playQueued]);
+  }), [nowPlaying, playing, currentTime, duration, settings, settingsStatus, retrySettings, silenceStatus, play, toggle, seek, skip, updateSettings, enqueue, dequeue, queuedEpisode, queuedShowTitle, playQueued]);
 
   return <Context.Provider value={value}>
     {children}

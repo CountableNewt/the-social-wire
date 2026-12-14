@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, ChevronDown, Database, Palette, ShieldCheck, UserRound } from "lucide-react";
+import { BookOpen, ChevronDown, Database, Headphones, Palette, ShieldCheck, UserRound } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AccountProfileSettings } from "./AccountProfileSettings";
@@ -15,15 +15,24 @@ import { PrivateContentSettingsSection } from "./PrivateContentSettingsSection";
 import { SocialAppViewSwitcher } from "@/components/Social/SocialAppViewSwitcher";
 import { SocialModerationSettingsSection } from "./SocialModerationSettingsSection";
 import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSection";
+import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
+import { PodcastSettingsSection } from "./PodcastSettingsSection";
 import { settingsCategoryForHash } from "./settingsAnchor";
 
-const categories = [
+const allCategories = [
   {
     id: "reading",
     label: "Reading & Feeds",
     summary: "Article behavior and sidebar visibility",
     Icon: BookOpen,
     render: () => <FeedSettingsSection />,
+  },
+  {
+    id: "podcasts",
+    label: "Podcasts",
+    summary: "Playback defaults and OPML subscriptions",
+    Icon: Headphones,
+    render: () => <PodcastSettingsSection />,
   },
   {
     id: "appearance",
@@ -66,9 +75,10 @@ const categories = [
   },
 ] as const;
 
-type Category = (typeof categories)[number]["id"];
+type Category = (typeof allCategories)[number]["id"];
 
 export function AccountSettingsContent({ compact = false }: { compact?: boolean }) {
+  const categories = allCategories.filter(item => item.id !== "podcasts" || podcastsEnabled());
   const prefix = useId();
   const panel = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Category | null>("reading");
