@@ -9,7 +9,7 @@ import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 const WorkspaceProviders = dynamic(() => import("./WorkspaceProviders"));
 const workspaceSections = new Set([
   "analytics", "archive", "articles", "brand-accounts", "content-calendar", "live-post",
-  "livestream", "media", "me", "podcasts", "read", "saved", "social",
+  "livestream", "media", "me", "podcasts", "read", "saved", "social", "topics",
 ]);
 
 export function isWorkspacePath(pathname: string | null) {
