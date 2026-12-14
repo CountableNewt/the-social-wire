@@ -54,9 +54,10 @@ function rankArticles(items: AppBskyFeedDefs.FeedViewPost[], moderation: Moderat
     if (!url || !title.trim()) continue;
     const key = articleKey(url);
     const group = groups.get(key) ?? {
-      article: { url, title: title.trim(), description, thumbnail: socialHttpsUrl(thumb), sharers: [] as string[] },
+      article: { url, title: title.trim(), description, thumbnail: undefined, sharers: [] as string[] },
       identities: new Set<string>(), engagement: 0, latest: 0,
     };
+    group.article.thumbnail ??= socialHttpsUrl(thumb);
     const repost = AppBskyFeedDefs.isReasonRepost(reason) ? reason : undefined;
     const sharer = repost?.by ?? post.author;
     if (!group.identities.has(sharer.did)) {

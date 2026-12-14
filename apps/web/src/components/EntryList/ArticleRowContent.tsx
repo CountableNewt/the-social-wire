@@ -52,11 +52,7 @@ export function ArticleRowContent({
           height={178}
           loading="lazy"
           className="absolute inset-0 size-full object-cover"
-          onError={() => {
-            setAttemptIdx((i) =>
-              Math.min(i + 1, thumbAttempts.length),
-            );
-          }}
+          onError={() => setAttemptIdx(i => Math.min(i + 1, thumbAttempts.length))}
         />
       ) : imageFallback ?? (thumbAttempts.length > 0 ? (
         <span className="absolute inset-0 bg-muted/30" aria-hidden />
@@ -70,11 +66,13 @@ export function ArticleRowContent({
     </div>
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        {publication ? (
+        {publication?.faviconUrl ? (
           <PublicationChip
             publication={publication}
             className="max-w-[12rem] border-0 bg-transparent px-0 py-0 text-foreground/80"
           />
+        ) : publication ? (
+          <span className="max-w-full truncate font-semibold text-foreground/80">{publication.name}</span>
         ) : null}
         {publication && formattedDate ? <span aria-hidden>•</span> : null}
         {formattedDate && <span>{formattedDate}</span>}

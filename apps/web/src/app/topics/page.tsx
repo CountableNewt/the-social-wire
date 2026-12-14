@@ -1,18 +1,18 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { TopicPicks } from "@/components/TopicPicks";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
-import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
+import { TopicArticleCard } from "@/components/EntryList/TopicArticleCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useSelectedAppView } from "@/hooks/useSelectedAppView";
-import { articleTopics, selectedTopic } from "@/lib/articleTopics";
+import { selectedTopic } from "@/lib/articleTopics";
 import { socialModerationScope } from "@/lib/socialQueryScope";
 import { loadTopicArticles } from "@/lib/topicArticles";
 
@@ -30,7 +30,6 @@ function TopicRoute() {
 function TopicReader({ topic }: { topic: ReturnType<typeof selectedTopic> }) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const provider = useSelectedAppView();
-  const router = useRouter();
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
   function changeFilter(value: string) {
@@ -72,12 +71,6 @@ function TopicReader({ topic }: { topic: ReturnType<typeof selectedTopic> }) {
     </FeedHeader>
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <div className="mx-auto my-2 flex w-[calc(100%-1rem)] max-w-2xl flex-col gap-3 pb-6">
-        <nav aria-label="Article Topics" className="grid grid-cols-2 gap-1 sm:grid-cols-4">
-          {articleTopics.map(({ id, label, icon: Icon }) =>
-            <Button key={id} variant={topic.id === id ? "secondary" : "ghost"}
-              aria-current={topic.id === id ? "page" : undefined}
-              onClick={() => router.push(`/topics?topic=${id}`)}><Icon />{label}</Button>)}
-        </nav>
         {(topic.id === "sports" || topic.id === "finance") &&
           <TopicPicks topic={topic.id} onFilter={changeFilter} />}
         <Input type="search" aria-label="Filter Articles" placeholder="Filter by headline, site, or handle"
@@ -94,16 +87,7 @@ function TopicReader({ topic }: { topic: ReturnType<typeof selectedTopic> }) {
             {query ? "No articles match your filter." : topic.id === "circle"
               ? "No recent links from people you follow." : "No recent articles to show."}
           </p> : null}
-        {results?.map(item => <a key={item.url} href={item.url} target="_blank" rel="noopener noreferrer"
-          className={`${floatingGlassClasses} block space-y-2 p-4 [overflow-wrap:anywhere] hover:border-primary/50`}>
-          <p className="text-xs font-medium text-muted-foreground">{new URL(item.url).hostname}</p>
-          <h2 className="text-lg font-semibold leading-snug">{item.title}</h2>
-          {item.description && <p className="line-clamp-3 text-sm">{item.description}</p>}
-          {!!item.sharers.length && <p className="text-xs text-muted-foreground">
-            Shared by {item.sharers.slice(0, 3).map(handle => `@${handle}`).join(", ")}
-            {item.sharers.length > 3 && ` and ${item.sharers.length - 3} more`}
-          </p>}
-        </a>)}
+        {results?.map(item => <TopicArticleCard key={item.url} article={item} />)}
       </div>
     </div>
   </div>;
