@@ -133,6 +133,7 @@ describe("Social Post Rendering", () => {
     element.innerHTML = card(item({ author: { ...author, pronouns: "  they/them  " } }));
     const pronouns = Array.from(element.querySelectorAll("span")).find(node => node.textContent === "they/them")!;
     expect(pronouns.textContent).toBe("they/them");
+    expect(pronouns.className).toContain("text-muted-foreground");
     expect(pronouns.closest("a")!.textContent).toBe("Other they/them");
   });
   it("omits absent and blank author pronouns", () => {
@@ -151,6 +152,8 @@ describe("Social Post Rendering", () => {
     element.innerHTML = card(value);
     const pronouns = Array.from(element.querySelectorAll("span")).find(node => node.textContent === "she/her")!;
     expect(pronouns.textContent).toBe("she/her");
+    expect(pronouns.hasAttribute("data-pronouns")).toBe(true);
+    expect(pronouns.closest("p")?.className).toContain("[&_[data-pronouns]]:text-inherit");
     expect(pronouns.closest("a")!.textContent).toBe("Reposter she/her");
   });
   it("hides pronouns with moderated author and reposter identities", () => {

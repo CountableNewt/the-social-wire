@@ -37,9 +37,9 @@ export function SocialDraftPicker({ currentId, disabled, onSelect }: PickerProps
     if (value) setFailed(false);
     setOpen(value);
   }}>
-    <DialogTrigger render={<Button type="button" size="sm" variant="ghost" title="Drafts" aria-label="Drafts" disabled={disabled} className="rounded-full px-2 text-xs @max-[17rem]/media:px-1.5" />}>
-      <FilePenLine className="size-4 @min-[17rem]/media:hidden" aria-hidden="true" />
-      <span className="@max-[17rem]/media:hidden">Drafts</span>
+    <DialogTrigger render={<Button type="button" size="sm" variant="ghost" title="Drafts" aria-label="Drafts" disabled={disabled} className="ml-auto rounded-full px-2 text-xs @max-[21rem]/editor:px-1.5" />}>
+      <FilePenLine className="size-4 @min-[21rem]/editor:hidden" aria-hidden="true" />
+      <span className="@max-[21rem]/editor:hidden">Drafts</span>
     </DialogTrigger>
     <DialogContent className="max-h-[85dvh] overflow-y-auto" showCloseButton={!saving}>
       <DialogTitle>Open Draft</DialogTitle>

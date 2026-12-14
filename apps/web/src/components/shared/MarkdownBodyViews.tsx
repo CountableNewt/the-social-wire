@@ -40,7 +40,7 @@ export function MarkdownBodyViews({ documentId, markdown, mode, onModeChange, on
             aria-pressed={active}
             aria-controls={id}
             onClick={() => onModeChange(value)}
-            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${active ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${compact && controls ? "@max-[19rem]/editor:px-1 @max-[16rem]/editor:px-0.5 @max-[16rem]/editor:text-[11px]" : ""} ${active ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
           >
             {value === "editor" ? "Editor" : value === "markdown" ? "Markdown" : viewerLabel}
           </button>;

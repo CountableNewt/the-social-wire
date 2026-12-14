@@ -48,9 +48,9 @@ export function SocialThreadSegment({ text, index, total, disabled, session, ope
     </div></div> : null}
     {beforeEditor}
     {accountPicker}
-    <SocialMarkdownComposer suggestionActor={suggestionActor} label={index === 0 ? firstLabel : `${terms.post} ${index + 1} Text`} autoFocus={index === 0} value={text} disabled={disabled} onChange={onChange} rows={total > 1 ? 4 : 5} placeholder={index === 0 ? firstPlaceholder : "Continue Your Thread…"} />
+    <SocialMarkdownComposer controls={draftPicker} suggestionActor={suggestionActor} label={index === 0 ? firstLabel : `${terms.post} ${index + 1} Text`} autoFocus={index === 0} value={text} disabled={disabled} onChange={onChange} rows={total > 1 ? 4 : 5} placeholder={index === 0 ? firstPlaceholder : "Continue Your Thread…"} />
     {afterEditor}
-    {updateMedia ? <SocialMediaControls draftPicker={draftPicker} characterCount={graphemes} media={media} update={updateMedia} session={session} disabled={disabled || !!mediaDisabled} hasLink={!!preview || link.loading} removeLink={removeLink} registerIntake={intake} /> : <SocialComposerCharRing className="self-end" count={graphemes} />}
+    {updateMedia ? <SocialMediaControls characterCount={graphemes} media={media} update={updateMedia} session={session} disabled={disabled || !!mediaDisabled} hasLink={!!preview || link.loading} removeLink={removeLink} registerIntake={intake} /> : <SocialComposerCharRing className="self-end" count={graphemes} />}
     <SocialComposeLinkCard preview={preview} loading={!saved && link.loading} unavailable={!saved && link.unavailable} remove={removeLink} disabled={disabled} />
     {bytes > 3000 ? <p className="text-sm text-destructive">{index === 0 ? firstLabel : `${terms.post} Text`} Exceeds the Size Limit</p> : null}
   </section>;

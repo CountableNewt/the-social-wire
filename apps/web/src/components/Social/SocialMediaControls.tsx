@@ -17,7 +17,7 @@ import { SocialPhotoPreview } from "./SocialPhotoPreview";
 import { SocialComposerCharRing } from "./Composer/SocialComposerCharRing";
 
 type Update = (change: (previous?: ComposerMedia) => ComposerMedia | undefined) => void;
-export function SocialMediaControls({ media, update, session, disabled, hasLink, removeLink, photosOnly = false, registerIntake, draftPicker, characterCount }: { draftPicker?: React.ReactNode; characterCount?: number; media?: ComposerMedia; photosOnly?: boolean; update: Update; session?: OAuthSession | null; disabled: boolean; hasLink: boolean; removeLink: () => void; registerIntake?: React.RefObject<((files: File[]) => void) | undefined> }) {
+export function SocialMediaControls({ media, update, session, disabled, hasLink, removeLink, photosOnly = false, registerIntake, characterCount }: { characterCount?: number; media?: ComposerMedia; photosOnly?: boolean; update: Update; session?: OAuthSession | null; disabled: boolean; hasLink: boolean; removeLink: () => void; registerIntake?: React.RefObject<((files: File[]) => void) | undefined> }) {
   const terms = useSocialTerminology();
   const files = useRef<HTMLInputElement>(null);
   const videos = useRef<HTMLInputElement>(null);
@@ -120,7 +120,6 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
         <button type="button" disabled={disabled || !session} onClick={() => setPicker(true)}
           className={`${control} tracking-wide ${media?.kind === "gif" ? active : inactive}`}>GIF</button>
       </>}
-      {draftPicker}
       {characterCount !== undefined && <SocialComposerCharRing count={characterCount} className="ml-auto shrink-0" />}
     </div>
     <input ref={files} type="file" accept="image/jpeg,image/png" multiple hidden aria-label="Choose Photos" disabled={disabled} onChange={event => { intake(Array.from(event.target.files ?? [])); event.target.value = ""; }} />

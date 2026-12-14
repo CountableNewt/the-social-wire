@@ -13,7 +13,7 @@ export function SocialAttributionChip({ reason, label, author, moderation, child
   post?: AppBskyFeedDefs.PostView;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
 }) {
-  const style = "inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded-full border border-(--purple-border) bg-(--purple-surface) px-2 py-1 text-xs text-(--purple-foreground)";
+  const style = "inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded-full border border-(--purple-border) bg-(--purple-surface) px-2 py-1 text-xs text-(--purple-foreground) [&_[data-pronouns]]:text-inherit [&_[data-pronouns]]:[font:inherit]";
   const content = <>
     <SocialActionGlyph reason={reason} />
     <span className={author ? "shrink-0" : "min-w-0 truncate"}>{label}{children ? " " : ""}</span>

@@ -375,7 +375,9 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
     expect(post).toHaveBeenCalledTimes(1);
     return;
   }
-  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  const actions = within(screen.getByRole("button", { name: "Add Post" }).parentElement!);
+  expect(actions.getByRole("button", { name: "Post Now" })).toBeTruthy();
+  fireEvent.click(actions.getByRole("button", { name: "Schedule" }));
   const value = localDateTimeValue(new Date(Math.ceil((Date.now() + 3_600_000) / 900_000) * 900_000));
   fireEvent.change(screen.getByLabelText("Publish At"), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule Post" }));
@@ -891,7 +893,7 @@ it("keeps current edits when saving before a draft switch fails", async () => {
   expect(cloudDrafts.updateSocialDraft).not.toHaveBeenCalled();
 });
 
-it("keeps Drafts and each post’s character count in its media row", async () => {
+it("keeps Drafts beside the editor tabs and each character count in its media row", async () => {
   fireEvent.change(await open(), { target: { value: "Hi 👋" } });
   fireEvent.click(screen.getByRole("button", { name: "Add Post" }));
   const rows = screen.getAllByRole("group", { name: "Post Controls" });
@@ -900,5 +902,6 @@ it("keeps Drafts and each post’s character count in its media row", async () =
     for (const name of ["Add Photos", "Add Video", "GIF"]) expect(within(row).getByRole("button", { name })).toBeTruthy();
     expect(within(row).getByText(index === 0 ? "4/300" : "0/300")).toBeTruthy();
   }
-  expect(within(rows[0]).getByRole("button", { name: "Drafts" })).toBe(screen.getByRole("button", { name: "Drafts" }));
+  const tabs = screen.getAllByRole("button", { name: "Markdown" })[0].parentElement!;
+  expect(screen.getByRole("button", { name: "Drafts" }).parentElement).toBe(tabs.parentElement);
 });
