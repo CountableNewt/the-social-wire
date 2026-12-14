@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { LogOut, Bookmark, Archive } from "lucide-react";
+import { articleTopics, selectedTopic } from "@/lib/articleTopics";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sidebar,
@@ -665,6 +666,20 @@ export function AppSidebar({
             subscribedPublications={subscribedPublications}
             followingPublications={followingTabPublications}
           />
+          <SidebarGroup className="py-1">
+            <SidebarGroupLabel>Topics</SidebarGroupLabel>
+            <SidebarMenu aria-label="Topics">
+              {articleTopics.map(({ id, label, icon: Icon }) => {
+                const active = pathname === "/topics" && selectedTopic(searchParams.get("topic")).id === id;
+                return <SidebarMenuItem key={id}>
+                  <SidebarMenuButton tooltip={label} isActive={active} aria-current={active ? "page" : undefined}
+                    onClick={() => { setOpenMobile(false); router.push(`/topics?topic=${id}`); }}>
+                    <Icon aria-hidden="true" /><span>{label}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>;
+              })}
+            </SidebarMenu>
+          </SidebarGroup>
           <SidebarMediaSection
             showPodcasts={displayPreferences.showPodcasts}
             pathname={pathname}
@@ -771,6 +786,8 @@ export function AppSidebar({
     <MobileFeedNavigation
       currentFeed={currentFeed}
       listsActive={!!selectedListUri}
+      onOpenTopics={() => router.push("/topics")}
+      topicsActive={pathname === "/topics"}
       onOpenStreams={() => router.push("/media/streams")}
       streamsActive={pathname === "/media/streams"}
       onOpenPodcasts={podcastsEnabled() && displayPreferences.showPodcasts ? () => router.push("/podcasts") : undefined}

@@ -33,6 +33,8 @@ export function MobileFeedNavigation({
   onSelect,
   readLaterLabel = "Saved",
   onOpenLists,
+  onOpenTopics,
+  topicsActive,
   onOpenStreams,
   streamsActive = false,
   onOpenPodcasts,
@@ -43,6 +45,8 @@ export function MobileFeedNavigation({
   visibleFeeds: Set<ReaderNavigationFeed>;
   onSelect: (feed: ReaderNavigationFeed) => void;
   readLaterLabel?: string;
+  onOpenTopics?: () => void;
+  topicsActive?: boolean;
   onOpenStreams?: () => void;
   streamsActive?: boolean;
   onOpenPodcasts?: () => void;
@@ -51,20 +55,20 @@ export function MobileFeedNavigation({
   listsActive?: boolean;
 }) {
   const items = FEED_ITEMS.filter(({ feed }) => visibleFeeds.has(feed));
-  if (items.length === 0 && !onOpenLists && !onOpenStreams && !onOpenPodcasts) return null;
+  if (items.length === 0 && !onOpenLists && !onOpenStreams && !onOpenTopics && !onOpenPodcasts) return null;
   const orderedItems = [
     ...PRIMARY_FEEDS.flatMap((feed) => items.filter((item) => item.feed === feed)),
     ...items.filter((item) => !PRIMARY_FEEDS.includes(item.feed)),
   ];
   const primaryItems = orderedItems.slice(0, 4);
   const overflowItems = orderedItems.slice(4);
-  const overflowActive = streamsActive || podcastsActive || listsActive || overflowItems.some(({ feed }) => feed === currentFeed);
+  const overflowActive = topicsActive || streamsActive || podcastsActive || listsActive || overflowItems.some(({ feed }) => feed === currentFeed);
 
   return (
     <nav
       aria-label="Feed Navigation"
       className={`${floatingGlassClasses} fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] z-40 grid px-1 md:hidden`}
-      style={{ gridTemplateColumns: `repeat(${primaryItems.length + (overflowItems.length > 0 || onOpenLists || onOpenStreams || onOpenPodcasts ? 1 : 0)}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${primaryItems.length + (overflowItems.length > 0 || onOpenLists || onOpenStreams || onOpenTopics || onOpenPodcasts ? 1 : 0)}, minmax(0, 1fr))` }}
     >
       {primaryItems.map(({ feed, label: defaultLabel, icon: Icon }) => {
         const label = feed === "readLater" ? readLaterLabel : defaultLabel;
@@ -87,7 +91,7 @@ export function MobileFeedNavigation({
           </button>
         );
       })}
-      {overflowItems.length > 0 || onOpenLists || onOpenStreams || onOpenPodcasts ? (
+      {overflowItems.length > 0 || onOpenLists || onOpenStreams || onOpenTopics || onOpenPodcasts ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label="More Feeds"
@@ -99,6 +103,7 @@ export function MobileFeedNavigation({
             <span className="h-2.5" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="end" className="min-w-48 max-w-[calc(100vw-1rem)]">
+            {onOpenTopics && <DropdownMenuItem aria-current={topicsActive ? "page" : undefined} className="min-h-11" onClick={onOpenTopics}><Newspaper className="size-4" aria-hidden="true" />Topics</DropdownMenuItem>}
             {(onOpenStreams || onOpenPodcasts) && (
               <>
                 <DropdownMenuGroup>
