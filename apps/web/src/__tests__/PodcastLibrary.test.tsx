@@ -78,6 +78,18 @@ test("lists subscriptions, opens episodes and shows playback-ready details", asy
   expect(details.getByRole("button", { name: "Seek to 12:30" })).toBeDefined();
 });
 
+test("catalog errors show a retry action alongside the saved library", () => {
+  const refetch = mock();
+  spyOn(Library, "usePodcastLibrary").mockReturnValue({
+    ...library, subscriptions: { ...library.subscriptions, error: new Error("Catalog unavailable"), refetch },
+  } as unknown as ReturnType<typeof Library.usePodcastLibrary>);
+  renderLibrary();
+  expect(screen.getByRole("alert").textContent).toContain("Catalog unavailable");
+  expect(screen.getByRole("button", { name: /Fixture Radio/ })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(refetch).toHaveBeenCalledTimes(1);
+});
+
 test("episode rows mark played episodes and artwork falls back without a source", () => {
   render(<QueryClientProvider client={new QueryClient()}><PodcastPlayerProvider><PodcastEpisodeRow episode={episode} show={library.shows[0]!.show} viewerDid={library.did} onSelect={() => undefined}
     progress={{ $type: "app.thesocialwire.podcast.progress", episodeId: episode.id, showId: episode.showId, positionMs: 0, completed: true, updatedAt: "2026-12-01T00:00:00Z" }} /></PodcastPlayerProvider></QueryClientProvider>);

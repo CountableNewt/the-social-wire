@@ -1,5 +1,5 @@
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import * as Auth from "@/hooks/useAuth";
@@ -14,10 +14,10 @@ const page = { show, episodes: [], cursor: "next" };
 const restores: (() => void)[] = [];
 afterEach(() => { cleanup(); restores.splice(0).forEach(fn => fn()); });
 
-function setup() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function setup(cold = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } });
   client.setQueryData(podcastProgressQueryKey(did), new Map());
-  client.setQueryData(podcastSubscriptionsQueryKey(did), []);
+  if (!cold) client.setQueryData(podcastSubscriptionsQueryKey(did), []);
   const session = { did };
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session, getOAuthSession: () => session } as unknown as ReturnType<typeof Auth.useAuth>);
   const resolve = spyOn(Catalog, "resolvePodcast").mockResolvedValue(page);
@@ -25,6 +25,11 @@ function setup() {
   const fetch = spyOn(Catalog, "fetchShowEpisodes").mockResolvedValue({ episodes: [] });
   const save = spyOn(Space, "savePodcastSubscription").mockImplementation(async (_, input) => ({ ...input, $type: Space.PODCAST_SUBSCRIPTION, createdAt: "now", rkey: "key" }));
   const list = spyOn(Space, "listPodcastSubscriptions").mockImplementation(() => new Promise(() => {}));
+  const saved = { $type: Space.PODCAST_SUBSCRIPTION, title: show.title, feedUrl: url, createdAt: "now" } as const;
+  if (cold) list.mockResolvedValue([
+    { ...saved, kind: "public", rkey: "public", showId: show.id },
+    { ...saved, kind: "private", rkey: "private", feedUrl: "https://feeds.example/private" },
+  ]);
   for (const spy of [auth, resolve, privateResolve, fetch, save, list]) restores.push(() => spy.mockRestore());
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const { result } = renderHook(usePodcastLibrary, { wrapper });
@@ -53,4 +58,20 @@ it("does not display a subscription when its Space write fails", async () => {
   await expect(env.result.current.subscribe.mutateAsync({ url })).rejects.toThrow("offline");
   expect(env.client.getQueryData<LibraryShow[]>(podcastSubscriptionsQueryKey(did))).toEqual([]);
   expect(env.client.getQueryData(podcastEpisodesQueryKey(did, "key"))).toBeUndefined();
+});
+
+it("keeps saved public and private subscriptions usable on a catalog timeout until manual retry", async () => {
+  const put = spyOn(Catalog, "putPodcastSubscriptions").mockRejectedValueOnce(new Error("timeout")).mockResolvedValue({ shows: [show], missing: [] });
+  restores.push(() => put.mockRestore());
+  const { result, list } = setup(true);
+  await waitFor(() => expect(result.current.subscriptions.isRefetchError).toBe(true));
+  expect(result.current.shows.map(item => item.subscription.rkey)).toEqual(["public", "private"]);
+  expect(result.current.subscriptions.error?.message).toContain("saved subscriptions");
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(put.mock.calls[0]?.[1]).toEqual([show.id]);
+  expect(list).toHaveBeenCalledTimes(1);
+  await act(async () => { await result.current.subscriptions.refetch(); });
+  await waitFor(() => expect(result.current.subscriptions.error).toBeNull());
+  expect(result.current.shows[0]?.show).toEqual(show);
+  expect(put).toHaveBeenCalledTimes(2);
 });
