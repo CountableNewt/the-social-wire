@@ -21,7 +21,7 @@ export function verifyBuild(env, plan, now = Date.now()) {
   if (env.VERCEL !== '1' || env.VERCEL_ENV !== 'production' || env.VERCEL_GIT_COMMIT_REF !== 'main' ||
     env.APP_ENV !== 'prod' || env.VERCEL_PROJECT_ID && env.VERCEL_PROJECT_ID !== project ||
     env.DATABASE_BACKEND !== 'turso' || env.RUNTIME_MODE !== 'serverless' || env.JOBS_RUNNER_MODE !== 'external' ||
-    env.SOCIAL_DRAFTS_ENABLED !== 'true' || env.SOCIAL_DRAFT_STORAGE_BACKEND !== 'vercel-blob' ||
+    env.SOCIAL_DRAFT_STORAGE_BACKEND !== 'vercel-blob' ||
     env.SCHEDULING_PUBLIC_ORIGIN !== 'https://api.thesocialwire.app' ||
     !sameDatabase(env.TURSO_DATABASE_URL, appview) || !sameDatabase(env.SCHEDULING_TURSO_DATABASE_URL, scheduling) ||
     requiredSecrets.some(key => !env[key]?.trim()) || !/^[A-Za-z0-9+/]{43}=$/.test(env.SCHEDULING_STORAGE_KEY) ||

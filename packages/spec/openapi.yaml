@@ -1326,7 +1326,7 @@ paths:
   /internal/jobs/podcast-poll:
     post:
       summary: Refresh Podcast Feeds
-      description: Bounded leased maintenance action that re-reads at most 24 enrolled public podcast feeds per run, oldest first, with failure backoff, and forgets enrollments unreported for 90 days. Registered only when PODCASTS_ENABLED=true and the catalog schema exists. Cron GET requires its separate secret and HEAD never executes work.
+      description: Bounded leased maintenance action that re-reads at most 24 enrolled public podcast feeds per run, oldest first, with failure backoff, and forgets enrollments unreported for 90 days. Registered when the catalog schema exists. Cron GET requires its separate secret and HEAD never executes work.
       security:
         - MaintenanceJobsBearer: []
       responses:
@@ -1492,7 +1492,7 @@ paths:
   /internal/cron/podcast-poll:
     get:
       summary: Refresh Podcast Feeds
-      description: Bounded leased maintenance action that re-reads at most 24 enrolled public podcast feeds per run, oldest first, with failure backoff, and forgets enrollments unreported for 90 days. Registered only when PODCASTS_ENABLED=true and the catalog schema exists. Cron GET requires its separate secret and HEAD never executes work.
+      description: Bounded leased maintenance action that re-reads at most 24 enrolled public podcast feeds per run, oldest first, with failure backoff, and forgets enrollments unreported for 90 days. Registered when the catalog schema exists. Cron GET requires its separate secret and HEAD never executes work.
       security:
         - MaintenanceCronBearer: []
       responses:
@@ -4738,7 +4738,7 @@ tags:
   - name: Market
     description: Cached public US equity quotes and daily charts for cashtags (Tiingo; TIINGO_API_TOKEN server credential)
   - name: Podcasts
-    description: Public podcast catalog, private per-request feeds and published clips (PODCASTS_ENABLED); listener state lives in the viewer's personal Space
+    description: Public podcast catalog, private per-request feeds and published clips; listener state lives in the viewer's personal Space
 
   - name: Analytics
     description: Creator engagement snapshots and scoped Social Wire observations

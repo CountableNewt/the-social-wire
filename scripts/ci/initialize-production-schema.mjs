@@ -76,7 +76,7 @@ export async function initializeProduction(cwd = process.cwd(), env = process.en
     checkBranches();
     const args = deploymentArguments(context,{project});
     for (const [k,v] of Object.entries({RUNTIME_MODE:'serverless',DATABASE_BACKEND:'turso',JOBS_RUNNER_MODE:'external',
-      SCHEDULING_PUBLIC_ORIGIN:'https://api.thesocialwire.app',SOCIAL_DRAFTS_ENABLED:'true',SOCIAL_DRAFT_STORAGE_BACKEND:'vercel-blob'})) args.push('--build-env',`${k}=${v}`);
+      SCHEDULING_PUBLIC_ORIGIN:'https://api.thesocialwire.app',SOCIAL_DRAFT_STORAGE_BACKEND:'vercel-blob'})) args.push('--build-env',`${k}=${v}`);
     const target = uniqueDeploymentURL(cli([...args,'--force','--meta','schemaTask=production-calendar-mirrors']));
     const dep = JSON.parse(cli(['api',`/v13/deployments/${new URL(target).hostname}?teamId=${team}`,'--method','GET']));
     if (dep.projectId !== project || (dep.teamId ?? dep.ownerId) !== team || dep.target !== 'production' || dep.readyState !== 'READY' ||
