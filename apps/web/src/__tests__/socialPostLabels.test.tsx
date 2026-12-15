@@ -1,19 +1,25 @@
 import { describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { interpretLabelValueDefinition, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
-import { socialPostLabels } from "@/lib/socialPostLabels";
+import { socialPostLabels, socialProfileLabels } from "@/lib/socialPostLabels";
 import { SocialPostLabels } from "@/components/Social/SocialPostLabels";
 
 const did = "did:plc:labeler";
-const definition = interpretLabelValueDefinition({ identifier: "verified", severity: "inform", blurs: "none", defaultSetting: "ignore", locales: [{ lang: "en", name: "Verified", description: "Verified by this service." }] }, did);
+const definition = interpretLabelValueDefinition({ identifier: "verified", severity: "inform", blurs: "none", defaultSetting: "warn", locales: [{ lang: "en", name: "Verified", description: "Verified by this service." }] }, did);
 const moderation: ModerationOpts = { userDid: "did:plc:viewer", prefs: { adultContentEnabled: true, labels: {}, labelers: [{ did, labels: {} }], mutedWords: [], hiddenPosts: [] }, labelDefs: { [did]: [definition] } };
 const label = { src: did, uri: "at://did:plc:author/app.bsky.feed.post/a", val: "verified", cts: "2026-10-10T00:00:00Z" };
 const post: AppBskyFeedDefs.PostView = { uri: label.uri, cid: "bafyreia", author: { did: "did:plc:author", handle: "author.test" }, indexedAt: label.cts, record: { $type: "app.bsky.feed.post", text: "Test", createdAt: label.cts }, labels: [label] };
 
 describe("Post label badges", () => {
-  it("shows localized subscribed informational labels even when set to Show", () => {
+  it("shows localized subscribed informational labels when set to Show Badge", () => {
     expect(socialPostLabels(post, moderation)).toHaveLength(1);
     expect(renderToStaticMarkup(<SocialPostLabels post={post} moderation={moderation} />)).toContain("Verified");
+  });
+  it.each(["ignore", "hide"] as const)("suppresses badges on profiles, authors and posts for %s", visibility => {
+    const preferences = { ...moderation, prefs: { ...moderation.prefs, labelers: [{ did, labels: { verified: visibility } }] } };
+    const author = { ...post.author, labels: [{ ...label, uri: post.author.did }] };
+    expect(socialProfileLabels(author, preferences)).toEqual([]);
+    expect(socialPostLabels({ ...post, author }, preferences)).toEqual([]);
   });
   it("attaches the matching labeler avatar without using it for author self-labels", () => {
     const withAvatar = { ...moderation, labelerAvatars: { [did]: "https://images.example/labeler.png", [post.author.did]: "https://images.example/author.png" } };

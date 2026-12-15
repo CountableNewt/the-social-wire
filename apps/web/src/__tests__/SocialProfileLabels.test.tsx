@@ -45,7 +45,7 @@ const definitions = ["journalist", "verified-press", "community"].map((identifie
     identifier,
     severity: "inform",
     blurs: "none",
-    defaultSetting: "ignore",
+    defaultSetting: "warn",
     locales: [
       { lang: "en", name: `Badge ${index + 1}`, description: `Profile badge description ${index + 1}` },
     ],

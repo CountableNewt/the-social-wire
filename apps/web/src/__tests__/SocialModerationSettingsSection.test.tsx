@@ -23,16 +23,33 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 
-it("loads settings only when opened and writes explicit Show/Warn/Hide actions", () => {
+it("loads settings only when opened and maps informational actions to label preferences", () => {
   render(<SocialModerationSettingsSection />);
   expect(screen.queryByText("Helpful Labels")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Manage Labelers" }));
   expect(screen.getByText("Contains Spoilers")).toBeTruthy();
-  expect(within(screen.getByRole("group",{name:"Spoiler"})).getByRole("button", { name: "Warn" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(screen.getByRole("group",{name:"Spoiler"})).getByRole("button", { name: "Show Badge" }).getAttribute("aria-pressed")).toBe("true");
   expect(mutate).not.toHaveBeenCalled();
-  fireEvent.click(within(screen.getByRole("group",{name:"Spoiler"})).getByRole("button", { name: "Show" }));
+  fireEvent.click(within(screen.getByRole("group",{name:"Spoiler"})).getByRole("button", { name: "Off" }));
   expect(mutate).toHaveBeenCalledWith({ type: "label", did, label: "spoiler", visibility: "ignore" });
+  fireEvent.click(screen.getByRole("button", { name: "Show Badge" }));
+  expect(mutate).toHaveBeenCalledWith({ type: "label", did, label: "spoiler", visibility: "warn" });
 });
+
+for (const [blurs, severity] of [["media", "inform"], ["content", "none"], ["none", "alert"], ["none", "none"]] as const) {
+  it(`offers appropriate actions for ${blurs} blur and ${severity} severity`, () => {
+    value.settings.data!.labelers[0]!.definitions = [{ ...definition, blurs, severity }];
+    render(<SocialModerationSettingsSection />);
+    fireEvent.click(screen.getByRole("button", { name: "Manage Labelers" }));
+    const buttons = (name: string) => within(screen.getByRole("group", { name })).getAllByRole("button");
+    expect(buttons("Adult Content").map(button => button.textContent)).toEqual(["Show", "Warn", "Hide"]);
+    const filterOnly = blurs === "none" && severity === "none";
+    const actions = buttons("Spoiler");
+    expect(actions.map(button => button.textContent)).toEqual(filterOnly ? ["Off", "Hide"] : ["Off", "Warn", "Hide"]);
+    expect(actions.find(button => button.getAttribute("aria-pressed") === "true")?.textContent).toBe(filterOnly ? "Off" : "Warn");
+    expect(mutate).not.toHaveBeenCalled();
+  });
+}
 
 it("requires removal confirmation and validates lookup before offering subscription", () => {
   render(<SocialModerationSettingsSection />);

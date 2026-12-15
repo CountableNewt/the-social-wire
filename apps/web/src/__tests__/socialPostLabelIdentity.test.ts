@@ -4,7 +4,7 @@ import { socialPostLabels } from "@/lib/socialPostLabels";
 import type { SocialModerationOpts } from "@/lib/socialModerationTypes";
 
 const did = "did:plc:labeler";
-const definition = interpretLabelValueDefinition({ identifier: "verified", severity: "inform", blurs: "none", defaultSetting: "ignore", locales: [{ lang: "en", name: "Verified", description: "Verified by this service." }] }, did);
+const definition = interpretLabelValueDefinition({ identifier: "verified", severity: "inform", blurs: "none", defaultSetting: "warn", locales: [{ lang: "en", name: "Verified", description: "Verified by this service." }] }, did);
 const moderation: SocialModerationOpts = {
   userDid: "did:plc:viewer",
   prefs: { adultContentEnabled: true, labels: {}, labelers: [{ did, labels: {} }], mutedWords: [], hiddenPosts: [] },

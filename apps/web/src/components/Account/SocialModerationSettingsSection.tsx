@@ -6,7 +6,7 @@ import { ActorTypeaheadInput } from "@/components/ActorTypeaheadInput";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { useSocialModerationSettings } from "@/hooks/useSocialModerationSettings";
-import { BUILTIN_SOCIAL_LABELS, localizedSocialLabel, socialLabelVisibility } from "@/lib/socialModerationClient";
+import { BUILTIN_SOCIAL_LABELS, localizedSocialLabel, socialLabelOptions, socialLabelVisibility } from "@/lib/socialModerationClient";
 
 export function SocialModerationSettingsSection() {
   const { session } = useAuth();
@@ -70,11 +70,12 @@ function SocialModerationControls() {
           : !labeler.definitions.length ? <p className="text-sm text-muted-foreground">This Labeler Has No Configurable Labels.</p> : null}
         {labeler.definitions.map(definition => {
           const localized = localizedSocialLabel(definition, languages);
+          const options = socialLabelOptions(definition);
           const current = socialLabelVisibility(definition, data.moderation);
           return <fieldset key={definition.identifier} disabled={busy || current.disabled} className="flex flex-col gap-1">
             <legend className="text-sm font-medium">{localized.name}</legend>
             {localized.description ? <p className="text-xs text-muted-foreground">{localized.description}</p> : null}
-            <div className="flex flex-wrap gap-1">{(["ignore", "warn", "hide"] as const).map((visibility, index) => <Button key={visibility} size="sm" variant={current.visibility === visibility ? "default" : "outline"} aria-pressed={current.visibility === visibility} onClick={() => change.mutate({ type: "label", did: labeler.did, label: definition.identifier, visibility })}>{["Show", "Warn", "Hide"][index]}</Button>)}</div>
+            <div className="flex flex-wrap gap-1">{(["ignore", "warn", "hide"] as const).map(visibility => options[visibility] && <Button key={visibility} size="sm" variant={current.visibility === visibility ? "default" : "outline"} aria-pressed={current.visibility === visibility} onClick={() => change.mutate({ type: "label", did: labeler.did, label: definition.identifier, visibility })}>{options[visibility]}</Button>)}</div>
             {current.disabled ? <p className="text-xs text-muted-foreground">{definition.flags.includes("adult") && !data.moderation.prefs.adultContentEnabled ? "Adult Content Is Disabled." : "This Label Cannot Be Changed."}</p> : null}
           </fieldset>;
         })}

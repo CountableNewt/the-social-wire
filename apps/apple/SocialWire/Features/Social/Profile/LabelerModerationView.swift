@@ -54,8 +54,10 @@ struct LabelerModerationView: View {
                                 label.name,
                                 selection: visibilityBinding(for: label)
                             ) {
-                                Text("Show").tag("ignore")
-                                Text("Warn").tag("warn")
+                                Text(label.style.offTitle).tag("ignore")
+                                if let title = label.style.warnTitle {
+                                    Text(title).tag("warn")
+                                }
                                 Text("Hide").tag("hide")
                             }
                             .labelsHidden()
@@ -96,7 +98,7 @@ struct LabelerModerationView: View {
 
     private func visibilityBinding(for label: LabelerModerationModel.LabelOption) -> Binding<String> {
         Binding(
-            get: { model.visibility[label.id] ?? label.defaultVisibility },
+            get: { label.style.selection(for: model.visibility[label.id] ?? label.defaultVisibility) },
             set: { model.visibility[label.id] = $0 }
         )
     }

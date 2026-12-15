@@ -162,7 +162,7 @@ describe("other-user profile page", () => {
       identifier: "journalist",
       severity: "inform",
       blurs: "none",
-      defaultSetting: "ignore",
+      defaultSetting: "warn",
       locales: [{ lang: "en", name: "Journalist", description: "Verified journalist." }],
     }, labelerDid);
     const catalog = spyOn(Catalog, "useBlueskySocialCatalog").mockReturnValue({

@@ -9,6 +9,7 @@ final class LabelerModerationModel {
         let name: String
         let description: String?
         let defaultVisibility: String
+        let style: SocialModerationSnapshot.LabelStyle
         var adultOnly = false
     }
 
@@ -88,6 +89,7 @@ final class LabelerModerationModel {
                 name: locale?["name"] as? String ?? identifier,
                 description: locale?["description"] as? String,
                 defaultVisibility: definition["defaultSetting"] as? String ?? "warn",
+                style: .init(identifier: identifier, definition: definition),
                 adultOnly: definition["adultOnly"] as? Bool ?? false
             )
         }
