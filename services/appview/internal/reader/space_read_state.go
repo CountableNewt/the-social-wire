@@ -185,7 +185,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	isInstalled := func(status readstate.Status) bool {
 		return !(importMarks && len(marks) > 0) && status.Storage == "space" && status.ProjectionReady && status.ManifestCID != nil && *status.ManifestCID == digest
 	}
-	*phase = "install-projection"
+	*phase = "recheck-authority"
 	if isInstalled(prior) {
 		current, err := pdsStatusFromPool(ctx, s.db.Reader(), viewer)
 		if err != nil {
@@ -197,7 +197,9 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 	}
 	location, _ := json.Marshal(map[string]string{"storage": "space", "spaceUri": scope.SpaceURI})
 	var status readstate.Status
+	*phase = "begin-projection"
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		*phase = "check-projection"
 		current, frozen, err := spaceMigrationStatus(ctx, tx, viewer)
 		if err != nil {
 			return err
@@ -240,6 +242,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 				}
 			}
 		}
+		*phase = "check-commits"
 		rows, err := tx.QueryContext(ctx, "SELECT uri,cid FROM appview_space_journal_commits WHERE viewer_did=?", viewer)
 		if err != nil {
 			return err
@@ -270,9 +273,17 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 				return invalidGeneration()
 			}
 		}
-		if err := installProjection(ctx, tx, viewer, string(location), digest, journal.Projection, marks); err != nil {
+		if ops := exactAppend(scope, journal, known, current); len(ops) > 0 && !importMarks && len(marks) == 0 {
+			*phase = "append-exact"
+			err = installExactAppend(ctx, tx, viewer, string(location), digest, ops)
+		} else {
+			*phase = "rebuild-projection"
+			err = installProjection(ctx, tx, viewer, string(location), digest, journal.Projection, marks)
+		}
+		if err != nil {
 			return err
 		}
+		*phase = "record-commits"
 		commits := projectionBatch{tx: tx, insert: "INSERT INTO appview_space_journal_commits"}
 		for _, ref := range references {
 			if _, exists := known[ref.URI]; !exists {
