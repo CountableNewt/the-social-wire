@@ -185,3 +185,18 @@ func TestNewShowAvoidsRemoteLookupsAcrossBatches(t *testing.T) {
 		t.Fatal("lost duplicate GUID identity or chapter metadata")
 	}
 }
+
+func TestLargePodcastNestedText(t *testing.T) {
+	s, _ := newTestService(t)
+	show := seed(t, s).Show
+	var feed strings.Builder
+	feed.WriteString("<rss><channel><title>Large <b>Archive</b></title>")
+	for i := range 1025 {
+		fmt.Fprintf(&feed, `<item><title>Episode <em>%d</em></title><guid>g%d</guid><enclosure url="https://cdn.example/%d.mp3" type="audio/mpeg"/></item>`, i, i, i)
+	}
+	feed.WriteString("</channel></rss>")
+	parsed, items, err := ParseRSS([]byte(feed.String()), *show.FeedURL)
+	if err != nil || len(items) != 1025 || parsed.Title != "Large Archive" || items[1024].Title != "Episode 1024" {
+		t.Fatalf("parsed %d episodes: %v", len(items), err)
+	}
+}

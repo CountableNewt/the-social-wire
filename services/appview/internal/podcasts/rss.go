@@ -30,7 +30,7 @@ func xmlName(n xml.Name) string {
 }
 func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(data))
-	stack, texts := []string{}, []string{}
+	stack, texts := []string{}, []*strings.Builder{}
 	feedBase, _ := url.Parse(feedURL)
 	showFields := map[string]string{}
 	items := []rssItem{}
@@ -60,7 +60,14 @@ func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 				parent = stack[len(stack)-1]
 			}
 			stack = append(stack, key)
-			texts = append(texts, "")
+			// The channel and item containers never supply field values. Copying
+			// every episode into their text makes large feeds quadratic.
+			switch key {
+			case "rss", "channel", "feed", "item", "entry":
+				texts = append(texts, nil)
+			default:
+				texts = append(texts, new(strings.Builder))
+			}
 			a := map[string]string{}
 			for _, attr := range t.Attr {
 				a[xmlName(attr.Name)] = attr.Value
@@ -129,7 +136,9 @@ func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 			}
 		case xml.CharData:
 			if len(texts) > 0 {
-				texts[len(texts)-1] += string(t)
+				if field := texts[len(texts)-1]; field != nil {
+					field.Write(t)
+				}
 			} else if strings.TrimSpace(string(t)) != "" {
 				return Show{}, nil, ErrInvalidXML
 			}
@@ -139,13 +148,16 @@ func ParseRSS(data []byte, feedURL string) (Show, []Episode, error) {
 			if n == 0 || stack[n-1] != key {
 				return Show{}, nil, ErrInvalidXML
 			}
-			text := texts[n-1]
+			var text string
+			if texts[n-1] != nil {
+				text = texts[n-1].String()
+			}
 			stack = stack[:n-1]
 			texts = texts[:n-1]
 			if len(stack) == 0 {
 				closedRoot = true
-			} else {
-				texts[len(texts)-1] += text
+			} else if field := texts[len(texts)-1]; field != nil {
+				field.WriteString(text)
 			}
 			clean := strings.TrimSpace(text)
 			parent := ""
