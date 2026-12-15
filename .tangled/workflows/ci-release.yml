@@ -1,7 +1,7 @@
-# After push checks pass, use tg pipeline trigger refs/heads/dev --workflow ci-release.yml
-# from an up-to-date checkout (refs/heads/main for Production). A raw SHA omits the branch.
 # Build locally while sibling checks run. Remote publication waits for verified Spindle receipts.
 when:
+  - event: push
+    branch: [main, dev]
   - event: manual
     branch: [main, dev]
 

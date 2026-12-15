@@ -36,7 +36,8 @@ test('verification is sharded, releases are protected, and manual recovery remai
     assert.equal(yaml.includes('event: manual'), id === unifiedWorkflow);
   }
   assert.match(source(releaseWorkflow), /event: manual\n    branch: \[main, dev\]/);
-  assert.doesNotMatch(source(releaseWorkflow), /pull_request|event: push/);
+  assert.match(source(releaseWorkflow), /event: push\n    branch: \[main, dev\]/);
+  assert.doesNotMatch(source(releaseWorkflow), /pull_request/);
   assert.match(source(releaseWorkflow), /node scripts\/ci\/tangled-ci.mjs release/);
   for (const id of ['deploy.yml', 'pilot-atcr.yml']) {
     assert.match(source(id), /event: manual/);
