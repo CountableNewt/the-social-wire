@@ -6,7 +6,6 @@ import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as auth from "@/hooks/useAuth";
 import * as storedAuth from "@/lib/auth";
-import * as brandFlag from "@/lib/brandAccountsEnabled";
 import * as brandHooks from "@/hooks/useBrandAccounts";
 import * as brandProfile from "@/lib/brandAccounts/brandAccountPublicProfile";
 import * as catalog from "@/lib/blueskySocialClient";
@@ -37,7 +36,6 @@ function setup(linked: boolean, changed = false) {
   const write = spyOn(posts, "setBlueskyPostEngagement").mockResolvedValue(undefined);
   const spies = [
     write,
-    spyOn(brandFlag, "brandAccountsEnabled").mockReturnValue(true),
     spyOn(brandHooks, "useBrandAccounts").mockReturnValue(linked ? [brand.did] : []),
     spyOn(brandHooks, "useBrandAccountSession").mockReturnValue({ session: brand, error: undefined, retry: () => {}, assertCurrentActor: () => {}, generation: 0 }),
     spyOn(brandProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({ did, handle: "account.test" })),
