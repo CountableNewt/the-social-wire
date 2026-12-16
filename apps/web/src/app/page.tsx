@@ -64,7 +64,7 @@ export default function Home() {
               alt=""
               width={44}
               height={44}
-              className="shrink-0 rounded-2xl shadow-[var(--theme-halo),0_12px_28px_-18px_var(--primary)]"
+              className="shrink-0 rounded-2xl shadow-[var(--theme-halo),0_12px_28px_-18px_var(--glow-elevation)]"
             />
             <span className="truncate text-base font-black text-foreground">
               The Social Wire
@@ -138,7 +138,7 @@ export default function Home() {
                 key={item.title}
                 className="rounded-2xl border border-border/80 bg-card/88 p-5 shadow-[var(--soft-elevation)]"
               >
-                <div className="mb-4 grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-[var(--theme-halo),0_12px_28px_-18px_var(--primary)]">
+                <div className="mb-4 grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-[var(--theme-halo),0_12px_28px_-18px_var(--glow-elevation)]">
                   <Icon aria-hidden className="size-5" />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
