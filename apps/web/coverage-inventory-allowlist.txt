@@ -56,3 +56,7 @@ src/lib/forgeEmbed/forgeEmbedTypes.ts
 
 # Podcast contracts contain only erased TypeScript declarations.
 src/lib/podcasts/types.ts
+# Topics only re-exports the Social layout and has no executable statements.
+src/app/topics/layout.tsx
+# Gateway diagnostics contain only erased TypeScript declarations.
+src/lib/latrGatewayCredentialDiagnostics.ts
