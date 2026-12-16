@@ -52,8 +52,7 @@ export async function stagePilot(receipt, { cwd = process.cwd(), environment = p
   delete clean.DOCKER_CONFIG;
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   const remote = readGit(['remote', 'get-url', 'origin']).trim();
-  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-    'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'ssh://git@knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Pilot staging requires canonical Tangled origin.');
+  if (!/^https:\/\/github\.com\/CountableNewt\/the-social-wire(?:\.git)?$/.test(remote)) throw new Error('Pilot requires canonical GitHub origin.');
   assertCurrentBranch(context, readGit);
   // A push pilot shares its pipeline with the verification workflows.
   await (context.kind === 'push' ? wait(context) : wait(context, { attempts: 1, intervalMS: 0 }));

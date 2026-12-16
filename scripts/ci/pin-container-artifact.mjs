@@ -1,33 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifactPath, containerArtifactManifest } from './container-artifact.mjs';
 import { developmentPilotRun } from './atcr-pilot.mjs';
 
-export const pinRemote = 'git@tangled.org:samclemente.me/the-social-wire';
+export const pinRemote = 'https://github.com/CountableNewt/the-social-wire.git';
 export const pinMessage = 'chore: pin the accepted AppView container image';
-const knownHostsPath = 'config/tangled-known-hosts';
 const identity = ['-c', 'user.name=Social Wire Release', '-c', 'user.email=release@thesocialwire.app'];
 
-function shellQuote(value) { return `'${value.replaceAll("'", "'\\''")}'`; }
-
-export function reviewedKnownHosts(raw) {
-  const lines = raw.split('\n').filter(Boolean);
-  if (!lines.length || raw.length > 16384 || lines.some(line => !/^tangled\.org (?:ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/]+={0,2}$/.test(line))) throw new Error('Reviewed Tangled SSH host keys are required.');
-  return `${lines.join('\n')}\n`;
-}
-
-// Commit only the reviewed manifest on top of the exact staged revision. A plain
-// push fails if Development moved, so a newer revision supersedes this pin.
+// Protected Development requires a reviewed PR for every image pin.
 export function pinContainerArtifact(staged, { cwd = process.cwd(), environment = process.env,
   execute = (tool, args, options) => execFileSync(tool, args, { cwd, encoding: 'utf8', timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'], ...options }),
 } = {}) {
   if (!developmentPilotRun(environment) || staged?.commit !== environment.TANGLED_SHA) throw new Error('Only the staged Development revision can be pinned.');
   const manifest = containerArtifactManifest(staged);
-  const key = environment.RELEASE_GIT_SSH_KEY;
-  if (typeof key !== 'string' || !/^-----BEGIN (?:(?:OPENSSH|RSA|EC) )?PRIVATE KEY-----\n/.test(key) || key.length > 65536) throw new Error('A dedicated release SSH key (RELEASE_GIT_SSH_KEY) is required to pin the image.');
-  const hosts = reviewedKnownHosts(readFileSync(join(cwd, knownHostsPath), 'utf8'));
+  const token = environment.RELEASE_GITHUB_TOKEN;
+  if (!token || /\s/.test(token)) throw new Error('A dedicated GitHub release token is required to propose an image pin.');
   const env = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NIX_SSL_CERT_FILE', 'GIT_SSL_CAINFO'].filter(name => environment[name] !== undefined).map(name => [name, environment[name]]));
   const git = (args, extra = {}) => execute('git', args, { cwd, env: { ...env, ...extra } }).trim();
   if (git(['rev-parse', '--verify', 'HEAD^{commit}']) !== staged.commit || git(['status', '--porcelain'])) throw new Error('The pin must start from the clean staged revision.');
@@ -36,13 +24,13 @@ export function pinContainerArtifact(staged, { cwd = process.cwd(), environment 
   git([...identity, 'commit', '--quiet', '--message', pinMessage, '--message', `Source ${staged.commit}, pipeline ${staged.pipeline}, Development deployment ${manifest.development.deploymentId}.`]);
   const pin = git(['rev-parse', '--verify', 'HEAD^{commit}']);
   if (git(['rev-parse', '--verify', 'HEAD^']) !== staged.commit || git(['diff', '--name-only', staged.commit, pin]) !== artifactPath) throw new Error('The pin commit must change only the reviewed manifest.');
-  const directory = mkdtempSync(join(tmpdir(), 'social-wire-pin-'));
-  try {
-    const keyPath = join(directory, 'release-key'), hostsPath = join(directory, 'known_hosts');
-    writeFileSync(keyPath, `${key.trim()}\n`, { mode: 0o600, flag: 'wx' });
-    writeFileSync(hostsPath, hosts, { mode: 0o600, flag: 'wx' });
-    git(['push', '--quiet', pinRemote, `${pin}:refs/heads/dev`], {
-      GIT_SSH_COMMAND: `ssh -i ${shellQuote(keyPath)} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${shellQuote(hostsPath)}` });
-  } finally { rmSync(directory, { recursive: true, force: true }); }
-  return { pinCommit: pin, manifest };
+  const branch = `chore/pin-appview-${staged.commit}-${staged.pipeline}`;
+  // Use a dedicated credential so GitHub runs normal PR checks. Never pass it to builds.
+  git(['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
+    'push', '--quiet', pinRemote, `${pin}:refs/heads/${branch}`], { GH_TOKEN: token });
+  const pullRequest = execute('gh', ['pr', 'create', '--repo', 'CountableNewt/the-social-wire',
+    '--head', branch, '--base', 'dev', '--title', pinMessage,
+    '--body', `Pin the staged AppView image for ${staged.commit} after verification. Deployment: ${manifest.development.deploymentId}.`],
+    { cwd, env: { ...env, GH_TOKEN: token } }).trim();
+  return { pinCommit: pin, manifest, pullRequest };
 }

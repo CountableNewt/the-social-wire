@@ -10,7 +10,7 @@ import { verifyCheckout } from './tangled-verify.mjs';
 
 const shaPattern = /^[a-f0-9]{40}$/;
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
-const canonical = 'https://tangled.org/samclemente.me/the-social-wire';
+const canonical = 'https://github.com/CountableNewt/the-social-wire';
 
 // Development pilots run from a protected dev push or an explicit manual run.
 export function developmentPilotRun(environment) {
