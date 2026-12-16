@@ -1,47 +1,27 @@
-/* Keep state-specific glows on the same state as the color utility. */
-:root {
-  --accent-halo: color-mix(in oklch, var(--primary) 22%, transparent);
-  --accent-surface-glow: 0 0 10px -2px var(--accent-halo);
-}
-
+/* Supplement the solid primary utilities with tinted surfaces and indicators. */
 @media (forced-colors: none) {
-  :is(
-    .text-primary,
-    .text-\[var\(--purple-foreground\)\],
-    .text-\[var\(--purple-foreground\)\]\/80,
-    .hover\:text-primary:hover,
-    .hover\:text-\[var\(--purple-foreground\)\]:hover,
-    .focus\:text-primary:focus,
-    .data-active\:text-\[var\(--purple-foreground\)\][data-active],
-    .article-content a,
-    a[data-hypertext="true"]
-  ) {
-    text-shadow: 0 0 6px var(--accent-halo);
-
-    &:is(svg), & > svg:only-child {
-      filter: drop-shadow(0 0 3px var(--accent-halo));
-    }
+  [class~="text-[var(--purple-foreground)]/80"] {
+    @apply theme-ink-glow;
   }
 
-  [stroke="var(--primary)"], [fill="var(--primary)"], .accent-primary {
-    filter: drop-shadow(0 0 3px var(--accent-halo));
+  [stroke="var(--primary)"], [fill="var(--primary)"],
+  progress.accent-primary, input[type="range"].accent-primary {
+    filter: drop-shadow(0 0 3px oklch(from var(--primary) l c h / 0.32));
   }
 
-  /* Compose with Tailwind's ring, inset and elevation layers. Keep explicit
-     hover/selected shadows above the resting glow. */
+  /* Use the same shadow slot as solid controls so overlapping accents don't stack. */
   @layer utilities {
     :is(
-      .bg-primary, [class~="bg-primary/70"], [class~="bg-primary/10"], [class~="bg-primary/15"],
-      .border-primary, [class~="border-primary/25"], [class~="border-primary/30"],
+      [class~="bg-primary/5"], [class~="bg-primary/70"], [class~="bg-primary/10"], [class~="bg-primary/15"],
+      [class~="border-primary/25"], [class~="border-primary/30"],
       [class~="border-primary/40"], [class~="border-primary/45"],
       .ring-primary, [class~="ring-primary/25"], [class~="ring-primary/60"],
       [class~="bg-[var(--purple-surface)]"],
-      [class~="border-[var(--purple-border)]"],
       [class~="border-[var(--purple-border-strong)]"],
       [class~="ring-[var(--purple-border)]"],
-      [class~="data-checked:bg-primary"][data-checked],
+      [class~="has-checked:bg-primary/10"]:has(:checked),
       [class~="data-active:bg-[var(--purple-surface)]"][data-active],
-      [class~="hover:bg-primary"]:hover,
+      [class~="hover:border-primary/40"]:hover,
       [class~="hover:bg-primary/15"]:hover,
       [class~="hover:bg-[var(--purple-surface)]"]:hover,
       [class~="hover:bg-[var(--purple-surface-strong)]"]:hover,
@@ -58,15 +38,11 @@
     [class~="before:bg-primary/40"]::before,
     [class~="aria-current:before:bg-primary"]:is([aria-current="true"], [aria-current="time"])::before,
     .composer-quote-bar::before {
-      box-shadow: var(--tw-inset-shadow, 0 0 transparent),
-        var(--tw-inset-ring-shadow, 0 0 transparent),
-        var(--tw-ring-offset-shadow, 0 0 transparent),
-        var(--tw-ring-shadow, 0 0 transparent),
-        var(--tw-shadow, 0 0 transparent), var(--accent-surface-glow);
+      @apply shadow-(--theme-halo);
     }
   }
 
   .article-content blockquote {
-    box-shadow: -5px 0 8px -6px var(--accent-halo);
+    box-shadow: -5px 0 8px -6px oklch(from var(--primary) l c h / 0.22);
   }
 }
