@@ -42,6 +42,38 @@ struct SocialModerationTests {
         #expect(try snapshot([preference("hide")]).decision(labels: [label], authorDID: author) == .hide)
     }
 
+    @MainActor
+    @Test("Label search preserves selections and indexed preference precedence")
+    func labelSearch() throws {
+        let model = LabelerModerationModel()
+        model.labels = [
+            .init(id: "badge", name: "Café", description: "A coffee shop", defaultVisibility: "warn", style: .badge),
+            .init(id: "spoiler", name: "Plot", description: nil, defaultVisibility: "ignore", style: .warning),
+        ]
+        let items = [
+            preference("ignore", label: "badge", source: labeler),
+            preference("hide", label: "badge", source: labeler),
+            preference("warn", label: "badge"),
+            preference("warn", source: author),
+        ]
+        try model.parsePreferences(data: JSONSerialization.data(withJSONObject: ["preferences": items]), labelerDID: labeler)
+        for query in [" CAFE ", "BADGE", "coffee"] {
+            #expect(model.filteredLabels(query).map(\.id) == ["badge"])
+        }
+        #expect(model.filteredLabels("  ") == model.labels)
+        #expect(model.filteredLabels("missing").isEmpty)
+        #expect(model.visibility == ["badge": "hide", "spoiler": "ignore"])
+    }
+
+    @MainActor
+    @Test("Only associated labelers expose labeler settings")
+    func labelerProfile() throws {
+        let actor = #"{"did":"did:plc:test","handle":"test.example","associated":{"labeler":true}}"#
+        let ordinary = #"{"did":"did:plc:test","handle":"test.example"}"#
+        #expect(try JSONDecoder().decode(ProfileModel.Profile.self, from: Data(actor.utf8)).isLabeler)
+        #expect(try !JSONDecoder().decode(ProfileModel.Profile.self, from: Data(ordinary.utf8)).isLabeler)
+    }
+
     @Test("Label choices follow blur and severity while keeping wire values")
     func labelChoices() {
         typealias Style = SocialModerationSnapshot.LabelStyle

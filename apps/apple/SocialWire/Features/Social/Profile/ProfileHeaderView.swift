@@ -46,6 +46,15 @@ struct ProfileHeaderView: View {
                     )
                 }
 
+                if profile.isLabeler {
+                    NavigationLink {
+                        LabelerModerationView(did: profile.did)
+                    } label: {
+                        Label("Labeler Settings", systemImage: "slider.horizontal.3")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
                 profileCounts
 
                 if let description = profile.description, !description.isEmpty {
@@ -110,7 +119,8 @@ struct ProfileHeaderView: View {
     }
 
     private var avatar: some View {
-        AsyncImage(url: profile.avatar) { image in
+        let shape = RoundedRectangle(cornerRadius: profile.isLabeler ? 16 : 44, style: .circular)
+        return AsyncImage(url: profile.avatar) { image in
             image.resizable().scaledToFill()
         } placeholder: {
             Image(systemName: "person.crop.circle.fill")
@@ -118,12 +128,12 @@ struct ProfileHeaderView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(width: 80, height: 80)
-        .background(.background, in: .circle)
-        .clipShape(.circle)
+        .background(.background, in: shape)
+        .clipShape(shape)
         .padding(4)
-        .background(.background, in: .circle)
+        .background(.background, in: shape)
         .overlay {
-            Circle().stroke(
+            shape.stroke(
                 Color(uiColor: .systemBackground),
                 lineWidth: 4
             )

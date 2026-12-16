@@ -6,6 +6,13 @@ import Observation
 @Observable
 final class ProfileModel {
     struct Profile: Decodable, Sendable {
+        struct Associated: Decodable, Sendable {
+            let labeler: Bool?
+        }
+
+        let associated: Associated?
+        var isLabeler: Bool { associated?.labeler == true }
+
         struct Label: Decodable, Sendable {
             let src: String
             let val: String
@@ -163,7 +170,7 @@ final class ProfileModel {
             return components?.url
         }
         // Paint the confirmed PDS record immediately rather than waiting for AppView indexing.
-        profile = Profile(did: current.did, handle: current.handle,
+        profile = Profile(associated: current.associated, did: current.did, handle: current.handle,
             displayName: record["displayName"]?.string, description: record["description"]?.string,
             pronouns: record["pronouns"]?.string, website: record["website"]?.string,
             avatar: imageURL("avatar"), banner: imageURL("banner"),
@@ -519,6 +526,7 @@ final class ProfileModel {
 private extension ProfileModel.Profile {
     func merging(_ record: ProfileModel.ProfileRecord) -> Self {
         Self(
+            associated: associated,
             did: did,
             handle: handle,
             displayName: displayName,

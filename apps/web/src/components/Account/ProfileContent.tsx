@@ -2,7 +2,7 @@
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MyPublicationsSection } from "./MyPublicationsSection";
 import { ProfileTimeline } from "./ProfileTimeline";
@@ -10,11 +10,15 @@ import type { ProfileSection } from "@/lib/blueskyProfileClient";
 
 const ownSections = ["posts", "replies", "media", "likes", "publications"] as const;
 const otherSections = ["posts", "replies", "media", "likes"] as const;
-export function ProfileContent({ actor, own = true }: { actor?: string; own?: boolean }) {
+export function ProfileContent({ actor, own = true, labelSettings }: { labelSettings?: ReactNode; actor?: string; own?: boolean }) {
   const terms = useSocialTerminology();
   const sectionLabel = (section: string) => section === "posts" ? terms.posts : section.charAt(0).toUpperCase() + section.slice(1);
-  const sections = own ? ownSections : otherSections;
-  const [selected, setSelected] = useState<ProfileSection | "publications">("posts");
+  const hasLabels = !!labelSettings;
+  const sections = useMemo(() => {
+    const tabs = own ? ownSections : otherSections;
+    return hasLabels ? ["labels", ...tabs] as const : tabs;
+  }, [own, hasLabels]);
+  const [selected, setSelected] = useState<ProfileSection | "publications" | "labels">(hasLabels ? "labels" : "posts");
   useEffect(() => {
     const sync = () => {
       const section = window.location.hash.slice(1);
@@ -38,7 +42,7 @@ export function ProfileContent({ actor, own = true }: { actor?: string; own?: bo
     </nav>
     </div>
     <section aria-label={`${sectionLabel(selected)} Content`}>
-      {selected === "publications" ? <MyPublicationsSection /> : <ProfileTimeline key={`${actor ?? "viewer"}:${selected}`} section={selected} actor={actor} />}
+      {selected === "labels" ? labelSettings : selected === "publications" ? <MyPublicationsSection /> : <ProfileTimeline key={`${actor ?? "viewer"}:${selected}`} section={selected} actor={actor} />}
     </section>
   </>;
 }

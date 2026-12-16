@@ -6,6 +6,7 @@ struct LabelerModerationView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
     @State private var model = LabelerModerationModel()
+    @State private var search = ""
     @State private var saveError: String?
 
     var body: some View {
@@ -20,7 +21,7 @@ struct LabelerModerationView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .frame(width: 48, height: 48)
-                        .clipShape(.circle)
+                        .clipShape(.rect(cornerRadius: 10))
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(profile.displayName ?? profile.handle)
@@ -42,7 +43,11 @@ struct LabelerModerationView: View {
                     Text("This labeler doesn’t publish configurable labels.")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(model.labels) { label in
+                    let matches = model.filteredLabels(search)
+                    if matches.isEmpty {
+                        ContentUnavailableView.search(text: search)
+                    }
+                    ForEach(matches) { label in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(label.name)
                             if let description = label.description {
@@ -72,6 +77,7 @@ struct LabelerModerationView: View {
                 }
             }
         }
+        .searchable(text: $search, prompt: "Search Labels")
         .roundedNavigationTitle("Labeler")
         .task { await model.load(did: did, services: services) }
         .toolbar {

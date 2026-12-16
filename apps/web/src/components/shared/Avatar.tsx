@@ -8,10 +8,12 @@ interface AvatarProps {
   src?: string | null;
   alt: string;
   size?: number;
+  shape?: "circle" | "rounded-square";
   className?: string;
 }
 
-export function Avatar({ src, alt, size = 32, className = "" }: AvatarProps) {
+export function Avatar({ src, alt, size = 32, shape = "circle", className = "" }: AvatarProps) {
+  const radius = shape === "rounded-square" ? "rounded-[20%]" : "rounded-full";
   const { objectUrl, failed: cacheFailed } = useCachedImageUrl(src);
   const [failedObjectUrl, setFailedObjectUrl] = useState<string | null>(null);
   const showImage =
@@ -25,7 +27,7 @@ export function Avatar({ src, alt, size = 32, className = "" }: AvatarProps) {
         alt={alt}
         width={size}
         height={size}
-        className={`rounded-full object-cover ${className}`}
+        className={`${radius} object-cover ${className}`}
         referrerPolicy="no-referrer"
         onError={() => setFailedObjectUrl(objectUrl ?? null)}
       />
@@ -42,7 +44,7 @@ export function Avatar({ src, alt, size = 32, className = "" }: AvatarProps) {
     <span
       aria-label={alt}
       style={{ width: size, height: size }}
-      className={`inline-flex items-center justify-center rounded-full bg-muted text-muted-foreground text-xs font-semibold select-none ${className}`}
+      className={`inline-flex items-center justify-center ${radius} bg-muted text-muted-foreground text-xs font-semibold select-none ${className}`}
     >
       {initials || "?"}
     </span>

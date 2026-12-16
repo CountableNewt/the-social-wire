@@ -14,7 +14,7 @@ struct ProfileStickyIdentityView: View {
                     .foregroundStyle(.secondary)
             }
             .frame(width: 30, height: 30)
-            .clipShape(.circle)
+            .clipShape(.rect(cornerRadius: profile.isLabeler ? 6 : 15, style: .circular))
 
             VStack(alignment: .leading, spacing: 0) {
                 AccountDisplayNameView(author: profile.timelineAuthor)

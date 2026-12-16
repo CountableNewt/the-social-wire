@@ -22,6 +22,15 @@ final class LabelerModerationModel {
 
     private var preferences: [[String: Any]] = []
 
+    func filteredLabels(_ search: String) -> [LabelOption] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return labels }
+        return labels.filter {
+            $0.name.localizedStandardContains(query) || $0.id.localizedStandardContains(query)
+                || $0.description?.localizedStandardContains(query) == true
+        }
+    }
+
     func load(did: String, services: AppServices) async {
         isLoading = true
         defer { isLoading = false }
@@ -95,22 +104,26 @@ final class LabelerModerationModel {
         }
     }
 
-    private func parsePreferences(data: Data, labelerDID: String) throws {
+    func parsePreferences(data: Data, labelerDID: String) throws {
         let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         preferences = root?["preferences"] as? [[String: Any]] ?? []
         adultContentEnabled = preferences.last {
             $0["$type"] as? String == "app.bsky.actor.defs#adultContentPref"
         }?["enabled"] as? Bool ?? false
-        for label in labels {
-            let preference = preferences.last { item in
-                item["$type"] as? String == "app.bsky.actor.defs#contentLabelPref"
-                    && item["label"] as? String == label.id
-                    && item["labelerDid"] as? String == labelerDID
-            } ?? preferences.last { item in
-                item["$type"] as? String == "app.bsky.actor.defs#contentLabelPref"
-                    && item["label"] as? String == label.id && item["labelerDid"] == nil
+        // Index once so even large label catalogs keep last-write and scoped precedence.
+        var global: [String: String] = [:]
+        var scoped: [String: String] = [:]
+        for item in preferences where item["$type"] as? String == "app.bsky.actor.defs#contentLabelPref" {
+            guard let id = item["label"] as? String, let value = item["visibility"] as? String else { continue }
+            if item["labelerDid"] as? String == labelerDID {
+                scoped[id] = value
+            } else if item["labelerDid"] == nil {
+                global[id] = value
             }
-            visibility[label.id] = preference?["visibility"] as? String ?? label.defaultVisibility
+        }
+        visibility.removeAll(keepingCapacity: true)
+        for label in labels {
+            visibility[label.id] = scoped[label.id] ?? global[label.id] ?? label.defaultVisibility
         }
     }
 }

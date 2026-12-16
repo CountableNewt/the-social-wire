@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { SocialLabelList, SocialLabelListProvider } from "./SocialLabelList";
+import { socialProfilePageHref } from "@/lib/socialProfileNavigation";
+import { SocialLabelerAvatar } from "@/components/Social/SocialLabelerAvatar";
 import { LABELS, moderateProfile } from "@atproto/api";
 import { ActorTypeaheadInput } from "@/components/ActorTypeaheadInput";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { useSocialModerationSettings } from "@/hooks/useSocialModerationSettings";
-import { BUILTIN_SOCIAL_LABELS, localizedSocialLabel, socialLabelOptions, socialLabelVisibility } from "@/lib/socialModerationClient";
+import { BUILTIN_SOCIAL_LABELS, socialLabelVisibility } from "@/lib/socialModerationClient";
 
 export function SocialModerationSettingsSection() {
   const { session } = useAuth();
@@ -22,7 +26,7 @@ export function SocialModerationSettingsSection() {
       <h2 id="social-moderation-heading" className="text-sm font-bold">Social Moderation</h2>
       <p className="text-sm text-muted-foreground">Choose labelers and how their labels appear in Social.</p>
       <Button className="self-start" variant="outline" disabled={!session} aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "Close Moderation Settings" : "Manage Labelers"}</Button>
-      {open && session ? <SocialModerationControls key={session.did} /> : null}
+      {open && session ? <SocialLabelListProvider key={session.did}><SocialModerationControls /></SocialLabelListProvider> : null}
     </div>
   </section>;
 }
@@ -35,13 +39,17 @@ function SocialModerationControls() {
   const data = !settings.isError ? settings.data : undefined;
   const incomplete = data?.labelers.some(labeler => labeler.unavailable);
   const error = change.error ?? lookup.error ?? settings.error;
-  const languages = typeof navigator === "undefined" ? ["en"] : navigator.languages;
-  const displayName = (profile: NonNullable<typeof data>["labelers"][number]["profile"]) => {
-    if (!data || incomplete) return profile.did;
+  const identity = (profile: NonNullable<typeof data>["labelers"][number]["profile"]) => {
+    if (!data || incomplete) return { name: profile.did, avatar: undefined };
     const decision = moderateProfile(profile, data.moderation);
-    return (["profileList", "displayName"] as const).some(context => {
+    const blocked = (context: "profileList" | "displayName" | "avatar") => {
       const ui = decision.ui(context); return ui.filter || ui.blur || ui.noOverride;
-    }) ? profile.did : profile.displayName || `@${profile.handle}`;
+    };
+    const hidden = blocked("profileList") || blocked("displayName");
+    return {
+      name: hidden ? profile.did : profile.displayName || `@${profile.handle}`,
+      avatar: hidden || blocked("avatar") ? undefined : profile.avatar,
+    };
   };
   return <div className="flex flex-col gap-4">
     {settings.isPending ? <p role="status">Loading Labelers…</p> : null}
@@ -62,24 +70,22 @@ function SocialModerationControls() {
       })}
       <h3 className="text-sm font-semibold">Active Labelers</h3>
       {!data.labelers.length ? <p className="text-sm text-muted-foreground">No Active Labelers</p> : null}
-      {data.labelers.map(labeler => <div key={labeler.did} className="flex flex-col gap-3 rounded-xl border p-3">
-        <div className="flex flex-wrap items-center gap-2"><h4 className="min-w-0 break-words font-medium">{displayName(labeler.profile)}</h4>
+      {data.labelers.map(labeler => {
+        const { name, avatar } = identity(labeler.profile);
+        return <div key={labeler.did} className="flex flex-col gap-3 rounded-xl border p-3">
+        <div className="flex flex-wrap items-center gap-2"><h4 className="min-w-0 flex-1 break-words font-medium">
+          <Link className="flex items-center gap-2 hover:underline" href={socialProfilePageHref(labeler.did)}>
+            <SocialLabelerAvatar className="size-8 rounded-md" avatar={avatar} />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+          </Link>
+        </h4>
           {labeler.mandatory ? <span className="text-xs text-muted-foreground">Required</span> : <Button variant="outline" disabled={busy} onClick={() => setRemoving(labeler.did)}>Remove Labeler</Button>}
         </div>
         {labeler.unavailable ? <p className="text-sm text-muted-foreground">{labeler.mandatory ? "Required Labeler Unavailable. Retry when its service is available." : "Labeler Unavailable. Its service may be offline or shut down. You can still remove this subscription."}</p>
           : !labeler.definitions.length ? <p className="text-sm text-muted-foreground">This Labeler Has No Configurable Labels.</p> : null}
-        {labeler.definitions.map(definition => {
-          const localized = localizedSocialLabel(definition, languages);
-          const options = socialLabelOptions(definition);
-          const current = socialLabelVisibility(definition, data.moderation);
-          return <fieldset key={definition.identifier} disabled={busy || current.disabled} className="flex flex-col gap-1">
-            <legend className="text-sm font-medium">{localized.name}</legend>
-            {localized.description ? <p className="text-xs text-muted-foreground">{localized.description}</p> : null}
-            <div className="flex flex-wrap gap-1">{(["ignore", "warn", "hide"] as const).map(visibility => options[visibility] && <Button key={visibility} size="sm" variant={current.visibility === visibility ? "default" : "outline"} aria-pressed={current.visibility === visibility} onClick={() => change.mutate({ type: "label", did: labeler.did, label: definition.identifier, visibility })}>{options[visibility]}</Button>)}</div>
-            {current.disabled ? <p className="text-xs text-muted-foreground">{definition.flags.includes("adult") && !data.moderation.prefs.adultContentEnabled ? "Adult Content Is Disabled." : "This Label Cannot Be Changed."}</p> : null}
-          </fieldset>;
-        })}
-      </div>)}
+        <SocialLabelList labeler={labeler} moderation={data.moderation} busy={busy} onChange={change.mutate} />
+      </div>;
+      })}
       {removing ? <div role="group" aria-label="Confirm Labeler Removal" className="rounded-xl border p-3 text-sm">
         <p>Remove This Labeler?</p><div className="mt-2 flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => setRemoving(undefined)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => { change.mutate({ type: "unsubscribe", did: removing }, { onSuccess: () => setRemoving(undefined) }); }}>Confirm Removal</Button></div>
       </div> : null}
@@ -88,7 +94,7 @@ function SocialModerationControls() {
         <ActorTypeaheadInput id="social-labeler-search" value={actor} onValueChange={value => { setActor(value); lookup.reset(); }} placeholder="Handle or DID" disabled={busy || lookup.isPending} />
         <Button className="self-start" variant="outline" type="submit" disabled={!actor.trim() || lookup.isPending || busy}>Find Labeler</Button>
       </form>
-      {lookup.data ? <div className="flex flex-wrap items-center gap-2"><span className="min-w-0 break-words text-sm">{displayName(lookup.data.profile)}</span><Button disabled={busy || data.labelers.some(item => item.did === lookup.data.did)} onClick={() => change.mutate({ type: "subscribe", did: lookup.data.did }, { onSuccess: () => { lookup.reset(); setActor(""); } })}>Subscribe</Button></div> : null}
+      {lookup.data ? <div className="flex flex-wrap items-center gap-2"><span className="min-w-0 break-words text-sm">{identity(lookup.data.profile).name}</span><Button disabled={busy || data.labelers.some(item => item.did === lookup.data.did)} onClick={() => change.mutate({ type: "subscribe", did: lookup.data.did }, { onSuccess: () => { lookup.reset(); setActor(""); } })}>Subscribe</Button></div> : null}
     </> : null}
   </div>;
 }

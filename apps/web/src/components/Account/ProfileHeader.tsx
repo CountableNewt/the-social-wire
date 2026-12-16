@@ -12,7 +12,7 @@ import { ProfileLinks } from "./ProfileLinks";
 import { ProfileBio } from "./ProfileBio";
 import { ProfileTealListeningChip } from "./ProfileTealListeningChip";
 
-export function ProfileHeader({ viewer, loading = false, onRetry, actions, labels, showLinks = true }: { viewer?: ViewerProfileSlice | null; loading?: boolean; onRetry: () => void; actions?: ReactNode; labels?: ReactNode; showLinks?: boolean }) {
+export function ProfileHeader({ viewer, loading = false, onRetry, actions, labels, isLabeler = false, showLinks = true }: { viewer?: ViewerProfileSlice | null; loading?: boolean; onRetry: () => void; actions?: ReactNode; labels?: ReactNode; isLabeler?: boolean; showLinks?: boolean }) {
   const terms = useSocialTerminology();
   const name = viewer?.displayName?.trim() || viewer?.handle || "Your Profile";
   const banner = socialHttpsUrl(viewer?.banner);
@@ -32,7 +32,7 @@ export function ProfileHeader({ viewer, loading = false, onRetry, actions, label
           /* eslint-disable-next-line @next/next/no-img-element -- Display original remote PDS media. */
           <img src={banner} alt="" referrerPolicy="no-referrer" className="h-36 w-full object-cover sm:h-48" />
         ) : null}
-        <Avatar src={viewer.avatar} alt={name} size={96} className={`shrink-0 ring-4 ring-background ${banner ? "-mt-12" : "mt-6"}`} />
+        <Avatar shape={isLabeler ? "rounded-square" : "circle"} src={viewer.avatar} alt={name} size={96} className={`shrink-0 ring-4 ring-background ${banner ? "-mt-12" : "mt-6"}`} />
         <div className="min-w-0 px-4">
           <h2 id="profile-heading" className="break-words text-2xl font-bold"><ProfileDisplayName name={name} pronouns={viewer.pronouns} subject={viewer.handle ? viewer : undefined} wrap /></h2>
           {viewer.handle ? <p className="break-all text-sm text-muted-foreground">{viewer.handle.startsWith("did:") ? viewer.handle : `@${viewer.handle}`}</p> : null}

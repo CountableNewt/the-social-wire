@@ -76,7 +76,7 @@ it("disables adult labels and hides removal for required labelers", () => {
   expect(screen.getByText("Required")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Remove Labeler" })).toBeNull();
   const group = screen.getByRole("group", { name: "Spoiler" });
-  expect(group.hasAttribute("disabled")).toBe(true);
+  expect(within(group).getAllByRole("button").every(button => button.hasAttribute("disabled"))).toBe(true);
   expect(within(group).getByRole("button", { name: "Hide" }).getAttribute("aria-pressed")).toBe("true");
 });
 
@@ -126,4 +126,34 @@ it("opens the labeler controls directly from the recovery link fragment", () => 
   } finally {
     window.history.replaceState(null, "", "/");
   }
+});
+
+it("bounds long lists, searches all pages, and preserves the filter across moderation resets", () => {
+  const labeler = value.settings.data!.labelers[0]!;
+  labeler.definitions = Array.from({ length: 31 }, (_, index) => ({
+    ...definition, identifier: `flag-${index}`, locales: [{ lang: "en", name: `Badge ${index}`, description: index === 30 ? "Rare Fruit" : "Other" }],
+  }));
+  const view = render(<SocialModerationSettingsSection />);
+  fireEvent.click(screen.getByRole("button", { name: "Manage Labelers" }));
+  expect(screen.getByRole("link", { name: "Helpful Labels" }).getAttribute("href")).toContain(encodeURIComponent(did));
+  expect(screen.getAllByRole("button", { name: "Show Badge" })).toHaveLength(10);
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByText("11–20 of 31 Labels")).toBeTruthy();
+  fireEvent.click(screen.getByText("Collapse Labels"));
+  expect(screen.queryByText("Badge 10")).toBeNull();
+  fireEvent.click(screen.getByText("Show 31 Labels"));
+  const search = (query: string) => fireEvent.change(screen.getByRole("searchbox"), { target: { value: query } });
+  search("flag-27");
+  expect(screen.getByText("Badge 27")).toBeTruthy();
+  search("nothing");
+  expect(screen.getByText("No Matching Labels")).toBeTruthy();
+  search("FRUIT");
+  fireEvent.click(screen.getByRole("button", { name: "Off" }));
+  expect(mutate).toHaveBeenCalledWith({ type: "label", did, label: "flag-30", visibility: "ignore" });
+  value.settings.isError = true;
+  view.rerender(<SocialModerationSettingsSection />);
+  value.settings.isError = false;
+  view.rerender(<SocialModerationSettingsSection />);
+  expect(screen.getByText("Badge 30")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Show Badge" })).toHaveLength(1);
 });
