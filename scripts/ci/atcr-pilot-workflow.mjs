@@ -7,9 +7,9 @@ import { stagePilot } from './stage-atcr-vercel-pilot.mjs';
 import { containerInputChanges, readContainerArtifact } from './container-artifact.mjs';
 import { pinContainerArtifact } from './pin-container-artifact.mjs';
 
-// Every Development push runs this workflow. It does nothing when the pinned
+// Operators can pilot a verified Development push. It does nothing when the pinned
 // image already matches the image inputs; otherwise it publishes, stages and
-// pins a new image, and the pin commit's own push performs the deployment.
+// proposes a pin for review before a subsequent deployment.
 export async function pilotWorkflow({ environment = process.env, cwd = process.cwd(),
   execute = (tool, args, options) => execFileSync(tool, args, { cwd, encoding: 'utf8', timeout: 600_000, stdio: ['ignore', 'pipe', 'pipe'], ...options }),
   wait = waitForVerification, publish = runPilot,
@@ -27,8 +27,7 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   delete clean.DOCKER_CONFIG;
   const readGit = args => execute('git', args, { env: clean }).trim();
   const remote = readGit(['remote', 'get-url', 'origin']);
-  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-    'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'ssh://git@knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Pilot requires canonical Tangled origin.');
+  if (!/^https:\/\/github\.com\/CountableNewt\/the-social-wire(?:\.git)?$/.test(remote)) throw new Error('Pilot requires canonical GitHub origin.');
   assertCurrentBranch(context, readGit);
   const pinned = readArtifact(cwd);
   if (pinned) {
@@ -57,7 +56,7 @@ export async function pilotWorkflow({ environment = process.env, cwd = process.c
   record('development-staged', staged);
   assertCurrentBranch(context, readGit);
   const pinnedResult = pin(staged, { cwd, environment });
-  return { ...staged, pin: pinnedResult.pinCommit, rollout: 'pinned-pending-deployment' };
+  return { ...staged, pin: pinnedResult.pinCommit, pullRequest: pinnedResult.pullRequest, rollout: 'pending-pin-review' };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

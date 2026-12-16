@@ -1,6 +1,6 @@
 # Lexicons
 
-The canonical schema files live under [packages/lexicons](https://tangled.org/samclemente.me/the-social-wire/tree/main/packages/lexicons), at paths derived from each NSID. Repository records describe portable user data; query and procedure schemas describe service methods. They are different contracts even when both use an `app.thesocialwire` namespace.
+The canonical schema files live under [packages/lexicons](https://github.com/CountableNewt/the-social-wire/tree/main/packages/lexicons), at paths derived from each NSID. Repository records describe portable user data; query and procedure schemas describe service methods. They are different contracts even when both use an `app.thesocialwire` namespace.
 
 ## Repository Records
 
@@ -21,12 +21,12 @@ Current L@tr writes use community bookmarks and `link.latr.bookmarks.metadata`. 
 
 ## OAuth Permissions
 
-The Web permission catalog is implemented in [atprotoOAuthScopes.ts](https://tangled.org/samclemente.me/the-social-wire/blob/main/apps/web/src/lib/atprotoOAuthScopes.ts) and must remain consistent with the public client metadata. Canonical read-state writes request create/update access to `app.thesocialwire.readState` and create/update/delete access to `app.thesocialwire.readStateChunk`. Other features request their specific repository and RPC permissions; token refresh cannot widen an existing grant.
+The Web permission catalog is implemented in [atprotoOAuthScopes.ts](https://github.com/CountableNewt/the-social-wire/blob/main/apps/web/src/lib/atprotoOAuthScopes.ts) and must remain consistent with the public client metadata. Canonical read-state writes request create/update access to `app.thesocialwire.readState` and create/update/delete access to `app.thesocialwire.readStateChunk`. Other features request their specific repository and RPC permissions; token refresh cannot widen an existing grant.
 
 Use the current catalog and client implementation when changing permissions. Do not revive obsolete collection grants based on older documentation.
 
 ## Service Methods
 
-The reader, publication, sync, draft, and other service query/procedure schemas define request and response contracts. The [endpoint manifest](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/endpoint-manifest.json) classifies their transports; [[Service-API]] describes the current runtime boundary. Keep schemas, OpenAPI, Bruno requests, and implementation tests in parity. A historical schema is not evidence of an active backend route.
+The reader, publication, sync, draft, and other service query/procedure schemas define request and response contracts. The [endpoint manifest](https://github.com/CountableNewt/the-social-wire/blob/main/packages/spec/endpoint-manifest.json) classifies their transports; [[Service-API]] describes the current runtime boundary. Keep schemas, OpenAPI, Bruno requests, and implementation tests in parity. A historical schema is not evidence of an active backend route.
 
 ATProto repository records are public by default. Folder names, preferences, subscriptions, bookmarks, and reading records must not contain credentials or private draft content. Private unpublished state remains server-side; see [[Database]] and [Account Settings and Privacy](../user-guide/Account-settings-and-privacy.md).
