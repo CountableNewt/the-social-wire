@@ -478,6 +478,15 @@ func TestHistoricalSpaceMarksSurviveJournalRebuildWithoutOverridingUnread(t *tes
 	if err := confirm(false); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Writer().Exec(`CREATE TRIGGER reject_repeated_import BEFORE DELETE ON read_marks BEGIN SELECT RAISE(ABORT,'unexpected rebuild'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := confirm(true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Writer().Exec("DROP TRIGGER reject_repeated_import"); err != nil {
+		t.Fatal(err)
+	}
 	if status(subject) || !status(second) {
 		t.Fatal("journal update lost a historical read or overrode the later unread")
 	}
