@@ -12,7 +12,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: cn(
-          "bg-primary text-primary-foreground shadow-[0_10px_24px_-16px_var(--primary)] [a]:hover:bg-primary/80 hover:bg-primary/90",
+          "bg-primary text-primary-foreground shadow-[var(--theme-halo),0_10px_24px_-16px_var(--primary)] [a]:hover:bg-primary/80 hover:bg-primary/90",
           PRIMARY_BTN_GLOW
         ),
         outline:
