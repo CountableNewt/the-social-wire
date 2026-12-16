@@ -1,3 +1,4 @@
+import { actionsContext, verifyRun } from './github-runs.mjs';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,6 +33,7 @@ function httpsOrigin(raw) {
 }
 
 export function deploymentContext(environment, { allowPush = false, allowSelfManual = false } = {}) {
+  if (environment.GITHUB_ACTIONS === 'true') return { ...actionsContext(environment, allowPush), repo: canonicalRepo };
   const branch = environment.TANGLED_REF_NAME;
   if (!['main', 'dev'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}`) throw new Error('Deployments require an explicit main or dev branch.');
   const kind = environment.TANGLED_PIPELINE_KIND;
@@ -174,6 +176,10 @@ export async function findPushVerificationPipeline(environment, { request = fetc
 }
 
 async function verificationStatus(context, { request = fetch, sleep = delay } = {}) {
+  if (context.github) {
+    await verifyRun(context.verificationPipeline, 'ci.yml', context.branch, context.sha, { request });
+    return { complete: true, trigger: { $type: manualType } };
+  }
   const pipeline = await fetchPipeline(context, { request, sleep });
   return { complete: pipelineVerified(pipeline, context), trigger: pipeline.trigger };
 }
@@ -516,14 +522,15 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       parityOptions.requireDevelopmentAncestry = true;
     } else throw new Error('Production release requires verified protected pipeline evidence.');
   }
-  verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }), parityOptions);
+  const parityEnvironment = context.github ? { ...environment, TANGLED_REF_NAME: context.branch, TANGLED_SHA: context.sha, TANGLED_PIPELINE_KIND: context.kind } : environment;
+  verifyProductionParity(parityEnvironment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }), parityOptions);
   assertCurrentBranch(context, readGit);
   let artifactSource;
   if (artifact) {
     if (context.repo !== artifact.repository || environment.VERCEL_ORG_ID !== 'team_bkhdFggoSZpUiLHe0aLuShOR' ||
       environment.VERCEL_WEB_PROJECT_ID !== artifact.development.projectId) throw new Error('Container artifact requires the canonical consolidated project.');
     const remote = readGit(['remote', 'get-url', 'origin']).trim();
-    if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
+    if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
       'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'ssh://git@knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Container artifact requires canonical Tangled origin.');
     artifactSource = verifyContainerArtifactSource(artifact, { cwd, readGit });
     if (artifactSource.releaseCommit !== context.sha) throw new Error('Artifact release checkout differs from the verified revision.');
@@ -610,6 +617,10 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  deploy().then(receipt => console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`))
+  // The reusable workflow is invoked only by the same-revision CI required gate.
+  const push = process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_EVENT_NAME === 'push';
+  if (push && process.env.GITHUB_WORKFLOW_REF !== 'CountableNewt/the-social-wire/.github/workflows/ci.yml@' + process.env.GITHUB_REF)
+    throw new Error('Unexpected caller for protected deployment.');
+  deploy({ verifiedLocally: push, verifiedTrigger: { $type: pushType, oldSha: process.env.PUSH_BASE } }).then(receipt => console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`))
     .catch(error => { console.error(`Deployment failed: ${error.message}`); process.exitCode = 1; });
 }

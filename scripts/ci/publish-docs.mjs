@@ -11,7 +11,7 @@ export const publisherGoImage = 'golang:1.27-bookworm@sha256:8c4f7ee39e95f127394
 const sourceRepository = 'https://tangled.org/samclemente.me/lichen-publish';
 const stateRemote = 'git@tangled.org:samclemente.me/lichen-publish';
 const appRepository = 'did:plc:k5ntnrs3u7ttf2zzdod4bdln';
-const appRemotes = new Set(['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'ssh://git@knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe']);
+const appRemotes = new Set(['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'ssh://git@knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe']);
 const shaPattern = /^[a-f0-9]{40}$/;
 
 export function publishingContext(environment) {
@@ -38,7 +38,7 @@ export function cleanPublishingEnvironment(environment) {
 
 export function assertPublishingTip(context, readGit) {
   const remote = readGit(['remote', 'get-url', 'origin']).trim();
-  if (!appRemotes.has(remote)) throw new Error('Source origin is not the canonical Tangled repository.');
+  if (!appRemotes.has(remote)) throw new Error('Source origin is not the canonical repository.');
   const output = readGit(['ls-remote', '--symref', 'origin', 'HEAD', 'refs/heads/main']).trim().split('\n');
   if (!output.includes('ref: refs/heads/main\tHEAD') || !output.includes(`${context.sha}\tHEAD`) || !output.includes(`${context.sha}\trefs/heads/main`)) throw new Error('Default branch moved or differs from the source; publish the current verified main revision instead.');
 }
@@ -110,7 +110,7 @@ export function publishDocumentation({
       '--state-remote', pin.stateRemote, '--state-branch', pin.stateBranch,
       '--run-id', `${context.repo}:${context.pipeline}:${context.sha}`,
       '--source-commit', context.sha, '--source-branch', 'main', '--source-remote', 'origin',
-      '--commit', context.sha, '--message', `Production documentation from Tangled pipeline ${context.pipeline}`], { cwd, env: runtime });
+      '--commit', context.sha, '--message', `Production documentation from CI run ${context.pipeline}`], { cwd, env: runtime });
     return { version: 1, commit: context.sha, publisherCommit: pin.commit, pipeline: context.pipeline };
   } finally { rmSync(directory, { recursive: true, force: true }); }
 }
