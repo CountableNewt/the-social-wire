@@ -362,6 +362,14 @@ test('candidate smoke requires provider readiness, exact generic Git metadata an
   assert.equal(verifyCandidate(candidate, context, execute), 'dpl_verified');
   assert.ok(calls.some(args => args[0] === 'curl' && args[1] === '/oauth-client-metadata.json'));
   assert.ok(calls.some(args => args[0] === 'curl' && args[1] === brandingAsset));
+  const github = { githubCommitOrg: 'CountableNewt', githubCommitRepo: 'the-social-wire', githubCommitRef: 'dev', githubCommitSha: sha };
+  const withMetadata = meta => verifyCandidate(candidate, context, (tool, args, options) =>
+    args[0] === 'api' ? JSON.stringify({ ...details, meta }) : execute(tool, args, options));
+  assert.equal(withMetadata(github), 'dpl_verified');
+  for (const invalid of [{ githubCommitOrg: 'fork' }, { githubCommitRepo: 'other' }, { githubCommitRef: 'main' },
+    { githubCommitSha: 'b'.repeat(40) }, { gitCommitRef: 'dev' }, { gitCommitRef: 'main', gitCommitSha: sha }]) {
+    assert.throws(() => withMetadata({ ...github, ...invalid }));
+  }
   for (const override of [{ id: undefined }, { id: 'dpl_invalid/path' }, { projectId: 'prj_other' }, { readyState: 'ERROR' }, { target: 'production' }, { meta: { gitCommitRef: 'main', gitCommitSha: sha } }, { meta: { gitCommitRef: 'dev', gitCommitSha: 'b'.repeat(40) } }]) {
     assert.throws(() => verifyCandidate(candidate, context, () => JSON.stringify({ ...details, ...override })));
   }

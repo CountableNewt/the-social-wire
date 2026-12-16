@@ -140,6 +140,29 @@ func TestGetFeedSnapshotHTTPPaginationAndUnavailableStates(t *testing.T) {
 	if len(page.Entries) != 1 || page.Entries[0].EntryID != ids[1] || page.Cursor != nil {
 		t.Fatalf("second page: %+v", page)
 	}
+	authorPath := "/xrpc/app.thesocialwire.appview.getFeed?kind=publication&filter=all&limit=50&id=did%3Aplc%3Aauthor"
+	get(authorPath, http.StatusNotFound)
+	addPublication := func(key string) {
+		t.Helper()
+		id := "at://did:plc:author/site.standard.publication/" + key
+		for _, q := range []string{
+			`INSERT INTO appview_viewer_feeds VALUES('did:plc:viewer','publication',?,'2026-11-21T00:00:00Z')`,
+			`INSERT INTO appview_feed_publications VALUES('did:plc:viewer','publication',?1,?1)`,
+			`INSERT INTO appview_publication_scopes VALUES('did:plc:viewer',?1,'did:plc:author',?1,'[]','[]','[]','[]','2026-11-21T00:00:00Z')`,
+		} {
+			if _, err := db.Writer().Exec(q, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	addPublication("news")
+	canonical := "/xrpc/app.thesocialwire.appview.getFeed?kind=publication&id=at://did:plc:author/site.standard.publication/news"
+	if get(authorPath, http.StatusOK).Body.String() != get(canonical, http.StatusOK).Body.String() {
+		t.Fatal("author fallback changed publication results")
+	}
+	addPublication("other")
+	get(authorPath, http.StatusNotFound)
+	get(canonical, http.StatusOK)
 	get("/xrpc/app.thesocialwire.appview.getFeed?kind=following", http.StatusNotFound)
 	if _, err := db.Writer().Exec(`DELETE FROM appview_viewer_feeds`); err != nil {
 		t.Fatal(err)
