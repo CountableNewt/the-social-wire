@@ -20,7 +20,7 @@ Canonical read/unread manifests and chunks use the public PDS schemas described 
 
 Local stores apply migrations before serving. Remote serving checks schema readiness and does not apply startup DDL. `AppView --initialize-only` is the explicit initialization path for the intended two stores. Never initialize hosted databases from an ordinary Preview build or point local experiments at hosted Development or Production data.
 
-Historical migration IDs remain part of compatibility. Do not remove them, run destructive schema cleanup, or revive the retired Postgres migrator based on old runbooks. See the [current database/runtime procedures](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md) for initialization guards and environment-specific cutover requirements.
+Historical migration IDs remain part of compatibility. Do not remove them, run destructive schema cleanup, or revive the retired Postgres migrator based on old runbooks. See the [current database/runtime procedures](https://github.com/CountableNewt/the-social-wire/blob/main/docs/architecture/standalone-reader.md) for initialization guards and environment-specific cutover requirements.
 
 ## Recovery
 

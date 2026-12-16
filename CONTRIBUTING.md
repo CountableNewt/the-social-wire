@@ -31,9 +31,8 @@ Tests must live **inside the owning package**, not in a root-level `tests/` fold
 
 ## Wiki edits
 
-Edit wiki content only under **`docs/wiki/`** in the canonical Tangled repository.
-The historical GitHub publishing workflow is not part of the Tangled release
-path. The public
+Edit wiki content only under **`docs/wiki/`** in the canonical GitHub repository.
+GitHub Actions publishes the GitHub wiki from `main`. The public
 [Lichen wiki](https://lichen.wiki/@samclemente.me/the-social-wire) is currently
 published separately from the same source; see
 [docs/wiki/Contributing.md](docs/wiki/Contributing.md). Edits made only on either
@@ -53,8 +52,8 @@ hosted wiki can drift or be overwritten, so make the source change here first.
 
 ## Branch protection
 
-Tangled Spindle verifies Web, Go AppView, Lexicons, OpenAPI and portable runtime
-images through [.tangled/workflows/](.tangled/workflows/). Direct Vercel deployment
+GitHub Actions verifies Web, Go AppView, Lexicons, OpenAPI and portable runtime
+images through [.github/workflows/](.github/workflows/). Direct Vercel deployment
 requires successful verification at the exact repository commit; Production also
 requires Development-before-Production patch parity. Native Apple CI/CD is
 deferred to Xcode Cloud.
@@ -62,9 +61,8 @@ deferred to Xcode Cloud.
 One retained Vercel project hosts two Services: Next.js Web and one Go AppView
 service. It uses `main` for Production and the `dev` branch Preview for
 Development. Verify Development before promoting the same source to Production.
-Preserve the disabled historical GitHub link and frozen branch used solely for
-Vercel branch-binding compatibility; see the
-[Tangled migration runbook](docs/runbooks/tangled-migration.md).
+Preserve the Development domain bindings described in the
+[Vercel runbook](docs/runbooks/vercel-project-consolidation.md).
 
 ## License
 
