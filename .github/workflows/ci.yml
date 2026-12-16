@@ -16,7 +16,7 @@ env:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -46,14 +46,18 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Record immutable PR verification context
         run: node scripts/ci/validated-merge.mjs --receipt
-      - name: Test validated merge evidence
-        run: node --test scripts/ci/validated-merge.test.mjs
-      - name: Test PR verification reuse and required gate
-        run: node --test scripts/ci/reuse-pr-verification.test.mjs scripts/ci/required-checks.test.mjs scripts/ci/reuse-workflow.test.mjs
-      - name: Test bounded dependency installation
-        run: node --test scripts/ci/install-bun.test.mjs
-      - name: Test Development-first promotion guard
-        run: node --test scripts/ci/development-parity.test.mjs
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+      - name: Check automation and public documentation
+        run: |
+          node --test scripts/ci/*.test.mjs
+          node scripts/ci/check-public-docs.mjs
+      - name: Verify standalone contracts
+        run: |
+          bun install --frozen-lockfile
+          bun --cwd packages/lexicons test
+          bun --cwd packages/spec test --timeout 30000
       - name: Require Production changes in Development first
         if: (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main') || (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
@@ -362,3 +366,13 @@ jobs:
           REUSE_WEB: ${{ needs.changes.outputs.reuse_web }}
           REUSE_APPVIEW: ${{ needs.changes.outputs.reuse_appview }}
         run: node scripts/ci/required-checks.mjs
+
+  release:
+    needs: required
+    if: github.event_name == 'push' && github.repository == 'CountableNewt/the-social-wire' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy.yml
+    secrets:
+      VERCEL_WEB_TOKEN: ${{ secrets.VERCEL_WEB_TOKEN }}
