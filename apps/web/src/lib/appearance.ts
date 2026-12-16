@@ -1,4 +1,4 @@
-export type ThemePreference = "light" | "dark" | "system";
+export type ThemePreference = "light" | "dark" | "sepia" | "charcoal" | "system";
 export type ComputedTheme = "light" | "dark";
 export type FontPreference = "sans" | "serif" | "mono";
 export type FontFamilyPreference = "system" | "geist";
@@ -20,6 +20,7 @@ export const ACCENT_COLOR_PREFERENCES = [
 export type AccentColorPreference = (typeof ACCENT_COLOR_PREFERENCES)[number];
 export const DEFAULT_ACCENT_COLOR: AccentColorPreference = "indigo";
 
+export const GLOW_STORAGE_KEY = "the-social-wire.glow.v1";
 export const THEME_STORAGE_KEY = "the-social-wire.theme.v1";
 export const FONT_STORAGE_KEY = "the-social-wire.font.v1";
 export const FONT_FAMILY_STORAGE_KEY = "the-social-wire.font-family.v1";
@@ -29,7 +30,7 @@ export const ACCENT_COLOR_STORAGE_KEY = "the-social-wire.accent-color.v1";
 export function isThemePreference(
   value: string | null,
 ): value is ThemePreference {
-  return value === "light" || value === "dark" || value === "system";
+  return value === "light" || value === "dark" || value === "sepia" || value === "charcoal" || value === "system";
 }
 
 export function isFontPreference(
@@ -61,7 +62,7 @@ export function resolveComputedTheme(
   preference: ThemePreference,
   systemDark: boolean,
 ): ComputedTheme {
-  if (preference === "dark") return "dark";
-  if (preference === "light") return "light";
+  if (preference === "dark" || preference === "charcoal") return "dark";
+  if (preference === "light" || preference === "sepia") return "light";
   return systemDark ? "dark" : "light";
 }

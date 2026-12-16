@@ -12,7 +12,7 @@ import { mergePreferencesRecord, type PDSClient, type PreferencesRecord, type Re
 const restores: (() => void)[] = [];
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 const viewer = "did:plc:appearance";
-const local: Required<NonNullable<PreferencesRecord["webAppearance"]>> = { theme: "system", font: "sans", fontFamily: "system", boldText: false, accentColor: "indigo" };
+const local: Required<NonNullable<PreferencesRecord["webAppearance"]>> = { theme: "system", font: "sans", fontFamily: "system", boldText: false, glowEnabled: true, accentColor: "indigo" };
 const remote: NonNullable<PreferencesRecord["webAppearance"]> = { theme: "dark", font: "mono", fontFamily: "geist", boldText: true, accentColor: "teal" };
 function record(appearance?: PreferencesRecord["webAppearance"]): RepoRecord<PreferencesRecord> {
   return { uri: `at://${viewer}/app.thesocialwire.preferences/self`, cid: "preferences", value: mergePreferencesRecord({ ...(appearance ? { webAppearance: appearance } : {}), appleAppearance: { theme: "light", font: "rounded", accentColor: "purple", boldText: true }, showSocial: false }, null) };
@@ -21,7 +21,7 @@ const settle = () => act(async () => { await new Promise(resolve => setTimeout(r
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { resolve, promise }; }
 function fixture(initial?: PreferencesRecord["webAppearance"]) {
   let current = { ...local }, oauth = { did: viewer } as unknown as OAuthSession;
-  const setters = { setTheme: mock(() => {}), setFont: mock(() => {}), setFontFamily: mock(() => {}), setBoldText: mock(() => {}), setAccentColor: mock(() => {}) };
+  const setters = { setGlowEnabled: mock(() => {}), setTheme: mock(() => {}), setFont: mock(() => {}), setFontFamily: mock(() => {}), setBoldText: mock(() => {}), setAccentColor: mock(() => {}) };
   const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did: oauth.did }, getOAuthSession: () => oauth } as ReturnType<typeof Auth.useAuth>));
   const appearance = spyOn(Appearance, "useAppearance").mockImplementation(() => ({ ...current, computedTheme: "light", ...setters }));
   let authoritative = record(initial);
@@ -53,8 +53,9 @@ test("records saved before Theme Color hydrate the default accent without rewrit
   expect(f.upsert).not.toHaveBeenCalled();
 });
 test("Theme Color edits sync with the web appearance", async () => {
-  const f = fixture(local); f.update({ accentColor: "pink" }); await settle();
+  const f = fixture(local); f.update({ glowEnabled: false, accentColor: "pink" }); await settle();
   expect(f.upsert).toHaveBeenCalledTimes(1);
+  expect(f.upsert.mock.calls[0][0].webAppearance?.glowEnabled).toBe(false);
   expect(f.upsert.mock.calls[0][0].webAppearance?.accentColor).toBe("pink");
 });
 test("first migration discovers remote appearance without overwriting it", async () => {
