@@ -19,7 +19,7 @@ function SyncWarning({ text }: { text: string }) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   return <aside role="status" className="relative rounded-xl border bg-background p-3 pr-12 text-sm shadow-md">
-    <button type="button" aria-label="Dismiss Read History Warning" onClick={() => setDismissed(true)}
+    <button type="button" aria-label="Dismiss Read History Warning" title="Dismiss this warning. Sync will continue in the background." onClick={() => setDismissed(true)}
       className="absolute right-1 top-1 grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
       <X aria-hidden="true" className="size-4" />
     </button>
