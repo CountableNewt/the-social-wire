@@ -14,6 +14,8 @@ src/app/read/layout.tsx
 src/app/saved/layout.tsx
 src/app/saved/page.tsx
 src/app/saved/settings/page.tsx
+# Re-exports the tested Social layout without executable statements.
+src/app/topics/layout.tsx
 src/components/AppSidebar/AppSidebarSkeleton.tsx
 src/components/AppSidebar/AssignFolderDialog.tsx
 src/components/AppSidebar/NewFolder/types.ts
@@ -29,6 +31,8 @@ src/components/shared/ResizableListColumn.tsx
 src/hooks/usePublicationSidebarProjection.ts
 src/hooks/useSavedLinkPublication.ts
 src/hooks/useSavedLinkSocialEntry.ts
+# Type declarations only.
+src/lib/latrGatewayCredentialDiagnostics.ts
 src/lib/latrGatewayDebugClient.ts
 
 # TSW-107: Existing authenticated integration surfaces awaiting rendered coverage.
