@@ -2,6 +2,7 @@ package reader
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 
@@ -57,4 +58,35 @@ func historicalEntryMarks(ctx context.Context, viewer string, repository readsta
 		}
 	}
 	return marks, nil
+}
+
+// The journal digest excludes historical records. Check them separately before
+// reusing a ready projection. A journal action always outranks a first read.
+func historicalMarksInstalled(ctx context.Context, tx *sql.Tx, viewer string, marks map[string]string) (bool, error) {
+	batch := make(map[string]string)
+	check := func() (bool, error) {
+		data, err := json.Marshal(batch)
+		if err != nil {
+			return false, err
+		}
+		var installed bool
+		err = tx.QueryRowContext(ctx, `SELECT NOT EXISTS (
+ SELECT 1 FROM json_each(?1) m LEFT JOIN appview_pds_read_state_exact e
+ ON e.viewer_did=?2 AND e.subject_uri=m.key
+ WHERE e.subject_uri IS NULL OR (e.sequence=0 AND e.acted_at>m.value))`, string(data), viewer).Scan(&installed)
+		return installed, err
+	}
+	for subject, stamp := range marks {
+		batch[subject] = stamp
+		if len(batch) == 512 {
+			if ok, err := check(); err != nil || !ok {
+				return ok, err
+			}
+			clear(batch)
+		}
+	}
+	if len(batch) == 0 {
+		return true, nil
+	}
+	return check()
 }

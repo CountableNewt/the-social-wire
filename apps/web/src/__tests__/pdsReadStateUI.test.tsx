@@ -99,3 +99,26 @@ test("retry shows progress and disables validation while migration runs", () => 
   expect(screen.getByRole("button", { name: "Retrying Read History Sync…" }).getAttribute("aria-busy")).toBe("true");
   expect((screen.getByRole("button", { name: "Validate Read History Sync" }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+test("dismissing a sync warning survives retries until recovery or a different error", () => {
+  const error = "The service returned HTTP 503.";
+  snapshot({ error });
+  const view = render(<PDSReadStateSyncNotice />);
+  const dismiss = () => fireEvent.click(screen.getByRole("button", { name: "Dismiss Read History Warning" }));
+  dismiss();
+  view.rerender(<PDSReadStateSyncNotice />);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).toContain(error);
+  restore?.();
+  snapshot({ error: "Sign in again" });
+  view.rerender(<PDSReadStateSyncNotice />);
+  expect(screen.getByRole("status").textContent).toContain("Sign in again");
+  dismiss();
+  restore?.();
+  snapshot({});
+  view.rerender(<PDSReadStateSyncNotice />);
+  restore?.();
+  snapshot({ error: "Sign in again" });
+  view.rerender(<PDSReadStateSyncNotice />);
+  expect(screen.getByRole("status").textContent).toContain("Sign in again");
+});
