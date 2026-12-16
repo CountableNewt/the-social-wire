@@ -30,7 +30,7 @@ describe("standalone reader CI", () => {
     expect(parsed.jobs.appview_image.steps.some((step: any) => step.run?.includes("bash scripts/ci/verify-runtime-images.sh appview"))).toBe(true);
     expect(workflow).not.toContain("working-directory: packages/swift");
     expect(workflow).not.toMatch(/working-directory: services\/(?:gateway|indexing-worker)/);
-    expect(parsed.jobs.apple["runs-on"]).toBe("macos-26");
+    expect(parsed.jobs.apple["runs-on"]).toBe("xcode-27");
     expect(parsed.jobs.apple.steps.some((step: any) => step.run === "bash scripts/ci/apple-test.sh")).toBe(true);
     expect(workflow).not.toContain("REDIS_INTEGRATION_URL");
     expect(workflow).not.toContain("DATABASE_URL");

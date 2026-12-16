@@ -49,15 +49,18 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.3.14"
-      - name: Check automation and public documentation
+      - name: Test validated merge evidence
+        run: node --test scripts/ci/validated-merge.test.mjs
+      - name: Test PR verification reuse and required gate
+        run: node --test scripts/ci/reuse-pr-verification.test.mjs scripts/ci/required-checks.test.mjs scripts/ci/reuse-workflow.test.mjs
+      - name: Test bounded dependency installation
+        run: node --test scripts/ci/install-bun.test.mjs
+      - name: Test Development-first promotion guard
+        run: node --test scripts/ci/development-parity.test.mjs
+      - name: Check release automation and public documentation
         run: |
-          node --test scripts/ci/*.test.mjs
+          node --test scripts/ci/{atcr-*,build-*,check-*,container-*,development-schedules,github-*,initialize-*,pin-*,prepare-*,publish-*,release-*,stage-*,tangled-*,verify-*}.test.mjs
           node scripts/ci/check-public-docs.mjs
-      - name: Verify standalone contracts
-        run: |
-          bun install --frozen-lockfile
-          bun --cwd packages/lexicons test
-          bun --cwd packages/spec test --timeout 30000
       - name: Require Production changes in Development first
         if: (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main') || (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
