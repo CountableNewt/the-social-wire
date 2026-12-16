@@ -353,13 +353,22 @@ export function verifyContainerRoutes(candidate, execute = command) {
   }
 }
 
+// Vercel reports provider-specific metadata for a GitHub checkout.
+function deploymentRevision({ gitMetadata, meta = {} }) {
+  const branch = gitMetadata?.commitRef ?? meta.gitCommitRef;
+  const commit = gitMetadata?.commitSha ?? meta.gitCommitSha;
+  if (branch == null && commit == null && meta.githubCommitOrg === 'CountableNewt' && meta.githubCommitRepo === 'the-social-wire') {
+    return { branch: meta.githubCommitRef, commit: meta.githubCommitSha };
+  }
+  return { branch, commit };
+}
+
 export function verifyDevelopmentArtifact(manifest, environment, execute = command, cwd = process.cwd()) {
   validateContainerArtifact(manifest);
   const team = 'team_bkhdFggoSZpUiLHe0aLuShOR', project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
   if (environment.VERCEL_ORG_ID !== team || environment.VERCEL_PROJECT_ID !== project) throw new Error('Artifact acceptance requires the existing Development project.');
   const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${manifest.development.deploymentId}?teamId=${team}`, '--method', 'GET'], { cwd, environment, capture: true }));
-  const branch = deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef;
-  const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
+  const { branch, commit } = deploymentRevision(deployment);
   if (deployment.id !== manifest.development.deploymentId || deployment.projectId !== project || deployment.readyState !== 'READY' ||
     branch !== 'dev' || commit !== manifest.source.commit || deployment.url !== new URL(manifest.development.url).hostname ||
     (deployment.target != null && deployment.target !== 'preview') || deployment.meta?.appviewImageSourceCommit !== manifest.source.commit ||
@@ -372,10 +381,9 @@ export function verifyCandidate(candidate, context, execute = command) {
   if (!/^team_[A-Za-z0-9]+$/.test(team ?? '') || !/^prj_[A-Za-z0-9]+$/.test(candidate.project ?? '')) throw new Error('Candidate team or project identity is invalid.');
   const options = { cwd: candidate.archive, environment: candidate.environment, capture: true };
   const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${new URL(candidate.url).hostname}?teamId=${team}`, '--method', 'GET'], options));
-  const branch = deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef;
-  const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
+  const { branch, commit } = deploymentRevision(deployment);
   if (!/^dpl_[A-Za-z0-9]+$/.test(deployment.id ?? '') || deployment.projectId !== candidate.project || deployment.readyState !== 'READY' || branch !== context.branch || commit !== context.sha ||
-    (context.target === 'production' ? deployment.target !== 'production' : deployment.target != null && deployment.target !== 'preview')) throw new Error('Candidate readiness, deployment identity, target or generic Git branch metadata is invalid.');
+    (context.target === 'production' ? deployment.target !== 'production' : deployment.target != null && deployment.target !== 'preview')) throw new Error('Candidate readiness, deployment identity, target or Git revision metadata is invalid.');
   if (candidate.name !== 'web') {
     // READY confirms the build, not that branch-scoped runtime configuration was
     // attached. Vercel returns only variable names here; never pull their values.
