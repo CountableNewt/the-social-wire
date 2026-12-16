@@ -10,17 +10,18 @@ const pageSize = 10;
 type ListState = { query: string; page: number; collapsed: boolean };
 const ListMemory = createContext<Map<string, ListState> | null>(null);
 
-// A preference write resets the moderation queries and briefly unmounts the list.
+// Membership changes can briefly unmount the list while safety data reloads.
 // Retain only navigation state within the current account's screen.
 export function SocialLabelListProvider({ children }: { children: ReactNode }) {
   const [memory] = useState(() => new Map<string, ListState>());
   return <ListMemory.Provider value={memory}>{children}</ListMemory.Provider>;
 }
 
-export function SocialLabelList({ labeler, moderation, busy, onChange }: {
+export function SocialLabelList({ labeler, moderation, busy, pending, onChange }: {
   labeler: SocialLabeler;
   moderation: ModerationOpts;
   busy: boolean;
+  pending?: SocialLabelerChange;
   onChange: (change: SocialLabelerChange) => void;
 }) {
   const memory = useContext(ListMemory);
@@ -70,7 +71,9 @@ export function SocialLabelList({ labeler, moderation, busy, onChange }: {
         {matches.slice(start, end).map(({ definition, name, description }) => {
           const options = socialLabelOptions(definition);
           const current = socialLabelVisibility(definition, moderation);
-          return <div role="group" aria-label={name} key={definition.identifier} className="flex flex-col gap-2 py-3 @lg:flex-row @lg:items-center @lg:justify-between">
+          const saving = pending?.type === "label" && pending.did === labeler.did && pending.label === definition.identifier;
+          const selected = saving ? pending.visibility : current.visibility;
+          return <div aria-busy={saving} role="group" aria-label={name} key={definition.identifier} className="flex flex-col gap-2 py-3 @lg:flex-row @lg:items-center @lg:justify-between">
             <div className="min-w-0 [overflow-wrap:anywhere]">
               <p className="text-sm font-medium">{name}</p>
               {description && <p className="text-xs text-muted-foreground">{description}</p>}
@@ -78,9 +81,9 @@ export function SocialLabelList({ labeler, moderation, busy, onChange }: {
             </div>
             <div className="flex shrink-0 flex-wrap gap-1">
               {(["ignore", "warn", "hide"] as const).map(visibility => options[visibility] && <Button
-                key={visibility} size="sm" disabled={busy || current.disabled}
-                variant={current.visibility === visibility ? "default" : "outline"} aria-pressed={current.visibility === visibility}
-                onClick={() => onChange({ type: "label", did: labeler.did, label: definition.identifier, visibility })}>
+                key={visibility} size="sm" disabled={current.disabled || (busy && !pending)} aria-disabled={busy || current.disabled}
+                variant={selected === visibility ? "default" : "outline"} aria-pressed={selected === visibility}
+                onClick={() => !busy && onChange({ type: "label", did: labeler.did, label: definition.identifier, visibility })}>
                 {options[visibility]}
               </Button>)}
             </div>

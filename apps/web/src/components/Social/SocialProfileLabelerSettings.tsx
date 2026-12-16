@@ -42,7 +42,7 @@ export function SocialProfileLabelerSettings({ did }: { did: string }) {
     {change.error ? <p role="alert">{socialErrorMessage(change.error)}</p> : null}
     {!active ? <p className="text-sm text-muted-foreground">Subscribe to customize these labels.</p> : null}
     {active?.unavailable ? <Button variant="outline" disabled={busy} onClick={() => void settings.refetch()}>Retry Loading Labels</Button>
-      : service.definitions.length ? <SocialLabelList labeler={service} moderation={data.moderation} busy={busy || !active} onChange={change.mutate} />
+      : service.definitions.length ? <SocialLabelList labeler={service} moderation={data.moderation} busy={busy || !active} pending={change.isPending ? change.variables : undefined} onChange={change.mutate} />
       : <p>This labeler has no configurable labels.</p>}
   </div>;
 }

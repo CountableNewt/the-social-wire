@@ -63,8 +63,10 @@ function SocialModerationControls() {
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={data.moderation.prefs.adultContentEnabled} disabled={busy} onChange={event => change.mutate({type:"adult",enabled:event.target.checked})} />Enable Adult Content</label>
       {(Object.entries(BUILTIN_SOCIAL_LABELS) as [keyof typeof BUILTIN_SOCIAL_LABELS,string][]).map(([label,name]) => {
         const current = socialLabelVisibility(LABELS[label]!,data.moderation);
+        const selected = change.isPending && change.variables?.type === "builtin" && change.variables.label === label
+          ? change.variables.visibility : current.visibility;
         return <fieldset key={label} disabled={busy || current.disabled} className="min-w-0 space-y-1"><legend className="text-sm font-medium">{name}</legend>
-          <div className="flex flex-wrap gap-1">{(["ignore","warn","hide"] as const).map((visibility,index) => <Button key={visibility} size="sm" variant={current.visibility===visibility?"default":"outline"} aria-pressed={current.visibility===visibility} onClick={() => change.mutate({type:"builtin",label,visibility})}>{["Show","Warn","Hide"][index]}</Button>)}</div>
+          <div className="flex flex-wrap gap-1">{(["ignore","warn","hide"] as const).map((visibility,index) => <Button key={visibility} size="sm" variant={selected===visibility?"default":"outline"} aria-pressed={selected===visibility} onClick={() => change.mutate({type:"builtin",label,visibility})}>{["Show","Warn","Hide"][index]}</Button>)}</div>
           {current.disabled ? <p className="text-xs text-muted-foreground">Adult Content Is Disabled.</p> : null}
         </fieldset>;
       })}
@@ -83,7 +85,7 @@ function SocialModerationControls() {
         </div>
         {labeler.unavailable ? <p className="text-sm text-muted-foreground">{labeler.mandatory ? "Required Labeler Unavailable. Retry when its service is available." : "Labeler Unavailable. Its service may be offline or shut down. You can still remove this subscription."}</p>
           : !labeler.definitions.length ? <p className="text-sm text-muted-foreground">This Labeler Has No Configurable Labels.</p> : null}
-        <SocialLabelList labeler={labeler} moderation={data.moderation} busy={busy} onChange={change.mutate} />
+        <SocialLabelList labeler={labeler} moderation={data.moderation} busy={busy} pending={change.isPending ? change.variables : undefined} onChange={change.mutate} />
       </div>;
       })}
       {removing ? <div role="group" aria-label="Confirm Labeler Removal" className="rounded-xl border p-3 text-sm">
