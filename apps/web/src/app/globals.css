@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "@samclemente/markdown-editor/styles";
 @import "./articleTypography.css";
+@import "./accentGlow.css";
 
 /* Keep state variants in sync with the color utilities. */
 @utility theme-ink-glow {
