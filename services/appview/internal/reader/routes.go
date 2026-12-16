@@ -219,6 +219,19 @@ func (s *service) feed(w http.ResponseWriter, r *http.Request) error {
 		var migrated bool
 		var err error
 		updated, _, matched, migrated, err = feedSnapshotWithMatches(ctx, tx, viewer, string(selector.Kind), selector.ID)
+		// Discovery can replace a cached author-only row with a publication URI.
+		// Resolve only a unique current membership, never an author-wide feed.
+		if errors.Is(err, sql.ErrNoRows) && kind == thinstore.FeedKindPublication && strings.HasPrefix(selector.ID, "did:") {
+			var publicationID string
+			err = tx.QueryRowContext(ctx, `SELECT MIN(fp.feed_id)
+				FROM appview_feed_publications fp
+				JOIN appview_publication_scopes ps ON ps.viewer_did=fp.viewer_did AND ps.publication_id=fp.publication_id
+				WHERE fp.viewer_did=? AND fp.feed_kind='publication' AND fp.feed_id=ps.publication_at_uri
+				AND ps.author_did=? HAVING COUNT(*)=1`, viewer, selector.ID).Scan(&publicationID)
+			if err == nil {
+				updated, _, matched, migrated, err = feedSnapshotWithMatches(ctx, tx, viewer, string(kind), publicationID)
+			}
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM appview_viewer_feeds WHERE viewer_did=?)", viewer).Scan(&projections); err != nil {
 				return err
