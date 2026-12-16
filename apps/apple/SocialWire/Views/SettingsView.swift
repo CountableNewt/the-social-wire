@@ -10,6 +10,7 @@ struct SettingsView: View {
     /// When pushed from **Profile**, use the navigation back button instead of **Done**.
     var showsDoneButton: Bool = true
     @AppStorage(AppAccentColor.storageKey) private var accentRaw = AppAccentColor.indigo.rawValue
+    @AppStorage("the-social-wire.glow.v1") private var glowEnabled = true
     @AppStorage("the-social-wire.theme.v1") private var themeRaw = AppThemePreference.system.rawValue
     @AppStorage("the-social-wire.font.v1") private var fontRaw = AppFontPreference.rounded.rawValue
     @AppStorage("the-social-wire.bold-text.v1") private var boldText = false
@@ -36,11 +37,19 @@ struct SettingsView: View {
 
             Section("Appearance") {
                 Picker("Theme", selection: $themeRaw) {
-                    ForEach(AppThemePreference.allCases) { theme in
-                        Text(theme.title).tag(theme.rawValue)
+                    Text("System").tag(AppThemePreference.system.rawValue)
+                    Section("Light") {
+                        ForEach([AppThemePreference.light, .sepia]) { theme in
+                            Text(theme.title).tag(theme.rawValue)
+                        }
+                    }
+                    Section("Dark") {
+                        ForEach([AppThemePreference.dark, .charcoal]) { theme in
+                            Text(theme.title).tag(theme.rawValue)
+                        }
                     }
                 }
-                Picker("Theme Color", selection: $accentRaw) {
+                Picker("Accent Color", selection: $accentRaw) {
                     ForEach(AppAccentColor.allCases) { accent in
                         Label {
                             Text(accent.title)
@@ -53,6 +62,7 @@ struct SettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("settings-theme-color")
+                Toggle("Accent Glow", isOn: $glowEnabled)
                 Picker("Typography", selection: $fontRaw) {
                     ForEach(AppFontPreference.allCases) { font in
                         Text(font.title).tag(font.rawValue)
@@ -60,7 +70,7 @@ struct SettingsView: View {
                 }
                 Toggle("Bold Text", isOn: $boldText)
             }
-            .onChange(of: [themeRaw, fontRaw, accentRaw, String(boldText)]) { _, _ in
+            .onChange(of: [themeRaw, fontRaw, accentRaw, String(boldText), String(glowEnabled)]) { _, _ in
                 Task { await appModel.synchronizeAppleAppearance() }
             }
 
@@ -254,6 +264,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .themeCanvas()
         .navigationTitle("Settings")
 #if os(iOS)
         .sheet(isPresented: $showsSocialSettings) {
