@@ -204,6 +204,16 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 		if err != nil {
 			return err
 		}
+		if importMarks && len(marks) > 0 && current.Storage == "space" && current.ProjectionReady {
+			*phase = "check-historical-marks"
+			installed, err := historicalMarksInstalled(ctx, tx, viewer, marks)
+			if err != nil {
+				return err
+			}
+			if installed {
+				clear(marks) // A non-nil map preserves sequence-zero rows during a rebuild.
+			}
+		}
 		if isInstalled(current) {
 			status = current
 			return nil
@@ -273,7 +283,7 @@ func (s *service) confirmSpaceJournal(ctx context.Context, w http.ResponseWriter
 				return invalidGeneration()
 			}
 		}
-		if ops := exactAppend(scope, journal, known, current); len(ops) > 0 && !importMarks && len(marks) == 0 {
+		if ops := exactAppend(scope, journal, known, current); len(ops) > 0 && len(marks) == 0 {
 			*phase = "append-exact"
 			err = installExactAppend(ctx, tx, viewer, string(location), digest, ops)
 		} else {
