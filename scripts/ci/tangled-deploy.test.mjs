@@ -28,6 +28,7 @@ function pipeline(overrides = {}) {
 test('only verified protected pushes automatically call the Actions deployment', () => {
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8').split('\n  release:')[1];
   assert.match(ci, /needs: required/);
+  assert.ok(ci.includes("!cancelled() && needs.required.result == 'success' &&"));
   assert.match(ci, /github.event_name == 'push'/);
   assert.match(ci, /uses: .*deploy.yml/);
   const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');

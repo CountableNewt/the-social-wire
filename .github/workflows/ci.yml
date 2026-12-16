@@ -372,7 +372,10 @@ jobs:
 
   release:
     needs: required
-    if: github.event_name == 'push' && github.repository == 'CountableNewt/the-social-wire' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    # Reused verification skips upstream jobs. Check the aggregate gate directly.
+    if: >-
+      !cancelled() && needs.required.result == 'success' &&
+      github.event_name == 'push' && github.repository == 'CountableNewt/the-social-wire' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
     permissions:
       contents: read
       actions: read
