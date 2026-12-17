@@ -11,6 +11,7 @@ import { AppearanceSettingsSection } from "@/components/Account/AppearanceSettin
 import { AppearanceProvider } from "@/hooks/useAppearance";
 import {
   ACCENT_COLOR_STORAGE_KEY,
+  GLOW_STORAGE_KEY,
   BOLD_TEXT_STORAGE_KEY,
   FONT_FAMILY_STORAGE_KEY,
   FONT_STORAGE_KEY,
@@ -50,6 +51,7 @@ beforeEach(() => {
   window.localStorage.removeItem(FONT_FAMILY_STORAGE_KEY);
   window.localStorage.removeItem(BOLD_TEXT_STORAGE_KEY);
   window.localStorage.removeItem(ACCENT_COLOR_STORAGE_KEY);
+  window.localStorage.removeItem(GLOW_STORAGE_KEY);
 });
 
 afterEach(() => {
@@ -231,6 +233,17 @@ describe("AppearanceSettingsSection", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Indigo" }));
     expect(window.localStorage.getItem(ACCENT_COLOR_STORAGE_KEY)).toBeNull();
     expect(document.documentElement.dataset.accent).toBe("indigo");
+  });
+
+  it("previews and persists glow intensity including Off", () => {
+    render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
+    const slider = screen.getByRole("slider", { name: "Glow Intensity" }) as HTMLInputElement;
+    expect(slider.value).toBe("50");
+    for (const value of ["0", "100", "50"]) {
+      fireEvent.change(slider, { target: { value } });
+      expect(document.documentElement.style.getPropertyValue("--glow-level")).toBe(value);
+      expect(window.localStorage.getItem(GLOW_STORAGE_KEY)).toBe(value === "50" ? null : value);
+    }
   });
 
   it("ignores an unknown stored Theme Color", () => {

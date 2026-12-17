@@ -65,3 +65,12 @@ export function resolveComputedTheme(
   if (preference === "light") return "light";
   return systemDark ? "dark" : "light";
 }
+
+export const GLOW_STORAGE_KEY = "the-social-wire.glow-intensity.v1";
+export const DEFAULT_GLOW_INTENSITY = 50;
+
+export function normalizeGlowIntensity(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100
+    ? value
+    : DEFAULT_GLOW_INTENSITY;
+}

@@ -37,7 +37,7 @@ export default function LoginPage() {
               alt=""
               width={56}
               height={56}
-              className="rounded-2xl shadow-[0_10px_28px_-18px_var(--primary)]"
+              className="rounded-2xl shadow-[var(--theme-halo),0_10px_28px_-18px_var(--glow-elevation)]"
               priority
             />
           </div>
