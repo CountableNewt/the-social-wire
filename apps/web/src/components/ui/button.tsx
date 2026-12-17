@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 export const selectedOptionClassName =
-  "rounded-lg border-transparent bg-[var(--purple-surface)] text-[var(--purple-foreground)] [box-shadow:var(--purple-sidebar-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+  "rounded-lg border border-[color:var(--purple-sidebar-selected-border)] bg-clip-border bg-[var(--purple-surface)] text-[var(--purple-foreground)] [box-shadow:var(--purple-sidebar-selected-glow)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 
 const PRIMARY_BTN_GLOW =
   "hover:[box-shadow:var(--purple-glow-hover)] active:[box-shadow:var(--purple-glow-selected)]"
