@@ -20,7 +20,6 @@ export const ACCENT_COLOR_PREFERENCES = [
 export type AccentColorPreference = (typeof ACCENT_COLOR_PREFERENCES)[number];
 export const DEFAULT_ACCENT_COLOR: AccentColorPreference = "indigo";
 
-export const GLOW_STORAGE_KEY = "the-social-wire.glow.v1";
 export const THEME_STORAGE_KEY = "the-social-wire.theme.v1";
 export const FONT_STORAGE_KEY = "the-social-wire.font.v1";
 export const FONT_FAMILY_STORAGE_KEY = "the-social-wire.font-family.v1";
@@ -65,4 +64,13 @@ export function resolveComputedTheme(
   if (preference === "dark" || preference === "charcoal") return "dark";
   if (preference === "light" || preference === "sepia") return "light";
   return systemDark ? "dark" : "light";
+}
+
+export const GLOW_STORAGE_KEY = "the-social-wire.glow-intensity.v1";
+export const DEFAULT_GLOW_INTENSITY = 50;
+
+export function normalizeGlowIntensity(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100
+    ? value
+    : DEFAULT_GLOW_INTENSITY;
 }

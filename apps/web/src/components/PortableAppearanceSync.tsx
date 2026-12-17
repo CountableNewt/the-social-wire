@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAppearance } from "@/hooks/useAppearance";
 import { usePDSClient } from "@/hooks/usePDSClient";
 import { accountPreferencesQueryKey, useAccountPreferences } from "@/hooks/useReadLaterPreferences";
-import { DEFAULT_ACCENT_COLOR, isAccentColorPreference, isFontFamilyPreference, isFontPreference, isThemePreference } from "@/lib/appearance";
+import { DEFAULT_ACCENT_COLOR, isAccentColorPreference, isFontFamilyPreference, isFontPreference, isThemePreference, normalizeGlowIntensity } from "@/lib/appearance";
 import type { PreferencesRecord } from "@/lib/pdsClient";
 
 function valid(value: PreferencesRecord["webAppearance"]): value is NonNullable<PreferencesRecord["webAppearance"]> {
@@ -14,9 +14,16 @@ function valid(value: PreferencesRecord["webAppearance"]): value is NonNullable<
 }
 
 type WebAppearance = NonNullable<PreferencesRecord["webAppearance"]>;
-/** Records written before Theme Color existed fall back to the default accent. */
+/** Apply defaults to older snapshots before comparing local and remote settings. */
 function portable(value: WebAppearance): Required<WebAppearance> {
-  return { theme: value.theme, glowEnabled: value.glowEnabled !== false, font: value.font, fontFamily: value.fontFamily, boldText: value.boldText, accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR };
+  return {
+    theme: value.theme,
+    font: value.font,
+    fontFamily: value.fontFamily,
+    boldText: value.boldText,
+    accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR,
+    glowIntensity: normalizeGlowIntensity(value.glowIntensity),
+  };
 }
 
 /** Local appearance remains the first-paint/offline cache; account data is canonical. */
@@ -43,7 +50,7 @@ export function PortableAppearanceSync() {
         appearance.setTheme(next.theme); appearance.setFont(next.font);
         appearance.setFontFamily(next.fontFamily); appearance.setBoldText(next.boldText);
         appearance.setAccentColor(next.accentColor);
-        appearance.setGlowEnabled(next.glowEnabled);
+        appearance.setGlowIntensity(next.glowIntensity);
       }
     }
     // Hook setters are stable; the canonical remote snapshot owns hydration.

@@ -130,8 +130,8 @@ export function AppearanceSettingsSection() {
     setBoldText,
     accentColor,
     setAccentColor,
-    glowEnabled,
-    setGlowEnabled,
+    glowIntensity,
+    setGlowIntensity,
   } = useAppearance();
 
   return (
@@ -235,11 +235,25 @@ export function AppearanceSettingsSection() {
               );
             })}
           </div>
-          <label className="mt-3 flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" className="size-4 accent-primary" checked={glowEnabled}
-              onChange={(event) => setGlowEnabled(event.target.checked)} />
-            Accent Glow
-          </label>
+          <div className="mt-4 space-y-1">
+            <div className="flex items-center justify-between gap-2 text-sm font-medium">
+              <label htmlFor="glow-intensity">Glow Intensity</label>
+              <span className="text-muted-foreground tabular-nums">{glowIntensity}%</span>
+            </div>
+            <input
+              id="glow-intensity"
+              className="block h-6 w-full cursor-pointer accent-primary"
+              type="range"
+              min={0}
+              max={100}
+              value={glowIntensity}
+              aria-valuetext={glowIntensity === 0 ? "Off" : glowIntensity === 100 ? "Very Intense" : `${glowIntensity}%`}
+              onChange={(event) => setGlowIntensity(event.currentTarget.valueAsNumber)}
+            />
+            <div aria-hidden="true" className="flex justify-between text-xs text-muted-foreground">
+              <span>Off</span><span>Very Intense</span>
+            </div>
+          </div>
         </div>
 
         <div>
