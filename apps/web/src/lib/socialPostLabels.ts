@@ -1,5 +1,6 @@
 import { LABELS, moderateProfile, type AppBskyActorDefs, type AppBskyFeedDefs, type ComAtprotoLabelDefs, type InterpretedLabelValueDefinition } from "@atproto/api";
 import { safeSocialFeedAvatarUrl } from "@/lib/blueskySocialClient";
+import { socialLabelVisibility } from "@/lib/socialModerationClient";
 import type { SocialModerationOpts } from "@/lib/socialModerationTypes";
 
 export type SocialPostLabel = { key: string; source: string; self: boolean; avatar?: string; displayName?: string; handle?: string; definition: InterpretedLabelValueDefinition };
@@ -26,6 +27,7 @@ function resolveSocialLabels(
     const definition = moderation.labelDefs?.[label.src]?.find(item => item.identifier === label.val)
       ?? (Object.hasOwn(LABELS, label.val) ? LABELS[label.val as keyof typeof LABELS] : undefined);
     if (!definition || (self && definition.flags.includes("no-self"))) continue;
+    if (definition.definedBy && socialLabelVisibility(definition, moderation).visibility !== "warn") continue;
     const profile = self ? subject : moderation.labelerProfiles?.[label.src];
     const authorDecision = self ? moderateProfile(subject, moderation) : undefined;
     const showAuthorName = !authorDecision || (["profileList", "displayName"] as const).every(context => {

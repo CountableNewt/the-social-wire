@@ -1,3 +1,4 @@
+import { verifyRun } from './github-runs.mjs';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ const spindle = 'https://spindle.tangled.network';
 
 export function productionTaskContext(env) {
   const context = deploymentContext(env);
-  if (context.branch !== 'main' || context.target !== 'production' || context.repo !== repo || context.spindle !== spindle ||
+  if (context.branch !== 'main' || context.target !== 'production' || context.repo !== repo || (!context.github && context.spindle !== spindle) ||
     context.topology !== 'consolidated' || env.CI !== 'true' || env.TANGLED_SCHEMA_TASK_WORKFLOW !== workflow ||
     env.VERCEL_WEB_PROJECT_ID !== project || env.VERCEL_ORG_ID !== team || !env.VERCEL_WEB_TOKEN ||
     !sha.test(env.TANGLED_INPUT_DEVELOPMENT_REVISION ?? '') || !pipelineID.test(env.TANGLED_INPUT_DEVELOPMENT_VERIFICATION_PIPELINE_ID ?? '') ||
@@ -44,17 +45,20 @@ export async function initializeProduction(cwd = process.cwd(), env = process.en
   const clean = Object.fromEntries(['PATH','HOME','TMPDIR','SSH_AUTH_SOCK'].filter(k => env[k]).map(k => [k,env[k]]));
   const readGit = args => command('git', args, { cwd, environment: clean, capture: true });
   const checked = verifyCheckout(context.sha, {cwd, readGit});
-  if (!['git@tangled.org:samclemente.me/the-social-wire','https://tangled.org/samclemente.me/the-social-wire',`https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(readGit(['remote','get-url','origin']))) throw new Error('Canonical repository required.');
+  if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire','https://tangled.org/samclemente.me/the-social-wire',`https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(readGit(['remote','get-url','origin']))) throw new Error('Canonical repository required.');
   const checkBranches = () => { assertCurrentBranch(context, readGit); assertCurrentBranch(development, readGit); };
   checkBranches();
   readGit(['fetch','--no-tags','origin',development.sha]);
   if (readGit(['rev-parse',`${development.sha}^{tree}`]) !== checked.tree) throw new Error('Development and Production trees differ.');
   await Promise.all([context, development].map(c => waitForVerification(c, {attempts: 1})));
-  const url = new URL('/xrpc/org.tangled.ci.getPipeline', spindle);
-  url.search = new URLSearchParams({repo,pipeline:context.pipeline}).toString();
-  const response = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(15_000)});
-  if (!response.ok) throw new Error('Cannot verify current manual workflow.');
-  verifyTaskPipeline(await response.json(), context);
+  if (context.github) await verifyRun(context.pipeline, workflow, context.branch, context.sha, { running: true });
+  else {
+    const url = new URL('/xrpc/org.tangled.ci.getPipeline', spindle);
+    url.search = new URLSearchParams({repo,pipeline:context.pipeline}).toString();
+    const response = await fetch(url, {redirect:'error', signal:AbortSignal.timeout(15_000)});
+    if (!response.ok) throw new Error('Cannot verify current manual workflow.');
+    verifyTaskPipeline(await response.json(), context);
+  }
   const archive = mkdtempSync(join(tmpdir(),'tsw-prod-schema-'));
   const provider = { ...clean, VERCEL_ORG_ID: team, VERCEL_PROJECT_ID: project, VERCEL_TOKEN: env.VERCEL_WEB_TOKEN };
   const cli = args => command('vercel', args, {cwd: archive, environment: provider, capture: true});

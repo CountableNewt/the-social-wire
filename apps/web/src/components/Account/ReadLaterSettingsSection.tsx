@@ -112,7 +112,8 @@ export function ReadLaterSettingsSection() {
       <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
         <Button
           type="button"
-          variant={selectedProvider === "latr-link" ? "default" : "outline"}
+          aria-pressed={selectedProvider === "latr-link"}
+          variant={selectedProvider === "latr-link" ? "selected" : "outline"}
           disabled={mutation.isPending}
           onClick={() => {
             setProviderOverride("latr-link");
@@ -124,7 +125,8 @@ export function ReadLaterSettingsSection() {
         </Button>
         <Button
           type="button"
-          variant={selectedProvider === "semble" ? "default" : "outline"}
+          aria-pressed={selectedProvider === "semble"}
+          variant={selectedProvider === "semble" ? "selected" : "outline"}
           disabled={mutation.isPending}
           onClick={() => {
             setProviderOverride("semble");

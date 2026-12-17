@@ -1,3 +1,5 @@
+import { SocialTerminologySettings } from "@/components/Account/SocialTerminologySettings";
+import { SocialTerminologyProvider } from "@/hooks/useSocialTerminology";
 import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import * as cloudDrafts from "@/lib/blueskyDraftClient";
@@ -100,6 +102,19 @@ beforeEach(() => {
   }
 });
 afterEach(async () => { await act(async () => { cleanup(); await new Promise(resolve => setTimeout(resolve, 0)); }); cache.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
+for (const post of ["Post", "Poast", "Skeet"]) {
+  it(`uses ${post} for both immediate publishing controls`, async () => {
+    const key = `the-social-wire.social-terminology.v1:${oauth.did}`;
+    restores.push(() => window.localStorage.removeItem(key));
+    render(<QueryClientProvider client={cache}><SocialTerminologyProvider><SocialTerminologySettings /><SocialComposeButton /></SocialTerminologyProvider></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("radio", { name: `${post}s` }));
+    fireEvent.click(screen.getByRole("button", { name: `Compose ${post}` }));
+    await screen.findByRole("textbox", { name: `${post} Text` });
+    expect(screen.getByRole("button", { name: `${post} Now` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: post })).toBeTruthy();
+  });
+}
+
 async function open() {
   render(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));

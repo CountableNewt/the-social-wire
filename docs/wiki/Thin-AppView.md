@@ -24,7 +24,7 @@ Canonical public read/unread state uses `app.thesocialwire.readState` plus refer
 
 The client keeps immediate local UI state while canonical writes and projection confirmation complete. Sidebar badges reconcile the server baseline with the client's current state. Publication aliases and scopes must use the same normalization rules across clients.
 
-Legacy explicit read-mark and scoped mark-all-read routes remain registered, but their existence does not replace the canonical manifest/chunk contract. Follow current client and Go implementations when changing read-state behavior. The [recovery runbook](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/runbooks/operations/pds-read-state-projection-recovery.md) describes canonical projection recovery.
+Legacy explicit read-mark and scoped mark-all-read routes remain registered, but their existence does not replace the canonical manifest/chunk contract. Follow current client and Go implementations when changing read-state behavior. The [recovery runbook](https://github.com/CountableNewt/the-social-wire/blob/main/docs/runbooks/operations/pds-read-state-projection-recovery.md) describes canonical projection recovery.
 
 ## Sources and Storage
 
@@ -32,6 +32,6 @@ Publication resolution covers standard.site publications/documents and compatibl
 
 Hosted source configuration selects Turso and private encrypted attachment storage. Local SQLite and portable Docker remain supported. Remote serving verifies schema readiness rather than migrating a shared store at startup. See [[Database]] and [[Deployment-and-environments]].
 
-The [current runtime guide](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md) owns operational configuration. Hosted acceptance and infrastructure retirement require environment evidence; a source change alone does not establish either.
+The [current runtime guide](https://github.com/CountableNewt/the-social-wire/blob/main/docs/architecture/standalone-reader.md) owns operational configuration. Hosted acceptance and infrastructure retirement require environment evidence; a source change alone does not establish either.
 
 Related: [[Architecture]], [[Service-API]], [[Lexicons]], [[Web-app]], [[Apple-client]].

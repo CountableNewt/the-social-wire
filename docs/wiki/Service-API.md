@@ -6,10 +6,10 @@ The public API identities remain `api.testing.thesocialwire.app` for Development
 
 ## Contract Sources
 
-- [OpenAPI](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/openapi.yaml)
-- [Endpoint transport manifest](https://tangled.org/samclemente.me/the-social-wire/blob/main/packages/spec/endpoint-manifest.json)
-- [Lexicon definitions](https://tangled.org/samclemente.me/the-social-wire/tree/main/packages/lexicons)
-- [Go Bruno requests](https://tangled.org/samclemente.me/the-social-wire/tree/main/services/appview/bruno)
+- [OpenAPI](https://github.com/CountableNewt/the-social-wire/blob/main/packages/spec/openapi.yaml)
+- [Endpoint transport manifest](https://github.com/CountableNewt/the-social-wire/blob/main/packages/spec/endpoint-manifest.json)
+- [Lexicon definitions](https://github.com/CountableNewt/the-social-wire/tree/main/packages/lexicons)
+- [Go Bruno requests](https://github.com/CountableNewt/the-social-wire/tree/main/services/appview/bruno)
 
 Use these owning sources for exact request and response fields. JSON queries and procedures expose their `app.thesocialwire.*` XRPC contracts; supported `/v1/*` adapters remain registered. Streaming, health, OAuth metadata, and internal maintenance retain HTTP transports. A schema's presence alone does not establish that a route is deployed.
 
@@ -31,13 +31,13 @@ The public Add Publication HTTP adapter is `/v1/publications/resolve`. Do not re
 
 ## Authentication
 
-Protected routes require an ATProto access token and request-bound DPoP proof. Admission verifies trusted subject-DID-to-issuer binding or supplemental JWKS verification and requires a usable `cnf.jkt` matching the DPoP key. Structural JWT acceptance remains disabled. Follow the current [runtime admission guidance](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md) and Go `internal/auth` implementation rather than inferring permissions from client metadata alone.
+Protected routes require an ATProto access token and request-bound DPoP proof. Admission verifies trusted subject-DID-to-issuer binding or supplemental JWKS verification and requires a usable `cnf.jkt` matching the DPoP key. Structural JWT acceptance remains disabled. Follow the current [runtime admission guidance](https://github.com/CountableNewt/the-social-wire/blob/main/docs/architecture/standalone-reader.md) and Go `internal/auth` implementation rather than inferring permissions from client metadata alone.
 
 A proof is bound to its destination. Gateway-bound DPoP cannot be forwarded as a PDS or L@tr proof. The integrated proxy contracts use their dedicated upstream proof headers where supported. A first-write PDS nonce challenge followed by a successful retry is a normal DPoP handshake.
 
 ## Internal Jobs and Verification
 
-Maintenance HTTP endpoints use server-only job or Cron credentials, distinct from viewer authentication. They are not client API routes. See [[Deployment-and-environments]] for hosting and the [runtime guide](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md) for exact job configuration.
+Maintenance HTTP endpoints use server-only job or Cron credentials, distinct from viewer authentication. They are not client API routes. See [[Deployment-and-environments]] for hosting and the [runtime guide](https://github.com/CountableNewt/the-social-wire/blob/main/docs/architecture/standalone-reader.md) for exact job configuration.
 
 Route changes require matching Bruno requests and Go-backed OpenAPI drift coverage. Validate Go behavior with `go test -vet=all -count=1 ./...` from `services/appview`; use [[Testing]] for the surrounding checks. Use disposable local data for integration work.
 

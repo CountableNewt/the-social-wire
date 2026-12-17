@@ -1,5 +1,6 @@
 "use client";
 
+import { selectedOptionClassName } from "@/components/ui/button";
 import { useId } from "react";
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { terminologyChoices, type SocialTerminology } from "@/lib/socialTerminology";
@@ -15,7 +16,7 @@ export function SocialTerminologySettings() {
         <legend className="mb-2 text-sm font-medium">{terminologyChoices[key][0]}s</legend>
         <div className="flex flex-wrap gap-2">
           {terminologyChoices[key].map(term => (
-            <label key={term} className="flex min-h-10 flex-1 cursor-pointer items-center justify-center rounded-xl border px-3 text-sm font-medium hover:bg-muted has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:ring-2 has-focus-visible:ring-ring">
+            <label key={term} className={`relative flex min-h-10 flex-1 cursor-pointer items-center justify-center border px-3 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-ring ${terms[key] === term ? selectedOptionClassName : "rounded-xl hover:bg-muted"}`}>
               <input className="sr-only" type="radio" name={`${prefix}-${key}`} checked={terms[key] === term} onChange={() => terms.update({ [key]: term })} />
               {term}s
             </label>

@@ -54,6 +54,9 @@ test("shows the selected brand identity, immediate reply context and actor-speci
   await mount();
   expect(screen.getByText(/Acting as @brand.test/)).toBeTruthy();
   expect(screen.getByText("Customer Reply")).toBeTruthy(); expect(screen.getByText("Brand Post Content")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Reply as Delegated Account" }).classList.contains("hover:bg-blue-500/15")).toBe(true);
+  expect(screen.getByRole("button", { name: "Repost as Delegated Account" }).classList.contains("hover:bg-green-500/15")).toBe(true);
+  expect(screen.getByRole("button", { name: "Like as Delegated Account" }).classList.contains("hover:bg-pink-500/15")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Like as Delegated Account" }));
   await waitFor(() => expect(state.mutation.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: "like", post: expect.objectContaining({ uri: "at://did:plc:customer/app.bsky.feed.post/reply" }) })));
   fireEvent.click(screen.getByRole("button", { name: "Mark Notifications Read" }));

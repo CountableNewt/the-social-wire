@@ -14,6 +14,7 @@ export async function latestPage(
   sources: Source[],
   load: (key: string, cursor?: string) => Promise<ShowPage>,
   signal: AbortSignal,
+  onPreview?: (entries: LatestEntry[]) => void,
 ) {
   const pages = new Map<string, ShowPage>();
   const failed: string[] = [];
@@ -28,11 +29,17 @@ export async function latestPage(
       }
       try {
         const result = await load(key, page?.cursor);
+        signal.throwIfAborted();
         pages.set(key, {
           ...result,
           episodes: [...result.episodes].sort((a, b) => release(b) - release(a)),
           cursor: result.cursor !== page?.cursor ? result.cursor : undefined,
         });
+        // Show available releases while slower publishers finish. Only the
+        // completed merge owns pagination and advances publisher cursors.
+        if (onPreview && pages.size < sources.length && result.episodes.length) {
+          onPreview(mergeEntries(sources, pages).entries);
+        }
       } catch {
         signal.throwIfAborted();
         failed.push(key);
@@ -41,6 +48,18 @@ export async function latestPage(
   }
   await Promise.all(Array.from({ length: Math.min(4, sources.length) }, worker));
 
+  const { entries, offsets } = mergeEntries(sources, pages);
+  const next: Source[] = [];
+  for (const { key } of sources) {
+    const page = pages.get(key);
+    if (!page) continue;
+    const episodes = page.episodes.slice(offsets.get(key) ?? 0);
+    if (episodes.length || page.cursor) next.push({ key, page: { ...page, episodes } });
+  }
+  return { entries, failed, next: next.length ? next : undefined };
+}
+
+function mergeEntries(sources: Source[], pages: Map<string, ShowPage>) {
   const entries: LatestEntry[] = [];
   // Retain unconsumed tails so prolific shows cannot displace newer releases on page two.
   const offsets = new Map<string, number>();
@@ -60,12 +79,5 @@ export async function latestPage(
     entries.push(newest);
     offsets.set(newest.key, (offsets.get(newest.key) ?? 0) + 1);
   }
-  const next: Source[] = [];
-  for (const { key } of sources) {
-    const page = pages.get(key);
-    if (!page) continue;
-    const episodes = page.episodes.slice(offsets.get(key) ?? 0);
-    if (episodes.length || page.cursor) next.push({ key, page: { ...page, episodes } });
-  }
-  return { entries, failed, next: next.length ? next : undefined };
+  return { entries, offsets };
 }

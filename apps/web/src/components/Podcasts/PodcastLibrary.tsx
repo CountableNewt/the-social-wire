@@ -16,7 +16,7 @@ import { CLIPS, LATEST, UP_NEXT, PodcastLibraryNav } from "./PodcastLibraryNav";
 import { PodcastQueue } from "./PodcastQueue";
 
 export function PodcastLibrary() {
-  const { did, shows, subscriptions, progress } = usePodcastLibrary();
+  const { did, shows, subscriptions, catalog, progress } = usePodcastLibrary();
   const [key, setKey] = useState(LATEST);
   const [selected, setSelected] = useState<Omit<EpisodeProps, "viewerDid"> | null>(null);
   const [open, setOpen] = useState(false);
@@ -50,6 +50,10 @@ export function PodcastLibrary() {
     <div className="flex min-h-0 min-w-0 flex-1">
       <section key={active} aria-label="Episodes" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(1.5rem+var(--mobile-navigation-clearance,0px))]">
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+          {!subscriptions.error && catalog?.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
+            Couldn’t refresh the podcast catalog. Showing your saved subscriptions.
+            <Button variant="outline" size="sm" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>Retry</Button>
+          </div>}
           {subscriptions.error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
             {subscriptions.error.message}
             <Button variant="outline" size="sm" disabled={subscriptions.isFetching} onClick={() => void subscriptions.refetch()}>Retry</Button>

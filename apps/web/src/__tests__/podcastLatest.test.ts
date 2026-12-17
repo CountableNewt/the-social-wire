@@ -36,3 +36,14 @@ test("Latest retains healthy feeds when a source fails and paginates the buffer 
   expect(rest.entries[0]?.episode.id).toBe("b0");
   expect(rest.next).toBeUndefined();
 });
+
+test("Latest previews healthy shows before a slow publisher finishes and reorders on completion", async () => {
+  const slow = Promise.withResolvers<{ episodes: PodcastEpisode[] }>();
+  const preview = Promise.withResolvers<string[]>();
+  const result = latestPage([{ key: "slow" }, { key: "fast" }], async key =>
+    key === "slow" ? slow.promise : { episodes: [episode("fast", "2026-12-01T00:00:00Z")] },
+    new AbortController().signal, entries => preview.resolve(entries.map(entry => entry.key)));
+  expect(await preview.promise).toEqual(["fast"]);
+  slow.resolve({ episodes: [episode("slow", "2026-12-02T00:00:00Z")] });
+  expect((await result).entries.map(entry => entry.key)).toEqual(["slow", "fast"]);
+});

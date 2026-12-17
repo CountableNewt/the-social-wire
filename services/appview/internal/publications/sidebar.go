@@ -184,7 +184,7 @@ func (s *Service) Load(ctx context.Context, auth *reqctx.Auth, refresh bool) (*S
 			return cached, nil
 		}
 	}
-	live, err := s.discover(ctx, auth)
+	live, err := s.discover(ctx, auth, cached)
 	if err != nil {
 		if cached != nil && !refresh && ctx.Err() == nil {
 			return cached, nil
@@ -199,7 +199,7 @@ func (s *Service) Load(ctx context.Context, auth *reqctx.Auth, refresh bool) (*S
 	return withSkyreader(ctx, live)
 }
 
-func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, error) {
+func (s *Service) discover(ctx context.Context, auth *reqctx.Auth, cached *Sidebar) (*Sidebar, error) {
 	sidebar := newSidebar(auth.DID)
 	if personalspace.FromContext(ctx, auth.DID) != nil {
 		sidebar.Storage = "space"
@@ -265,6 +265,9 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 			foundRows[slot].author = did
 			for _, collection := range []string{"site.standard.publication", "com.standard.publication"} {
 				records, err := s.repo.ListAllRecords(groupCtx, nil, did, collection, 100, 3)
+				if err != nil && collection == "site.standard.publication" && groupCtx.Err() == nil {
+					records, err = s.repo.ListAllRecords(groupCtx, nil, did, collection, 100, 3)
+				}
 				if err == nil {
 					foundRows[slot].records = append(foundRows[slot].records, records...)
 				}
@@ -295,9 +298,26 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 			}
 		}
 	}
+	restorePublicationTitles(rows, cached)
 	assembleSidebar(sidebar, rows, subscriptionIDs, folders, prefs)
 	sidebar.buildSkyreaderLists(false)
 	return sidebar, nil
+}
+
+// Keep discovery authoritative for membership and scope, even when metadata is unavailable.
+func restorePublicationTitles(rows map[string]Row, cached *Sidebar) {
+	if cached == nil {
+		return
+	}
+	for _, previous := range cached.AllRows {
+		row, ok := rows[previous.PublicationID]
+		if !ok || row.AuthorDID != previous.AuthorDID || row.Title != row.AuthorDID ||
+			strings.TrimSpace(previous.Title) == "" || strings.HasPrefix(previous.Title, "did:") {
+			continue
+		}
+		row.Title = previous.Title
+		rows[row.PublicationID] = row
+	}
 }
 
 func assembleSidebar(sidebar *Sidebar, rows map[string]Row, subscriptions map[string]bool, folders, prefs []atproto.RepoRecord) {

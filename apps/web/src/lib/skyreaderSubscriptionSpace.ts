@@ -21,7 +21,11 @@ class SpaceError extends Error {
   }
 }
 
-const missingUntil = {
+const pendingChecks = {
+  [SKYREADER_SPACE_TYPE]: new WeakMap<Session, Promise<boolean>>(),
+  [HISTORICAL_SUBSCRIPTION_SPACE]: new WeakMap<Session, Promise<boolean>>(),
+};
+const missingSince = {
   [SKYREADER_SPACE_TYPE]: new WeakMap<Session, number>(),
   [HISTORICAL_SUBSCRIPTION_SPACE]: new WeakMap<Session, number>(),
 };
@@ -29,6 +33,11 @@ const verifiedSpaces = {
   [SKYREADER_SPACE_TYPE]: new WeakSet<Session>(),
   [HISTORICAL_SUBSCRIPTION_SPACE]: new WeakSet<Session>(),
 };
+
+function isMissingSpace(error: unknown) {
+  return error instanceof SpaceError && [400, 404].includes(error.status) &&
+    ["SpaceNotFound", "SpaceDeleted"].includes(error.code);
+}
 
 function unavailableHistoricalAccess(error: unknown) {
   if (error instanceof Error && error.cause instanceof OAuthRequestAuthorizationError) return true;
@@ -81,8 +90,32 @@ export class SkyreaderSubscriptionSpace {
     return body as Record<string, unknown>;
   }
 
+  private markMissing() {
+    verifiedSpaces[this.spaceType].delete(this.session);
+    missingSince[this.spaceType].set(this.session, Date.now());
+  }
+
+  private async checkSpace(intent: "read" | "delegate" | "create"): Promise<boolean> {
+    // Membership requests run for every feed and unread-count page. Recheck
+    // missing optional lists less often there, but keep explicit reads fresh.
+    const checks = pendingChecks[this.spaceType];
+    const pending = checks.get(this.session);
+    if (pending) {
+      const available = await pending;
+      if (available || intent !== "create") return available;
+    }
+    // A deliberate create must bypass a negative result, even one in flight.
+    if (intent === "create") return this.open(true);
+    const missing = missingSince[this.spaceType].get(this.session);
+    const retryAfter = intent === "delegate" && this.spaceType === SKYREADER_SPACE_TYPE ? 300_000 : 30_000;
+    if (missing !== undefined && Date.now() - missing < retryAfter) return false;
+    const check = this.open(false);
+    checks.set(this.session, check);
+    try { return await check; }
+    finally { checks.delete(this.session); }
+  }
+
   private async open(forCreate: boolean): Promise<boolean> {
-    if (!forCreate && (missingUntil[this.spaceType].get(this.session) ?? 0) > Date.now()) return false;
     let result: Record<string, unknown>;
     try { result = await this.request("getSpace", { space: this.ref }); }
     catch (error) {
@@ -91,9 +124,9 @@ export class SkyreaderSubscriptionSpace {
         if (forCreate) throw new Error("Your PDS does not support private Skyreader feed lists. Choose Public to publish this subscription.");
         return false;
       }
-      if (!["SpaceNotFound", "SpaceDeleted"].includes(error.code)) throw error;
+      if (!isMissingSpace(error)) throw error;
       if (!forCreate) {
-        missingUntil[this.spaceType].set(this.session, Date.now() + 30_000);
+        this.markMissing();
         return false;
       }
       if (!await this.permits("manage")) throw new Error(scopeMessage);
@@ -108,7 +141,7 @@ export class SkyreaderSubscriptionSpace {
     if (result.space !== this.ref || !policy || typeof policy !== "object" || !("$type" in policy) || policy.$type !== policyType) {
       throw new Error("This Skyreader Space does not have the required account-only policy.");
     }
-    missingUntil[this.spaceType].delete(this.session);
+    missingSince[this.spaceType].delete(this.session);
     verifiedSpaces[this.spaceType].add(this.session);
     return true;
   }
@@ -134,7 +167,7 @@ export class SkyreaderSubscriptionSpace {
   }
 
   private async listExisting(): Promise<FeedRecord[]> {
-    if (!await this.open(false)) return [];
+    if (!await this.checkSpace("read")) return [];
     const records: FeedRecord[] = [];
     const cursors = new Set<string>();
     let cursor: unknown;
@@ -158,7 +191,7 @@ export class SkyreaderSubscriptionSpace {
 
   async get(rkey: string) {
     if (!await this.permits("read")) throw new Error(scopeMessage);
-    if (!await this.open(false)) throw new Error("The private Skyreader feed list is unavailable.");
+    if (!await this.checkSpace("read")) throw new Error("The private Skyreader feed list is unavailable.");
     return this.validate(await this.request("getRecord", this.params(rkey)), rkey);
   }
 
@@ -166,7 +199,7 @@ export class SkyreaderSubscriptionSpace {
     if (action === "create" && this.spaceType !== SKYREADER_SPACE_TYPE) throw new Error("New subscriptions require a Skyreader feed list.");
     if (action === "create" && !/^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/.test(rkey)) throw new Error("New Skyreader subscriptions require a TID.");
     if (!await this.permits(action)) throw new Error(scopeMessage);
-    if (!await this.open(action === "create")) throw new Error("The private Skyreader feed list is unavailable.");
+    if (!await this.checkSpace(action === "create" ? "create" : "read")) throw new Error("The private Skyreader feed list is unavailable.");
     const body = await this.request(action === "create" ? "createRecord" : "putRecord", {...this.params(rkey), record}, true);
     const {uri, cid} = this.validate({...body, value: record}, rkey);
     return {uri, cid};
@@ -174,20 +207,19 @@ export class SkyreaderSubscriptionSpace {
 
   async delete(rkey: string) {
     if (!await this.permits("delete")) throw new Error(scopeMessage);
-    if (!await this.open(false)) throw new Error("The private Skyreader feed list is unavailable.");
+    if (!await this.checkSpace("read")) throw new Error("The private Skyreader feed list is unavailable.");
     await this.request("deleteRecord", this.params(rkey), true);
   }
 
   async delegation() {
     if (!await this.permits("read")) return undefined;
-    if (!verifiedSpaces[this.spaceType].has(this.session) && !await this.open(false)) return undefined;
+    if (!verifiedSpaces[this.spaceType].has(this.session) && !await this.checkSpace("delegate")) return undefined;
     let token: unknown;
     try {
       ({token} = await this.request("getDelegationToken", {space: this.ref}));
     } catch (error) {
-      if (error instanceof SpaceError && ["SpaceNotFound", "SpaceDeleted"].includes(error.code)) {
-        verifiedSpaces[this.spaceType].delete(this.session);
-        missingUntil[this.spaceType].set(this.session, Date.now() + 30_000);
+      if (isMissingSpace(error)) {
+        this.markMissing();
         return undefined;
       }
       throw error;

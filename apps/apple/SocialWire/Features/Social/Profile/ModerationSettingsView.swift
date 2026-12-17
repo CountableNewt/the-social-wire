@@ -167,7 +167,7 @@ struct ModerationSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     .frame(width: 36, height: 36)
-                    .clipShape(.circle)
+                    .clipShape(.rect(cornerRadius: 8))
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(profile.displayName ?? profile.handle)

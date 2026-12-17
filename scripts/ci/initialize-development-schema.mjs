@@ -1,3 +1,4 @@
+import { verifyRun } from './github-runs.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -96,6 +97,7 @@ export function verifyTaskResponse(body, action, context) {
 }
 
 export async function verifyInitializationWorkflow(context, request = fetch) {
+  if (context.github) return verifyRun(context.pipeline, workflow, context.branch, context.sha, { running: true, request });
   const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle);
   url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.pipeline);
   const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
@@ -219,7 +221,7 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
   const verifySource = checkout ?? (sha => verifyCheckout(sha, { cwd, readGit }));
   const before = verifySource(context.sha);
   const remote = readGit(['remote', 'get-url', 'origin']).trim();
-  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
+  if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
     `https://knot1.tangled.sh/${repository}`, `ssh://git@knot1.tangled.sh/${repository}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Canonical Tangled source is required.');
   assertCurrentBranch(context, readGit);
   await wait(context, { attempts: 1, intervalMS: 0 });

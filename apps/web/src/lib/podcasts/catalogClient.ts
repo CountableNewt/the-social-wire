@@ -6,6 +6,13 @@ import type {
 
 const XRPC = "/xrpc/app.thesocialwire.podcast.";
 
+export class PodcastCatalogError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "PodcastCatalogError";
+  }
+}
+
 /** The feed may carry a credential; resolve it as a private show instead. */
 export class PrivatePodcastFeedError extends Error {
   constructor(message: string) { super(message); this.name = "PrivatePodcastFeedError"; }
@@ -22,7 +29,7 @@ async function failure(response: Response, fallback: string): Promise<Error> {
   const body = await response.json().catch(() => null) as XrpcFailure | null;
   const message = typeof body?.message === "string" && body.message ? body.message : fallback;
   if (body?.error === "PrivateFeed") return new PrivatePodcastFeedError(message);
-  return new Error(message);
+  return new PodcastCatalogError(response.status, message);
 }
 
 async function call<T>(session: OAuthSession, path: string, init: RequestInit | undefined, fallback: string): Promise<T> {

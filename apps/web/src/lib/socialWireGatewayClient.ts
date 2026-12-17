@@ -79,6 +79,7 @@ function isProjectionRead(path: string, init?: RequestInit): boolean {
   // Status must remain reachable while projection reads are blocked by recovery.
   if (route === "/xrpc/app.thesocialwire.appview.getReadStateStatus") return false;
   return /^\/xrpc\/app\.thesocialwire\.(appview|discovery)\.get[A-Z]/.test(route) ||
+    route === "/xrpc/app.thesocialwire.podcast.getEpisodes" ||
     route === "/xrpc/app.thesocialwire.sync.getPreferences";
 }
 

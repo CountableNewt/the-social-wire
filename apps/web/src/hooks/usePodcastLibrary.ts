@@ -1,12 +1,13 @@
 "use client";
 
-import { latestPage, type ShowPage } from "@/lib/podcasts/latest";
-import { useCallback, useMemo } from "react";
+import { latestPage, type LatestEntry, type ShowPage } from "@/lib/podcasts/latest";
+import { useCallback, useMemo, useState } from "react";
 import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  fetchShowEpisodes, PrivatePodcastFeedError, putPodcastSubscriptions, resolvePodcast, resolvePrivatePodcast,
+  fetchShowEpisodes, PodcastCatalogError, PrivatePodcastFeedError, resolvePodcast, resolvePrivatePodcast,
 } from "@/lib/podcasts/catalogClient";
+import { enrollLibrary } from "@/lib/podcasts/enrollLibrary";
 import { resolvePodcastSubscription } from "@/lib/podcasts/resolveSubscription";
 import { rememberEpisodes } from "@/lib/podcasts/episodeCache";
 import {
@@ -35,53 +36,31 @@ export function usePodcastLibrary() {
     queryKey: podcastSubscriptionsQueryKey(did),
     enabled: !!did,
     staleTime: 5 * 60_000,
-    retry: false, // A retry would replay the catalog write. Offer a manual retry instead.
     queryFn: async ({ signal }): Promise<LibraryShow[]> => {
       const oauth = getOAuthSession();
       if (!oauth || oauth.did !== did) throw new Error("Sign In To Use Podcasts.");
       const rows = await listPodcastSubscriptions(oauth);
-      const publicRows = rows.filter(row => row.kind === "public" && row.showId);
       signal.throwIfAborted();
-      if (!publicRows.length) return rows.map(subscription => ({ subscription }));
-      let catalog: Awaited<ReturnType<typeof putPodcastSubscriptions>>;
-      try {
-        catalog = await putPodcastSubscriptions(oauth, publicRows.map(row => row.showId!), signal);
-      } catch (error) {
-        signal.throwIfAborted();
-        if (getOAuthSession()?.did !== did) throw error;
-        // Space owns membership. Keep its rows and known show details while
-        // surfacing a refetch error so the library still offers Retry.
-        queryClient.setQueryData<LibraryShow[]>(podcastSubscriptionsQueryKey(did), previous => {
-          const known = new Map(previous?.map(item => [item.subscription.showId, item.show]));
-          return rows.map(subscription => ({
-            subscription,
-            show: subscription.showId ? known.get(subscription.showId) : undefined,
-          }));
-        });
-        throw new Error("Couldn’t refresh the podcast catalog. Showing your saved subscriptions.", { cause: error });
-      }
-      const byId = new Map(catalog.shows.map(show => [show.id, show]));
-      // A fresh catalog (or a new environment) may not know a show yet; resolve it from the stored feed.
-      let indexed = false;
-      for (const id of catalog.missing.slice(0, 10)) {
-        const row = publicRows.find(item => item.showId === id);
-        if (!row) continue;
-        try {
-          const page = await resolvePodcast(oauth, row.feedUrl, signal);
-          byId.set(id, page.show);
-          indexed = true;
-        } catch { signal.throwIfAborted(); /* Otherwise keep the saved Space row. */ }
-      }
-      // The first snapshot cannot enroll shows that were still missing.
-      if (indexed && getOAuthSession() === oauth) {
-        signal.throwIfAborted();
-        try {
-          await putPodcastSubscriptions(oauth, publicRows.map(row => byId.get(row.showId!)?.id ?? row.showId!), signal);
-        } catch {
-          signal.throwIfAborted(); // Keep the indexed shows. The next library refresh reconciles enrollment.
-        }
-      }
-      return rows.map(subscription => ({ subscription, show: subscription.showId ? byId.get(subscription.showId) : undefined }));
+      if (getOAuthSession() !== oauth) throw new Error("Your Account Changed. Try Again.");
+      return rows.map(subscription => ({ subscription }));
+    },
+  });
+
+  // Space records are sufficient to open the library. Catalog enrollment is
+  // independent so an unavailable publisher never hides unrelated shows.
+  const publicRows = useMemo(() => (subscriptions.data ?? [])
+    .map(item => item.subscription).filter(row => row.kind === "public" && row.showId), [subscriptions.data]);
+  const catalog = useQuery({
+    queryKey: ["podcasts", did, "enroll", subscriptions.dataUpdatedAt, publicRows.map(row => row.showId)],
+    enabled: !!did && !!publicRows.length && !subscriptions.isFetching,
+    staleTime: 5 * 60_000,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const oauth = getOAuthSession();
+      if (!oauth || oauth.did !== did) throw new Error("Sign In To Use Podcasts.");
+      return enrollLibrary(queryClient, oauth, publicRows, signal, () =>
+        getOAuthSession() === oauth && queryClient.getQueryData(podcastSubscriptionsQueryKey(did)) === subscriptions.data);
     },
   });
 
@@ -135,19 +114,29 @@ export function usePodcastLibrary() {
     onSuccess: () => void refreshSubscriptions(),
   });
 
-  const shows = useMemo(() => subscriptions.data ?? [], [subscriptions.data]);
-  return { did, shows, subscriptions, progress: progress.data ?? new Map<string, PodcastProgressRecord>(), subscribe, unsubscribe, refreshSubscriptions };
+  const shows = useMemo(() => {
+    const byId = new Map(catalog.data);
+    return (subscriptions.data ?? []).map(item => {
+      const show = item.subscription.kind === "public" && item.subscription.showId && byId.get(item.subscription.showId);
+      return show ? { ...item, show } : item;
+    });
+  }, [subscriptions.data, catalog.data]);
+  return { did, shows, subscriptions, catalog, progress: progress.data ?? new Map<string, PodcastProgressRecord>(), subscribe, unsubscribe, refreshSubscriptions };
 }
 
 export { PrivatePodcastFeedError };
 
 // A preview cursor belongs to the publisher feed even if indexing finishes mid-page.
-function publicEpisodes(oauth: Parameters<typeof resolvePodcast>[0], item: LibraryShow, cursor: string | undefined, signal: AbortSignal) {
+async function publicEpisodes(oauth: Parameters<typeof resolvePodcast>[0], item: LibraryShow, cursor: string | undefined, signal: AbortSignal) {
   const { feedUrl, showId } = item.subscription;
-  if (cursor?.startsWith("rss:") || (!cursor && !item.show && /^https:\/\//i.test(feedUrl))) {
-    return resolvePodcast(oauth, feedUrl, signal, { cursor });
+  if (cursor?.startsWith("rss:")) return resolvePodcast(oauth, feedUrl, signal, { cursor });
+  try {
+    return await fetchShowEpisodes(oauth, item.show?.id ?? showId!, cursor, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (cursor || !(error instanceof PodcastCatalogError) || error.status !== 404) throw error;
+    return resolvePodcast(oauth, feedUrl, signal, /^https:\/\//i.test(feedUrl) ? {} : undefined);
   }
-  return fetchShowEpisodes(oauth, item.show?.id ?? showId!, cursor, signal);
 }
 
 function showOptions(item: LibraryShow | null, auth: ReturnType<typeof useAuth>) {
@@ -183,7 +172,9 @@ export function useLatestEpisodes(shows: LibraryShow[]) {
   const did = auth.session?.did;
   const byKey = new Map(shows.map(item => [item.subscription.rkey, item]));
   const keys = [...byKey.keys()].sort();
-  return useInfiniteQuery({
+  const scope = JSON.stringify([did, keys]);
+  const [preview, setPreview] = useState<{ scope: string; entries: LatestEntry[]; signal: AbortSignal }>();
+  const query = useInfiniteQuery({
     queryKey: ["podcasts", did, "latest", keys],
     enabled: !!did && !!keys.length,
     staleTime: 5 * 60_000,
@@ -201,6 +192,10 @@ export function useLatestEpisodes(shows: LibraryShow[]) {
       const { subscription } = item;
       if (subscription.kind === "private") return resolvePrivatePodcast(oauth, subscription.feedUrl, cursor, signal);
       return publicEpisodes(oauth, item, cursor, signal);
-    }, signal),
+    }, signal, pageParam.some(source => source.page) ? undefined : entries => {
+      setPreview({ scope, entries, signal });
+    }),
   });
+  const previewEntries = query.isLoading && preview?.scope === scope && !preview.signal.aborted ? preview.entries : [];
+  return { ...query, previewEntries };
 }

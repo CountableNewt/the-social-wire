@@ -217,7 +217,7 @@
                   "light",
                   "dark"
                 ],
-                "maxLength": 6
+                "maxLength": 8
               },
               "font": {
                 "type": "string",
@@ -228,12 +228,29 @@
                 ],
                 "maxLength": 7
               },
+              "lightSepia": {
+                "type": "boolean",
+                "default": false
+              },
+              "darkCharcoal": {
+                "type": "boolean",
+                "default": false
+              },
+              "lowercaseUi": {
+                "type": "boolean"
+              },
               "boldText": {
                 "type": "boolean"
               },
               "fontFamily": {
                 "type": "string",
                 "maxLength": 16
+              },
+              "glowIntensity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "default": 50
               },
               "accentColor": {
                 "type": "string",
@@ -249,9 +266,11 @@
                 "enum": [
                   "system",
                   "light",
-                  "dark"
+                  "dark",
+                  "sepia",
+                  "charcoal"
                 ],
-                "maxLength": 6
+                "maxLength": 8
               },
               "font": {
                 "type": "string",
@@ -265,6 +284,7 @@
               "boldText": {
                 "type": "boolean"
               },
+              "glowEnabled": { "type": "boolean" },
               "accentColor": {
                 "type": "string",
                 "maxLength": 16

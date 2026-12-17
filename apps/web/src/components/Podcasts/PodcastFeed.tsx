@@ -36,9 +36,9 @@ export function PodcastFeed({ shows, current, progress, viewerDid, onSelect, onR
   const byKey = new Map(shows.map(item => [item.subscription.rkey, item]));
   const rows = current
     ? episodes.data?.pages.flatMap(page => page.episodes.map(episode => ({ episode, show: showOf(current, loaded) })))
-    : latest.data?.pages.flatMap(page => page.entries.map(entry => ({
+    : (latest.data?.pages.flatMap(page => page.entries) ?? latest.previewEntries ?? []).map(entry => ({
         episode: entry.episode, show: showOf(byKey.get(entry.key)!, entry.show),
-      })));
+      }));
   const unique = new Map(rows?.map(row => [row.episode.id, row]));
   const partial = !current && latest.data?.pages.some(page => page.failed.length);
   return <>

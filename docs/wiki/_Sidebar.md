@@ -22,5 +22,5 @@
 ### More
 
 - [User Guide](../user-guide/Home.md)
-- [Source](https://tangled.org/samclemente.me/the-social-wire)
-- [Issues](https://tangled.org/samclemente.me/the-social-wire/issues)
+- [Source](https://github.com/CountableNewt/the-social-wire)
+- [Issues](https://github.com/CountableNewt/the-social-wire/issues)

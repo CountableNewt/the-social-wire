@@ -1,0 +1,72 @@
+name: Pilot AppView container
+on:
+  workflow_dispatch:
+    inputs:
+      verification_run_id:
+        description: Successful CI push run ID for the current dev commit
+        required: true
+        type: string
+      stage_container:
+        description: Stage without alias changes and propose a pin PR
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: pilot-atcr-dev
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    if: github.repository == 'CountableNewt/the-social-wire' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - uses: docker/setup-buildx-action@v3
+      - name: Check publication and staging guards without credentials
+        run: |
+          docker buildx version
+          node --test scripts/ci/{atcr-pilot*,prepare-atcr-vercel-pilot,verify-container-image,container-artifact,pin-container-artifact,stage-atcr-*}.test.mjs
+      - name: Install pinned CLI for staging
+        if: inputs.stage_container
+        run: |
+          npm install --global --prefix "$HOME/.local" vercel@65.16.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Recheck CI and dev tip before publication
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ATCR_PUBLISH_HANDLE: samclemente.me
+          ATCR_DEVICE_SECRET: ${{ secrets.ATCR_DEVICE_SECRET }}
+          ATCR_APP_PASSWORD: ${{ secrets.ATCR_APP_PASSWORD }}
+          RELEASE_GITHUB_TOKEN: ${{ inputs.stage_container && secrets.RELEASE_GITHUB_TOKEN || '' }}
+          VERCEL_WEB_TOKEN: ${{ inputs.stage_container && secrets.VERCEL_WEB_TOKEN || '' }}
+          VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
+          VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
+          # Existing artifact receipts retain their immutable repository DID.
+          TANGLED_REPO_REPO_DID: did:plc:k5ntnrs3u7ttf2zzdod4bdln
+          TANGLED_SHA: ${{ github.sha }}
+          TANGLED_REF: ${{ github.ref }}
+          TANGLED_REF_NAME: ${{ github.ref_name }}
+          TANGLED_PIPELINE_KIND: manual
+          TANGLED_PIPELINE_ID: ${{ github.run_id }}
+          TANGLED_VERCEL_TOPOLOGY: consolidated
+          TANGLED_INPUT_VERIFICATION_PIPELINE_ID: ${{ inputs.verification_run_id }}
+          TANGLED_INPUT_STAGE_CONTAINER: ${{ inputs.stage_container && 'true' || '' }}
+        run: |
+          if [[ "$TANGLED_INPUT_STAGE_CONTAINER" == true ]]; then
+            test -n "$RELEASE_GITHUB_TOKEN" && test -n "$VERCEL_WEB_TOKEN" || exit 1
+          fi
+          node scripts/ci/atcr-pilot-workflow.mjs

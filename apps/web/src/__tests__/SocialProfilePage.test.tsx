@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ModerationOpts } from "@atproto/api";
 import * as Moderation from "@atproto/api";
 import * as Navigation from "next/navigation";
+import * as Settings from "@/hooks/useSocialModerationSettings";
 import * as Auth from "@/hooks/useAuth";
 import * as Catalog from "@/hooks/useBlueskySocialCatalog";
 import * as Profile from "@/hooks/useBlueskyProfile";
@@ -64,6 +65,48 @@ afterEach(() => { cleanup(); cache.clear(); restores.splice(0).reverse().forEach
 function show() { return render(<QueryClientProvider client={cache}><SidebarProvider><ProfilePage /></SidebarProvider></QueryClientProvider>); }
 
 describe("other-user profile page", () => {
+  for (const membership of ["preview", "active", "required"] as const) {
+    it(`opens a rounded-square labeler profile with ${membership} controls`, () => {
+      Object.assign(profileValue, { associated: { labeler: true } });
+      const service = {
+        did: profileValue.did, profile: profileValue, mandatory: membership === "required",
+        definitions: [Moderation.interpretLabelValueDefinition({
+          identifier: "trusted", severity: "inform", blurs: "none", defaultSetting: "warn",
+          locales: [{ lang: "en", name: "Trusted", description: "Trusted source" }],
+        }, profileValue.did)],
+      };
+      const mutate = mock(() => {});
+      const hook = spyOn(Settings, "useSocialModerationSettings").mockReturnValue({
+        settings: { data: { moderation, labelers: membership === "preview" ? [] : [service] } },
+        lookup: { data: service }, change: { mutate },
+      } as unknown as ReturnType<typeof Settings.useSocialModerationSettings>);
+      restores.push(() => hook.mockRestore());
+      show();
+      const button = (name: string) => screen.getByRole("button", { name });
+      expect(button("Labels").getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByLabelText("Other Person").className).toContain("rounded-[20%]");
+      expect(button("Show Badge")).toBeTruthy();
+      if (membership === "preview") {
+        expect(button("Show Badge").hasAttribute("disabled")).toBe(true);
+        fireEvent.click(button("Subscribe"));
+        expect(mutate).toHaveBeenCalledWith({ type: "subscribe", did: profileValue.did });
+      } else if (membership === "active") {
+        fireEvent.click(button("Unsubscribe"));
+        fireEvent.click(button("Cancel"));
+        expect(mutate).not.toHaveBeenCalled();
+        fireEvent.click(button("Unsubscribe"));
+        fireEvent.click(button("Confirm Removal"));
+        expect(mutate).toHaveBeenCalledWith({ type: "unsubscribe", did: profileValue.did }, expect.anything());
+      } else {
+        expect(screen.queryByRole("button", { name: "Unsubscribe" })).toBeNull();
+        fireEvent.click(button("Off"));
+        expect(mutate).toHaveBeenCalledWith({ type: "label", did: profileValue.did, label: "trusted", visibility: "ignore" });
+      }
+      fireEvent.click(button("Posts"));
+      expect(screen.queryByText("Labeler Settings")).toBeNull();
+    });
+  }
+
   it("reuses profile identity and content tabs while keeping private likes and own controls separate", async () => {
     show();
     expect(screen.getByRole("heading", { name: "Other Person he/they" })).toBeTruthy();
@@ -162,7 +205,7 @@ describe("other-user profile page", () => {
       identifier: "journalist",
       severity: "inform",
       blurs: "none",
-      defaultSetting: "ignore",
+      defaultSetting: "warn",
       locales: [{ lang: "en", name: "Journalist", description: "Verified journalist." }],
     }, labelerDid);
     const catalog = spyOn(Catalog, "useBlueskySocialCatalog").mockReturnValue({

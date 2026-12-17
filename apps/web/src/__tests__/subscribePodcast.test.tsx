@@ -76,14 +76,14 @@ it("keeps saved public and private subscriptions usable on a catalog timeout unt
   const put = spyOn(Catalog, "putPodcastSubscriptions").mockRejectedValueOnce(new Error("timeout")).mockResolvedValue({ shows: [show], missing: [] });
   restores.push(() => put.mockRestore());
   const { result, list } = setup(true);
-  await waitFor(() => expect(result.current.subscriptions.isRefetchError).toBe(true));
+  await waitFor(() => expect(result.current.catalog.isError).toBe(true));
   expect(result.current.shows.map(item => item.subscription.rkey)).toEqual(["public", "private"]);
-  expect(result.current.subscriptions.error?.message).toContain("saved subscriptions");
+  expect(result.current.subscriptions.isSuccess).toBe(true);
   expect(put).toHaveBeenCalledTimes(1);
   expect(put.mock.calls[0]?.[1]).toEqual([show.id]);
   expect(list).toHaveBeenCalledTimes(1);
-  await act(async () => { await result.current.subscriptions.refetch(); });
-  await waitFor(() => expect(result.current.subscriptions.error).toBeNull());
+  await act(async () => { await result.current.catalog.refetch(); });
+  await waitFor(() => expect(result.current.catalog.isSuccess).toBe(true));
   expect(result.current.shows[0]?.show).toEqual(show);
   expect(put).toHaveBeenCalledTimes(2);
 });
@@ -93,7 +93,57 @@ it("enrolls newly indexed public shows after the initial snapshot", async () => 
   restores.push(() => put.mockRestore());
   const { result, resolve } = setup(true);
   await waitFor(() => expect(result.current.subscriptions.isSuccess).toBe(true));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
   expect(resolve.mock.calls[0]?.[3]).toBeUndefined();
   expect(put).toHaveBeenCalledTimes(2);
   expect(put.mock.calls[1]?.[1]).toEqual([show.id]);
+});
+
+const savedShow = { $type: Space.PODCAST_SUBSCRIPTION, title: show.title, feedUrl: url, createdAt: "now", kind: "public", rkey: "public", showId: show.id } as const;
+
+it("opens Space rows even while catalog enrollment stalls or fails", async () => {
+  const enrollment = Promise.withResolvers<Awaited<ReturnType<typeof Catalog.putPodcastSubscriptions>>>();
+  const put = spyOn(Catalog, "putPodcastSubscriptions").mockReturnValue(enrollment.promise);
+  restores.push(() => put.mockRestore());
+  const env = setup();
+  env.list.mockResolvedValue([savedShow, { ...savedShow, kind: "private", rkey: "private", feedUrl: "https://private.example/rss" }]);
+  await act(async () => { await env.result.current.subscriptions.refetch(); });
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+  expect(put.mock.calls[0]?.[1]).toEqual([show.id]);
+  expect(env.result.current.shows).toHaveLength(2);
+  enrollment.reject(new Error("catalog offline"));
+  await waitFor(() => expect(env.client.isFetching()).toBe(0));
+  expect(env.result.current.subscriptions.isSuccess).toBe(true);
+  const episodes = renderHook(() => useShowEpisodes(env.result.current.shows[0]!), { wrapper: env.wrapper });
+  await waitFor(() => expect(episodes.result.current.isSuccess).toBe(true));
+  expect(env.fetch.mock.calls[0]?.[1]).toBe(show.id);
+  expect(env.resolve).not.toHaveBeenCalled();
+});
+
+it("lets a missing show's interactive preview finish before indexing and enrolling it", async () => {
+  const put = spyOn(Catalog, "putPodcastSubscriptions").mockResolvedValueOnce({ shows: [], missing: [show.id] }).mockResolvedValue({ shows: [show], missing: [] });
+  restores.push(() => put.mockRestore());
+  const env = setup();
+  const preview = Promise.withResolvers<typeof page>();
+  env.resolve.mockReturnValueOnce(preview.promise);
+  env.fetch.mockRejectedValueOnce(new Catalog.PodcastCatalogError(404, "missing"));
+  env.list.mockResolvedValue([savedShow]);
+  const episodes = renderHook(() => useShowEpisodes({ subscription: savedShow }), { wrapper: env.wrapper });
+  await act(async () => { await env.result.current.subscriptions.refetch(); });
+  await waitFor(() => expect(env.result.current.shows).toHaveLength(1));
+  expect(env.resolve.mock.calls[0]?.[3]).toEqual({});
+  expect(put).not.toHaveBeenCalled();
+  preview.resolve({ ...page, cursor: "rss:1" });
+  await waitFor(() => expect(episodes.result.current.isSuccess).toBe(true));
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+  expect(env.resolve.mock.calls[1]?.[3]).toBeUndefined();
+  expect(episodes.result.current.data?.pages[0]?.cursor).toBe("rss:1");
+});
+
+it("does not reinterpret an authorization error as a missing show", async () => {
+  const env = setup();
+  env.fetch.mockRejectedValue(new Catalog.PodcastCatalogError(401, "unauthorized"));
+  const episodes = renderHook(() => useShowEpisodes({ subscription: savedShow }), { wrapper: env.wrapper });
+  await waitFor(() => expect(episodes.result.current.error?.message).toBe("unauthorized"));
+  expect(env.resolve).not.toHaveBeenCalled();
 });

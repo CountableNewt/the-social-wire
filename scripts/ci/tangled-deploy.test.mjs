@@ -25,24 +25,16 @@ function pipeline(overrides = {}) {
       source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })), ...overrides };
 }
 
-test('verification is sharded, releases are protected, and manual recovery remains available', () => {
-  const workflows = '../../.tangled/workflows/';
-  const source = id => readFileSync(new URL(workflows + id, import.meta.url), 'utf8');
-  for (const id of verificationShards.keys()) {
-    const yaml = source(id);
-    assert.match(yaml, /event: pull_request/);
-    assert.match(yaml, /event: push/);
-    assert.ok(yaml.includes('node scripts/ci/tangled-ci.mjs shard ' + id));
-    assert.equal(yaml.includes('event: manual'), id === unifiedWorkflow);
-  }
-  assert.match(source(releaseWorkflow), /event: manual\n    branch: \[main, dev\]/);
-  assert.match(source(releaseWorkflow), /event: push\n    branch: \[main, dev\]/);
-  assert.doesNotMatch(source(releaseWorkflow), /pull_request/);
-  assert.match(source(releaseWorkflow), /node scripts\/ci\/tangled-ci.mjs release/);
-  for (const id of ['deploy.yml', 'pilot-atcr.yml']) {
-    assert.match(source(id), /event: manual/);
-    assert.doesNotMatch(source(id), /event: push|event: pull_request/);
-  }
+test('only verified protected pushes automatically call the Actions deployment', () => {
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8').split('\n  release:')[1];
+  assert.match(ci, /needs: required/);
+  assert.ok(ci.includes("!cancelled() && needs.required.result == 'success' &&"));
+  assert.match(ci, /github.event_name == 'push'/);
+  assert.match(ci, /uses: .*deploy.yml/);
+  const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
+  assert.match(deploy, /workflow_dispatch:/);
+  assert.match(deploy, /workflow_call:/);
+  assert.doesNotMatch(deploy, /pull_request/);
 });
 
 test('deployment context requires manual release, explicit verification selection and protected branch', () => {
@@ -370,6 +362,14 @@ test('candidate smoke requires provider readiness, exact generic Git metadata an
   assert.equal(verifyCandidate(candidate, context, execute), 'dpl_verified');
   assert.ok(calls.some(args => args[0] === 'curl' && args[1] === '/oauth-client-metadata.json'));
   assert.ok(calls.some(args => args[0] === 'curl' && args[1] === brandingAsset));
+  const github = { githubCommitOrg: 'CountableNewt', githubCommitRepo: 'the-social-wire', githubCommitRef: 'dev', githubCommitSha: sha };
+  const withMetadata = meta => verifyCandidate(candidate, context, (tool, args, options) =>
+    args[0] === 'api' ? JSON.stringify({ ...details, meta }) : execute(tool, args, options));
+  assert.equal(withMetadata(github), 'dpl_verified');
+  for (const invalid of [{ githubCommitOrg: 'fork' }, { githubCommitRepo: 'other' }, { githubCommitRef: 'main' },
+    { githubCommitSha: 'b'.repeat(40) }, { gitCommitRef: 'dev' }, { gitCommitRef: 'main', gitCommitSha: sha }]) {
+    assert.throws(() => withMetadata({ ...github, ...invalid }));
+  }
   for (const override of [{ id: undefined }, { id: 'dpl_invalid/path' }, { projectId: 'prj_other' }, { readyState: 'ERROR' }, { target: 'production' }, { meta: { gitCommitRef: 'main', gitCommitSha: sha } }, { meta: { gitCommitRef: 'dev', gitCommitSha: 'b'.repeat(40) } }]) {
     assert.throws(() => verifyCandidate(candidate, context, () => JSON.stringify({ ...details, ...override })));
   }
@@ -971,15 +971,4 @@ test('manual releases locate the push verification pipeline for their exact prot
   await assert.rejects(findPushVerificationPipeline(environment, { request: async () => new Response(JSON.stringify({ pipelines: [] })) }), /No push verification pipeline/);
   await assert.rejects(findPushVerificationPipeline({ ...environment, TANGLED_REPO_REPO_DID: 'did:plc:other' }, { request }), /canonical repository/);
   await assert.rejects(findPushVerificationPipeline({ ...environment, TANGLED_REF: 'refs/heads/feature' }, { request }), /main or dev branch/);
-});
-
-test('hosted release workflows all use the same verified Spindle', () => {
-  const directory = '.tangled/workflows';
-  const workflows = execFileSync('git', ['ls-files', directory], { encoding: 'utf8' }).trim().split('\n');
-  const bound = workflows.filter(file => readFileSync(file, 'utf8').includes('TANGLED_SPINDLE_URL:'));
-  assert.ok(bound.includes(directory + '/ci-release.yml'));
-  for (const workflow of bound) {
-    const matches = [...readFileSync(workflow, 'utf8').matchAll(/^\s*TANGLED_SPINDLE_URL:\s*(\S+)$/gm)];
-    assert.deepEqual(matches.map(match => match[1]), [environment.TANGLED_SPINDLE_URL], workflow);
-  }
 });

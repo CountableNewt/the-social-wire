@@ -31,7 +31,9 @@ export function SocialFeeds({ onSelect }: { onSelect?: () => void }) {
         type="button"
         aria-busy={pending || undefined}
         aria-current={selected ? "page" : undefined}
-        className={`${floatingSidebarRowClassName} w-full text-left hover:bg-muted aria-busy:ring-2 aria-busy:ring-inset aria-busy:ring-ring focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground`}
+        className={`${floatingSidebarRowClassName} w-full text-left border focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${selected
+          ? "border-(--purple-border) bg-(--purple-surface) text-(--purple-foreground)"
+          : "border-transparent hover:bg-muted aria-busy:border-(--purple-border)"}`}
         onClick={() => {
           setDestination(href);
           onSelect?.();

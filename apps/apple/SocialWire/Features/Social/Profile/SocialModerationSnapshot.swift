@@ -8,12 +8,44 @@ struct SocialModerationSnapshot: Sendable {
         var negated = false
     }
 
+    enum LabelStyle: Sendable {
+        case builtin, warning, badge, silent
+
+        init(identifier: String, definition: [String: Any]) {
+            if SocialModerationSnapshot.builtins[identifier] != nil {
+                self = .builtin
+            } else if definition["blurs"] as? String != "none" {
+                self = .warning
+            } else {
+                switch definition["severity"] as? String {
+                case "alert": self = .warning
+                case "none": self = .silent
+                default: self = .badge
+                }
+            }
+        }
+
+        var offTitle: String { self == .builtin ? "Show" : "Off" }
+
+        var warnTitle: String? {
+            switch self {
+            case .badge: "Show Badge"
+            case .silent: nil
+            case .warning, .builtin: "Warn"
+            }
+        }
+
+        func selection(for value: String) -> String {
+            self == .silent && value == "warn" ? "ignore" : value
+        }
+    }
+
     private struct Definition: Sendable {
         let visibility: SocialModerationDecision
         var adult = false
         var configurable = true
         var allowsSelf = false
-        var badgeOnly = false
+        var style: LabelStyle = .builtin
     }
 
     private let activeLabelers: Set<String>
@@ -53,7 +85,7 @@ struct SocialModerationSnapshot: Sendable {
                     values[identifier] = Definition(
                         visibility: Self.visibility(item["defaultSetting"] as? String) ?? .warn,
                         adult: item["adultOnly"] as? Bool ?? false,
-                        badgeOnly: item["blurs"] as? String == "none"
+                        style: LabelStyle(identifier: identifier, definition: item)
                     )
                 }
                 definitions[did] = values
@@ -83,10 +115,16 @@ struct SocialModerationSnapshot: Sendable {
             } else {
                 visibility = scoped[label.source]?[label.value] ?? global[label.value] ?? definition.visibility
             }
-            // Labels that do not blur content are badges, even when set to warn.
-            result = max(result, definition.badgeOnly && visibility == .warn ? .show : visibility)
+            let badgeOnly = definition.style == .badge || definition.style == .silent
+            result = max(result, badgeOnly && visibility == .warn ? .show : visibility)
         }
         return result
+    }
+
+    func showsBadge(source: String, value: String) -> Bool {
+        guard let definition = definitions[source]?[value] else { return true }
+        let visibility = scoped[source]?[value] ?? global[value] ?? definition.visibility
+        return definition.style != .silent && visibility == .warn && (!definition.adult || adultContentEnabled)
     }
 
     private static func visibility(_ value: String?) -> SocialModerationDecision? {

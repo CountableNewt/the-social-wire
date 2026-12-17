@@ -129,6 +129,16 @@ describe("Social feed navigation", () => {
     push.mockReset();
   });
 
+  it("uses the sidebar chip border only on the selected feed", () => {
+    state.data = { feeds: [SOCIAL_FOLLOWING_FEED, custom] };
+    render(<SocialFeeds />);
+    const following = screen.getByRole("button", { name: "Following" });
+    for (const token of ["border", "border-(--purple-border)", "bg-(--purple-surface)", "text-(--purple-foreground)"]) {
+      expect(following.classList.contains(token)).toBe(true);
+    }
+    expect(screen.getByRole("button", { name: custom.name }).classList.contains("border-transparent")).toBe(true);
+  });
+
   it("highlights custom feeds and does not mark Following selected", async () => {
     params.set("feed", custom.uri);
     render(<SocialFeeds />);

@@ -6,6 +6,7 @@ struct LabelerModerationView: View {
     @Environment(AppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
     @State private var model = LabelerModerationModel()
+    @State private var search = ""
     @State private var saveError: String?
 
     var body: some View {
@@ -20,7 +21,7 @@ struct LabelerModerationView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .frame(width: 48, height: 48)
-                        .clipShape(.circle)
+                        .clipShape(.rect(cornerRadius: 10))
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(profile.displayName ?? profile.handle)
@@ -42,7 +43,11 @@ struct LabelerModerationView: View {
                     Text("This labeler doesn’t publish configurable labels.")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(model.labels) { label in
+                    let matches = model.filteredLabels(search)
+                    if matches.isEmpty {
+                        ContentUnavailableView.search(text: search)
+                    }
+                    ForEach(matches) { label in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(label.name)
                             if let description = label.description {
@@ -54,8 +59,10 @@ struct LabelerModerationView: View {
                                 label.name,
                                 selection: visibilityBinding(for: label)
                             ) {
-                                Text("Show").tag("ignore")
-                                Text("Warn").tag("warn")
+                                Text(label.style.offTitle).tag("ignore")
+                                if let title = label.style.warnTitle {
+                                    Text(title).tag("warn")
+                                }
                                 Text("Hide").tag("hide")
                             }
                             .labelsHidden()
@@ -70,6 +77,7 @@ struct LabelerModerationView: View {
                 }
             }
         }
+        .searchable(text: $search, prompt: "Search Labels")
         .roundedNavigationTitle("Labeler")
         .task { await model.load(did: did, services: services) }
         .toolbar {
@@ -96,7 +104,7 @@ struct LabelerModerationView: View {
 
     private func visibilityBinding(for label: LabelerModerationModel.LabelOption) -> Binding<String> {
         Binding(
-            get: { model.visibility[label.id] ?? label.defaultVisibility },
+            get: { label.style.selection(for: model.visibility[label.id] ?? label.defaultVisibility) },
             set: { model.visibility[label.id] = $0 }
         )
     }

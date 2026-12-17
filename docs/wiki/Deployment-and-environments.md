@@ -13,4 +13,4 @@ Each release environment retains its existing two US Turso databases, private Bl
 
 Preserve Web Analytics and Production Speed Insights on the retained project. Keep prior deployments, domain assignments, keys and resource identities for rollback. Retire the old project only after Development then Production acceptance and recovery checks; never delete live data or recovery artifacts as part of project cleanup.
 
-See the [consolidation runbook](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/runbooks/vercel-project-consolidation.md) and [runtime guide](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/architecture/standalone-reader.md).
+See the [consolidation runbook](https://github.com/CountableNewt/the-social-wire/blob/main/docs/runbooks/vercel-project-consolidation.md) and [runtime guide](https://github.com/CountableNewt/the-social-wire/blob/main/docs/architecture/standalone-reader.md).

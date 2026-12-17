@@ -37,7 +37,7 @@ bun run dev
 
 Open [http://localhost:3000](http://localhost:3000). Local `next dev` uses ATProto's parameterized loopback OAuth client; it does not bypass OAuth or require committed secrets.
 
-The full setup, environment, and OAuth reference is [apps/web/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/apps/web/README.md).
+The full setup, environment, and OAuth reference is [apps/web/README.md](https://github.com/CountableNewt/the-social-wire/blob/main/apps/web/README.md).
 
 ## Data sources
 
@@ -85,6 +85,6 @@ bun run lint
 bun run build
 ```
 
-See [[Testing]] and the [web test plan](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/test-plans/web.md).
+See [[Testing]] and the [web test plan](https://github.com/CountableNewt/the-social-wire/blob/main/docs/test-plans/web.md).
 
 Related: [Reading and organizing](../user-guide/Reading-and-organizing.md), [Read Later and Archive](../user-guide/Read-Later-and-Archive.md), [[Service-API]], [[Thin-AppView]].

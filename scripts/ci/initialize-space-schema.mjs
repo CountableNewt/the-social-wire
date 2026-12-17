@@ -1,3 +1,4 @@
+import { verifyRun } from './github-runs.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -112,14 +113,17 @@ export function verifyWorkflow(pipeline, context, status, branch = context.branc
 export function verifyDevelopmentReceipt(pipeline, context, readGit) {
   if (pipeline?.id !== context.developmentPipeline || !sha.test(pipeline?.commit ?? '')) throw new Error('Invalid Development revision.');
   verifyWorkflow(pipeline, context, 'success', 'dev', pipeline.commit);
+  return verifyDevelopmentFiles(pipeline, context, readGit);
+}
+function verifyDevelopmentFiles(pipeline, context, readGit) {
   try { readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]); }
   catch {
     const remote = readGit(['remote', 'get-url', 'origin']).trim();
-    if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Development proof fetch requires canonical Tangled origin.');
+    if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Development proof fetch requires canonical Tangled origin.');
     readGit(['fetch', '--no-tags', 'origin', pipeline.commit]);
     readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]);
   }
-  for (const path of [...sourceFiles, `.tangled/workflows/${context.workflow}`]) {
+  for (const path of [...sourceFiles, `${context.github ? '.github' : '.tangled'}/workflows/${context.workflow}`]) {
     const development = readGit(['rev-parse', '--verify', `${pipeline.commit}:${path}`]).trim();
     const production = readGit(['rev-parse', '--verify', `${context.sha}:${path}`]).trim();
     if (!sha.test(development) || !sha.test(production) || development !== production) throw new Error('Production schema implementation differs from the successful Development task.');
@@ -156,12 +160,19 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
   const clean = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'SSH_AUTH_SOCK'].filter(key => environment[key]).map(key => [key, environment[key]]));
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   verifyCheckout(context.sha, { cwd, readGit });
-  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(readGit(['remote', 'get-url', 'origin']).trim())) throw new Error('Canonical Tangled remote required.');
+  if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(readGit(['remote', 'get-url', 'origin']).trim())) throw new Error('Canonical Tangled remote required.');
   assertCurrentBranch(context, readGit);
   const pipeline = async id => { const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle); url.searchParams.set('repo', repo); url.searchParams.set('pipeline', id); const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) }); if (!response.ok) throw new Error('Cannot verify schema pipeline.'); const text = await response.text(); if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('Pipeline response too large.'); const value = parse(text); if (value.id !== id) throw new Error('Pipeline substitution.'); return value; };
-  await waitForVerification(context, { request, attempts: 1, intervalMS: 0 }); verifyWorkflow(await pipeline(context.pipeline), context, 'running');
+  await waitForVerification(context, { request, attempts: 1, intervalMS: 0 });
+  if (context.github) await verifyRun(context.pipeline, context.workflow, context.branch, context.sha, { running: true, request });
+  else verifyWorkflow(await pipeline(context.pipeline), context, 'running');
   let developmentRevision = '';
-  if (context.branch === 'main') { readGit(['fetch', '--no-tags', 'origin', '+refs/heads/dev:refs/remotes/origin/dev']); developmentRevision = verifyDevelopmentReceipt(await pipeline(environment.TANGLED_INPUT_DEVELOPMENT_SCHEMA_PIPELINE_ID), context, readGit); }
+  if (context.branch === 'main') { readGit(['fetch', '--no-tags', 'origin', '+refs/heads/dev:refs/remotes/origin/dev' ]);
+    if (context.github) {
+      const commit = await verifyRun(context.developmentPipeline, context.workflow, 'dev', undefined, { request });
+      developmentRevision = verifyDevelopmentFiles({ commit }, context, readGit);
+    } else developmentRevision = verifyDevelopmentReceipt(await pipeline(context.developmentPipeline), context, readGit);
+  }
   let candidate;
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-space-schema-')), control = join(directory, 'control'), archive = join(directory, 'source');
   try {

@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct RootView: View {
+    @Environment(\.themeCanvasColor) private var canvas
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
@@ -31,7 +32,7 @@ struct RootView: View {
 #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
+        .background(canvas ?? Color(.systemBackground))
         .task {
 #if DEBUG
             guard !isNewsShellUITest, !isLoginUITest else { return }

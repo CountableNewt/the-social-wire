@@ -55,6 +55,9 @@ describe("Social Post Interactions", () => {
  it("reserves footer colors for the viewer's like and repost and keeps utility actions in the menu", async () => {
   const counts = { likeCount: 10, repostCount: 3 };
   const neutral = show({ post: { ...post, ...counts } });
+  expect(screen.getByRole("button", { name: /^Reply [(]/ }).classList.contains("hover:bg-blue-500/15")).toBe(true);
+  expect(screen.getByRole("button", { name: /^Repost [(]/ }).classList.contains("hover:bg-green-500/15")).toBe(true);
+  expect(screen.getByRole("button", { name: /^Like [(]/ }).classList.contains("hover:bg-pink-500/15")).toBe(true);
   expect(screen.getByRole("button", { name: "Like (10)" }).classList.contains("text-rose-600")).toBe(false);
   expect(screen.getByRole("button", { name: "Repost (3)" }).classList.contains("text-green-600")).toBe(false);
   expect(screen.queryByRole("link", { name: "Send Post in a Message" })).toBeNull();
