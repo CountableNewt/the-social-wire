@@ -34,6 +34,9 @@ it("updates independent labels and the badge immediately, persisting by viewer",
     window.localStorage.setItem(key(first), "{");
     const view = render(<App />);
     expect(screen.getByText("Post Follower Mutual")).toBeTruthy();
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio.closest("label")?.classList.contains("relative")).toBe(true);
+    }
     const choose = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
     choose("Poasts");
     choose("oomfs");
