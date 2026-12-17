@@ -18,9 +18,12 @@ type WebAppearance = NonNullable<PreferencesRecord["webAppearance"]>;
 function portable(value: WebAppearance): Required<WebAppearance> {
   return {
     theme: value.theme,
+    lightSepia: value.lightSepia === true,
+    darkCharcoal: value.darkCharcoal === true,
     font: value.font,
     fontFamily: value.fontFamily,
     boldText: value.boldText,
+    lowercaseUi: value.lowercaseUi === true,
     accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR,
     glowIntensity: normalizeGlowIntensity(value.glowIntensity),
   };
@@ -49,6 +52,9 @@ export function PortableAppearanceSync() {
         const next = portable(remote);
         appearance.setTheme(next.theme); appearance.setFont(next.font);
         appearance.setFontFamily(next.fontFamily); appearance.setBoldText(next.boldText);
+        appearance.setLightSepia(next.lightSepia);
+        appearance.setDarkCharcoal(next.darkCharcoal);
+        appearance.setLowercaseUi(next.lowercaseUi);
         appearance.setAccentColor(next.accentColor);
         appearance.setGlowIntensity(next.glowIntensity);
       }

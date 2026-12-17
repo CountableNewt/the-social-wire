@@ -215,9 +215,7 @@
                 "enum": [
                   "system",
                   "light",
-                  "dark",
-                  "sepia",
-                  "charcoal"
+                  "dark"
                 ],
                 "maxLength": 8
               },
@@ -229,6 +227,17 @@
                   "mono"
                 ],
                 "maxLength": 7
+              },
+              "lightSepia": {
+                "type": "boolean",
+                "default": false
+              },
+              "darkCharcoal": {
+                "type": "boolean",
+                "default": false
+              },
+              "lowercaseUi": {
+                "type": "boolean"
               },
               "boldText": {
                 "type": "boolean"

@@ -23,7 +23,7 @@ export function SocialChatRichText({ message }: { message: Pick<ChatBskyConvoDef
     nodes.push(text.slice(end));
     return nodes;
   }
-  return <p className="whitespace-pre-wrap break-words text-sm leading-snug [overflow-wrap:anywhere]">{[...new RichText({ text: message.text, facets: message.facets }).segments()].map((segment, index) => {
+  return <p data-authored-content="" className="whitespace-pre-wrap break-words text-sm leading-snug [overflow-wrap:anywhere]">{[...new RichText({ text: message.text, facets: message.facets }).segments()].map((segment, index) => {
     const feature = segment.facet?.features.find(value => AppBskyRichtextFacet.isLink(value) || AppBskyRichtextFacet.isMention(value));
     if (AppBskyRichtextFacet.isLink(feature)) {
       const href = socialHttpsUrl(feature.uri);

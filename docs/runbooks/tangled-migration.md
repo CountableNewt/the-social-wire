@@ -1,6 +1,8 @@
-# Tangled source, issues and CI migration
+# Historical Tangled source, issues and CI migration
 
-The canonical repository is `https://tangled.org/samclemente.me/the-social-wire` (repository DID `did:plc:akmh2xiv3o33rhjl6v3iyn6n`), hosted on `knot1.tangled.sh`, with spindle `spindle.tangled.network`. `origin` fetches Tangled and pushes by SSH; `github` retains `CountableNewt/the-social-wire` for historical links and recovery. Existing Tangled-only branches are retained. Fast-forwarding Git refs does not import issue records or prove pipeline acceptance.
+[CountableNewt/the-social-wire](https://github.com/CountableNewt/the-social-wire) on GitHub is the canonical repository. Use `origin` for GitHub, open pull requests against `dev`, and use GitHub Actions for releases. The `tangled` remote is for historical reference only.
+
+The following notes describe the retired migration and deployment process. They are retained for audit purposes. The former Tangled repository was `https://tangled.org/samclemente.me/the-social-wire` (repository DID `did:plc:akmh2xiv3o33rhjl6v3iyn6n`), hosted on `knot1.tangled.sh` with spindle `spindle.tangled.network`.
 
 The user selected direct Vercel deployment from the application repository. Tangled makes repository secrets available to workflows from its own branches; push access must therefore be treated as deployment-secret access. Fork and patch workflows receive no secrets under Tangled's untrusted-run policy. Do not add database tokens, Blob tokens or data encryption keys to CI. Runtime configuration stays in Vercel. Use a dedicated Vercel deployment token with the narrowest available scope, and never print its value.
 
