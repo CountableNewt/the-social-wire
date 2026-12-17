@@ -67,7 +67,6 @@ describe("Social feed navigation", () => {
     expect(image.getAttribute("src")).toBe("https://images.example/feed.png");
     expect(image.getAttribute("alt")).toBe("");
     expect(listButton.querySelector("img")?.getAttribute("src")).toBe("https://images.example/list.png");
-    expect(screen.getByRole("button", { name: "Following" }).classList.contains("aria-[current=page]:bg-primary/10")).toBe(true);
     expect(screen.getByRole("button", { name: "Following" }).querySelector("img")).toBeNull();
     fireEvent.error(image);
     expect(feedButton.querySelector("img")).toBeNull();
@@ -128,6 +127,16 @@ describe("Social feed navigation", () => {
     await act(async () => { ready = true; resolve(); });
     expect(button.hasAttribute("aria-busy")).toBe(false);
     push.mockReset();
+  });
+
+  it("uses the sidebar chip border only on the selected feed", () => {
+    state.data = { feeds: [SOCIAL_FOLLOWING_FEED, custom] };
+    render(<SocialFeeds />);
+    const following = screen.getByRole("button", { name: "Following" });
+    for (const token of ["border", "border-(--purple-border)", "bg-(--purple-surface)", "text-(--purple-foreground)"]) {
+      expect(following.classList.contains(token)).toBe(true);
+    }
+    expect(screen.getByRole("button", { name: custom.name }).classList.contains("border-transparent")).toBe(true);
   });
 
   it("highlights custom feeds and does not mark Following selected", async () => {
