@@ -195,7 +195,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
 
   async function publish(allowMissingAlt = false) {
     if (busy.current || closing.current || publishedRef.current || !valid || !session || !draft.loaded) return;
-    if (mode === "schedule" && segments.some(segment => segment.media)) { setError(`Attachments Are Not Yet Supported For Scheduled ${terms.posts}. Choose Post Now.`); return; }
+    if (mode === "schedule" && segments.some(segment => segment.media)) { setError(`Attachments Are Not Yet Supported For Scheduled ${terms.posts}. Choose ${terms.post} Now.`); return; }
     if (!allowMissingAlt && !publication.current?.segments.some(item => item.attempted) && segments.some(segment => missingMediaAlt(segment.media))) { setAltWarning(true); return; }
     setAltWarning(false);
     const did = session.did;
@@ -261,7 +261,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
   return <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6">
     {posted ? <p role="status" className={`${sharingNeedsAttention ? "" : "animate-out fade-out-0 duration-300 [animation-delay:3s] [animation-fill-mode:forwards] motion-reduce:animate-none"} rounded-xl border bg-popover/95 px-3 py-2 text-sm shadow-sm`}>{sharingNeedsAttention ? <>{terms.post} Scheduled; Calendar Sharing Needs Attention. <Link href="/content-calendar" className="underline">Open Content Calendar to Retry Sharing</Link></> : scheduled ? `${terms.post} Scheduled` : `${terms.post} Published`}</p> : null}
     <Dialog open={open} onOpenChange={value => { void changeOpen(value); }}>
-      {!hideTrigger ? <DialogTrigger data-social-compose-trigger="" aria-label={`Compose ${terms.post}`} className="inline-flex size-14 items-center justify-center rounded-full border border-primary/30 bg-primary text-primary-foreground shadow-lg transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><SquarePen aria-hidden="true" className="size-6" /></DialogTrigger> : null}
+      {!hideTrigger ? <DialogTrigger data-social-compose-trigger="" aria-label={`Compose ${terms.post}`} className="inline-flex size-14 items-center justify-center rounded-full border border-primary/30 bg-primary text-primary-foreground shadow-[var(--theme-halo),var(--shadow-lg)] transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><SquarePen aria-hidden="true" className="size-6" /></DialogTrigger> : null}
       <DialogContent className={COMPOSER_DIALOG_CONTENT_CLASS} showCloseButton={false}>
         <SocialComposerFolio
           header={
@@ -336,7 +336,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
 
           <div className="flex items-center justify-end gap-2 border-t border-border/60 pt-3">
             <DialogClose disabled={pending} className="rounded-full border border-border/80 px-3.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">Cancel</DialogClose>
-            <Button type="submit" className="rounded-full px-4" disabled={pending || closingDraft || !draft.loaded || !valid || (mode === "schedule") && (!scheduledInstant(scheduledAt) || !scheduler.readiness.data?.connected || segments.some(segment => segment.media))}>{moving ? "Moving…" : pending ? (mode === "schedule") ? "Scheduling…" : segments.length > 1 ? `Publishing ${completed + 1} of ${segments.length}…` : "Publishing…" : (mode === "schedule") ? `Schedule ${terms.post}` : segments.length > 1 ? locked ? `Retry Remaining ${terms.posts}` : "Post Thread" : "Post"}</Button>
+            <Button type="submit" className="rounded-full px-4" disabled={pending || closingDraft || !draft.loaded || !valid || (mode === "schedule") && (!scheduledInstant(scheduledAt) || !scheduler.readiness.data?.connected || segments.some(segment => segment.media))}>{moving ? "Moving…" : pending ? (mode === "schedule") ? "Scheduling…" : segments.length > 1 ? `Publishing ${completed + 1} of ${segments.length}…` : "Publishing…" : (mode === "schedule") ? `Schedule ${terms.post}` : segments.length > 1 ? locked ? `Retry Remaining ${terms.posts}` : `${terms.post} Thread` : terms.post}</Button>
           </div>
         </form>}
         </SocialComposerFolio>

@@ -12,6 +12,9 @@ import {
 
 import {
   ACCENT_COLOR_STORAGE_KEY,
+  GLOW_STORAGE_KEY,
+  DEFAULT_GLOW_INTENSITY,
+  normalizeGlowIntensity,
   BOLD_TEXT_STORAGE_KEY,
   DEFAULT_ACCENT_COLOR,
   FONT_FAMILY_STORAGE_KEY,
@@ -40,13 +43,15 @@ type AppearanceContextValue = {
   setFontFamily: (fontFamily: FontFamilyPreference) => void;
   boldText: boolean;
   setBoldText: (enabled: boolean) => void;
+  glowIntensity: number;
+  setGlowIntensity: (value: number) => void;
   accentColor: AccentColorPreference;
   setAccentColor: (accentColor: AccentColorPreference) => void;
 };
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
 const subscribers = new Set<() => void>();
-const SERVER_SNAPSHOT = `system|sans|system|0|light|${DEFAULT_ACCENT_COLOR}`;
+const SERVER_SNAPSHOT = `system|sans|system|0|light|${DEFAULT_ACCENT_COLOR}|${DEFAULT_GLOW_INTENSITY}`;
 
 function readStoredTheme(): ThemePreference {
   try {
@@ -97,6 +102,15 @@ function readSystemDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
+function readStoredGlow(): number {
+  try {
+    const raw = window.localStorage.getItem(GLOW_STORAGE_KEY);
+    return normalizeGlowIntensity(raw ? Number(raw) : undefined);
+  } catch {
+    return DEFAULT_GLOW_INTENSITY;
+  }
+}
+
 function getSnapshot(): string {
   return [
     readStoredTheme(),
@@ -105,6 +119,7 @@ function getSnapshot(): string {
     readStoredBoldText() ? "1" : "0",
     readSystemDark() ? "dark" : "light",
     readStoredAccentColor(),
+    readStoredGlow(),
   ].join("|");
 }
 
@@ -116,6 +131,7 @@ function parseSnapshot(snapshot: string) {
     storedBold,
     systemTheme,
     storedAccent,
+    storedGlow,
   ] = snapshot.split("|");
   return {
     theme: isThemePreference(storedTheme) ? storedTheme : "system",
@@ -125,6 +141,7 @@ function parseSnapshot(snapshot: string) {
       : "system",
     boldText: isBoldTextPreference(storedBold) ? storedBold === "1" : false,
     systemDark: systemTheme === "dark",
+    glowIntensity: normalizeGlowIntensity(Number(storedGlow)),
     accentColor: isAccentColorPreference(storedAccent)
       ? storedAccent
       : DEFAULT_ACCENT_COLOR,
@@ -171,12 +188,13 @@ function applyAppearance(
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_SNAPSHOT);
-  const { theme, font, fontFamily, boldText, systemDark, accentColor } =
+  const { theme, font, fontFamily, boldText, systemDark, accentColor, glowIntensity } =
     parseSnapshot(snapshot);
 
   useEffect(() => {
+    document.documentElement.style.setProperty("--glow-level", String(glowIntensity));
     applyAppearance(theme, systemDark, font, fontFamily, boldText, accentColor);
-  }, [accentColor, boldText, font, fontFamily, systemDark, theme]);
+  }, [accentColor, glowIntensity, boldText, font, fontFamily, systemDark, theme]);
 
   const setTheme = useCallback((nextTheme: ThemePreference) => {
     try {
@@ -246,6 +264,17 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const setGlowIntensity = useCallback((value: number) => {
+    const level = normalizeGlowIntensity(value);
+    try {
+      if (level === DEFAULT_GLOW_INTENSITY) window.localStorage.removeItem(GLOW_STORAGE_KEY);
+      else window.localStorage.setItem(GLOW_STORAGE_KEY, String(level));
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+    notify();
+  }, []);
+
   const value = useMemo(
     () => ({
       theme,
@@ -257,10 +286,14 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setFontFamily,
       boldText,
       setBoldText,
+      glowIntensity,
+      setGlowIntensity,
       accentColor,
       setAccentColor,
     }),
     [
+      glowIntensity,
+      setGlowIntensity,
       accentColor,
       boldText,
       font,
