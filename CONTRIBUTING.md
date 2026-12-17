@@ -4,7 +4,7 @@ Thank you for contributing to The Social Wire.
 
 ## Getting started
 
-1. Clone the [canonical Tangled repository](https://tangled.org/samclemente.me/the-social-wire) and install dependencies: `bun install`
+1. Clone the [canonical GitHub repository](https://github.com/CountableNewt/the-social-wire) and install dependencies: `bun install`
 2. Pick the surface you are changing — see [docs/test-plans/README.md](docs/test-plans/README.md)
 3. Copy the relevant `.env.example` to `.env` / `.env.local`
 4. Run tests for affected packages before opening a PR
