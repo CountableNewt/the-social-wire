@@ -41,15 +41,15 @@ function ManagedSocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.
     event.stopPropagation();
     setAction(kind);
   }
-  const button = "inline-flex min-h-8 min-w-8 items-center justify-center gap-2 rounded-lg px-1 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
+  const button = "inline-flex min-h-8 min-w-8 items-center justify-center gap-2 rounded-lg px-1 transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
   return <div>
     <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 text-sm text-muted-foreground" onContextMenu={chooseAccount} aria-label={`${terms.post} Actions`}>
       <div className="flex flex-wrap items-center gap-1 sm:gap-4">
-        <SocialReplyButton post={post} className={button} moderation={moderation} />
-        <SocialRepostButton post={post} moderation={moderation} className={`${button} ${engagement.repost ? "text-green-600 dark:text-green-400" : ""}`} reposted={!!engagement.repost} repostCount={engagement.repostCount} pending={isPending} onRepost={toggleRepost} />
-        <button data-social-action="like" className={`${button} ${engagement.like ? "text-rose-600 dark:text-rose-400" : ""}`} title={`${engagement.likeCount} Likes`} aria-label={`Like (${engagement.likeCount})`} aria-pressed={!!engagement.like} disabled={isPending} onClick={toggleLike}><Heart className={`size-4 ${engagement.like ? "fill-current" : ""}`} /><span>{formatSocialEngagementCount(engagement.likeCount)}</span></button>
+        <SocialReplyButton post={post} className={`${button} hover:bg-blue-500/15`} moderation={moderation} />
+        <SocialRepostButton post={post} moderation={moderation} className={`${button} hover:bg-green-500/15 ${engagement.repost ? "text-green-600 dark:text-green-400" : ""}`} reposted={!!engagement.repost} repostCount={engagement.repostCount} pending={isPending} onRepost={toggleRepost} />
+        <button data-social-action="like" className={`${button} hover:bg-pink-500/15 ${engagement.like ? "text-rose-600 dark:text-rose-400" : ""}`} title={`${engagement.likeCount} Likes`} aria-label={`Like (${engagement.likeCount})`} aria-pressed={!!engagement.like} disabled={isPending} onClick={toggleLike}><Heart className={`size-4 ${engagement.like ? "fill-current" : ""}`} /><span>{formatSocialEngagementCount(engagement.likeCount)}</span></button>
       </div>
-      <SocialPostMenu uri={post.uri} post={post} moderation={moderation} bookmark={bookmark} className={button} />
+      <SocialPostMenu uri={post.uri} post={post} moderation={moderation} bookmark={bookmark} className={`${button} hover:bg-accent`} />
     </div>
     {action && ownerDid && accounts.length > 0 ? <SocialActionAccountDialog
       action={action} ownerDid={ownerDid} accounts={accounts} post={post}
