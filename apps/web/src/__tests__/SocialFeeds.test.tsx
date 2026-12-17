@@ -67,6 +67,7 @@ describe("Social feed navigation", () => {
     expect(image.getAttribute("src")).toBe("https://images.example/feed.png");
     expect(image.getAttribute("alt")).toBe("");
     expect(listButton.querySelector("img")?.getAttribute("src")).toBe("https://images.example/list.png");
+    expect(screen.getByRole("button", { name: "Following" }).classList.contains("aria-[current=page]:bg-primary/10")).toBe(true);
     expect(screen.getByRole("button", { name: "Following" }).querySelector("img")).toBeNull();
     fireEvent.error(image);
     expect(feedButton.querySelector("img")).toBeNull();

@@ -213,7 +213,7 @@ export interface PreferencesRecord {
   rssArticleOpenMode?: "reader" | "original";
   automaticallyMarkAsRead?: boolean;
   socialTerminology?: Partial<SocialTerminology>;
-  webAppearance?: { theme: "system" | "light" | "dark"; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; accentColor?: AccentColorPreference };
+  webAppearance?: { theme: "system" | "light" | "dark"; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; lowercaseUi?: boolean; accentColor?: AccentColorPreference };
   appleAppearance?: { theme: "system" | "light" | "dark"; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
   articleLabelPreferences?: Partial<Record<"sexual" | "ai-generated", "show" | "warn" | "hide">>;
   createdAt: string;

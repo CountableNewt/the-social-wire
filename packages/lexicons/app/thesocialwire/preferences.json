@@ -228,6 +228,9 @@
                 ],
                 "maxLength": 7
               },
+              "lowercaseUi": {
+                "type": "boolean"
+              },
               "boldText": {
                 "type": "boolean"
               },

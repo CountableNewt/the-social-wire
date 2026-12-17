@@ -120,7 +120,7 @@ export function AccountSettingsContent({ compact = false }: { compact?: boolean 
     <PersonalSpaceCleanupNotice />
     <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,auto)_minmax(0,1fr)] px-4 @[44rem]/settings:grid-cols-[minmax(12rem,max-content)_minmax(0,1fr)] @[44rem]/settings:grid-rows-1 @[44rem]/settings:gap-6 @[44rem]/settings:px-6"}>
       {!compact && <nav aria-label="Settings Categories" className="grid min-w-0 max-h-[40svh] grid-cols-2 gap-1 overflow-y-auto border-b py-2 @[36rem]/settings:grid-cols-3 @[44rem]/settings:flex @[44rem]/settings:max-h-none @[44rem]/settings:my-4 @[44rem]/settings:min-h-0 @[44rem]/settings:flex-col @[44rem]/settings:pt-0 @[44rem]/settings:border-r @[44rem]/settings:border-b-0 @[44rem]/settings:pr-3">
-        {categories.map(({ id, label, Icon }) => <Button key={id} variant={selected === id ? "secondary" : "ghost"} aria-pressed={selected === id} aria-controls={prefix + id} className="h-auto min-h-9 min-w-0 shrink-0 justify-start px-2 py-1.5 text-left whitespace-normal" onClick={() => selectCategory(id)}>
+        {categories.map(({ id, label, Icon }) => <Button key={id} variant="ghost" aria-pressed={selected === id} aria-controls={prefix + id} className="h-auto min-h-9 min-w-0 shrink-0 justify-start aria-pressed:bg-primary/10 aria-pressed:hover:bg-primary/10 aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-primary px-2 py-1.5 text-left whitespace-normal" onClick={() => selectCategory(id)}>
           <Icon aria-hidden="true" />{label}
         </Button>)}
       </nav>}
@@ -129,7 +129,7 @@ export function AccountSettingsContent({ compact = false }: { compact?: boolean 
           const active = selected === id;
           return <div key={id}>
             {compact && <h2><Button variant="ghost" aria-label={label} aria-expanded={active} aria-controls={prefix + id}
-              className="h-auto min-h-14 w-full justify-start gap-3 py-2 text-left whitespace-normal" onClick={() => selectCategory(active ? null : id)}>
+              className="h-auto min-h-14 w-full aria-expanded:bg-primary/10 aria-expanded:hover:bg-primary/10 aria-expanded:ring-1 aria-expanded:ring-inset aria-expanded:ring-primary justify-start gap-3 py-2 text-left whitespace-normal" onClick={() => selectCategory(active ? null : id)}>
               <Icon aria-hidden="true" /><span className="min-w-0 flex-1">{label}<span className="block text-xs font-normal text-muted-foreground">{summary}</span></span>
               <ChevronDown aria-hidden="true" className={active ? "rotate-180" : ""} />
             </Button></h2>}

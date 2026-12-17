@@ -2,6 +2,7 @@
 
 import {
   Bold,
+  CaseLower,
   Check,
   Code2,
   Monitor,
@@ -114,6 +115,8 @@ export function AppearanceSettingsSection() {
     setFontFamily,
     boldText,
     setBoldText,
+    lowercaseUi,
+    setLowercaseUi,
     accentColor,
     setAccentColor,
   } = useAppearance();
@@ -150,7 +153,7 @@ export function AppearanceSettingsSection() {
                   className={cn(
                     optionClassName,
                     active
-                      ? "border-primary bg-accent text-accent-foreground"
+                      ? "border-primary bg-primary/10 text-foreground"
                       : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
                   )}
                 >
@@ -195,7 +198,7 @@ export function AppearanceSettingsSection() {
                   className={cn(
                     "flex min-h-10 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
                     active
-                      ? "border-primary bg-accent text-accent-foreground"
+                      ? "border-primary bg-primary/10 text-foreground"
                       : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
                   )}
                 >
@@ -242,7 +245,7 @@ export function AppearanceSettingsSection() {
                   className={cn(
                     optionClassName,
                     active
-                      ? "border-primary bg-accent text-accent-foreground"
+                      ? "border-primary bg-primary/10 text-foreground"
                       : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
                   )}
                 >
@@ -281,7 +284,7 @@ export function AppearanceSettingsSection() {
                   className={cn(
                     optionClassName,
                     active
-                      ? "border-primary bg-accent text-accent-foreground"
+                      ? "border-primary bg-primary/10 text-foreground"
                       : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
                   )}
                 >
@@ -313,7 +316,7 @@ export function AppearanceSettingsSection() {
             className={cn(
               "mt-2 flex min-h-10 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
               boldText
-                ? "border-primary bg-accent text-accent-foreground"
+                ? "border-primary bg-primary/10 text-foreground"
                 : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
             )}
           >
@@ -329,6 +332,32 @@ export function AppearanceSettingsSection() {
               {boldText ? "On" : "Off"}
             </span>
             {boldText ? (
+              <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+            ) : null}
+          </button>
+          <button
+            type="button"
+            aria-pressed={lowercaseUi}
+            onClick={() => setLowercaseUi(!lowercaseUi)}
+            className={cn(
+              "mt-2 flex min-h-10 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+              lowercaseUi
+                ? "border-primary bg-primary/10 text-foreground"
+                : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
+            )}
+          >
+            <CaseLower
+              aria-hidden="true"
+              className="size-4 shrink-0 text-primary"
+              strokeWidth={1.9}
+            />
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+              Remove Title Case
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {lowercaseUi ? "On" : "Off"}
+            </span>
+            {lowercaseUi ? (
               <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
             ) : null}
           </button>

@@ -12,6 +12,7 @@ import { AppearanceProvider } from "@/hooks/useAppearance";
 import {
   ACCENT_COLOR_STORAGE_KEY,
   BOLD_TEXT_STORAGE_KEY,
+  LOWERCASE_UI_STORAGE_KEY,
   FONT_FAMILY_STORAGE_KEY,
   FONT_STORAGE_KEY,
   THEME_STORAGE_KEY,
@@ -48,6 +49,7 @@ beforeEach(() => {
   window.localStorage.removeItem(THEME_STORAGE_KEY);
   window.localStorage.removeItem(FONT_STORAGE_KEY);
   window.localStorage.removeItem(FONT_FAMILY_STORAGE_KEY);
+  window.localStorage.removeItem(LOWERCASE_UI_STORAGE_KEY);
   window.localStorage.removeItem(BOLD_TEXT_STORAGE_KEY);
   window.localStorage.removeItem(ACCENT_COLOR_STORAGE_KEY);
 });
@@ -65,6 +67,7 @@ afterEach(() => {
   delete document.documentElement.dataset.computedTheme;
   delete document.documentElement.dataset.font;
   delete document.documentElement.dataset.fontFamily;
+  delete document.documentElement.dataset.lowercaseUi;
   delete document.documentElement.dataset.boldText;
   delete document.documentElement.dataset.accent;
   document.documentElement.style.removeProperty("color-scheme");
@@ -248,4 +251,20 @@ describe("AppearanceSettingsSection", () => {
     expect(screen.getByRole("radio", { name: "System Fonts" }).getAttribute("aria-checked")).toBe("true");
     expect(document.documentElement.dataset.fontFamily).toBe("system");
   });
+});
+
+it("remembers lowercase UI across mounts and restores original casing when disabled", () => {
+  const panel = <AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>;
+  const toggle = () => screen.getByRole("button", { name: /Remove Title Case/ });
+  const view = render(panel);
+  expect(toggle().getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(toggle());
+  expect(document.documentElement.dataset.lowercaseUi).toBe("true");
+  expect(toggle().classList.contains("bg-primary/10")).toBe(true);
+  view.unmount();
+  render(panel);
+  expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(toggle());
+  expect(document.documentElement.dataset.lowercaseUi).toBe("false");
+  expect(window.localStorage.getItem(LOWERCASE_UI_STORAGE_KEY)).toBeNull();
 });

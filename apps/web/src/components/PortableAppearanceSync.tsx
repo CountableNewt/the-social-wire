@@ -16,7 +16,7 @@ function valid(value: PreferencesRecord["webAppearance"]): value is NonNullable<
 type WebAppearance = NonNullable<PreferencesRecord["webAppearance"]>;
 /** Records written before Theme Color existed fall back to the default accent. */
 function portable(value: WebAppearance): Required<WebAppearance> {
-  return { theme: value.theme, font: value.font, fontFamily: value.fontFamily, boldText: value.boldText, accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR };
+  return { theme: value.theme, font: value.font, fontFamily: value.fontFamily, boldText: value.boldText, lowercaseUi: value.lowercaseUi === true, accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR };
 }
 
 /** Local appearance remains the first-paint/offline cache; account data is canonical. */
@@ -42,6 +42,7 @@ export function PortableAppearanceSync() {
         const next = portable(remote);
         appearance.setTheme(next.theme); appearance.setFont(next.font);
         appearance.setFontFamily(next.fontFamily); appearance.setBoldText(next.boldText);
+        appearance.setLowercaseUi(next.lowercaseUi);
         appearance.setAccentColor(next.accentColor);
       }
     }

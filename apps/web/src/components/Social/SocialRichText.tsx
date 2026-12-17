@@ -77,9 +77,9 @@ export function SocialRichText({ record, markdown = true, cashtags = false }: { 
   });
   const inline = (text: string, start: number) => renderInline(socialMarkdownInline(text, start, facets));
 
-  if (!markdown) return <div className="whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">{textWithFacets({ kind: "text", text: record.text, start: 0, end: record.text.length })}</div>;
+  if (!markdown) return <div data-authored-content="" className="whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">{textWithFacets({ kind: "text", text: record.text, start: 0, end: record.text.length })}</div>;
 
-  return <div className="flex flex-col gap-2 break-words text-sm leading-relaxed [overflow-wrap:anywhere]">
+  return <div data-authored-content="" className="flex flex-col gap-2 break-words text-sm leading-relaxed [overflow-wrap:anywhere]">
     {socialMarkdownBlocks(record.text).map(block => {
       switch (block.kind) {
         case "code": return <pre key={block.start} className="max-w-full overflow-x-auto whitespace-pre rounded-lg bg-muted p-3"><HighlightedCode source={block.text} language={block.language} /></pre>;

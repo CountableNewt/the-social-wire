@@ -23,6 +23,7 @@ export const DEFAULT_ACCENT_COLOR: AccentColorPreference = "indigo";
 export const THEME_STORAGE_KEY = "the-social-wire.theme.v1";
 export const FONT_STORAGE_KEY = "the-social-wire.font.v1";
 export const FONT_FAMILY_STORAGE_KEY = "the-social-wire.font-family.v1";
+export const LOWERCASE_UI_STORAGE_KEY = "the-social-wire.lowercase-ui.v1";
 export const BOLD_TEXT_STORAGE_KEY = "the-social-wire.bold-text.v1";
 export const ACCENT_COLOR_STORAGE_KEY = "the-social-wire.accent-color.v1";
 

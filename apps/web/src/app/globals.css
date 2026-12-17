@@ -871,3 +871,13 @@ html.dark[data-accent="pink"] {
 @media (forced-colors: active) {
   .editor-facet-mirror { display: none; }
 }
+
+/* Apply to portaled controls too, without changing the underlying strings. */
+html[data-lowercase-ui="true"] :is(body, button, select, .uppercase, .capitalize, .normal-case),
+html[data-lowercase-ui="true"] :is(input, textarea)::placeholder {
+  text-transform: lowercase;
+}
+
+html[data-lowercase-ui="true"] :is(input, textarea, [contenteditable], pre, code, .typeset-block-editor, .editor-facet-mirror, .article-content, .prose, [role="log"], [data-authored-content]) {
+  text-transform: none;
+}

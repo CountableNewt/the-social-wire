@@ -78,7 +78,7 @@ export function ArticleRowContent({
         {formattedDate && <span>{formattedDate}</span>}
         <ArticleContentLabels contentLabels={contentLabels} />
       </div>
-      <p
+      <p data-authored-content=""
         className={cn(
           "line-clamp-2 text-base font-semibold leading-snug text-foreground underline-offset-4 group-hover/entry-row:underline",
           showUnreadChrome && "font-bold",
@@ -88,7 +88,7 @@ export function ArticleRowContent({
         {displayTitle}
       </p>
       {displaySummary ? (
-        <p className={cn("line-clamp-2 text-sm leading-5 text-muted-foreground", actions && "pr-8")}>
+        <p data-authored-content="" className={cn("line-clamp-2 text-sm leading-5 text-muted-foreground", actions && "pr-8")}>
           {displaySummary}
         </p>
       ) : null}
