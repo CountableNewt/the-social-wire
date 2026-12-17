@@ -3,13 +3,14 @@
 @import "shadcn/tailwind.css";
 @import "@samclemente/markdown-editor/styles";
 @import "./articleTypography.css";
+@import "./accentGlow.css";
 
 /* Keep state variants in sync with the color utilities. */
 @utility theme-ink-glow {
   text-shadow: var(--theme-text-glow);
 
   &:is(svg), & :where(svg) {
-    filter: drop-shadow(0 0 3px oklch(from var(--primary) l c h / 0.32));
+    filter: drop-shadow(0 0 3px oklch(from var(--primary) l c h / calc(0.32 * var(--glow-scale))));
   }
 }
 
@@ -27,7 +28,7 @@
 
 @utility accent-primary {
   &:checked {
-    filter: drop-shadow(0 0 3px oklch(from var(--primary) l c h / 0.32));
+    filter: drop-shadow(0 0 3px oklch(from var(--primary) l c h / calc(0.32 * var(--glow-scale))));
   }
 }
 
@@ -130,22 +131,26 @@
   --purple-surface-strong: oklch(from var(--primary) 0.91 calc(c * 0.28) h);
   --purple-border: oklch(from var(--primary) 0.68 calc(c * 0.56) h / 0.48);
   --purple-foreground: oklch(from var(--primary) 0.38 calc(c * 0.725) h);
-  --theme-halo: 0 0 10px oklch(from var(--primary) l c h / 0.22);
-  --theme-text-glow: 0 0 7px oklch(from var(--primary) l c h / 0.25);
+  /* Preserve the original strength at 50, then taper to 1.5× at 100. */
+  --glow-level: 50;
+  --glow-scale: min(calc(var(--glow-level) / 50), calc(0.5 + var(--glow-level) / 100));
+  --glow-elevation: oklch(from var(--primary) l c h / min(1, var(--glow-scale)));
+  --theme-halo: 0 0 10px oklch(from var(--primary) l c h / calc(0.22 * var(--glow-scale)));
+  --theme-text-glow: 0 0 7px oklch(from var(--primary) l c h / calc(0.25 * var(--glow-scale)));
   /* Hover / accent glow (theme color — used by buttons & sidebar pills) */
   --purple-glow-hover:
     0 0 0 1px oklch(from var(--primary) 0.68 calc(c * 0.56) h / 0.36),
-    0 0 0 4px oklch(from var(--primary) 0.7 calc(c * 0.7) h / 0.1),
-    0 12px 32px -14px oklch(from var(--primary) 0.52 calc(c * 0.86) h / 0.38);
+    0 0 0 4px oklch(from var(--primary) 0.7 calc(c * 0.7) h / calc(0.1 * var(--glow-scale))),
+    0 12px 32px -14px oklch(from var(--primary) 0.52 calc(c * 0.86) h / calc(0.38 * var(--glow-scale)));
   --purple-glow-selected:
     var(--theme-halo),
     0 0 0 1px oklch(from var(--primary) 0.6 calc(c * 0.7) h / 0.55),
-    0 0 0 4px oklch(from var(--primary) 0.72 calc(c * 0.7) h / 0.16),
-    0 16px 42px -14px oklch(from var(--primary) l c h / 0.45);
+    0 0 0 4px oklch(from var(--primary) 0.72 calc(c * 0.7) h / calc(0.16 * var(--glow-scale))),
+    0 16px 42px -14px oklch(from var(--primary) l c h / calc(0.45 * var(--glow-scale)));
   --purple-sidebar-selected:
     var(--theme-halo),
     inset 0 0 0 1px oklch(from var(--primary) 0.6 calc(c * 0.7) h / 0.42),
-    0 4px 16px -12px oklch(from var(--primary) l c h / 0.35);
+    0 4px 16px -12px oklch(from var(--primary) l c h / calc(0.35 * var(--glow-scale)));
   --soft-elevation:
     0 1px 1px oklch(0.22 0.04 286 / 0.04),
     0 14px 38px -28px oklch(0.22 0.04 286 / 0.26);
@@ -214,17 +219,17 @@ html[data-bold-text="true"] {
   --purple-foreground: oklch(from var(--primary) 0.82 calc(c * 0.64) h);
   --purple-glow-hover:
     0 0 0 1px oklch(from var(--primary) 0.76 calc(c * 0.83) h / 0.44),
-    0 0 0 4px oklch(from var(--primary) l c h / 0.12),
-    0 12px 34px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / 0.3);
+    0 0 0 4px oklch(from var(--primary) l c h / calc(0.12 * var(--glow-scale))),
+    0 12px 34px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.3 * var(--glow-scale)));
   --purple-glow-selected:
     var(--theme-halo),
     0 0 0 1px oklch(from var(--primary) 0.78 calc(c * 0.78) h / 0.62),
-    0 0 0 4px oklch(from var(--primary) l c h / 0.18),
-    0 16px 42px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / 0.38);
+    0 0 0 4px oklch(from var(--primary) l c h / calc(0.18 * var(--glow-scale))),
+    0 16px 42px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.38 * var(--glow-scale)));
   --purple-sidebar-selected:
     var(--theme-halo),
     inset 0 0 0 1px oklch(from var(--primary) 0.78 calc(c * 0.78) h / 0.5),
-    0 4px 16px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / 0.32);
+    0 4px 16px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.32 * var(--glow-scale)));
   --soft-elevation:
     0 1px 1px oklch(0 0 0 / 0.18),
     0 14px 38px -26px oklch(0 0 0 / 0.58);
@@ -880,4 +885,39 @@ html[data-lowercase-ui="true"] :is(input, textarea)::placeholder {
 
 html[data-lowercase-ui="true"] :is(input, textarea, [contenteditable], pre, code, .typeset-block-editor, .editor-facet-mirror, .article-content, .prose, [role="log"], [data-authored-content]) {
   text-transform: none;
+}
+
+html[data-theme="sepia"] {
+  --background: #f5ecd8;
+  --foreground: #413326;
+  --card: #fff7e6;
+  --popover: var(--card);
+  --sidebar: #ede2cb;
+  --muted: #e9dcc2;
+  --muted-foreground: #705c46;
+  --border: #d6c6a9;
+  --input: var(--border);
+  --sidebar-border: var(--border);
+}
+
+html[data-theme="charcoal"] {
+  --background: #222428;
+  --foreground: #eeeff1;
+  --card: #2c2f34;
+  --popover: var(--card);
+  --sidebar: #27292e;
+  --muted: #393c42;
+  --muted-foreground: #bdc1c9;
+}
+
+html:is([data-theme="sepia"], [data-theme="charcoal"]) {
+  --secondary: var(--muted);
+  --accent: var(--muted);
+  --sidebar-accent: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-foreground: var(--foreground);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
 }

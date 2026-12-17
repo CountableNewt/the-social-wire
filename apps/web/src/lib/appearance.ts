@@ -1,4 +1,4 @@
-export type ThemePreference = "light" | "dark" | "system";
+export type ThemePreference = "light" | "dark" | "sepia" | "charcoal" | "system";
 export type ComputedTheme = "light" | "dark";
 export type FontPreference = "sans" | "serif" | "mono";
 export type FontFamilyPreference = "system" | "geist";
@@ -30,7 +30,7 @@ export const ACCENT_COLOR_STORAGE_KEY = "the-social-wire.accent-color.v1";
 export function isThemePreference(
   value: string | null,
 ): value is ThemePreference {
-  return value === "light" || value === "dark" || value === "system";
+  return value === "light" || value === "dark" || value === "sepia" || value === "charcoal" || value === "system";
 }
 
 export function isFontPreference(
@@ -62,7 +62,16 @@ export function resolveComputedTheme(
   preference: ThemePreference,
   systemDark: boolean,
 ): ComputedTheme {
-  if (preference === "dark") return "dark";
-  if (preference === "light") return "light";
+  if (preference === "dark" || preference === "charcoal") return "dark";
+  if (preference === "light" || preference === "sepia") return "light";
   return systemDark ? "dark" : "light";
+}
+
+export const GLOW_STORAGE_KEY = "the-social-wire.glow-intensity.v1";
+export const DEFAULT_GLOW_INTENSITY = 50;
+
+export function normalizeGlowIntensity(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100
+    ? value
+    : DEFAULT_GLOW_INTENSITY;
 }

@@ -194,9 +194,9 @@ test('maintenance disables only the old creator track, proves removal, and waits
   assert.equal(actions.filter(action => action === 'disable').length, 1);
 });
 test('workflow remains explicit Development-only with existing pinned CLI and no runtime secret pull', () => {
-  const source = readFileSync('.tangled/workflows/initialize-development-schema.yml', 'utf8');
-  assert.match(source, /event: manual\n\s+branch: \[dev\]/);
-  assert.match(source, /vercel@65\.16\.0/); assert.match(source, /env -i PATH=/);
+  const source = readFileSync('.github/workflows/initialize-development-schema.yml', 'utf8');
+  assert.match(source, /workflow_dispatch:[\s\S]*github.ref == 'refs\/heads\/dev'/);
+  assert.match(source, /vercel@65\.16\.0/); assert.match(source, /persist-credentials: false/);
   assert.match(source, /TANGLED_SCHEMA_TASK_WORKFLOW: initialize-development-schema\.yml/);
   assert(!/vercel (pull|env|alias|promote)|--prod|TURSO_AUTH_TOKEN|CRON_SECRET/.test(source));
 });

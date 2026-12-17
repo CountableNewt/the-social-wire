@@ -12,7 +12,7 @@ const receipt = { version: 2, service: 'appview', environment: 'development', re
 const context = { branch: 'dev', target: 'preview', appEnv: 'dev', sha };
 const goService = surface => ({ root: 'services/appview', framework: 'go', entrypoint: `cmd/${surface}/main.go`, buildCommand: 'native build', functions: { [`cmd/${surface}/main.go`]: { maxDuration: 300, regions: ['sfo1'] } } });
 const native = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' }, services: { web: { framework: 'nextjs' }, ...Object.fromEntries(surfaces.map(surface => [surface, goService(surface)])) }, rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'appview' } }], schedules: { maintenance: { schedule: '0 * * * *' } } };
-const environment = { PATH: '/bin', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: repo, TANGLED_PIPELINE_ID: 'pilot', TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'checks', TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_ORG_ID: team, VERCEL_WEB_PROJECT_ID: project, VERCEL_WEB_TOKEN: 'platform-secret', ATCR_APP_PASSWORD: 'registry-secret', LICHEN_GIT_SSH_KEY: 'unrelated-secret', RELEASE_GIT_SSH_KEY: 'release-secret' };
+const environment = { PATH: '/bin', TANGLED_PIPELINE_KIND: 'manual', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: sha, TANGLED_REPO_REPO_DID: repo, TANGLED_PIPELINE_ID: 'pilot', TANGLED_INPUT_VERIFICATION_PIPELINE_ID: 'checks', TANGLED_SPINDLE_URL: 'https://spindle.tangled.network', TANGLED_VERCEL_TOPOLOGY: 'consolidated', VERCEL_ORG_ID: team, VERCEL_WEB_PROJECT_ID: project, VERCEL_WEB_TOKEN: 'platform-secret', ATCR_APP_PASSWORD: 'registry-secret', LICHEN_GIT_SSH_KEY: 'unrelated-secret', RELEASE_GITHUB_TOKEN: 'release-secret' };
 const platformImages = Object.fromEntries(surfaces.map((surface, index) => [surface, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/${surface}@sha256:${String(index).repeat(64)}`]));
 function writeOutput(directory) {
   for (const surface of surfaces) {
@@ -45,8 +45,8 @@ function fixture() {
     verify: candidate => { assert.equal(candidate.url, 'https://pilot.vercel.app'); assert.equal(candidate.artifact, receipt); return 'dpl_accepted'; },
     execute: (tool, args, { environment: child, cwd }) => {
       calls.push([tool, ...args]);
-      for (const secret of ['ATCR_APP_PASSWORD', 'LICHEN_GIT_SSH_KEY', 'RELEASE_GIT_SSH_KEY']) assert.equal(child[secret], undefined);
-      if (tool === 'git') return args[0] === 'remote' ? 'git@tangled.org:samclemente.me/the-social-wire' : `${sha}\trefs/heads/dev`;
+      for (const secret of ['ATCR_APP_PASSWORD', 'LICHEN_GIT_SSH_KEY', 'RELEASE_GITHUB_TOKEN']) assert.equal(child[secret], undefined);
+      if (tool === 'git') return args[0] === 'remote' ? 'https://github.com/CountableNewt/the-social-wire' : `${sha}\trefs/heads/dev`;
       if (tool === 'bun') { assert.equal(child.VERCEL_TOKEN, undefined); return JSON.stringify(native); }
       assert.equal(tool, 'vercel');
       if (args[0] === 'api') return JSON.stringify(args[1].startsWith('/v9/projects/') ? { id: project, accountId: team, rootDirectory: null, name: 'the-social-wire-web' } : { id: team, slug: 'sam-clemente-s-team' });
@@ -113,10 +113,10 @@ test('incomplete verification, changed source, unverified import or unexpected V
   await assert.rejects(stagePilot(receipt, { ...options, environment: { ...environment, TANGLED_REF_NAME: 'main', TANGLED_REF: 'refs/heads/main' } }), /Development/);
 });
 
-test('accepts the canonical knot checkout origin used by Tangled runners', async () => {
+test('accepts the canonical GitHub checkout origin', async () => {
   const { options } = fixture(), execute = options.execute;
   options.execute = (tool, args, opts) => tool === 'git' && args[0] === 'remote'
-    ? 'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln' : execute(tool, args, opts);
+    ? 'https://github.com/CountableNewt/the-social-wire.git' : execute(tool, args, opts);
   assert.equal((await stagePilot(receipt, options)).aliasesActivated, false);
 });
 

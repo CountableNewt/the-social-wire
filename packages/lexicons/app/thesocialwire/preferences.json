@@ -215,9 +215,11 @@
                 "enum": [
                   "system",
                   "light",
-                  "dark"
+                  "dark",
+                  "sepia",
+                  "charcoal"
                 ],
-                "maxLength": 6
+                "maxLength": 8
               },
               "font": {
                 "type": "string",
@@ -238,6 +240,12 @@
                 "type": "string",
                 "maxLength": 16
               },
+              "glowIntensity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "default": 50
+              },
               "accentColor": {
                 "type": "string",
                 "maxLength": 16
@@ -252,9 +260,11 @@
                 "enum": [
                   "system",
                   "light",
-                  "dark"
+                  "dark",
+                  "sepia",
+                  "charcoal"
                 ],
-                "maxLength": 6
+                "maxLength": 8
               },
               "font": {
                 "type": "string",
@@ -268,6 +278,7 @@
               "boldText": {
                 "type": "boolean"
               },
+              "glowEnabled": { "type": "boolean" },
               "accentColor": {
                 "type": "string",
                 "maxLength": 16

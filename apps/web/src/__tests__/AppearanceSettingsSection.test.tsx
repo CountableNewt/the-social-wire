@@ -11,6 +11,7 @@ import { AppearanceSettingsSection } from "@/components/Account/AppearanceSettin
 import { AppearanceProvider } from "@/hooks/useAppearance";
 import {
   ACCENT_COLOR_STORAGE_KEY,
+  GLOW_STORAGE_KEY,
   BOLD_TEXT_STORAGE_KEY,
   LOWERCASE_UI_STORAGE_KEY,
   FONT_FAMILY_STORAGE_KEY,
@@ -52,6 +53,7 @@ beforeEach(() => {
   window.localStorage.removeItem(LOWERCASE_UI_STORAGE_KEY);
   window.localStorage.removeItem(BOLD_TEXT_STORAGE_KEY);
   window.localStorage.removeItem(ACCENT_COLOR_STORAGE_KEY);
+  window.localStorage.removeItem(GLOW_STORAGE_KEY);
 });
 
 afterEach(() => {
@@ -74,6 +76,21 @@ afterEach(() => {
 });
 
 describe("AppearanceSettingsSection", () => {
+  it("keeps palette and glow independent of system changes", () => {
+    render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
+    const root = document.documentElement;
+    fireEvent.change(screen.getByRole("slider", { name: "Glow Intensity" }), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Sepia" }));
+    setSystemDark(true);
+    expect(root.dataset.theme).toBe("sepia");
+    expect(root.dataset.computedTheme).toBe("light");
+    fireEvent.click(screen.getByRole("radio", { name: "Charcoal" }));
+    setSystemDark(false);
+    expect(root.dataset.theme).toBe("charcoal");
+    expect(root.dataset.computedTheme).toBe("dark");
+    expect(root.style.getPropertyValue("--glow-level")).toBe("0");
+  });
+
   it("initially follows a dark system preference without a stored override", () => {
     systemDark = true;
     render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
@@ -111,7 +128,7 @@ describe("AppearanceSettingsSection", () => {
     setSystemDark(false);
     setSystemDark(true);
 
-    expect(screen.getByRole("radio", { name: "Light" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "White" }).getAttribute("aria-checked")).toBe("true");
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(document.documentElement.style.colorScheme).toBe("light");
@@ -159,7 +176,7 @@ describe("AppearanceSettingsSection", () => {
       </AppearanceProvider>,
     );
 
-    fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Black" }));
     fireEvent.click(screen.getByRole("radio", { name: "Serif" }));
     fireEvent.click(screen.getByRole("button", { name: /Bold Text/ }));
 
@@ -234,6 +251,17 @@ describe("AppearanceSettingsSection", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Indigo" }));
     expect(window.localStorage.getItem(ACCENT_COLOR_STORAGE_KEY)).toBeNull();
     expect(document.documentElement.dataset.accent).toBe("indigo");
+  });
+
+  it("previews and persists glow intensity including Off", () => {
+    render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
+    const slider = screen.getByRole("slider", { name: "Glow Intensity" }) as HTMLInputElement;
+    expect(slider.value).toBe("50");
+    for (const value of ["0", "100", "50"]) {
+      fireEvent.change(slider, { target: { value } });
+      expect(document.documentElement.style.getPropertyValue("--glow-level")).toBe(value);
+      expect(window.localStorage.getItem(GLOW_STORAGE_KEY)).toBe(value === "50" ? null : value);
+    }
   });
 
   it("ignores an unknown stored Theme Color", () => {

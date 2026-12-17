@@ -4,18 +4,16 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pinContainerArtifact, pinMessage, pinRemote, reviewedKnownHosts } from './pin-container-artifact.mjs';
+import { pinContainerArtifact, pinMessage, pinRemote } from './pin-container-artifact.mjs';
 import { validateContainerArtifact } from './container-artifact.mjs';
 
-const key = '-----BEGIN OPENSSH PRIVATE KEY-----\nrelease-private-key\n-----END OPENSSH PRIVATE KEY-----';
-const hosts = 'tangled.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII2UShEm/FFPmYZUizaPnIqOJuynoCQpcLhl5PPHd02n\n';
 const digest = `sha256:${'c'.repeat(64)}`;
 
 function repository() {
   const cwd = mkdtempSync(join(tmpdir(), 'pin-container-'));
   const git = args => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git(['init', '-q']); git(['config', 'user.email', 'fixture@example.invalid']); git(['config', 'user.name', 'Fixture']);
-  mkdirSync(join(cwd, 'config')); writeFileSync(join(cwd, 'config/tangled-known-hosts'), hosts);
+  mkdirSync(join(cwd, 'config'));
   writeFileSync(join(cwd, 'source.go'), 'image source\n');
   git(['add', '.']); git(['commit', '-qm', 'staged source']);
   const commit = git(['rev-parse', 'HEAD']), tree = git(['rev-parse', 'HEAD^{tree}']);
@@ -23,31 +21,33 @@ function repository() {
     vcrImage: `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${digest}`, vcrDigest: digest, surfacesHealthy: true,
     deployment: { id: 'dpl_staged', url: 'https://staged.vercel.app', project: 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV' } };
   const environment = { PATH: process.env.PATH, HOME: process.env.HOME, TANGLED_PIPELINE_KIND: 'push', TANGLED_REF_NAME: 'dev', TANGLED_REF: 'refs/heads/dev', TANGLED_SHA: commit,
-    RELEASE_GIT_SSH_KEY: key, ATCR_APP_PASSWORD: 'registry-secret', VERCEL_WEB_TOKEN: 'platform-secret' };
+    RELEASE_GITHUB_TOKEN: 'release-token', ATCR_APP_PASSWORD: 'registry-secret', VERCEL_WEB_TOKEN: 'platform-secret' };
   return { cwd, git, staged, environment, cleanup: () => rmSync(cwd, { recursive: true, force: true }) };
 }
 
-test('commits only the reviewed manifest on the staged revision and pushes it over pinned SSH', () => {
+test('commits only the reviewed manifest on the staged revision and proposes a protected GitHub PR', () => {
   const fixture = repository();
   try {
     const pushes = [];
     const execute = (tool, args, options) => {
-      for (const secret of ['RELEASE_GIT_SSH_KEY', 'ATCR_APP_PASSWORD', 'VERCEL_WEB_TOKEN']) assert.equal(options.env[secret], undefined);
-      if (args[0] === 'push') {
-        const ssh = options.env.GIT_SSH_COMMAND;
-        const keyPath = ssh.match(/ssh -i '([^']+)'/)[1], hostsPath = ssh.match(/UserKnownHostsFile='([^']+)'/)[1];
-        assert.equal(readFileSync(keyPath, 'utf8'), `${key}\n`);
-        assert.equal(readFileSync(hostsPath, 'utf8'), hosts);
-        assert.match(ssh, /StrictHostKeyChecking=yes/);
-        pushes.push({ args, keyPath });
+      for (const secret of ['RELEASE_GITHUB_TOKEN', 'ATCR_APP_PASSWORD', 'VERCEL_WEB_TOKEN']) assert.equal(options.env[secret], undefined);
+      if (tool === 'gh') {
+        assert.equal(options.env.GH_TOKEN, 'release-token');
+        assert.deepEqual(args.slice(0, 8), ['pr', 'create', '--repo', 'CountableNewt/the-social-wire', '--head', pushes[0].at(-1).split('refs/heads/')[1], '--base', 'dev']);
+        return 'https://github.com/CountableNewt/the-social-wire/pull/42';
+      }
+      if (args.includes('push')) {
+        assert.equal(options.env.GH_TOKEN, 'release-token');
+        pushes.push(args);
         return '';
       }
+      assert.equal(options.env.GH_TOKEN, undefined);
       return execFileSync(tool, args, { cwd: fixture.cwd, encoding: 'utf8', env: options.env });
     };
     const result = pinContainerArtifact(fixture.staged, { cwd: fixture.cwd, environment: fixture.environment, execute });
     assert.equal(pushes.length, 1);
-    assert.deepEqual(pushes[0].args, ['push', '--quiet', pinRemote, `${result.pinCommit}:refs/heads/dev`]);
-    assert.throws(() => readFileSync(pushes[0].keyPath), /ENOENT/);
+    assert.deepEqual(pushes[0].slice(-4), ['push', '--quiet', pinRemote, `${result.pinCommit}:refs/heads/chore/pin-appview-${fixture.staged.commit}-pilot`]);
+    assert.match(result.pullRequest, /pull\/42$/);
     assert.equal(fixture.git(['rev-parse', 'HEAD^']), fixture.staged.commit);
     assert.equal(fixture.git(['log', '-1', '--format=%s']), pinMessage);
     assert.equal(fixture.git(['log', '-1', '--format=%an']), 'Social Wire Release');
@@ -63,9 +63,8 @@ test('refuses unhealthy, foreign or unclean staging and missing release credenti
     fixture => { fixture.staged.surfacesHealthy = false; },
     fixture => { fixture.environment.TANGLED_SHA = 'f'.repeat(40); },
     fixture => { fixture.environment.TANGLED_REF_NAME = 'main'; fixture.environment.TANGLED_REF = 'refs/heads/main'; },
-    fixture => { delete fixture.environment.RELEASE_GIT_SSH_KEY; },
-    fixture => { fixture.environment.RELEASE_GIT_SSH_KEY = 'not-a-key'; },
-    fixture => { writeFileSync(join(fixture.cwd, 'config/tangled-known-hosts'), 'github.com ssh-ed25519 AAAA\n'); },
+    fixture => { delete fixture.environment.RELEASE_GITHUB_TOKEN; },
+    fixture => { fixture.environment.RELEASE_GITHUB_TOKEN = 'invalid token'; },
     fixture => { writeFileSync(join(fixture.cwd, 'untracked.txt'), 'dirty\n'); },
   ]) {
     const fixture = repository();
@@ -77,10 +76,4 @@ test('refuses unhealthy, foreign or unclean staging and missing release credenti
       assert.equal(fixture.git(['rev-parse', 'HEAD']), head);
     } finally { fixture.cleanup(); }
   }
-});
-
-test('known hosts must be reviewed knot SSH keys', () => {
-  assert.equal(reviewedKnownHosts(hosts), hosts);
-  for (const raw of ['', 'tangled.org ssh-dss AAAA\n', 'attacker.example ssh-ed25519 AAAA\n']) assert.throws(() => reviewedKnownHosts(raw));
-  assert.equal(reviewedKnownHosts(readFileSync('config/tangled-known-hosts', 'utf8')), hosts);
 });

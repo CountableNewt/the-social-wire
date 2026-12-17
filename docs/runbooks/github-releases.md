@@ -1,0 +1,10 @@
+# GitHub Actions releases
+
+In CountableNewt/the-social-wire, configure the project-scoped VERCEL_WEB_TOKEN repository secret for the consolidated Vercel project. Leave database and runtime secrets in Vercel. Configure LICHEN_GIT_SSH_KEY and LICHEN_STATE_KEY following [Lichen publishing](lichen-publishing.md). For the optional Development container pilot configure ATCR_DEVICE_SECRET or ATCR_APP_PASSWORD and, for pin PRs, RELEASE_GITHUB_TOKEN with repository contents and pull request write access.
+
+1. Merge into dev first. CI on a protected push calls Deploy only after CI — Required succeeds. Check the deployment receipt, candidate smoke results and Development aliases before promoting to main. Native Go remains the default. Pull requests and manual CI runs cannot automatically release.
+2. For recovery, rerun the failed release job or select Deploy in Actions and choose the same protected branch. Enter the numeric run ID from the push CI URL for the current tip. Recovery verifies the exact required job even if deployment failed. Manual Production also requires its revision to be in dev history. Dispatch becomes available once the workflow reaches the default branch.
+3. Dispatch Initialize development schema only on dev for calendar mirrors. This pauses maintenance. Verify restoration during the subsequent accepted Development release. Initialize production schema on main additionally requires the verified dev revision, its push CI run ID, identical trees, and the schema confirmation shown on the form.
+4. For space or market schema tasks, select the matching workflow and provide the retained database origin SHA-256 plus the branch push CI run ID. Complete dev first. Production requires the successful dev schema run ID for that same workflow, with matching implementation files. Inspect recovery receipts and maintenance restoration before retrying.
+
+Deployment and schema jobs share a concurrency group per branch. Wait for an active task to complete before dispatching another. Existing Vercel metadata keys and the repository DID remain for receipt compatibility. Actions verifies GitHub run identity directly.
