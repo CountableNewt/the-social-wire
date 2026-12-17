@@ -235,6 +235,12 @@
                 "type": "string",
                 "maxLength": 16
               },
+              "glowIntensity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "default": 50
+              },
               "accentColor": {
                 "type": "string",
                 "maxLength": 16
