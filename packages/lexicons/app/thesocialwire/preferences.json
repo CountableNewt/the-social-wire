@@ -215,9 +215,11 @@
                 "enum": [
                   "system",
                   "light",
-                  "dark"
+                  "dark",
+                  "sepia",
+                  "charcoal"
                 ],
-                "maxLength": 6
+                "maxLength": 8
               },
               "font": {
                 "type": "string",
@@ -255,9 +257,11 @@
                 "enum": [
                   "system",
                   "light",
-                  "dark"
+                  "dark",
+                  "sepia",
+                  "charcoal"
                 ],
-                "maxLength": 6
+                "maxLength": 8
               },
               "font": {
                 "type": "string",
@@ -271,6 +275,7 @@
               "boldText": {
                 "type": "boolean"
               },
+              "glowEnabled": { "type": "boolean" },
               "accentColor": {
                 "type": "string",
                 "maxLength": 16

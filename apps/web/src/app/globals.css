@@ -876,3 +876,38 @@ html.dark[data-accent="pink"] {
 @media (forced-colors: active) {
   .editor-facet-mirror { display: none; }
 }
+
+html[data-theme="sepia"] {
+  --background: #f5ecd8;
+  --foreground: #413326;
+  --card: #fff7e6;
+  --popover: var(--card);
+  --sidebar: #ede2cb;
+  --muted: #e9dcc2;
+  --muted-foreground: #705c46;
+  --border: #d6c6a9;
+  --input: var(--border);
+  --sidebar-border: var(--border);
+}
+
+html[data-theme="charcoal"] {
+  --background: #222428;
+  --foreground: #eeeff1;
+  --card: #2c2f34;
+  --popover: var(--card);
+  --sidebar: #27292e;
+  --muted: #393c42;
+  --muted-foreground: #bdc1c9;
+}
+
+html:is([data-theme="sepia"], [data-theme="charcoal"]) {
+  --secondary: var(--muted);
+  --accent: var(--muted);
+  --sidebar-accent: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-foreground: var(--foreground);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+}

@@ -7,6 +7,8 @@ import {
   Monitor,
   Moon,
   Sun,
+  BookOpen,
+  Eclipse,
   Type,
   type LucideIcon,
 } from "lucide-react";
@@ -22,15 +24,27 @@ import {
 } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
 
-const themeOptions: Array<{
-  value: ThemePreference;
-  label: string;
-  icon: LucideIcon;
+const themeGroups: Array<{
+  title: string;
+  options: Array<{ value: ThemePreference; label: string; icon: LucideIcon }>;
 }> = [
-  { value: "system", label: "System", icon: Monitor },
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
+  { title: "", options: [{ value: "system", label: "System", icon: Monitor }] },
+  {
+    title: "Light",
+    options: [
+      { value: "light", label: "White", icon: Sun },
+      { value: "sepia", label: "Sepia", icon: BookOpen },
+    ],
+  },
+  {
+    title: "Dark",
+    options: [
+      { value: "dark", label: "Black", icon: Moon },
+      { value: "charcoal", label: "Charcoal", icon: Eclipse },
+    ],
+  },
 ];
+const themeOptions = themeGroups.flatMap(({ options }) => options);
 
 const fontOptions: Array<{
   value: FontPreference;
@@ -130,59 +144,64 @@ export function AppearanceSettingsSection() {
             <span className="text-xs text-muted-foreground">
               {theme === "system"
                 ? `System (${computedTheme === "dark" ? "Dark" : "Light"})`
-                : theme === "dark"
-                  ? "Dark"
-                  : "Light"}
+                : themeOptions.find((option) => option.value === theme)?.label}
             </span>
           </div>
           <div
             role="radiogroup"
             aria-label="Theme"
-            className="mt-3 grid grid-cols-1 gap-2 @[29rem]:grid-cols-3"
+            className="mt-3 space-y-3"
           >
-            {themeOptions.map((option) => {
-              const active = option.value === theme;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setTheme(option.value)}
-                  className={cn(
-                    optionClassName,
-                    active
-                      ? "border-primary bg-accent text-accent-foreground"
-                      : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
-                  )}
-                >
-                  <option.icon
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-primary"
-                    strokeWidth={1.9}
-                  />
-                  <span className="min-w-0 flex-1 font-medium text-foreground">
-                    {option.label}
-                  </span>
-                  {active ? (
-                    <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
-                  ) : null}
-                </button>
-              );
-            })}
+            {themeGroups.map(({ title, options }) => (
+              <div key={title}>
+                {title && <p className="mb-1 text-xs text-muted-foreground">{title}</p>}
+                <div className={cn("grid gap-2", title && "@[19rem]:grid-cols-2")}>
+                  {options.map((option) => {
+                    const active = option.value === theme;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setTheme(option.value)}
+                        className={cn(
+                          optionClassName,
+                          active
+                            ? "border-primary bg-accent text-accent-foreground"
+                            : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
+                        )}
+                      >
+                        <option.icon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-primary"
+                          strokeWidth={1.9}
+                        />
+                        <span className="min-w-0 flex-1 font-medium text-foreground">
+                          {option.label}
+                        </span>
+                        {active ? (
+                          <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
         <div>
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-medium text-foreground">Theme Color</h3>
+            <h3 className="text-sm font-medium text-foreground">Accent Color</h3>
             <span className="text-xs text-muted-foreground">
               {accentLabel(accentColor)}
             </span>
           </div>
           <div
             role="radiogroup"
-            aria-label="Theme Color"
+            aria-label="Accent Color"
             className="mt-3 grid grid-cols-1 gap-2 @[19rem]:grid-cols-2 @[29rem]:grid-cols-3 @[39rem]:grid-cols-4"
           >
             {ACCENT_COLOR_PREFERENCES.map((accent) => {

@@ -73,6 +73,21 @@ afterEach(() => {
 });
 
 describe("AppearanceSettingsSection", () => {
+  it("keeps palette and glow independent of system changes", () => {
+    render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
+    const root = document.documentElement;
+    fireEvent.change(screen.getByRole("slider", { name: "Glow Intensity" }), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Sepia" }));
+    setSystemDark(true);
+    expect(root.dataset.theme).toBe("sepia");
+    expect(root.dataset.computedTheme).toBe("light");
+    fireEvent.click(screen.getByRole("radio", { name: "Charcoal" }));
+    setSystemDark(false);
+    expect(root.dataset.theme).toBe("charcoal");
+    expect(root.dataset.computedTheme).toBe("dark");
+    expect(root.style.getPropertyValue("--glow-level")).toBe("0");
+  });
+
   it("initially follows a dark system preference without a stored override", () => {
     systemDark = true;
     render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
@@ -110,7 +125,7 @@ describe("AppearanceSettingsSection", () => {
     setSystemDark(false);
     setSystemDark(true);
 
-    expect(screen.getByRole("radio", { name: "Light" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "White" }).getAttribute("aria-checked")).toBe("true");
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(document.documentElement.style.colorScheme).toBe("light");
@@ -158,7 +173,7 @@ describe("AppearanceSettingsSection", () => {
       </AppearanceProvider>,
     );
 
-    fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Black" }));
     fireEvent.click(screen.getByRole("radio", { name: "Serif" }));
     fireEvent.click(screen.getByRole("button", { name: /Bold Text/ }));
 
