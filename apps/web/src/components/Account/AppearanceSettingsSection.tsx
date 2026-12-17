@@ -21,31 +21,14 @@ import {
   type AccentColorPreference,
   type FontFamilyPreference,
   type FontPreference,
-  type ThemePreference,
 } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
 
-const themeGroups: Array<{
-  title: string;
-  options: Array<{ value: ThemePreference; label: string; icon: LucideIcon }>;
-}> = [
-  { title: "", options: [{ value: "system", label: "System", icon: Monitor }] },
-  {
-    title: "Light",
-    options: [
-      { value: "light", label: "White", icon: Sun },
-      { value: "sepia", label: "Sepia", icon: BookOpen },
-    ],
-  },
-  {
-    title: "Dark",
-    options: [
-      { value: "dark", label: "Black", icon: Moon },
-      { value: "charcoal", label: "Charcoal", icon: Eclipse },
-    ],
-  },
-];
-const themeOptions = themeGroups.flatMap(({ options }) => options);
+const modeOptions = [
+  { value: "system", label: "System", icon: Monitor },
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+] as const;
 
 const fontOptions: Array<{
   value: FontPreference;
@@ -123,6 +106,8 @@ export function AppearanceSettingsSection() {
     theme,
     computedTheme,
     setTheme,
+    lightSepia, setLightSepia,
+    darkCharcoal, setDarkCharcoal,
     font,
     setFont,
     fontFamily,
@@ -137,6 +122,29 @@ export function AppearanceSettingsSection() {
     setGlowIntensity,
   } = useAppearance();
 
+  const themeGroups = [
+    {
+      title: "Theme",
+      options: modeOptions.map(option => ({
+        ...option, active: theme === option.value, select: () => setTheme(option.value),
+      })),
+    },
+    {
+      title: "When in Light Mode",
+      options: [
+        { label: "White", icon: Sun, active: !lightSepia, select: () => setLightSepia(false) },
+        { label: "Sepia", icon: BookOpen, active: lightSepia, select: () => setLightSepia(true) },
+      ],
+    },
+    {
+      title: "When in Dark Mode",
+      options: [
+        { label: "Black", icon: Moon, active: !darkCharcoal, select: () => setDarkCharcoal(false) },
+        { label: "Charcoal", icon: Eclipse, active: darkCharcoal, select: () => setDarkCharcoal(true) },
+      ],
+    },
+  ];
+
   return (
     <section className="@container rounded-2xl border bg-card p-4 shadow-[var(--soft-elevation)]">
       <h2 className="text-sm font-bold">Appearance</h2>
@@ -147,27 +155,23 @@ export function AppearanceSettingsSection() {
             <span className="text-xs text-muted-foreground">
               {theme === "system"
                 ? `System (${computedTheme === "dark" ? "Dark" : "Light"})`
-                : themeOptions.find((option) => option.value === theme)?.label}
+                : modeOptions.find((option) => option.value === theme)?.label}
             </span>
           </div>
-          <div
-            role="radiogroup"
-            aria-label="Theme"
-            className="mt-3 space-y-3"
-          >
+          <div className="mt-3 space-y-3">
             {themeGroups.map(({ title, options }) => (
-              <div key={title}>
-                {title && <p className="mb-1 text-xs text-muted-foreground">{title}</p>}
-                <div className={cn("grid gap-2", title && "@[19rem]:grid-cols-2")}>
+              <div key={title} role="radiogroup" aria-label={title}>
+                {title !== "Theme" && <p className="mb-1 text-xs text-muted-foreground">{title}</p>}
+                <div className={cn("grid gap-2", title === "Theme" ? "@[24rem]:grid-cols-3" : "@[19rem]:grid-cols-2")}>
                   {options.map((option) => {
-                    const active = option.value === theme;
+                    const active = option.active;
                     return (
                       <button
-                        key={option.value}
+                        key={option.label}
                         type="button"
                         role="radio"
                         aria-checked={active}
-                        onClick={() => setTheme(option.value)}
+                        onClick={option.select}
                         className={cn(
                           optionClassName,
                           active

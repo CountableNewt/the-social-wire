@@ -12,7 +12,7 @@ import { mergePreferencesRecord, type PDSClient, type PreferencesRecord, type Re
 const restores: (() => void)[] = [];
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 const viewer = "did:plc:appearance";
-const local: Required<NonNullable<PreferencesRecord["webAppearance"]>> = { theme: "system", font: "sans", fontFamily: "system", boldText: false, lowercaseUi: false, accentColor: "indigo", glowIntensity: 50 };
+const local: Required<NonNullable<PreferencesRecord["webAppearance"]>> = { theme: "system", lightSepia: false, darkCharcoal: false, font: "sans", fontFamily: "system", boldText: false, lowercaseUi: false, accentColor: "indigo", glowIntensity: 50 };
 const remote: NonNullable<PreferencesRecord["webAppearance"]> = { theme: "dark", font: "mono", fontFamily: "geist", boldText: true, lowercaseUi: true, accentColor: "teal", glowIntensity: 0 };
 function record(appearance?: PreferencesRecord["webAppearance"]): RepoRecord<PreferencesRecord> {
   return { uri: `at://${viewer}/app.thesocialwire.preferences/self`, cid: "preferences", value: mergePreferencesRecord({ ...(appearance ? { webAppearance: appearance } : {}), appleAppearance: { theme: "light", font: "rounded", accentColor: "purple", boldText: true }, showSocial: false }, null) };
@@ -21,7 +21,7 @@ const settle = () => act(async () => { await new Promise(resolve => setTimeout(r
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { resolve, promise }; }
 function fixture(initial?: PreferencesRecord["webAppearance"]) {
   let current = { ...local }, oauth = { did: viewer } as unknown as OAuthSession;
-  const setters = { setTheme: mock(() => {}), setFont: mock(() => {}), setFontFamily: mock(() => {}), setLowercaseUi: mock(() => {}), setBoldText: mock(() => {}), setAccentColor: mock(() => {}), setGlowIntensity: mock(() => {}) };
+  const setters = { setLightSepia: mock(() => {}), setDarkCharcoal: mock(() => {}), setTheme: mock(() => {}), setFont: mock(() => {}), setFontFamily: mock(() => {}), setLowercaseUi: mock(() => {}), setBoldText: mock(() => {}), setAccentColor: mock(() => {}), setGlowIntensity: mock(() => {}) };
   const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did: oauth.did }, getOAuthSession: () => oauth } as ReturnType<typeof Auth.useAuth>));
   const appearance = spyOn(Appearance, "useAppearance").mockImplementation(() => ({ ...current, computedTheme: "light", ...setters }));
   let authoritative = record(initial);
@@ -51,9 +51,25 @@ test("remote platform appearance hydrates before any local defaults can be writt
 });
 test("records saved before Theme Color hydrate the default accent without rewriting", async () => {
   const f = fixture({ theme: "dark", font: "mono", fontFamily: "geist", boldText: true }); await settle();
+  expect(f.setters.setLightSepia).toHaveBeenCalledWith(false);
+  expect(f.setters.setDarkCharcoal).toHaveBeenCalledWith(false);
   expect(f.setters.setLowercaseUi).toHaveBeenCalledWith(false);
   expect(f.setters.setAccentColor).toHaveBeenCalledWith("indigo");
   expect(f.upsert).not.toHaveBeenCalled();
+});
+test("system palettes hydrate and sync independently", async () => {
+  const f = fixture({ ...local, lightSepia: true });
+  expect(f.setters.setLightSepia).toHaveBeenCalledWith(true);
+  expect(f.setters.setDarkCharcoal).toHaveBeenCalledWith(false);
+  f.update({ lightSepia: true });
+  await settle();
+  expect(f.upsert).not.toHaveBeenCalled();
+  f.update({ darkCharcoal: true });
+  await settle();
+  expect(f.upsert.mock.calls[0][0].webAppearance).toEqual({ ...local, lightSepia: true, darkCharcoal: true });
+  f.update({ lightSepia: false });
+  await settle();
+  expect(f.upsert.mock.calls[1][0].webAppearance).toEqual({ ...local, darkCharcoal: true });
 });
 test("missing glow intensity hydrates at 50 without rewriting existing preferences", async () => {
   const f = fixture({ ...local, glowIntensity: undefined }); await settle();
