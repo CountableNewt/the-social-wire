@@ -20,6 +20,7 @@ it("links to account settings, closes the mobile sidebar, and highlights only th
     const view = render(<SidebarProvider><Menu pathname="/me" /></SidebarProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Closed" }));
     const link = screen.getByRole("link", { name: "Settings" });
+    expect(link.classList.contains("data-active:border-(--purple-border)")).toBe(true);
     expect(link.getAttribute("href")).toBe("/me/settings");
     expect(link.getAttribute("aria-current")).toBeNull();
     expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
