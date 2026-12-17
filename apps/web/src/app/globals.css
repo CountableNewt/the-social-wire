@@ -147,10 +147,11 @@
     0 0 0 1px oklch(from var(--primary) 0.6 calc(c * 0.7) h / 0.55),
     0 0 0 4px oklch(from var(--primary) 0.72 calc(c * 0.7) h / calc(0.16 * var(--glow-scale))),
     0 16px 42px -14px oklch(from var(--primary) l c h / calc(0.45 * var(--glow-scale)));
+  --purple-sidebar-selected-border: oklch(from var(--primary) 0.6 calc(c * 0.7) h / 0.42);
+  --purple-sidebar-selected-glow: var(--theme-halo), 0 4px 16px -12px oklch(from var(--primary) l c h / calc(0.35 * var(--glow-scale)));
   --purple-sidebar-selected:
-    var(--theme-halo),
-    inset 0 0 0 1px oklch(from var(--primary) 0.6 calc(c * 0.7) h / 0.42),
-    0 4px 16px -12px oklch(from var(--primary) l c h / calc(0.35 * var(--glow-scale)));
+    inset 0 0 0 1px var(--purple-sidebar-selected-border),
+    var(--purple-sidebar-selected-glow);
   --soft-elevation:
     0 1px 1px oklch(0.22 0.04 286 / 0.04),
     0 14px 38px -28px oklch(0.22 0.04 286 / 0.26);
@@ -226,10 +227,11 @@ html[data-bold-text="true"] {
     0 0 0 1px oklch(from var(--primary) 0.78 calc(c * 0.78) h / 0.62),
     0 0 0 4px oklch(from var(--primary) l c h / calc(0.18 * var(--glow-scale))),
     0 16px 42px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.38 * var(--glow-scale)));
+  --purple-sidebar-selected-border: oklch(from var(--primary) 0.78 calc(c * 0.78) h / 0.5);
+  --purple-sidebar-selected-glow: var(--theme-halo), 0 4px 16px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.32 * var(--glow-scale)));
   --purple-sidebar-selected:
-    var(--theme-halo),
-    inset 0 0 0 1px oklch(from var(--primary) 0.78 calc(c * 0.78) h / 0.5),
-    0 4px 16px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.32 * var(--glow-scale)));
+    inset 0 0 0 1px var(--purple-sidebar-selected-border),
+    var(--purple-sidebar-selected-glow);
   --soft-elevation:
     0 1px 1px oklch(0 0 0 / 0.18),
     0 14px 38px -26px oklch(0 0 0 / 0.58);

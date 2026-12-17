@@ -87,10 +87,10 @@ describe("Read Later provider collection disclosure", () => {
     ).toBeNull();
     const latr = screen.getByRole("button", { name: "Use L@tr.link", pressed: true });
     const semble = screen.getByRole("button", { name: "Use Semble", pressed: false });
-    expect(latr.className).toContain("--purple-sidebar-selected");
+    expect(latr.className).toContain("border-[color:var(--purple-sidebar-selected-border)]");
     fireEvent.click(semble);
-    expect(semble.className).toContain("--purple-sidebar-selected");
-    expect(latr.className).not.toContain("--purple-sidebar-selected");
+    expect(semble.className).toContain("border-[color:var(--purple-sidebar-selected-border)]");
+    expect(latr.className).not.toContain("border-[color:var(--purple-sidebar-selected-border)]");
     expect(
       screen.getByRole("combobox", { name: "Semble Collection" }),
     ).toBeTruthy();
