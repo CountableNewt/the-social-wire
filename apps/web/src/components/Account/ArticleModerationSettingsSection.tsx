@@ -30,7 +30,7 @@ export function ArticleModerationSettingsSection() {
       {account.isError || mutation.error ? <p role="alert" className="text-sm text-destructive">Could not load or save content preferences. Try again.</p> : null}
       {(Object.keys(ARTICLE_LABEL_NAMES) as ArticleLabel[]).map(label => <fieldset key={label} disabled={!did || account.isPending || account.isError || mutation.isPending} className="min-w-0 space-y-2">
         <legend className="text-sm font-medium">{ARTICLE_LABEL_NAMES[label]}</legend>
-        <div className="flex flex-wrap gap-2">{(["show", "warn", "hide"] as const).map(visibility => <Button key={visibility} size="sm" variant={articleLabelVisibility(label, account.data?.value.articleLabelPreferences) === visibility ? "default" : "outline"} aria-pressed={articleLabelVisibility(label, account.data?.value.articleLabelPreferences) === visibility} onClick={() => mutation.mutate({ label, visibility })}>{visibility === "show" ? "Show" : visibility === "warn" ? "Warn" : "Hide"}</Button>)}</div>
+        <div className="flex flex-wrap gap-2">{(["show", "warn", "hide"] as const).map(visibility => <Button key={visibility} size="sm" variant={articleLabelVisibility(label, account.data?.value.articleLabelPreferences) === visibility ? "selected" : "outline"} aria-pressed={articleLabelVisibility(label, account.data?.value.articleLabelPreferences) === visibility} onClick={() => mutation.mutate({ label, visibility })}>{visibility === "show" ? "Show" : visibility === "warn" ? "Warn" : "Hide"}</Button>)}</div>
       </fieldset>)}
     </div>
   </section>;

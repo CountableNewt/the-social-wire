@@ -3,6 +3,9 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 
+export const selectedOptionClassName =
+  "rounded-lg border-transparent bg-[var(--purple-surface)] text-[var(--purple-foreground)] [box-shadow:var(--purple-sidebar-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+
 const PRIMARY_BTN_GLOW =
   "hover:[box-shadow:var(--purple-glow-hover)] active:[box-shadow:var(--purple-glow-selected)]"
 
@@ -11,6 +14,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        selected: selectedOptionClassName,
         default: cn(
           "bg-primary text-primary-foreground shadow-[var(--theme-halo),0_10px_24px_-16px_var(--glow-elevation)] [a]:hover:bg-primary/80 hover:bg-primary/90",
           PRIMARY_BTN_GLOW

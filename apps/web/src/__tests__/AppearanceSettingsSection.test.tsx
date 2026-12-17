@@ -294,7 +294,7 @@ it("remembers lowercase UI across mounts and restores original casing when disab
   expect(toggle().getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(toggle());
   expect(document.documentElement.dataset.lowercaseUi).toBe("true");
-  expect(toggle().classList.contains("bg-primary/10")).toBe(true);
+  expect(toggle().className.includes("--purple-sidebar-selected")).toBe(true);
   view.unmount();
   render(panel);
   expect(toggle().getAttribute("aria-pressed")).toBe("true");
