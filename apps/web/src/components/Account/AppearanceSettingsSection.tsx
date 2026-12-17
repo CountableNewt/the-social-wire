@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { CSSProperties } from "react";
 
+import { selectedOptionClassName } from "@/components/ui/button";
 import { useAppearance } from "@/hooks/useAppearance";
 import {
   ACCENT_COLOR_PREFERENCES,
@@ -175,20 +176,20 @@ export function AppearanceSettingsSection() {
                         className={cn(
                           optionClassName,
                           active
-                            ? "border-primary bg-primary/10 text-foreground"
+                            ? selectedOptionClassName
                             : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
                         )}
                       >
                         <option.icon
                           aria-hidden="true"
-                          className="size-4 shrink-0 text-primary"
+                          className="size-4 shrink-0"
                           strokeWidth={1.9}
                         />
                         <span className="min-w-0 flex-1 font-medium text-foreground">
                           {option.label}
                         </span>
                         {active ? (
-                          <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                          <Check aria-hidden="true" className="size-4 shrink-0" />
                         ) : null}
                       </button>
                     );
@@ -223,7 +224,7 @@ export function AppearanceSettingsSection() {
                   className={cn(
                     "flex min-h-10 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
                     active
-                      ? "border-primary bg-primary/10 text-foreground"
+                      ? selectedOptionClassName
                       : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
                   )}
                 >
@@ -236,7 +237,7 @@ export function AppearanceSettingsSection() {
                     {accentLabel(accent)}
                   </span>
                   {active ? (
-                    <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                    <Check aria-hidden="true" className="size-4 shrink-0" />
                   ) : null}
                 </button>
               );
@@ -289,13 +290,13 @@ export function AppearanceSettingsSection() {
                   className={cn(
                     optionClassName,
                     active
-                      ? "border-primary bg-primary/10 text-foreground"
+                      ? selectedOptionClassName
                       : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
                   )}
                 >
                   <Type
                     aria-hidden="true"
-                    className="size-4 shrink-0 text-primary"
+                    className="size-4 shrink-0"
                     strokeWidth={1.9}
                   />
                   <span
@@ -305,7 +306,7 @@ export function AppearanceSettingsSection() {
                     {option.label}
                   </span>
                   {active ? (
-                    <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                    <Check aria-hidden="true" className="size-4 shrink-0" />
                   ) : null}
                 </button>
               );
@@ -328,13 +329,13 @@ export function AppearanceSettingsSection() {
                   className={cn(
                     optionClassName,
                     active
-                      ? "border-primary bg-primary/10 text-foreground"
+                      ? selectedOptionClassName
                       : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
                   )}
                 >
                   <option.icon
                     aria-hidden="true"
-                    className="size-4 shrink-0 text-primary"
+                    className="size-4 shrink-0"
                     strokeWidth={1.9}
                   />
                   <span
@@ -347,7 +348,7 @@ export function AppearanceSettingsSection() {
                     {option.label}
                   </span>
                   {active ? (
-                    <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                    <Check aria-hidden="true" className="size-4 shrink-0" />
                   ) : null}
                 </button>
               );
@@ -360,13 +361,13 @@ export function AppearanceSettingsSection() {
             className={cn(
               "mt-2 flex min-h-10 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
               boldText
-                ? "border-primary bg-primary/10 text-foreground"
+                ? selectedOptionClassName
                 : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
             )}
           >
             <Bold
               aria-hidden="true"
-              className="size-4 shrink-0 text-primary"
+              className="size-4 shrink-0"
               strokeWidth={1.9}
             />
             <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
@@ -376,7 +377,7 @@ export function AppearanceSettingsSection() {
               {boldText ? "On" : "Off"}
             </span>
             {boldText ? (
-              <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              <Check aria-hidden="true" className="size-4 shrink-0" />
             ) : null}
           </button>
           <button
@@ -386,13 +387,13 @@ export function AppearanceSettingsSection() {
             className={cn(
               "mt-2 flex min-h-10 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
               lowercaseUi
-                ? "border-primary bg-primary/10 text-foreground"
+                ? selectedOptionClassName
                 : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
             )}
           >
             <CaseLower
               aria-hidden="true"
-              className="size-4 shrink-0 text-primary"
+              className="size-4 shrink-0"
               strokeWidth={1.9}
             />
             <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
@@ -402,7 +403,7 @@ export function AppearanceSettingsSection() {
               {lowercaseUi ? "On" : "Off"}
             </span>
             {lowercaseUi ? (
-              <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              <Check aria-hidden="true" className="size-4 shrink-0" />
             ) : null}
           </button>
         </div>

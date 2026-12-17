@@ -66,7 +66,7 @@ function SocialModerationControls() {
         const selected = change.isPending && change.variables?.type === "builtin" && change.variables.label === label
           ? change.variables.visibility : current.visibility;
         return <fieldset key={label} disabled={busy || current.disabled} className="min-w-0 space-y-1"><legend className="text-sm font-medium">{name}</legend>
-          <div className="flex flex-wrap gap-1">{(["ignore","warn","hide"] as const).map((visibility,index) => <Button key={visibility} size="sm" variant={selected===visibility?"default":"outline"} aria-pressed={selected===visibility} onClick={() => change.mutate({type:"builtin",label,visibility})}>{["Show","Warn","Hide"][index]}</Button>)}</div>
+          <div className="flex flex-wrap gap-1">{(["ignore","warn","hide"] as const).map((visibility,index) => <Button key={visibility} size="sm" variant={selected===visibility?"selected":"outline"} aria-pressed={selected===visibility} onClick={() => change.mutate({type:"builtin",label,visibility})}>{["Show","Warn","Hide"][index]}</Button>)}</div>
           {current.disabled ? <p className="text-xs text-muted-foreground">Adult Content Is Disabled.</p> : null}
         </fieldset>;
       })}
