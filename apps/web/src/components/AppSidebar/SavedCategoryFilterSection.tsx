@@ -1,12 +1,12 @@
 "use client";
 
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import type { LucideIcon } from "lucide-react";
 import { Bookmark, FileText, Inbox, MessageCircle } from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
@@ -48,9 +48,7 @@ export function SavedCategoryFilterSection({
             >
               <Icon />
               <span>{label}</span>
-              <SidebarMenuBadge>
-                {category ? categoryCounts[category] : totalCount}
-              </SidebarMenuBadge>
+              <SidebarCountBadge kind="total" count={category ? categoryCounts[category] : totalCount} />
             </SidebarMenuButton>
           </SidebarMenuItem>
         ))}

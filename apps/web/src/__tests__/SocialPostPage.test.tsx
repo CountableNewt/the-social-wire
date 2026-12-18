@@ -147,15 +147,15 @@ describe("on-page post viewer", () => {
     expect(screen.queryByText("Reply Depth 3")).toBeNull();
     expect(screen.queryByText("Reply Depth 4")).toBeNull();
   });
-  it("starts a focused conversation at its selected post while retaining immediate-parent context", async () => {
+  it("retains ancestors and attribution when opening a focused reply", async () => {
     focused = true;
     const parent = { ...post, uri: `${post.uri}parent`, author: { did: "did:plc:earlier", handle: "earlier.test" }, record: { ...post.record, text: "Earlier Ancestor" } };
     const fetch = spyOn(Client, "getBlueskyPostThread").mockResolvedValue({ thread: { $type: "app.bsky.feed.defs#threadViewPost", post, parent: { $type: "app.bsky.feed.defs#threadViewPost", post: parent } } });
     restores.push(() => fetch.mockRestore());
     show();
     await screen.findByText("Selected Post");
-    expect(screen.queryByText("Earlier Ancestor")).toBeNull();
-    expect(screen.getByText("@earlier.test")).toBeTruthy();
+    expect(screen.getByText("Earlier Ancestor")).toBeTruthy();
+    expect(screen.getAllByText("@earlier.test").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(threadBack).toHaveBeenCalledTimes(1);
   });

@@ -1,10 +1,10 @@
 "use client";
 
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { SidebarReadBulkMenuWrap } from "./SidebarReadBulkMenuWrap";
 import {
-  SidebarMenuBadge,
   SidebarMenuItem,
   SidebarMenuSub,
   SidebarMenuSubItem,
@@ -152,9 +152,7 @@ export function FolderBranch({
               </span>
             ) : null}
             {folderUnread != null && folderUnread > 0 ? (
-              <SidebarMenuBadge aria-label={`${folderUnread} unread`}>
-                {folderUnread}
-              </SidebarMenuBadge>
+              <SidebarCountBadge count={folderUnread} />
             ) : null}
             </button>
           </div>

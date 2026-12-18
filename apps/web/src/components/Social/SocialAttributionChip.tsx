@@ -4,12 +4,13 @@ import { SocialActionGlyph } from "./SocialActionGlyph";
 import { SocialAttributionAvatar } from "./SocialAttributionAvatar";
 import { SocialProfileLink } from "./SocialProfileLink";
 import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
+import { SocialVerificationBadge } from "./SocialVerificationBadge";
 import { socialPostUrl } from "./socialUrls";
 
 const chipColors = {
-  quote: "border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-200",
-  reply: "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200",
-  repost: "border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200",
+  quote: "[--action-hue:293] [--action-dark-fill:0.31_0.105]",
+  reply: "[--action-hue:260] [--action-dark-fill:0.31_0.105]",
+  repost: "[--action-hue:150]",
 };
 
 export function SocialAttributionChip({ reason, label, author, moderation, post, onOpenPost }: {
@@ -20,11 +21,13 @@ export function SocialAttributionChip({ reason, label, author, moderation, post,
   post?: AppBskyFeedDefs.PostView;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
 }) {
-  const style = `inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded-2xl border px-2 py-1 text-xs ${chipColors[reason]} [&_[data-pronouns]]:text-inherit [&_[data-pronouns]]:[font:inherit]`;
+  const style = `inline-flex w-fit max-w-full items-center gap-1.5 self-start rounded-2xl border social-attribution-chip px-2 py-1 text-xs ${chipColors[reason]} [&_[data-pronouns]]:text-inherit [&_[data-pronouns]]:[font:inherit]`;
   const name = author && (author.displayName?.trim() || `@${author.handle}`);
   const pronouns = author?.pronouns?.trim();
-  const identity = author && name && <ProfileDisplayName name={name} pronouns={pronouns} wrap emphasizeName={reason !== "repost"}
-    subject={reason === "repost" ? author : undefined} />;
+  const identity = author && name && <>
+    <ProfileDisplayName name={name} pronouns={pronouns} wrap emphasizeName={reason !== "repost"} />
+    <SocialVerificationBadge subject={author} actionChip />
+  </>;
   const content = <>
     <SocialActionGlyph reason={reason} className="text-inherit dark:text-inherit" />
     <span className={author ? "shrink-0" : "min-w-0 truncate"}>{label}{author ? " " : ""}</span>
@@ -32,7 +35,7 @@ export function SocialAttributionChip({ reason, label, author, moderation, post,
     {author && <span className="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere] [&_span:has(>[data-pronouns])]:flex-wrap [&_[data-pronouns]]:min-w-0">
       {reason === "repost" ? <>
         <SocialProfileLink actor={author.did} className="flex min-w-0 max-w-full hover:underline">{identity}</SocialProfileLink>
-        <SocialRelationshipBadge actor={author} viewerDid={moderation.userDid} />
+        <SocialRelationshipBadge inheritColor actor={author} viewerDid={moderation.userDid} />
       </> : identity}
     </span>}
   </>;

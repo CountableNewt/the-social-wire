@@ -74,11 +74,6 @@ export default function LoginPage() {
             {isPending ? "Signing In…" : "Continue with ATProto"}
           </Button>
         </form>
-
-        <p className="text-center text-xs text-muted-foreground">
-          Your reading preferences are stored on your own PDS,
-          not on our servers.
-        </p>
       </div>
     </div>
   );

@@ -70,7 +70,6 @@ export function CalendarBackfillDialog({ ownerDid, accounts, close }: {
       {unavailable ? <p className="text-sm text-muted-foreground">{unavailable} {unavailable === 1 ? "Schedule Has" : "Schedules Have"} No Canonical Calendar Hold and Will Be Skipped.</p> : null}
       {candidates.length ? <details className="text-sm"><summary className="cursor-pointer">Review Holds</summary><ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">{candidates.map(({ account, item }) => <li key={item.scheduleUri} className="break-words">{account.label} · {new Date(item.scheduledAt).toLocaleString()} · {item.status}</li>)}</ul></details> : null}
       {Object.keys(outcomes).length ? <p role="status">{shared} Shared · {queued} Pending · {failed} Failed</p> : null}
-      {queued ? <p className="text-sm text-muted-foreground">Pending holds will retry automatically. You can also retry them here.</p> : null}
       {Object.entries(outcomes).filter(([, outcome]) => outcome.state === "failed").slice(0, 3).map(([uri, outcome]) => <p key={uri} role="alert" className="text-sm text-destructive">{outcome.message}</p>)}
       <DialogFooter>
         {pending ? <Button variant="outline" disabled={stopping} onClick={() => { stop.current = true; setStopping(true); }}>{stopping ? "Stopping…" : "Stop After Current Hold"}</Button> : null}

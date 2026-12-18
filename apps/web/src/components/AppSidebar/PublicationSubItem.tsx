@@ -1,5 +1,6 @@
 "use client";
 
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import {
   memo,
   useCallback,
@@ -12,7 +13,6 @@ import { PublicationLeadingAvatar } from "./PublicationLeadingAvatar";
 import { PublicationSubItemActions } from "./PublicationSubItemActions";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import {
-  SidebarMenuBadge,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
@@ -112,16 +112,7 @@ function PublicationSubItemInner({
             <div className="flex min-w-0 flex-1 items-center">
               <span className="w-full truncate">{publication.title}</span>
             </div>
-            <SidebarMenuBadge
-              className={cn(
-                "top-1/2 -translate-y-1/2",
-                unreadCount <= 0 && "pointer-events-none opacity-0",
-              )}
-              aria-hidden={unreadCount <= 0}
-              aria-label={unreadCount > 0 ? `${unreadCount} unread` : undefined}
-            >
-              {unreadCount > 0 ? unreadCount : 0}
-            </SidebarMenuBadge>
+            <SidebarCountBadge placement="publication" count={unreadCount} />
           </SidebarMenuSubButton>
         </ContextMenuTrigger>
         {actionsMounted ? (

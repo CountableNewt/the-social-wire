@@ -11,14 +11,30 @@ const moderation: ModerationOpts = {
 afterEach(cleanup);
 
 describe("SocialAttributionChip", () => {
-  for (const [reason, color] of [["reply", "blue"], ["quote", "violet"], ["repost", "green"]] as const) {
+  for (const [reason, color, hue] of [["reply", "blue", 260], ["quote", "violet", 293], ["repost", "green", 150]] as const) {
+    it(`shows a single inherited verification badge for a ${reason} with multiple issuers`, () => {
+      const author = {
+        did: "did:web:person.test", handle: "person.test",
+        verification: {
+          verifiedStatus: "valid", trustedVerifierStatus: "none",
+          verifications: ["did:web:first.test", "did:web:second.test"].map(issuer => ({
+            issuer, uri: `at://${issuer}/app.bsky.graph.verification/one`, isValid: true, createdAt: "2026-11-07T00:00:00Z",
+          })),
+        },
+      };
+      const { getByRole } = render(<SocialAttributionChip reason={reason} label={reason} author={author} moderation={moderation} />);
+      const badge = getByRole("img", { name: "Verified on Bluesky" });
+      expect(badge.style.color).toBe("inherit");
+      expect(badge.querySelectorAll("svg")).toHaveLength(1);
+    });
+
     it(`uses ${color} for the ${reason} chip and glyph in both themes`, () => {
       const { container } = render(<SocialAttributionChip reason={reason} label={reason} moderation={moderation} />);
       const chip = container.firstElementChild!;
       expect(Array.from(chip.classList)).toEqual(expect.arrayContaining([
-        `border-${color}-200`, `bg-${color}-50`, `text-${color}-800`,
-        `dark:border-${color}-800`, `dark:bg-${color}-950`, `dark:text-${color}-200`,
+        "social-attribution-chip", `[--action-hue:${hue}]`,
       ]));
+      expect(chip.classList.contains("[--action-dark-fill:0.31_0.105]")).toBe(reason !== "repost");
       const glyph = chip.querySelector("svg")!;
       expect(glyph.classList.contains("text-inherit")).toBe(true);
       expect(glyph.classList.contains(`dark:text-${color}-400`)).toBe(false);

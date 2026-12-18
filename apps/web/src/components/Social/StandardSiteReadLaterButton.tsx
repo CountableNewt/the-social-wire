@@ -27,7 +27,7 @@ export function StandardSiteReadLaterButton({ metadata }: { metadata: StandardSi
 function SaveArticle({ metadata, ready }: { metadata: StandardSiteEmbed; ready: boolean }) {
   // Rendering cards in a timeline must not fetch or migrate a viewer's bookmark library.
   const cached = useEntryIsLatrSaved(metadata.documentUri, metadata.articleUrl, { cacheOnly: true });
-  const save = useSaveReadLaterEntryMutation();
+  const save = useSaveReadLaterEntryMutation({ confirmSlowSave: true });
   const submitting = useRef(false);
   const saved = save.isSuccess || cached;
   const Icon = save.isPending ? LoaderCircle : saved ? Check : Bookmark;
@@ -52,6 +52,6 @@ function SaveArticle({ metadata, ready }: { metadata: StandardSiteEmbed; ready: 
       <Icon aria-hidden="true" className={save.isPending ? "size-3.5 animate-spin" : "size-3.5"} />
       {save.isPending ? "Saving…" : saved ? "Saved" : "Read Later"}
     </button>
-    {save.isError && <span role="alert" className="text-xs">Couldn’t save to Read Later. Please try again.</span>}
+    {save.isError && !saved && <span role="alert" className="text-xs">Couldn’t save to Read Later. Please try again.</span>}
   </>;
 }

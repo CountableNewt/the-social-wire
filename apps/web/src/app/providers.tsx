@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { StreamPlayerProvider } from "@/components/media/StreamPlayerProvider";
 import { PostAuthMigrationGate } from "@/components/PostAuthMigrationGate";
 import { WorkspaceBoundary } from "@/components/WorkspaceBoundary";
@@ -49,6 +50,7 @@ function shouldDehydrateQuery(query: Query): boolean {
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -75,7 +77,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <AppearanceProvider>
+    <AppearanceProvider publicPage={pathname === "/" || pathname === "/login"}>
       <PersistQueryClientProvider
         client={queryClient}
         persistOptions={{

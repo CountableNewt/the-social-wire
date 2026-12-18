@@ -1,11 +1,11 @@
 "use client";
 
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import { Rows3 } from "lucide-react";
 import { Avatar } from "@/components/shared/Avatar";
 import {
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
@@ -50,7 +50,7 @@ export function SavedFeedSourcesSection({
                 className="size-4 shrink-0"
               />
               <span className="truncate">{source.name}</span>
-              <SidebarMenuBadge>{source.count}</SidebarMenuBadge>
+              <SidebarCountBadge kind="total" count={source.count} />
             </SidebarMenuButton>
           </SidebarMenuItem>
         ))}

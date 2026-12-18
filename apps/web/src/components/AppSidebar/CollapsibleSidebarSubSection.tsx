@@ -5,7 +5,7 @@ import { SidebarMenuItem, SidebarMenuSub } from "@/components/ui/sidebar";
 import type { DiscoveredPublication } from "@/lib/atprotoClient";
 import type { GatewayMarkAllReadScope } from "@/lib/publicationProjectionClient";
 import { SidebarReadBulkMenuWrap } from "./SidebarReadBulkMenuWrap";
-import { SidebarSectionUnreadBadge } from "./SidebarSectionUnreadBadge";
+import { SidebarCountBadge } from "./SidebarCountBadge";
 
 export function CollapsibleSidebarSubSection({
   title,
@@ -33,7 +33,7 @@ export function CollapsibleSidebarSubSection({
       aria-controls={subId}
     >
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      <SidebarSectionUnreadBadge count={unreadCount} />
+      <SidebarCountBadge placement="section" count={unreadCount} />
     </div>
   );
 
