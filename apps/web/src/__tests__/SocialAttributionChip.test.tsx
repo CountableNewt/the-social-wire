@@ -12,12 +12,28 @@ afterEach(cleanup);
 
 describe("SocialAttributionChip", () => {
   for (const [reason, color] of [["reply", "blue"], ["quote", "violet"], ["repost", "green"]] as const) {
+    it(`shows a single inherited verification badge for a ${reason} with multiple issuers`, () => {
+      const author = {
+        did: "did:web:person.test", handle: "person.test",
+        verification: {
+          verifiedStatus: "valid", trustedVerifierStatus: "none",
+          verifications: ["did:web:first.test", "did:web:second.test"].map(issuer => ({
+            issuer, uri: `at://${issuer}/app.bsky.graph.verification/one`, isValid: true, createdAt: "2026-11-07T00:00:00Z",
+          })),
+        },
+      };
+      const { getByRole } = render(<SocialAttributionChip reason={reason} label={reason} author={author} moderation={moderation} />);
+      const badge = getByRole("img", { name: "Verified on Bluesky" });
+      expect(badge.style.color).toBe("inherit");
+      expect(badge.querySelectorAll("svg")).toHaveLength(1);
+    });
+
     it(`uses ${color} for the ${reason} chip and glyph in both themes`, () => {
       const { container } = render(<SocialAttributionChip reason={reason} label={reason} moderation={moderation} />);
       const chip = container.firstElementChild!;
       expect(Array.from(chip.classList)).toEqual(expect.arrayContaining([
-        `border-${color}-200`, `bg-${color}-50`, `text-${color}-800`,
-        `dark:border-${color}-800`, `dark:bg-${color}-950`, `dark:text-${color}-200`,
+        `border-${color}-100`, `bg-${color}-50/60`, `text-${color}-700`,
+        `dark:border-${color}-700`, `dark:bg-${color}-900`, `dark:text-${color}-100`,
       ]));
       const glyph = chip.querySelector("svg")!;
       expect(glyph.classList.contains("text-inherit")).toBe(true);

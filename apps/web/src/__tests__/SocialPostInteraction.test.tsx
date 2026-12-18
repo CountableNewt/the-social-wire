@@ -6,6 +6,7 @@ import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import * as Auth from "@/hooks/useAuth";
 import * as Navigation from "next/navigation";
 import { socialPostPageHref } from "@/lib/socialPostNavigation";
+import * as SocialClient from "@/lib/blueskySocialClient";
 import * as Client from "@/lib/blueskyPostClient";
 import { InteractiveSocialPost } from "@/components/Social/InteractiveSocialPost";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
@@ -113,6 +114,21 @@ describe("Social Post Interactions", () => {
   expect(screen.getByLabelText("Post Conversation").textContent).toContain("Replying To @other.test");
   expect(screen.queryByText("Original Post unavailable.")).toBeNull();
   expect(screen.queryByText("Replying To an unavailable Post")).toBeNull();
+ });
+ it("resolves the upper conversation card's immediate parent instead of attributing it to the root", async () => {
+  const cid = "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+  const root = { ...post, uri: post.uri + "root" };
+  const earlier = { ...post, uri: post.uri + "earlier", author: { did: "did:plc:earlier", handle: "earlier.test" } };
+  const parent = { ...post, uri: post.uri + "parent", record: { ...post.record,
+    reply: { parent: { uri: earlier.uri, cid }, root: { uri: root.uri, cid } } } };
+  const lookup = spyOn(SocialClient, "hydrateBlueskySocialPage").mockResolvedValue({
+    feed: [{ post: parent, reply: { parent: earlier, root } }],
+  });
+  restore.push(() => lookup.mockRestore());
+  show({ post, reply: { parent, root } });
+  const upper = within(screen.getByLabelText("Parent Post"));
+  expect(await upper.findByText("@earlier.test")).toBeTruthy();
+  expect(lookup).toHaveBeenCalledTimes(1);
  });
  it("shows the reply parent and navigates internally without a post dialog", () => {
   const parent = { ...post, uri: `${post.uri}parent`, record: { $type: "app.bsky.feed.post", text: "Original Parent", createdAt: "2026-10-10T00:00:00Z" } };

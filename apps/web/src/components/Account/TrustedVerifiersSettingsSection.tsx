@@ -21,6 +21,14 @@ export function TrustedVerifiersSettingsSection() {
   const change = (action: () => void) => {
     try { action(); setError(undefined); } catch (failure) { setError(failure instanceof Error ? failure.message : "Could Not Save Trusted Verifiers."); }
   };
+  function setColor(did: string, color?: string) {
+    change(() => update(previous => {
+      const verifierColors = { ...previous.verifierColors };
+      if (color) verifierColors[did] = color;
+      else delete verifierColors[did];
+      return { ...previous, verifierColors };
+    }));
+  }
   async function add() {
     if (lock.current || !actor.trim()) return;
     lock.current = true; setPending(true); setError(undefined);
@@ -50,12 +58,16 @@ export function TrustedVerifiersSettingsSection() {
         <Button type="submit" variant="outline" disabled={!available || pending || !actor.trim()}>{pending ? "Adding…" : "Add Verifier"}</Button>
       </form>
       <p className="text-xs text-muted-foreground">Trusting an account displays badges only for its valid verification records. It does not verify that account or change what others see.</p>
-      {preferences.trustedVerifierDIDs.length ? <ul className="space-y-2">{preferences.trustedVerifierDIDs.map(did => <TrustedVerifierRow key={did} did={did} disabled={pending} onRemove={() => setRemoving(did)} />)}</ul> : <p className="text-sm text-muted-foreground">No Custom Verifiers.</p>}
+      {preferences.trustedVerifierDIDs.length ? <ul className="space-y-2">{preferences.trustedVerifierDIDs.map(did => <TrustedVerifierRow key={did} did={did} disabled={pending} color={preferences.verifierColors?.[did]} onColor={color => setColor(did, color)} onRemove={() => setRemoving(did)} />)}</ul> : <p className="text-sm text-muted-foreground">No Custom Verifiers.</p>}
       {loading ? <p role="status" className="text-xs text-muted-foreground">Loading Custom Verifications…</p> : null}
       {error || requestError ? <div role="alert" className="text-sm text-destructive">{error ?? requestError}{requestError ? <Button variant="outline" size="sm" className="ml-2" onClick={retry}>Retry Verifications</Button> : null}</div> : null}
     </div>
     <Dialog open={!!removing} onOpenChange={open => { if (!open) setRemoving(undefined); }}>
-      <DialogContent><DialogTitle>Remove Trusted Verifier?</DialogTitle><DialogDescription>Badges issued only by this verifier will no longer appear for you.</DialogDescription><div className="flex gap-2"><Button variant="destructive" onClick={() => change(() => { update(previous => ({ ...previous, trustedVerifierDIDs: previous.trustedVerifierDIDs.filter(did => did !== removing) })); setRemoving(undefined); })}>Remove Verifier</Button><DialogClose render={<Button variant="outline" />}>Cancel</DialogClose></div></DialogContent>
+      <DialogContent><DialogTitle>Remove Trusted Verifier?</DialogTitle><DialogDescription>Badges issued only by this verifier will no longer appear for you.</DialogDescription><div className="flex gap-2"><Button variant="destructive" onClick={() => change(() => { update(previous => {
+        const verifierColors = { ...previous.verifierColors };
+        if (removing) delete verifierColors[removing];
+        return { ...previous, verifierColors, trustedVerifierDIDs: previous.trustedVerifierDIDs.filter(did => did !== removing) };
+      }); setRemoving(undefined); })}>Remove Verifier</Button><DialogClose render={<Button variant="outline" />}>Cancel</DialogClose></div></DialogContent>
     </Dialog>
   </section>;
 }

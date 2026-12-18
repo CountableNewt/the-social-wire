@@ -1,7 +1,7 @@
 import { Agent, AppBskyGraphVerification, type AppBskyActorDefs } from "@atproto/api";
 import { getAtprotoNetwork } from "./atprotoNetwork";
 
-export type VerificationPreferences = { includesBlueskyVerification: boolean; trustedVerifierDIDs: string[] };
+export type VerificationPreferences = { includesBlueskyVerification: boolean; trustedVerifierDIDs: string[]; verifierColors?: Record<string, string> };
 export type VerificationSubject = { did: string; handle?: string; displayName?: string; verification?: AppBskyActorDefs.VerificationState };
 export type CustomVerification = { issuer: string; subject: string; handle: string; displayName: string; uri: string };
 export const DEFAULT_VERIFICATION_PREFERENCES: VerificationPreferences = { includesBlueskyVerification: true, trustedVerifierDIDs: [] };
@@ -11,7 +11,17 @@ export function parseVerificationPreferences(raw: string | null): VerificationPr
   try {
     const value = JSON.parse(raw ?? "null");
     if (!value || typeof value !== "object") return DEFAULT_VERIFICATION_PREFERENCES;
-    return { includesBlueskyVerification: value.includesBlueskyVerification !== false, trustedVerifierDIDs: [...new Set<string>(Array.isArray(value.trustedVerifierDIDs) ? value.trustedVerifierDIDs.filter((did: unknown): did is string => typeof did === "string" && isVerifierDID(did)) : [])] };
+    const trustedVerifierDIDs = [...new Set<string>(Array.isArray(value.trustedVerifierDIDs) ? value.trustedVerifierDIDs.filter((did: unknown): did is string => typeof did === "string" && isVerifierDID(did)) : [])];
+    const verifierColors: Record<string, string> = {};
+    for (const did of trustedVerifierDIDs) {
+      const color = value.verifierColors?.[did];
+      if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) verifierColors[did] = color;
+    }
+    return {
+      includesBlueskyVerification: value.includesBlueskyVerification !== false,
+      trustedVerifierDIDs,
+      ...(Object.keys(verifierColors).length ? { verifierColors } : {}),
+    };
   } catch { return DEFAULT_VERIFICATION_PREFERENCES; }
 }
 export function verificationLabel(subject: VerificationSubject, preferences: VerificationPreferences, records: readonly CustomVerification[]): string | undefined {
