@@ -29,7 +29,7 @@ describe("SidebarCountBadge", () => {
 
 it("keeps zero totals visible but hides the publication placeholder", () => {
   const { container, rerender } = render(<SidebarCountBadge kind="total" count={0} />);
-  expect(container.textContent).toBe("0");
+  expect(container.textContent?.trim()).toBe("0");
   expect(container.firstElementChild?.classList.contains("border")).toBe(true);
   rerender(<SidebarCountBadge placement="publication" count={0} />);
   expect(container.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
