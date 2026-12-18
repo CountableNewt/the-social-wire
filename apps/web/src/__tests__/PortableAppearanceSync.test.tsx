@@ -30,7 +30,7 @@ function fixture(initial?: PreferencesRecord["webAppearance"]) {
   });
   const pds = { getPreferences: get, upsertPreferences: upsert } as unknown as PDSClient;
   const pdsHook = spyOn(PDS, "usePDSClient").mockReturnValue(pds);
-  const account = spyOn(Account, "useAccountPreferences").mockImplementation(() => ({ data: record(initial), isPending: false, isError: false } as ReturnType<typeof Account.useAccountPreferences>));
+  const account = spyOn(Account, "useAccountPreferences").mockImplementation(() => ({ data: record(oauth.did === viewer ? initial : undefined), isPending: false, isError: false } as ReturnType<typeof Account.useAccountPreferences>));
   restores.push(() => auth.mockRestore(), () => appearance.mockRestore(), () => pdsHook.mockRestore(), () => account.mockRestore());
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } }); restores.push(() => cache.clear());
   const node = () => <QueryClientProvider client={cache}><PortableAppearanceSync /></QueryClientProvider>;
@@ -109,5 +109,14 @@ test("switching accounts cancels a delayed old-account preference write", async 
   const f = fixture(local), delayed = deferred<RepoRecord<PreferencesRecord>>(); f.get.mockImplementationOnce(() => delayed.promise);
   f.update({ theme: "dark" }); await settle(); f.switchAccount();
   await act(async () => { delayed.resolve(record(local)); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(f.upsert).not.toHaveBeenCalled();
+});
+
+test("a new viewer without preferences starts with system fonts and indigo", () => {
+  const f = fixture(remote);
+  f.update(remote);
+  f.switchAccount();
+  expect(f.setters.setFontFamily).toHaveBeenLastCalledWith("system");
+  expect(f.setters.setAccentColor).toHaveBeenLastCalledWith("indigo");
   expect(f.upsert).not.toHaveBeenCalled();
 });
