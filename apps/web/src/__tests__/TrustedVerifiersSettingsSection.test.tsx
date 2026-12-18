@@ -160,3 +160,15 @@ it("ignores late saved-profile responses after switching accounts", async () => 
   expect(screen.getByRole("button", { name: "Remove Verifier: @next.test" })).toBeTruthy();
   expect(profile.mock.calls.find(([actor]) => actor === issuer)?.[1]?.aborted).toBe(true);
 });
+
+it("sets and resets the badge color for an account verified by a trusted issuer", async () => {
+  const key = Verification.VERIFICATION_STORAGE_PREFIX + viewer;
+  window.localStorage.setItem(key, JSON.stringify({ trustedVerifierDIDs: [issuer], includesBlueskyVerification: false }));
+  render(<App />);
+  const badge = await screen.findByRole("img", { name: "Verified by a Custom Trusted Verifier" });
+  fireEvent.change(screen.getByLabelText(/^Badge Color:/), { target: { value: "#123456" } });
+  expect(badge.style.color).toBe("rgb(18, 52, 86)");
+  expect(Verification.parseVerificationPreferences(window.localStorage.getItem(key)).verifierColors?.[issuer]).toBe("#123456");
+  fireEvent.click(screen.getByRole("button", { name: /^Reset Badge Color:/ }));
+  expect(badge.style.color).toBe("");
+});

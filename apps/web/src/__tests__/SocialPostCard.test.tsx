@@ -158,6 +158,7 @@ describe("Social Post Rendering", () => {
     const link = pronouns.closest("a")!;
     expect(link.textContent).toBe("Reposter she/her");
     expect(link.nextElementSibling?.textContent).toBe("Mutuals");
+    expect(link.nextElementSibling?.classList.contains("text-inherit")).toBe(true);
     expect(link.parentElement?.classList.contains("items-center")).toBe(true);
     expect(link.parentElement?.classList.contains("flex-wrap")).toBe(true);
   });

@@ -71,3 +71,20 @@ it("does not invent issuers for trusted-verifier status without verification rec
   expect((await screen.findByRole("tooltip")).textContent).toContain("Recognized as a Trusted Verifier by Bluesky.");
   expect(Verification.resolveVerifierProfile).not.toHaveBeenCalled();
 });
+
+it("stacks distinct issuer colors and shows the verifier's own color independently", () => {
+  const context = spyOn(Context, "useSocialVerification").mockReturnValue({
+    ...Context.useSocialVerification(),
+    preferences: { includesBlueskyVerification: true, trustedVerifierDIDs: [issuer, other],
+      verifierColors: { [issuer]: "#112233", [other]: "#445566" } },
+  });
+  restores.push(() => context.mockRestore());
+  const { unmount } = badge({ ...subject, did: "did:web:example.org", verification: {
+    ...subject.verification, verifications: [...subject.verification.verifications, subject.verification.verifications[0]].map(v => ({ ...v, isValid: true })),
+  } });
+  expect(Array.from(screen.getByRole("img").querySelectorAll("svg"), icon => icon.style.color))
+    .toEqual(["rgb(17, 34, 51)", "rgb(68, 85, 102)"]);
+  unmount();
+  badge({ ...subject, did: issuer, verification: { verifiedStatus: "none", trustedVerifierStatus: "none", verifications: [] } });
+  expect(screen.getByRole("img", { name: "Trusted by You" }).style.color).toBe("rgb(17, 34, 51)");
+});
