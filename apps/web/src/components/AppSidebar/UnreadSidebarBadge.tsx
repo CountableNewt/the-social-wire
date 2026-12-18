@@ -6,6 +6,6 @@ export function UnreadSidebarBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   const label = String(count);
   return (
-    <SidebarMenuBadge aria-label={`${label} unread`}>{label}</SidebarMenuBadge>
+    <SidebarMenuBadge className="border border-(--purple-border)" aria-label={`${label} unread`}>{label}</SidebarMenuBadge>
   );
 }

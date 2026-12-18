@@ -114,7 +114,7 @@ function PublicationSubItemInner({
             </div>
             <SidebarMenuBadge
               className={cn(
-                "top-1/2 -translate-y-1/2",
+                "top-1/2 -translate-y-1/2 border border-(--purple-border)",
                 unreadCount <= 0 && "pointer-events-none opacity-0",
               )}
               aria-hidden={unreadCount <= 0}
