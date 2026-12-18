@@ -207,3 +207,15 @@ it("remembers Jerry’s badge setting by DID without hiding another account usin
   toggle();
   expect(badges()).toHaveLength(2);
 });
+
+it("keeps the selected badge swatch unobscured and clears selection on reset", () => {
+  render(<App />);
+  const blue = screen.getByLabelText("Blue Badge Color: Bluesky");
+  fireEvent.click(blue);
+  expect(blue.getAttribute("aria-pressed")).toBe("true");
+  expect(blue.childElementCount).toBe(0);
+  expect(blue.style.color).toBe(blue.style.backgroundColor);
+  expect(blue.classList.contains("aria-pressed:ring-current")).toBe(true);
+  fireEvent.click(screen.getByLabelText("Reset Badge Color: Bluesky"));
+  expect(blue.getAttribute("aria-pressed")).toBe("false");
+});

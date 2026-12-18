@@ -1,4 +1,4 @@
-import { Check, Pipette } from "lucide-react";
+import { Pipette } from "lucide-react";
 import { accentLabel, accentSwatches } from "@/lib/accentSwatches";
 import { ACCENT_COLOR_PREFERENCES } from "@/lib/appearance";
 import { Button } from "@/components/ui/button";
@@ -18,10 +18,8 @@ export function VerificationColorPicker({ name, color, disabled, onColor }: {
         const selected = color === value;
         return <button key={accent} type="button" title={accentLabel(accent)}
           aria-label={`${accentLabel(accent)} Badge Color: ${name}`} aria-pressed={selected}
-          className="grid size-7 place-items-center rounded-full border focus-visible:ring-2 disabled:opacity-50"
-          style={{ backgroundColor: value }} onClick={() => onColor(value)}>
-          {selected && <Check aria-hidden="true" className="size-4 rounded-full bg-background text-foreground" />}
-        </button>;
+          className="size-7 rounded-full border aria-pressed:ring-2 aria-pressed:ring-current aria-pressed:ring-offset-2 aria-pressed:ring-offset-background focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring disabled:opacity-50"
+          style={{ backgroundColor: value, color: value }} onClick={() => onColor(value)} />;
       })}
       <label className="relative grid size-7 place-items-center rounded-full border focus-within:ring-2" title="Custom Color"
         style={{ backgroundColor: custom ? color : undefined }}>
