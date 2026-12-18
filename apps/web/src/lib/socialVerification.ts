@@ -2,7 +2,7 @@ import { accentSwatches } from "./accentSwatches";
 import { Agent, AppBskyGraphVerification, type AppBskyActorDefs } from "@atproto/api";
 import { getAtprotoNetwork } from "./atprotoNetwork";
 
-export type VerificationPreferences = { includesBlueskyVerification: boolean; trustedVerifierDIDs: string[]; verifierColors?: Record<string, string> };
+export type VerificationPreferences = { verifiesJerry?: boolean; includesBlueskyVerification: boolean; trustedVerifierDIDs: string[]; verifierColors?: Record<string, string> };
 export type VerificationSubject = { did: string; handle?: string; displayName?: string; verification?: AppBskyActorDefs.VerificationState };
 export type CustomVerification = { issuer: string; subject: string; handle: string; displayName: string; uri: string };
 export const DEFAULT_VERIFICATION_PREFERENCES: VerificationPreferences = { includesBlueskyVerification: true, trustedVerifierDIDs: [] };
@@ -20,6 +20,7 @@ export function parseVerificationPreferences(raw: string | null): VerificationPr
     }
     return {
       includesBlueskyVerification: value.includesBlueskyVerification !== false,
+      ...(value.verifiesJerry === false ? { verifiesJerry: false } : {}),
       trustedVerifierDIDs,
       ...(Object.keys(verifierColors).length ? { verifierColors } : {}),
     };
