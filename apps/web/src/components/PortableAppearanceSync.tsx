@@ -29,7 +29,7 @@ function portable(value: WebAppearance): Required<WebAppearance> {
   };
 }
 
-/** Local appearance remains the first-paint/offline cache; account data is canonical. */
+/** Only the account record persists appearance choices. */
 export function PortableAppearanceSync() {
   const { session, getOAuthSession } = useAuth();
   const appearance = useAppearance(), pds = usePDSClient(), account = useAccountPreferences(), cache = useQueryClient();
@@ -46,18 +46,17 @@ export function PortableAppearanceSync() {
     if (!did || !pds || account.isPending || account.isError) return;
     const state = hydrated.current;
     if (!state || state.viewer !== did || remoteSignature && remoteSignature !== state.remote) {
-      const initial = remoteSignature || signature;
-      hydrated.current = { viewer: did, initial, pending: true, remote: remoteSignature, saved: remoteSignature };
-      if (valid(remote)) {
-        const next = portable(remote);
-        appearance.setTheme(next.theme); appearance.setFont(next.font);
-        appearance.setFontFamily(next.fontFamily); appearance.setBoldText(next.boldText);
-        appearance.setLightSepia(next.lightSepia);
-        appearance.setDarkCharcoal(next.darkCharcoal);
-        appearance.setLowercaseUi(next.lowercaseUi);
-        appearance.setAccentColor(next.accentColor);
-        appearance.setGlowIntensity(next.glowIntensity);
-      }
+      const next = portable(valid(remote) ? remote : {
+        theme: "system", font: "sans", fontFamily: "system", boldText: false,
+      });
+      hydrated.current = { viewer: did, initial: JSON.stringify(next), pending: true, remote: remoteSignature, saved: remoteSignature };
+      appearance.setTheme(next.theme); appearance.setFont(next.font);
+      appearance.setFontFamily(next.fontFamily); appearance.setBoldText(next.boldText);
+      appearance.setLightSepia(next.lightSepia);
+      appearance.setDarkCharcoal(next.darkCharcoal);
+      appearance.setLowercaseUi(next.lowercaseUi);
+      appearance.setAccentColor(next.accentColor);
+      appearance.setGlowIntensity(next.glowIntensity);
     }
     // Hook setters are stable; the canonical remote snapshot owns hydration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -94,5 +93,5 @@ export function PortableAppearanceSync() {
     // Persist the complete validated platform snapshot after hydration settles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [did, pds, signature, account.isPending, account.isError, retryEpoch]);
-  return error ? <p role="status" className="sr-only">Appearance changes are saved on this device and will sync after reconnecting.</p> : null;
+  return error ? <p role="status" className="sr-only">Appearance changes are unsaved. Keep this tab open to retry when you reconnect.</p> : null;
 }

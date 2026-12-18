@@ -13,19 +13,6 @@ import {
   environmentBannerHeight,
   getAppEnv,
 } from "@/lib/appEnv";
-import {
-  ACCENT_COLOR_PREFERENCES,
-  ACCENT_COLOR_STORAGE_KEY,
-  GLOW_STORAGE_KEY,
-  BOLD_TEXT_STORAGE_KEY,
-  LOWERCASE_UI_STORAGE_KEY,
-  DEFAULT_ACCENT_COLOR,
-  FONT_FAMILY_STORAGE_KEY,
-  FONT_STORAGE_KEY,
-  THEME_STORAGE_KEY,
-  SEPIA_STORAGE_KEY,
-  CHARCOAL_STORAGE_KEY,
-} from "@/lib/appearance";
 
 const siteUrl = metadataSiteUrl();
 
@@ -104,6 +91,11 @@ export default function RootLayout({
 }>) {
   return (
     <html
+      data-theme="system"
+      data-font="sans"
+      data-font-family="system"
+      data-bold-text="false"
+      data-accent="indigo"
       lang="en"
       className={`${GeistSans.variable} ${GeistSerif.variable} ${GeistMono.variable} h-full antialiased`}
       suppressHydrationWarning
@@ -112,7 +104,13 @@ export default function RootLayout({
         <script
           id="appearance"
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var p=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var theme=p==="light"||p==="dark"?p:"system";var f=localStorage.getItem(${JSON.stringify(FONT_STORAGE_KEY)});var font=f==="serif"||f==="mono"?f:"sans";var family=localStorage.getItem(${JSON.stringify(FONT_FAMILY_STORAGE_KEY)})==="geist"?"geist":"system";var bold=localStorage.getItem(${JSON.stringify(BOLD_TEXT_STORAGE_KEY)})==="1";var systemDark=window.matchMedia("(prefers-color-scheme: dark)").matches;var computed=theme==="dark"||theme==="system"&&systemDark?"dark":"light";var root=document.documentElement;root.classList.toggle("dark",computed==="dark");root.classList.toggle("light",computed==="light");root.dataset.theme=computed==="dark"?(localStorage.getItem(${JSON.stringify(CHARCOAL_STORAGE_KEY)})==="1"?"charcoal":theme):(localStorage.getItem(${JSON.stringify(SEPIA_STORAGE_KEY)})==="1"?"sepia":theme);root.dataset.computedTheme=computed;root.dataset.font=font;root.dataset.fontFamily=family;root.dataset.lowercaseUi=localStorage.getItem(${JSON.stringify(LOWERCASE_UI_STORAGE_KEY)})==="1"?"true":"false";root.dataset.boldText=bold?"true":"false";var a=localStorage.getItem(${JSON.stringify(ACCENT_COLOR_STORAGE_KEY)});root.dataset.accent=${JSON.stringify(ACCENT_COLOR_PREFERENCES)}.indexOf(a)>=0?a:${JSON.stringify(DEFAULT_ACCENT_COLOR)};var g=localStorage.getItem(${JSON.stringify(GLOW_STORAGE_KEY)});if(g&&Number.isInteger(+g)&&+g>=0&&+g<=100)root.style.setProperty("--glow-level",g);root.style.colorScheme=computed;}catch(e){}})();`,
+            __html: `(function(){
+              var root=document.documentElement;
+              var computed=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+              root.classList.add(computed);
+              root.dataset.computedTheme=computed;
+              root.style.colorScheme=computed;
+            })();`,
           }}
         />
       </head>
