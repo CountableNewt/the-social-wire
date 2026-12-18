@@ -88,3 +88,17 @@ it("stacks distinct issuer colors and shows the verifier's own color independent
   badge({ ...subject, did: issuer, verification: { verifiedStatus: "none", trustedVerifierStatus: "none", verifications: [] } });
   expect(screen.getByRole("img", { name: "Trusted by You" }).style.color).toBe("rgb(17, 34, 51)");
 });
+
+it("uses the Bluesky default alongside a more specific issuer color", () => {
+  const context = spyOn(Context, "useSocialVerification").mockReturnValue({
+    ...Context.useSocialVerification(),
+    preferences: { includesBlueskyVerification: true, trustedVerifierDIDs: [issuer],
+      verifierColors: { bluesky: "#abcdef", [issuer]: "#112233" } },
+  });
+  restores.push(() => context.mockRestore());
+  badge({ ...subject, verification: {
+    ...subject.verification, verifications: subject.verification.verifications.map(v => ({ ...v, isValid: true })),
+  } });
+  expect(Array.from(screen.getByRole("img").querySelectorAll("svg"), icon => icon.style.color))
+    .toEqual(["rgb(17, 34, 51)", "rgb(171, 205, 239)"]);
+});
