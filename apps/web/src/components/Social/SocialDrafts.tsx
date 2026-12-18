@@ -33,7 +33,7 @@ function SocialDraftsViewer() {
         {list.isPending ? <p role="status">Loading drafts…</p> : null}
         {recovery.error ? <div role="alert"><p>Pending draft deletions could not be restored.</p><Button variant="outline" onClick={() => { void recovery.refetch(); }}>Retry Recovery</Button></div> : null}
         {list.error ? <div role="alert"><p>{scopeError(list.error) ? SCOPE_RECOVERY_MESSAGE : "Drafts could not be loaded. Please retry."}</p><Button variant="outline" onClick={() => { void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch()); }}>Retry</Button></div> : null}
-        {!list.isPending && !list.error && !drafts.length ? <div className="space-y-2 py-12 text-center"><h2 className="font-semibold">No Drafts Yet</h2><p className="text-sm text-muted-foreground">Your {terms.posts} are autosaved as drafts while you write.</p><Button onClick={() => setEditor({})}>New {terms.post}</Button></div> : null}
+        {!list.isPending && !list.error && !drafts.length ? <div className="space-y-2 py-12 text-center"><h2 className="font-semibold">No Drafts Yet</h2><Button onClick={() => setEditor({})}>New {terms.post}</Button></div> : null}
         {drafts.map(draft => <SocialDraftRow key={draft.id} draft={draft} disabled={deletion.isPending} deletionPending={pendingDeletionIds.has(draft.id)} onOpen={() => setEditor({ draft })} onDelete={() => { deletion.reset(); setDeleting(draft); }} />)}
         {list.hasNextPage ? <Button variant="outline" disabled={list.isFetching} onClick={() => { void list.fetchNextPage(); }}>{list.isFetchingNextPage ? "Loading More…" : "Load More"}</Button> : null}
       </>}

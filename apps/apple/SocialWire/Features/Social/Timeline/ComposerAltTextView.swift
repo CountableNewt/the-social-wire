@@ -53,9 +53,7 @@ struct ComposerAltTextView: View {
                 } header: {
                     Text("Alt Text")
                 } footer: {
-                    Text(allowsGeneration
-                         ? "Describe the important visual details for people who can’t see the photo. Generated text stays on this device until you publish the post."
-                         : "Describe the important visual details for people who can’t see the photo.")
+                    Text("Describe the important visual details for people who can’t see the photo.")
                 }
             }
             .navigationTitle("Photo Description")

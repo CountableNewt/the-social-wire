@@ -54,7 +54,6 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
   const cache = useQueryClient();
   const [open, setOpen] = useState(!!initialActor);
   const [pending, setPending] = useState(false);
-  const [published, setPublished] = useState(false);
   const stopRefresh = useRef<(() => void) | undefined>(undefined);
   const active = useRef(false);
   useLayoutEffect(() => {
@@ -68,14 +67,12 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
 
   function changeOpen(value: boolean) {
     if (pending) return;
-    if (value) setPublished(false);
     setOpen(value);
     if (!value) onClose?.();
   }
 
   function finish(ownerDid: string, actorDids: string[]) {
     setPending(false);
-    setPublished(true);
     setOpen(false);
     if (actorDids.includes(ownerDid)) {
       stopRefresh.current?.();
@@ -109,7 +106,6 @@ function SocialAccountPostComposeDialog({ post, moderation, mode, trigger, initi
         </SocialComposerFolio>
       </DialogContent>
     </Dialog>
-    {published ? <p role="status" className="mt-2 text-xs text-muted-foreground">{quote ? `Quote ${terms.post} Published` : "Reply Published"}</p> : null}
   </>;
 }
 
@@ -263,7 +259,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
 
   return <>
     {accountPicker(segments[0], 0)}
-    {locked ? <p role="status">{thread ? `${completed} of ${segments.length} ${terms.posts} Published. Retry Continues This Thread.` : `Retry Continues The Same ${terms.post} Without Duplicating It.`}</p> : null}
+    {locked && thread ? <p role="status">{completed} of {segments.length} {terms.posts} Published</p> : null}
     {locked && !pending ? discardRequested ? <div className="rounded-xl border p-3 text-sm">
       <p>Discard This Draft? A {terms.post} With An Unconfirmed Result May Already Be Published.</p>
       <Button type="button" variant="destructive" onClick={() => { void draft.clear().then(() => {

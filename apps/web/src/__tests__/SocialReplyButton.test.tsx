@@ -69,7 +69,8 @@ it("opens the selected post composer and publishes only on explicit submission w
   expect(screen.getByRole("button", { name: "Post Reply" }).hasAttribute("disabled")).toBe(true);
   fireEvent.change(field, { target: { value: "Reply To This Post" } });
   fireEvent.click(screen.getByRole("button", { name: "Post Reply" }));
-  await screen.findByText("Reply Published");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText("Reply Published")).toBeNull();
   expect(publish).toHaveBeenCalledTimes(1);
   expect(publish.mock.calls[0]![0]).toMatchObject({ session: oauth, text: "Reply To This Post", replyTo: post });
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -116,7 +117,8 @@ it("preserves the failed draft and successfully retries without closing prematur
   expect(screen.getByRole("dialog")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Post Reply" }).hasAttribute("disabled")).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Post Reply" }));
-  await screen.findByText("Reply Published");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText("Reply Published")).toBeNull();
   expect(publish).toHaveBeenCalledTimes(2);
   expect(publish.mock.calls[1]![0].text).toBe("Keep This Draft");
 });

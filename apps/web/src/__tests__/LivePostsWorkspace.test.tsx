@@ -1,3 +1,4 @@
+import { livePostErrorMessage } from "@/lib/livePosts/livePostErrorMessage";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -197,6 +198,7 @@ test("keeps the expanded live event form in a viewport-bounded scroll container"
   const dialog = screen.getByRole("dialog", { name: "New Live Event" });
   expect(dialog.classList.contains("max-h-[calc(100dvh-2rem)]")).toBe(true);
   expect(dialog.classList.contains("overflow-y-auto")).toBe(true);
+  expect(within(dialog).getByText("Changes apply only to future article updates.")).toBeTruthy();
   expect(dialog.contains(screen.getByRole("combobox", { name: "Timestamp Format" }))).toBe(true);
   expect(dialog.contains(screen.getByRole("button", { name: "Create Event" }))).toBe(true);
 });
@@ -436,4 +438,9 @@ test("retains existing pckt event history and end action without an editable dra
   expect(screen.getByText("Published Earlier")).toBeTruthy();
   expect(screen.getByRole("button", { name: "End Live Post" })).toBeTruthy();
   expect(state.publishUpdate).not.toHaveBeenCalled();
+});
+
+test("keeps live post errors specific without generic retry instructions", () => {
+  expect(livePostErrorMessage(null)).toBe("The Live Post Could Not Be Saved.");
+  expect(livePostErrorMessage(new Error("Upload failed"))).toBe("Upload failed");
 });
