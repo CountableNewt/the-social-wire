@@ -933,7 +933,7 @@ html:is([data-theme="sepia"], [data-theme="charcoal"]) {
   }
 
   .dark .social-attribution-chip {
-    background-color: oklch(0.33 0.085 var(--action-hue));
+    background-color: oklch(var(--action-dark-fill, 0.33 0.085) var(--action-hue));
     border-color: oklch(0.76 0.16 var(--action-hue) / 0.52);
     color: oklch(0.88 0.105 var(--action-hue));
   }

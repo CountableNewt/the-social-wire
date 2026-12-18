@@ -8,8 +8,8 @@ import { SocialVerificationBadge } from "./SocialVerificationBadge";
 import { socialPostUrl } from "./socialUrls";
 
 const chipColors = {
-  quote: "[--action-hue:293]",
-  reply: "[--action-hue:260]",
+  quote: "[--action-hue:293] [--action-dark-fill:0.31_0.105]",
+  reply: "[--action-hue:260] [--action-dark-fill:0.31_0.105]",
   repost: "[--action-hue:150]",
 };
 

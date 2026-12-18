@@ -34,6 +34,7 @@ describe("SocialAttributionChip", () => {
       expect(Array.from(chip.classList)).toEqual(expect.arrayContaining([
         "social-attribution-chip", `[--action-hue:${hue}]`,
       ]));
+      expect(chip.classList.contains("[--action-dark-fill:0.31_0.105]")).toBe(reason !== "repost");
       const glyph = chip.querySelector("svg")!;
       expect(glyph.classList.contains("text-inherit")).toBe(true);
       expect(glyph.classList.contains(`dark:text-${color}-400`)).toBe(false);
