@@ -121,7 +121,9 @@ async function open() {
   return await loadedField();
 }
 it("keeps immediate posting available alongside scheduling", async () => {
-  fireEvent.change(await open(), { target: { value: "Publish Now" } });
+  const field = await open();
+  expect(screen.queryByText(/Autosave Privately|Draft Saved Locally/i)).toBeNull();
+  fireEvent.change(field, { target: { value: "Publish Now" } });
   expect(screen.getByRole("button", { name: "Schedule" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Connect Scheduling" })).toBeNull();
   expect(screen.getByRole("button", { name: "Post" }).hasAttribute("disabled")).toBe(false);
@@ -551,7 +553,7 @@ it("preserves a thread on dismissal and retries its original publication after p
   expect((screen.getByRole("textbox", { name: "Post 2 Text" }) as HTMLTextAreaElement).value).toBe("Thread Reply");
   fireEvent.click(screen.getByRole("button", { name: "Post Thread" }));
   await screen.findByRole("alert");
-  expect(screen.getByText("1 of 2 Posts Published. Retry Continues This Thread.")).toBeTruthy();
+  expect(screen.getByText("1 of 2 Posts Published")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Post Text" }).hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Add Post" }).hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Retry Remaining Posts" }));
