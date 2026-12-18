@@ -50,7 +50,7 @@ import { PublicationTabs } from "./PublicationTabs";
 import { SidebarSocialSection } from "./SidebarSocialSection";
 import { SidebarToolsSection } from "./SidebarToolsSection";
 import { SidebarMediaSection } from "./SidebarMediaSection";
-import { ReadLaterSidebarBadge } from "./ReadLaterSidebarBadge";
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
 import { defaultSidebarExpandedKeys } from "@/lib/sidebarExpandedKeysStorage";
 import {
@@ -626,7 +626,7 @@ export function AppSidebar({
                       ? configuredReadLater.sembleConnection?.collectionName || "Saved"
                       : "Saved"}
                   </span>
-                  <ReadLaterSidebarBadge
+                  <SidebarCountBadge kind="saved"
                     count={displayedReadLaterUnread}
                   />
                 </SidebarMenuButton>
@@ -641,7 +641,7 @@ export function AppSidebar({
                 >
                   <Archive />
                   <span>Archive</span>
-                  <ReadLaterSidebarBadge
+                  <SidebarCountBadge kind="saved"
                     count={displayedArchiveUnread}
                   />
                 </SidebarMenuButton>

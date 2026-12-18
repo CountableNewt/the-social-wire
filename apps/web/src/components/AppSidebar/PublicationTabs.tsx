@@ -13,7 +13,7 @@ import {
 import type { DiscoveredPublication } from "@/lib/atprotoClient";
 import type { ReaderNavigationFeed } from "@/lib/feedPreferences";
 import type { PublicationTab } from "./appSidebarConstants";
-import { SidebarSectionUnreadBadge } from "./SidebarSectionUnreadBadge";
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import { SidebarReadBulkMenuWrap } from "./SidebarReadBulkMenuWrap";
 
 export function PublicationTabs({
@@ -70,7 +70,7 @@ export function PublicationTabs({
                 <Newspaper />
                 <span>Subscribed</span>
                 {showSubscribedUnreadCount && subscribedUnread != null && subscribedUnread > 0 ? (
-                  <SidebarSectionUnreadBadge count={subscribedUnread} />
+                  <SidebarCountBadge placement="section" count={subscribedUnread} />
                 ) : null}
               </SidebarMenuButton>
             </SidebarReadBulkMenuWrap>
@@ -94,7 +94,7 @@ export function PublicationTabs({
                 <Users />
                 <span>Following</span>
                 {showFollowingUnreadCount && followingUnread != null && followingUnread > 0 ? (
-                  <SidebarSectionUnreadBadge count={followingUnread} />
+                  <SidebarCountBadge placement="section" count={followingUnread} />
                 ) : null}
               </SidebarMenuButton>
             </SidebarReadBulkMenuWrap>

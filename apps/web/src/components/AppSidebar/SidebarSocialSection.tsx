@@ -3,7 +3,7 @@
 import { SOCIAL_DESTINATIONS } from "@/lib/sidebarNavigation";
 import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 
-import { UnreadSidebarBadge } from "./UnreadSidebarBadge";
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import { requestSocialHomeRefresh } from "@/lib/socialHomeRefresh";
 
 export function SidebarSocialSection({ destinations = SOCIAL_DESTINATIONS, active, activeSection = "home", onHome, onHomeIntent, onNavigate, notificationCount = 0, messageCount = 0 }: {
@@ -28,7 +28,7 @@ export function SidebarSocialSection({ destinations = SOCIAL_DESTINATIONS, activ
           }}>
             <Icon aria-hidden="true" /><span className="truncate">{name}</span>
           </SidebarMenuButton>
-          {section === "notifications" ? <UnreadSidebarBadge count={notificationCount} /> : section === "messages" ? <UnreadSidebarBadge count={messageCount} /> : null}
+          {section === "notifications" ? <SidebarCountBadge count={notificationCount} /> : section === "messages" ? <SidebarCountBadge count={messageCount} /> : null}
         </SidebarMenuItem>;
       })}
     </SidebarMenu>
