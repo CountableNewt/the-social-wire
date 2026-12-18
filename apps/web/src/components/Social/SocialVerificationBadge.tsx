@@ -7,10 +7,13 @@ import { verificationIssuers, verificationLabel, type VerificationSubject } from
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SocialVerifierIdentity } from "./SocialVerifierIdentity";
 
+const JERRY_CHEN_DID = "did:plc:vc7f4oafdgxsihk4cry2xpze";
+
 export function SocialVerificationBadge({ subject, actionChip = false }: { subject: VerificationSubject; actionChip?: boolean }) {
   const tooltipId = useId();
   const [open, setOpen] = useState(false);
   const { preferences, records } = useSocialVerification();
+  if (subject.did === JERRY_CHEN_DID && preferences.verifiesJerry === false) return null;
   const status = verificationLabel(subject, preferences, records);
   const trusted = preferences.trustedVerifierDIDs.includes(subject.did);
   const official = status === "Trusted Verifier on Bluesky";

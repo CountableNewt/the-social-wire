@@ -46,6 +46,14 @@ export function TrustedVerifiersSettingsSection() {
       <p className="text-sm text-muted-foreground">Show Bluesky verification badges and trust additional accounts that issue verifications. These settings apply to this account in this browser.</p>
       <div className="flex min-h-12 items-center justify-between gap-4 text-sm font-medium"><span>Bluesky Verification</span><Switch aria-label="Bluesky Verification" checked={preferences.includesBlueskyVerification} disabled={!available || pending} onCheckedChange={checked => change(() => update(previous => ({ ...previous, includesBlueskyVerification: checked })))} /></div>
       <VerificationColorPicker name="Bluesky" color={preferences.verifierColors?.bluesky} disabled={!available || pending} onColor={color => setColor("bluesky", color)} />
+      <div className="flex min-h-12 items-center justify-between gap-4 text-sm font-medium">
+        <div>
+          <span>Verify Jerry</span>
+          <p className="font-normal text-muted-foreground">Show Jerry Chen’s verification badge.</p>
+        </div>
+        <Switch aria-label="Verify Jerry" checked={preferences.verifiesJerry !== false} disabled={!available || pending}
+          onCheckedChange={checked => change(() => update(previous => ({ ...previous, verifiesJerry: checked })))} />
+      </div>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); void add(); }}>
         <div className="flex min-w-0 flex-1 flex-col gap-2 text-sm">
           <label htmlFor="trusted-verifier-actor">Verifier Handle or DID</label>
