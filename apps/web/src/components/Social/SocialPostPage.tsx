@@ -14,6 +14,7 @@ import { useBlueskyPostThread } from "@/hooks/useBlueskyPostThread";
 import { useSocialThreadNavigation } from "@/hooks/useSocialThreadNavigation";
 import { isSocialPostUri } from "@/lib/socialPostNavigation";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
+import { socialReplyMetadata } from "@/lib/socialReplyMetadata";
 import { collectSocialThreadReplies, socialThreadReplyIndent } from "@/lib/socialThreadReplies";
 import { SocialPostQuotes } from "./SocialPostQuotes";
 import { SocialPostCard } from "./SocialPostCard";
@@ -65,6 +66,7 @@ function SocialPostViewer({ uri }: { uri: string | null | undefined }) {
   while (AppBskyFeedDefs.isThreadViewPost(parent) && parents.length < 80 && !seen.has(parent.post.uri)) {
     seen.add(parent.post.uri); parents.unshift(parent.post); parent = parent.parent;
   }
+  const ancestors = new Map(parents.map(post => [post.uri, post]));
   const replies = collectSocialThreadReplies(root, seen);
   const rootItem: AppBskyFeedDefs.FeedViewPost | undefined = root ? {
     post: root.post,
@@ -86,7 +88,7 @@ function SocialPostViewer({ uri }: { uri: string | null | undefined }) {
     <div ref={setScrollContainer} className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><section aria-label={`${terms.post} Conversation`} className="relative mx-auto flex max-w-2xl flex-col gap-3 p-3 sm:p-4">
       {!valid ? <p role="alert">This {terms.post} link is invalid.</p> : error ? <div role="alert" className="flex flex-col items-start gap-3"><p>{error}</p><Button variant="outline" onClick={() => { if (catalog.isError) void catalog.refetch(); else void query.refetch(); }}>Retry</Button></div> : !moderation || query.isPending ? <p role="status">Loading conversation…</p> : !root || !rootItem || rootHidden ? <p>This conversation is unavailable.</p> : <>
         {showContext ? <SocialAuthorThreadIndicator item={rootItem} thread={socialAuthorThreadRoot(root)} moderation={moderation} onOpen={openUri} /> : null}
-        {showContext && !threadNavigation.focused ? parents.map(post => <SocialPostCard key={post.uri} item={{ post }} moderation={moderation} onOpen={() => openPost(post)} onOpenPost={openPost} actions={<SocialPostActions post={post} moderation={moderation} />} />) : null}
+        {showContext ? parents.map(post => <SocialPostCard key={post.uri} item={{ post, reply: socialReplyMetadata({ post }, ancestors) }} moderation={moderation} onOpen={() => openPost(post)} onOpenPost={openPost} actions={<SocialPostActions post={post} moderation={moderation} />} />) : null}
         <SocialPostCard analyticsSurface="post-viewer" item={rootItem} moderation={moderation} detailedTimestamp onOpenPost={openPost} actions={<SocialPostActions post={root.post} moderation={moderation} />} />
         {showContext ? <>
         <div role="group" aria-label="Conversation Views" className="flex items-center gap-1 border-b pb-2">
@@ -95,7 +97,7 @@ function SocialPostViewer({ uri }: { uri: string | null | undefined }) {
         </div>
         {quotesSelected ? <SocialPostQuotes uri={root.post.uri} moderation={moderation} onOpenPost={openPost} onReady={restorePosition} /> : <section id="social-post-replies" aria-label="Replies" className="flex flex-col gap-3">
           <h2 className="sr-only">Replies</h2>
-          {!replies.length ? <p className="text-sm text-muted-foreground">No replies yet.</p> : replies.map(({ post, parent, depth, hasMore }) => {
+          {!replies.length && (root.post.replyCount ?? 0) > 0 ? <div className="text-sm text-muted-foreground">No visible replies returned. <Button variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>Retry</Button></div> : !replies.length ? <p className="text-sm text-muted-foreground">No replies yet.</p> : replies.map(({ post, parent, depth, hasMore }) => {
             if (isSocialInteractionHidden({ post, reply: { root: { ...root.post, $type: "app.bsky.feed.defs#postView" }, parent: { ...parent, $type: "app.bsky.feed.defs#postView" } } }, moderation)) return null;
             const content = moderateSocialPost(post, moderation).ui("contentList");
             const showMore = hasMore && !content.filter && !content.blur && !content.noOverride && validateSocialPostRecord(post.record).success;
