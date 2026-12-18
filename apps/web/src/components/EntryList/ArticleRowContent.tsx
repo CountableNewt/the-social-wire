@@ -69,7 +69,7 @@ export function ArticleRowContent({
         {publication?.faviconUrl ? (
           <PublicationChip
             publication={publication}
-            className="max-w-[12rem] border-0 bg-transparent px-0 py-0 text-foreground/80"
+            className="max-w-[12rem]"
           />
         ) : publication ? (
           <span className="max-w-full truncate font-semibold text-foreground/80">{publication.name}</span>
