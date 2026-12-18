@@ -82,7 +82,7 @@ func buildRouter(core config.Core, env config.Env, services runtimeServices) (ht
 	if services.surface.includes(Publishing) {
 		edge.RegisterGIF(protected, core, admission)
 		services.drafts.Register(protected)
-		articles.Register(protected, services.repo)
+		articles.Register(protected, services.repo, services.logger)
 	}
 	if services.surface.includes(Reader) {
 		syncapi.Register(protected, services.db, services.repo)
