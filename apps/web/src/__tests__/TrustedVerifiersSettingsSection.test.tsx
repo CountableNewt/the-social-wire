@@ -186,3 +186,24 @@ it("persists a Bluesky theme swatch and lets the wheel override and reset it", (
   fireEvent.click(screen.getByRole("button", { name: "Reset Badge Color: Bluesky" }));
   expect(badge.style.color).toBe("");
 });
+
+it("remembers Jerry’s badge setting by DID without hiding another account using his handle", () => {
+  const jerry = { ...subject, did: "did:plc:vc7f4oafdgxsihk4cry2xpze", handle: "renamed.test" };
+  const tree = <QueryClientProvider client={client}><SocialVerificationProvider>
+    <TrustedVerifiersSettingsSection />
+    <ProfileDisplayName name="Jerry" subject={jerry} />
+    <ProfileDisplayName name="Other" subject={{ ...subject, handle: "jcsalterego.bsky.social" }} />
+  </SocialVerificationProvider></QueryClientProvider>;
+  const first = render(tree);
+  const toggle = () => fireEvent.click(screen.getByRole("switch", { name: "Verify Jerry" }));
+  const badges = () => screen.getAllByRole("img", { name: "Verified on Bluesky" });
+  expect(badges()).toHaveLength(2);
+  toggle();
+  expect(badges()).toHaveLength(1);
+  expect(badges()[0].parentElement?.textContent).toContain("Other");
+  first.unmount();
+  render(tree);
+  expect(badges()).toHaveLength(1);
+  toggle();
+  expect(badges()).toHaveLength(2);
+});
