@@ -1,3 +1,4 @@
+import { accentSwatches } from "./accentSwatches";
 import { Agent, AppBskyGraphVerification, type AppBskyActorDefs } from "@atproto/api";
 import { getAtprotoNetwork } from "./atprotoNetwork";
 
@@ -13,9 +14,9 @@ export function parseVerificationPreferences(raw: string | null): VerificationPr
     if (!value || typeof value !== "object") return DEFAULT_VERIFICATION_PREFERENCES;
     const trustedVerifierDIDs = [...new Set<string>(Array.isArray(value.trustedVerifierDIDs) ? value.trustedVerifierDIDs.filter((did: unknown): did is string => typeof did === "string" && isVerifierDID(did)) : [])];
     const verifierColors: Record<string, string> = {};
-    for (const did of trustedVerifierDIDs) {
+    for (const did of ["bluesky", ...trustedVerifierDIDs]) {
       const color = value.verifierColors?.[did];
-      if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) verifierColors[did] = color;
+      if (typeof color === "string" && (/^#[0-9a-f]{6}$/i.test(color) || Object.values(accentSwatches).includes(color))) verifierColors[did] = color;
     }
     return {
       includesBlueskyVerification: value.includesBlueskyVerification !== false,

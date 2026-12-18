@@ -140,7 +140,9 @@ describe("PublicationTabs", () => {
     const result = await fetchAppViewUnreadCounts({} as OAuthSession, rssIds);
     for (const [id, count] of Object.entries(result.counts)) counts.set(id, count);
     rerender(card());
-    expect(within(tab).getByLabelText("20 unread").textContent).toBe("20");
+    const count = within(tab).getByLabelText("20 unread");
+    expect(count.textContent).toBe("20");
+    expect(Array.from(count.classList)).toEqual(expect.arrayContaining(["border", "border-(--purple-border)"]));
   });
 
   it("asks before marking every Subscribed article unread and allows cancellation", async () => {

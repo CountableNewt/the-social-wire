@@ -166,9 +166,23 @@ it("sets and resets the badge color for an account verified by a trusted issuer"
   window.localStorage.setItem(key, JSON.stringify({ trustedVerifierDIDs: [issuer], includesBlueskyVerification: false }));
   render(<App />);
   const badge = await screen.findByRole("img", { name: "Verified by a Custom Trusted Verifier" });
-  fireEvent.change(screen.getByLabelText(/^Badge Color:/), { target: { value: "#123456" } });
+  fireEvent.change(screen.getByLabelText(/^Badge Color: (?!Bluesky)/), { target: { value: "#123456" } });
   expect(badge.style.color).toBe("rgb(18, 52, 86)");
   expect(Verification.parseVerificationPreferences(window.localStorage.getItem(key)).verifierColors?.[issuer]).toBe("#123456");
   fireEvent.click(screen.getByRole("button", { name: /^Reset Badge Color:/ }));
+  expect(badge.style.color).toBe("");
+});
+
+it("persists a Bluesky theme swatch and lets the wheel override and reset it", () => {
+  const view = render(<App />);
+  const mint = "Mint Badge Color: Bluesky";
+  fireEvent.click(screen.getByRole("button", { name: mint }));
+  view.unmount();
+  render(<App />);
+  expect(screen.getByRole("button", { name: mint }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(screen.getByLabelText("Badge Color: Bluesky"), { target: { value: "#123456" } });
+  const badge = screen.getByRole("img", { name: "Verified on Bluesky" });
+  expect(badge.querySelector("svg")?.style.color).toBe("rgb(18, 52, 86)");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Badge Color: Bluesky" }));
   expect(badge.style.color).toBe("");
 });

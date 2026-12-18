@@ -152,7 +152,7 @@ export function FolderBranch({
               </span>
             ) : null}
             {folderUnread != null && folderUnread > 0 ? (
-              <SidebarMenuBadge aria-label={`${folderUnread} unread`}>
+              <SidebarMenuBadge className="border border-(--purple-border)" aria-label={`${folderUnread} unread`}>
                 {folderUnread}
               </SidebarMenuBadge>
             ) : null}
