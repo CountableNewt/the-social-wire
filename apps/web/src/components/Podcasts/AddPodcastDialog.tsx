@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { CirclePlus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -69,14 +69,11 @@ export function AddPodcastDialog({ mode, onAdded }: { mode: "search" | "feed"; o
       <Icon aria-hidden />
       <span className="@max-[32rem]/podcasts:hidden">{directory ? "Search" : title}</span>
     </DialogTrigger>
-    <DialogContent aria-describedby={`${id}-description`} className={cn(
+    <DialogContent className={cn(
       "max-h-[85svh] grid-cols-1 overflow-y-auto", directory && "sm:max-w-[min(42rem,calc(100%-1.5rem))]",
     )}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription id={`${id}-description`}>
-          Subscriptions are saved privately in your personal Space. Episodes play straight from each publisher.
-        </DialogDescription>
       </DialogHeader>
       {privateFeed ? <div className="flex flex-col gap-3 text-sm">
         <p>This feed looks private, for example a supporter feed with a personal link. It will be saved only in your personal Space and read on demand, never stored by Social Wire.</p>
