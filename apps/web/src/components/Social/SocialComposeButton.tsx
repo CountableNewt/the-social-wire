@@ -258,6 +258,8 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
   }
 
   if (!session) return null;
+  const draftStatus = !draft.loaded ? "Restoring Draft…" : draft.saving ? "Saving Draft…" : draft.status;
+  const showDraftStatus = draftStatus !== "Draft Saved Locally" && draftStatus !== "Draft Saved";
   return <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6">
     {posted ? <p role="status" className={`${sharingNeedsAttention ? "" : "animate-out fade-out-0 duration-300 [animation-delay:3s] [animation-fill-mode:forwards] motion-reduce:animate-none"} rounded-xl border bg-popover/95 px-3 py-2 text-sm shadow-sm`}>{sharingNeedsAttention ? <>{terms.post} Scheduled; Calendar Sharing Needs Attention. <Link href="/content-calendar" className="underline">Open Content Calendar to Retry Sharing</Link></> : scheduled ? `${terms.post} Scheduled` : `${terms.post} Published`}</p> : null}
     <Dialog open={open} onOpenChange={value => { void changeOpen(value); }}>
@@ -268,7 +270,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
             <>
               <div className="min-w-0 flex-1">
                 <DialogTitle className="text-sm font-semibold">{activeDraft ? segments.length > 1 ? "Edit Thread Draft" : `Edit ${terms.post} Draft` : segments.length > 1 ? "New Thread" : `New ${terms.post}`}</DialogTitle>
-                <DialogDescription className="text-xs">{!delegatedSingle ? `${terms.posts} and Threads Autosave Privately Across Your Devices.` : `Share a ${terms.post} on Bluesky`}</DialogDescription>
+                {delegatedSingle ? <DialogDescription className="text-xs">Share a {terms.post} on Bluesky</DialogDescription> : null}
               </div>
               {!pending ? <DialogClose aria-label="Close" className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"><XIcon className="size-4" /></DialogClose> : null}
             </>
@@ -319,11 +321,11 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
             close={() => { setOpen(false); resetDraft(); onClose?.(); }}
           />}
           {segments.length > 1 ? <p className="text-xs text-muted-foreground">Threads Publish in Order. Each {terms.post} Replies to the Previous {terms.post}.</p> : null}
-          {locked ? <p role="status" className="text-sm text-muted-foreground">{completed} of {segments.length} {terms.posts} Published. Retry Continues This Thread.</p> : null}
+          {locked ? <p role="status" className="text-sm text-muted-foreground">{completed} of {segments.length} {terms.posts} Published</p> : null}
           {locked && !pending ? discardRequested ? <div className="rounded-xl border p-3 text-sm"><p>Discard the Remaining Draft? Published {terms.posts} Will Stay on Bluesky. A {terms.post} With an Unconfirmed Result May Also Have Published.</p><div className="mt-2 flex gap-2"><Button type="button" variant="destructive" onClick={() => { void draft.clear().then(() => { resetDraft(); setError(undefined); }).catch(() => setError("Draft Could Not Be Cleared")); }}>Discard Remaining Draft</Button><Button type="button" variant="outline" onClick={() => setDiscardRequested(false)}>Keep Draft</Button></div></div> : <Button type="button" variant="outline" onClick={() => setDiscardRequested(true)}>{segments.length > 1 ? "Start a New Thread" : `Start A New ${terms.post}`}</Button> : null}
           {(mode === "schedule") ? <SchedulingReadiness connected={scheduler.readiness.data?.connected} pending={scheduler.readiness.isPending} failed={scheduler.readiness.isError} connectUrl={scheduler.connectUrl} retry={() => { void scheduler.readiness.refetch(); }} /> : null}
-          {!draft.loaded ? <p role="status">Restoring Draft…</p> : <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{draft.saving ? "Saving Draft…" : draft.status}</p>}
-          {draft.pendingCleanups ? <div role="status" className="text-sm text-muted-foreground">{terms.post} Published. Draft Cleanup Will Retry.<Button type="button" variant="outline" disabled={pending} onClick={() => { void draft.retryCleanups().catch(() => {}); }}>Retry Draft Cleanup</Button></div> : null}
+          {showDraftStatus ? <p role="status" className="text-xs text-muted-foreground">{draftStatus}</p> : null}
+          {draft.pendingCleanups ? <div role="status" className="text-sm text-muted-foreground">{terms.post} Published.<Button type="button" variant="outline" disabled={pending} onClick={() => { void draft.retryCleanups().catch(() => {}); }}>Retry Draft Cleanup</Button></div> : null}
           {draft.completed || published ? <Button type="button" variant="outline" disabled={pending || draft.saving} onClick={() => { void retryDraftSync(); }}>Finish Draft Cleanup</Button> : null}
           {draft.hasUnavailableMedia ? <div role="alert" className="space-y-2 rounded-xl border p-3 text-sm"><p>Some Attachments Are Unavailable. Retry Loading Private Photos, Reattach Them on the Original Device, or Remove Them Here.</p><Button type="button" variant="outline" disabled={pending || closingDraft || locked} onClick={removeUnavailableAttachments}>Remove Unavailable Attachments</Button></div> : null}
           {unsupportedDraftSettings ? <p role="alert" className="text-sm text-muted-foreground">This Draft Has Quote, Language, Content Label, or Audience Settings That This Composer Cannot Publish Yet. Continue in the Original App to Keep Those Settings.</p> : null}

@@ -351,7 +351,7 @@ describe("article publishing workspace", () => {
     const publish = publishingSpy();
     await show();
     fireEvent.click(screen.getByRole("button", { name: "Schedule Article" }));
-    expect(await screen.findByText(/Skej stores the article in your personal Space until publication/)).toBeTruthy();
+    expect(await screen.findByText("Choose when to publish this article.")).toBeTruthy();
     expect(scheduleArticle).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Publish Article At"), { target: { value: "2099-01-01T12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm Schedule" }));

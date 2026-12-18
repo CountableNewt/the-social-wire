@@ -22,8 +22,9 @@ it("keeps a compact fixed status slot through saving and long sync messages", ()
     expect(slot.classList.contains("h-6")).toBe(true);
     expect(slot.classList.contains("shrink-0")).toBe(true);
     expect(slot.classList.contains("whitespace-nowrap")).toBe(true);
-    expect(slot.getAttribute("aria-label")).toBe(status);
-    expect(slot.title).toBe(status);
+    const description = label === "Pending" || label === "Unsaved" ? status : label;
+    expect(slot.getAttribute("aria-label")).toBe(description);
+    expect(slot.title).toBe(description);
     expect(slot.textContent).toBe(label);
     expect(slot.querySelector("svg")?.classList.contains("size-3")).toBe(true);
   }
