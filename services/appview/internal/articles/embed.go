@@ -381,20 +381,49 @@ func loadHTML(ctx context.Context, target string) ([]byte, string, error) {
 			response.Body.Close()
 			return nil, "", missingArticle
 		case http.StatusOK:
-			const limit = 1 << 20
-			body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-			response.Body.Close()
-			if err != nil {
-				return nil, "", &pageFailure{"body_read", response.StatusCode}
-			}
-			if len(body) > limit {
-				return nil, "", &pageFailure{"body_limit", response.StatusCode}
-			}
-			return body, target, nil
+			defer response.Body.Close()
+			return readPage(response.Body, target)
 		default:
 			response.Body.Close()
 			return nil, "", &pageFailure{"http_status", response.StatusCode}
 		}
 	}
 	return nil, "", unavailable
+}
+
+// Both metadata and document discovery stop at the head. Large video pages
+// can carry megabytes of player data after all useful tags have arrived.
+func completeHead(prefix []byte) bool {
+	tokens := html.NewTokenizer(bytes.NewReader(prefix))
+	for {
+		switch tokens.Next() {
+		case html.ErrorToken:
+			return false
+		case html.StartTagToken:
+			name, _ := tokens.TagName()
+			if string(name) == "body" {
+				return false
+			}
+		case html.EndTagToken:
+			name, _ := tokens.TagName()
+			if string(name) == "head" {
+				return true
+			}
+		}
+	}
+}
+
+func readPage(reader io.Reader, target string) ([]byte, string, error) {
+	const limit = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		return nil, "", &pageFailure{"body_read", http.StatusOK}
+	}
+	if len(body) > limit {
+		body = body[:limit]
+		if !completeHead(body) {
+			return nil, "", &pageFailure{"body_limit", http.StatusOK}
+		}
+	}
+	return body, target, nil
 }

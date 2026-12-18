@@ -3,6 +3,7 @@ package articles
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
@@ -102,5 +103,33 @@ func TestLinkPreviewRejectsEmptyAndInvalidPages(t *testing.T) {
 	}
 	if _, err := service.preview(t.Context(), "http://publisher.example/story"); !errors.Is(err, invalidURL) {
 		t.Fatalf("insecure URL returned %v", err)
+	}
+}
+
+func TestCompleteHead(t *testing.T) {
+	for page, want := range map[string]bool{
+		`<head><meta property="og:title" content="The Arena"></HEAD><body>`: true,
+		`<head><script>const tag = "</head>"</script>`:                      false,
+		`<head><!-- </head> -->`:                                            false,
+		`<head></hea`:                                                       false,
+		`<body></head>`:                                                     false,
+	} {
+		if completeHead([]byte(page)) != want {
+			t.Errorf("completeHead(%q) should be %v", page, want)
+		}
+	}
+}
+
+func TestLargeVideoPagePreview(t *testing.T) {
+	const target = "https://www.youtube.com/watch?v=XYkTDV1E6HU"
+	const head = `<head><meta property="og:title" content="The Arena"></head><body>`
+	padding := strings.Repeat("x", 1<<20)
+	reader := strings.NewReader(head + padding)
+	body, resolved, err := readPage(reader, target)
+	if err != nil || resolved != target || reader.Len() != len(head)-1 || pageMetadata(body, resolved).Title != "The Arena" {
+		t.Fatalf("preview failed: %v, remaining bytes %d", err, reader.Len())
+	}
+	if _, _, err := readPage(strings.NewReader("<head>"+padding+"</head>"), target); err == nil {
+		t.Fatal("accepted oversized head")
 	}
 }
