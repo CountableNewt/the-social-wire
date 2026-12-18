@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmArticleSave } from "@/lib/confirmArticleSave";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useMemo } from "react";
@@ -329,7 +330,7 @@ export function useArchiveHttpsReadLaterMutation() {
   };
 }
 
-export function useSaveReadLaterEntryMutation() {
+export function useSaveReadLaterEntryMutation(options?: { confirmSlowSave?: boolean }) {
   const clients = useReadLaterClients();
   const requirePermissions = useForegroundFeaturePermissions();
   const { getOAuthSession } = useAuth();
@@ -363,7 +364,11 @@ export function useSaveReadLaterEntryMutation() {
       }
       if (!clients) throw new Error("No read-later provider — not signed in");
       await requirePermissions("readLater", latrMutationPermissions(clients.did, ["repo:community.lexicon.bookmarks.bookmark?action=create&action=update", "repo:link.latr.bookmarks.metadata?action=create&action=update"]), clients.oauthSession);
-      await clients.provider.saveSubject(target.subject, normalizeLatrTags(params.tags ?? []));
+      const write = clients.provider.saveSubject(target.subject, normalizeLatrTags(params.tags ?? []));
+      if (options?.confirmSlowSave && !params.tags?.length) {
+        return confirmArticleSave(write, clients.bookmarks, target.subject);
+      }
+      await write;
     },
     onMutate: async (params) => {
       if (configured.serviceId === "semble") {

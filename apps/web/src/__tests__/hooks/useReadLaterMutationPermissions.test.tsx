@@ -108,7 +108,11 @@ for (const service of ["latr-link", "semble"] as const) {
     expect(button.previousElementSibling).toBe(screen.getByRole("link", { name: "Open Article" }));
     expect(list).not.toHaveBeenCalled();
     if (service === "latr-link") {
-      latr.mockRejectedValueOnce(new Error("offline"));
+      const lookup = spyOn(LatrBookmarksClient.prototype, "getBySubject")
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ subjectUri: metadata.articleUrl, state: "unread" } as MergedLatrSave);
+      restores.push(() => lookup.mockRestore());
+      latr.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("lost response"));
       fireEvent.click(button);
       await screen.findByRole("alert");
       latr.mockClear();
