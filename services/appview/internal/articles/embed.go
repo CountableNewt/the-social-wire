@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -45,6 +46,7 @@ type cachedEmbed struct {
 }
 
 type resolver struct {
+	logger  *slog.Logger
 	page    func(context.Context, string) ([]byte, string, error)
 	record  func(context.Context, atproto.ATURI) (*atproto.RepoRecord, error)
 	pds     func(context.Context, string) (string, error)
@@ -54,9 +56,10 @@ type resolver struct {
 	cache   map[string]cachedEmbed
 }
 
-func Register(group *httpx.Group, repo *atproto.RepoClient) {
+func Register(group *httpx.Group, repo *atproto.RepoClient, logger *slog.Logger) {
 	service := &resolver{
-		page: loadHTML, permits: make(chan struct{}, 16), cache: make(map[string]cachedEmbed),
+		logger: logger,
+		page:   loadHTML, permits: make(chan struct{}, 16), cache: make(map[string]cachedEmbed),
 		record: func(ctx context.Context, uri atproto.ATURI) (*atproto.RepoRecord, error) {
 			return repo.GetRecordWithMetadata(ctx, nil, uri.Repo, uri.Collection, uri.RKey, "")
 		},
@@ -130,14 +133,18 @@ func (s *resolver) lookup(ctx context.Context, key string) (articlePage, error) 
 		// A departing caller must not cancel another caller's lookup.
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 		defer cancel()
+		queued := time.Now()
 		select {
 		case s.permits <- struct{}{}:
 			defer func() { <-s.permits }()
 		case <-work.Done():
+			s.logFailure(work, "queue", queued, work.Err())
 			return nil, work.Err()
 		}
+		started := time.Now()
 		body, finalURL, err := s.page(work, key)
 		if err != nil {
+			s.logFailure(work, "page_fetch", started, err)
 			return nil, err
 		}
 		article, err := s.verify(work, key, finalURL, body)
@@ -170,8 +177,10 @@ func (s *resolver) verify(ctx context.Context, key, finalURL string, body []byte
 			return known.value, nil
 		}
 	}
+	started := time.Now()
 	record, err := s.record(ctx, document)
 	if err != nil {
+		s.logFailure(ctx, "document_lookup", started, err)
 		return embed{}, err
 	}
 	if !validRecord(record, document) {
@@ -182,8 +191,10 @@ func (s *resolver) verify(ctx context.Context, key, finalURL string, body []byte
 	if !ok || publication.Collection != "site.standard.publication" {
 		return embed{}, missingArticle
 	}
+	started = time.Now()
 	pub, err := s.record(ctx, publication)
 	if err != nil {
+		s.logFailure(ctx, "publication_lookup", started, err)
 		return embed{}, err
 	}
 	if !validRecord(pub, publication) {
@@ -202,8 +213,10 @@ func (s *resolver) verify(ctx context.Context, key, finalURL string, body []byte
 		return embed{}, missingArticle
 	}
 	if canonical != key && canonical != finalURL {
+		started := time.Now()
 		canonicalPage, canonicalFinalURL, err := s.page(ctx, canonical)
 		if err != nil {
+			s.logFailure(ctx, "canonical_fetch", started, err)
 			return embed{}, err
 		}
 		backlink, ok := headDocument(canonicalPage)
@@ -358,11 +371,11 @@ func loadHTML(ctx context.Context, target string) ([]byte, string, error) {
 			next, err := response.Location()
 			response.Body.Close()
 			if err != nil || hop == 3 {
-				return nil, "", unavailable
+				return nil, "", &pageFailure{"redirect", response.StatusCode}
 			}
 			target, err = articleURL(next.String())
 			if err != nil {
-				return nil, "", unavailable
+				return nil, "", &pageFailure{"redirect", response.StatusCode}
 			}
 		case http.StatusNotFound:
 			response.Body.Close()
@@ -371,13 +384,16 @@ func loadHTML(ctx context.Context, target string) ([]byte, string, error) {
 			const limit = 1 << 20
 			body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 			response.Body.Close()
-			if err != nil || len(body) > limit {
-				return nil, "", unavailable
+			if err != nil {
+				return nil, "", &pageFailure{"body_read", response.StatusCode}
+			}
+			if len(body) > limit {
+				return nil, "", &pageFailure{"body_limit", response.StatusCode}
 			}
 			return body, target, nil
 		default:
 			response.Body.Close()
-			return nil, "", unavailable
+			return nil, "", &pageFailure{"http_status", response.StatusCode}
 		}
 	}
 	return nil, "", unavailable
