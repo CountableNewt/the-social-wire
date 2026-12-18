@@ -923,3 +923,24 @@ html:is([data-theme="sepia"], [data-theme="charcoal"]) {
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
 }
+
+/* Keep relationship badge contrast while preserving each action's hue. */
+@layer components {
+  .social-attribution-chip {
+    background-color: oklch(0.955 0.032 var(--action-hue));
+    border-color: oklch(0.68 0.12 var(--action-hue) / 0.48);
+    color: oklch(0.38 0.145 var(--action-hue));
+  }
+
+  .dark .social-attribution-chip {
+    background-color: oklch(0.33 0.085 var(--action-hue));
+    border-color: oklch(0.76 0.16 var(--action-hue) / 0.42);
+    color: oklch(0.84 0.115 var(--action-hue));
+  }
+
+  @media (forced-colors: none) {
+    .social-attribution-chip {
+      box-shadow: 0 0 10px oklch(0.68 0.2 var(--action-hue) / calc(0.22 * var(--glow-scale)));
+    }
+  }
+}

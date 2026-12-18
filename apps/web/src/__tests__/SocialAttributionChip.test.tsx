@@ -11,7 +11,7 @@ const moderation: ModerationOpts = {
 afterEach(cleanup);
 
 describe("SocialAttributionChip", () => {
-  for (const [reason, color] of [["reply", "blue"], ["quote", "violet"], ["repost", "green"]] as const) {
+  for (const [reason, color, hue] of [["reply", "blue", 260], ["quote", "violet", 293], ["repost", "green", 150]] as const) {
     it(`shows a single inherited verification badge for a ${reason} with multiple issuers`, () => {
       const author = {
         did: "did:web:person.test", handle: "person.test",
@@ -32,8 +32,7 @@ describe("SocialAttributionChip", () => {
       const { container } = render(<SocialAttributionChip reason={reason} label={reason} moderation={moderation} />);
       const chip = container.firstElementChild!;
       expect(Array.from(chip.classList)).toEqual(expect.arrayContaining([
-        `border-${color}-100`, `bg-${color}-50/60`, `text-${color}-700`,
-        `dark:border-${color}-700`, `dark:bg-${color}-900`, `dark:text-${color}-100`,
+        "social-attribution-chip", `[--action-hue:${hue}]`,
       ]));
       const glyph = chip.querySelector("svg")!;
       expect(glyph.classList.contains("text-inherit")).toBe(true);
