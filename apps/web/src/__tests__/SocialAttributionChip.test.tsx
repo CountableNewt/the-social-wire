@@ -14,7 +14,7 @@ describe("SocialAttributionChip", () => {
   for (const [reason, color, hue] of [["reply", "blue", 260], ["quote", "violet", 293], ["repost", "green", 150]] as const) {
     it(`shows a single inherited verification badge for a ${reason} with multiple issuers`, () => {
       const author = {
-        did: "did:web:person.test", handle: "person.test",
+        did: "did:web:person.test", handle: "person.test", pronouns: "she/her",
         verification: {
           verifiedStatus: "valid", trustedVerifierStatus: "none",
           verifications: ["did:web:first.test", "did:web:second.test"].map(issuer => ({
@@ -25,6 +25,11 @@ describe("SocialAttributionChip", () => {
       const { getByRole } = render(<SocialAttributionChip reason={reason} label={reason} author={author} moderation={moderation} />);
       const badge = getByRole("img", { name: "Verified on Bluesky" });
       expect(badge.style.color).toBe("inherit");
+      if (reason === "repost") {
+        const link = badge.closest("a")!;
+        expect(link.textContent).toContain("she/her");
+        expect(Array.from(link.classList)).toEqual(expect.arrayContaining(["items-center", "gap-1.5"]));
+      }
       expect(badge.querySelectorAll("svg")).toHaveLength(1);
     });
 

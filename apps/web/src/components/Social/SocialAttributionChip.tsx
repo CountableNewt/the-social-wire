@@ -34,7 +34,7 @@ export function SocialAttributionChip({ reason, label, author, moderation, post,
     {author && <SocialAttributionAvatar author={author} moderation={moderation} size={18} />}
     {author && <span className="flex min-w-0 flex-wrap items-center gap-1.5 [overflow-wrap:anywhere] [&_span:has(>[data-pronouns])]:flex-wrap [&_[data-pronouns]]:min-w-0">
       {reason === "repost" ? <>
-        <SocialProfileLink actor={author.did} className="flex min-w-0 max-w-full hover:underline">{identity}</SocialProfileLink>
+        <SocialProfileLink actor={author.did} className="flex min-w-0 max-w-full items-center gap-1.5 hover:underline">{identity}</SocialProfileLink>
         <SocialRelationshipBadge inheritColor actor={author} viewerDid={moderation.userDid} />
       </> : identity}
     </span>}
