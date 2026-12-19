@@ -15,6 +15,10 @@ import {
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { ArticleModerationProvider } from "@/contexts/ArticleModerationContext";
 import { SocialVerificationProvider } from "@/contexts/SocialVerificationContext";
+import { AppViewPreferenceSync } from "@/components/AppViewPreferenceSync";
+import { SidebarExpandedKeysSync } from "@/components/SidebarExpandedKeysSync";
+import { BrandNotificationSync } from "@/components/BrandNotificationSync";
+import { VerificationSync } from "@/components/VerificationSync";
 import { SocialTerminologySync } from "@/components/SocialTerminologySync";
 import { SocialTerminologyProvider } from "@/hooks/useSocialTerminology";
 import { AuthProvider } from "@/hooks/useAuth";
@@ -98,6 +102,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
                 <Suspense fallback={null}><TabUsageObserver /></Suspense>
                 <PortableAppearanceSync />
                 <SocialTerminologySync />
+                <VerificationSync />
+                <BrandNotificationSync />
+                <SidebarExpandedKeysSync />
+                <AppViewPreferenceSync />
                 <PodcastPlayerProvider><ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider></PodcastPlayerProvider>
               </PostAuthMigrationGate>
             </StreamPlayerProvider>

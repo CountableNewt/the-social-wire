@@ -20,14 +20,7 @@ import {
   loadArticleListFilter,
   saveArticleListFilter,
 } from "@/lib/articleListFilterStorage";
-import {
-  defaultSidebarExpandedKeys,
-  folderExpandKey,
-  loadSidebarExpandedKeys,
-  migrateLegacyFolderUriExpandKeys,
-  saveSidebarExpandedKeys,
-  SIDEBAR_FOLDER_EXPAND_MIGRATE_EVENT,
-} from "@/lib/sidebarExpandedKeysStorage";
+import { useSidebarExpandedKeys } from "@/hooks/useSidebarExpandedKeys";
 
 export type SidebarChromeContextValue = {
   selectedFolderUri: string | null;
@@ -47,14 +40,8 @@ const SidebarChromeContext = createContext<SidebarChromeContextValue | null>(
   null
 );
 
-const ANONYMOUS_EXPANDED_KEYS_KEY = "__anonymous__";
-
 function loadInitialPublicationTab(): PublicationTab {
   return "subscribed";
-}
-
-function loadExpandedKeysForViewer(did: string): Set<string> {
-  return loadSidebarExpandedKeys(window.localStorage, did);
 }
 
 export function SidebarChromeProvider({ children }: { children: ReactNode }) {
@@ -64,18 +51,12 @@ export function SidebarChromeProvider({ children }: { children: ReactNode }) {
   const [isArticleListColumnOpen, setIsArticleListColumnOpen] = useState(true);
   const [publicationTab, setPublicationTabState] =
     useState<PublicationTab>(loadInitialPublicationTab);
-  const [sidebarExpandedKeysByViewer, setSidebarExpandedKeysByViewer] =
-    useState<Record<string, Set<string>>>({});
   const { session } = useAuth();
-  const viewerDid = session?.did;
-  const sidebarExpandedKeysStateKey = viewerDid ?? ANONYMOUS_EXPANDED_KEYS_KEY;
-
-  const sidebarExpandedKeys = useMemo(
-    () =>
-      sidebarExpandedKeysByViewer[sidebarExpandedKeysStateKey] ??
-      defaultSidebarExpandedKeys(),
-    [sidebarExpandedKeysByViewer, sidebarExpandedKeysStateKey]
-  );
+  const {
+    keys: sidebarExpandedKeys,
+    toggle: toggleSidebarExpandedKey,
+    migrate: syncSidebarFolderExpandKeys,
+  } = useSidebarExpandedKeys(session?.did);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -84,19 +65,6 @@ export function SidebarChromeProvider({ children }: { children: ReactNode }) {
       setArticleListFilterState(loadArticleListFilter(window.localStorage));
     });
   }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !viewerDid) return;
-    queueMicrotask(() => {
-      setSidebarExpandedKeysByViewer((prev) => {
-        if (prev[viewerDid]) return prev;
-        return {
-          ...prev,
-          [viewerDid]: loadExpandedKeysForViewer(viewerDid),
-        };
-      });
-    });
-  }, [viewerDid]);
 
   const setPublicationTab = useCallback((tab: PublicationTab) => {
     setPublicationTabState(tab);
@@ -111,55 +79,6 @@ export function SidebarChromeProvider({ children }: { children: ReactNode }) {
       saveArticleListFilter(window.localStorage, filter);
     }
   }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !viewerDid) return;
-    if (!sidebarExpandedKeysByViewer[viewerDid]) return;
-    saveSidebarExpandedKeys(window.localStorage, viewerDid, sidebarExpandedKeys);
-  }, [viewerDid, sidebarExpandedKeysByViewer, sidebarExpandedKeys]);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !viewerDid) return;
-
-    const onMigrate = (event: Event) => {
-      const detail = (event as CustomEvent<{ did: string; oldRkey: string; newRkey: string }>)
-        .detail;
-      if (!detail || detail.did !== viewerDid) return;
-      setSidebarExpandedKeysByViewer((prev) => {
-        const current = prev[viewerDid] ?? defaultSidebarExpandedKeys();
-        const oldKey = folderExpandKey(detail.oldRkey);
-        if (!current.has(oldKey)) return prev;
-        const next = new Set(current);
-        next.delete(oldKey);
-        next.add(folderExpandKey(detail.newRkey));
-        return { ...prev, [viewerDid]: next };
-      });
-    };
-
-    window.addEventListener(SIDEBAR_FOLDER_EXPAND_MIGRATE_EVENT, onMigrate);
-    return () => {
-      window.removeEventListener(SIDEBAR_FOLDER_EXPAND_MIGRATE_EVENT, onMigrate);
-    };
-  }, [viewerDid]);
-
-  const toggleSidebarExpandedKey = useCallback((key: string) => {
-    setSidebarExpandedKeysByViewer((prev) => {
-      const current = prev[sidebarExpandedKeysStateKey] ?? sidebarExpandedKeys;
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return { ...prev, [sidebarExpandedKeysStateKey]: next };
-    });
-  }, [sidebarExpandedKeys, sidebarExpandedKeysStateKey]);
-
-  const syncSidebarFolderExpandKeys = useCallback((folderUris: string[]) => {
-    setSidebarExpandedKeysByViewer((prev) => {
-      const current = prev[sidebarExpandedKeysStateKey] ?? sidebarExpandedKeys;
-      const next = migrateLegacyFolderUriExpandKeys(current, folderUris);
-      if (next === current) return prev;
-      return { ...prev, [sidebarExpandedKeysStateKey]: next };
-    });
-  }, [sidebarExpandedKeys, sidebarExpandedKeysStateKey]);
 
   const value = useMemo(
     (): SidebarChromeContextValue => ({

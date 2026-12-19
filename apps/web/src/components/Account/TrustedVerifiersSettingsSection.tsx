@@ -43,7 +43,7 @@ export function TrustedVerifiersSettingsSection() {
   return <section aria-labelledby="trusted-verifiers-heading" className="border-t p-4 md:p-6">
     <div className="mx-auto flex max-w-2xl flex-col gap-3">
       <h2 id="trusted-verifiers-heading" className="text-sm font-bold">Trusted Verifiers</h2>
-      <p className="text-sm text-muted-foreground">Show Bluesky verification badges and trust additional accounts that issue verifications. These settings apply to this account in this browser.</p>
+      <p className="text-sm text-muted-foreground">Show Bluesky verification badges and trust additional accounts that issue verifications. These settings sync through your private Personal Space when available.</p>
       <div className="flex min-h-12 items-center justify-between gap-4 text-sm font-medium"><span>Bluesky Verification</span><Switch aria-label="Bluesky Verification" checked={preferences.includesBlueskyVerification} disabled={!available || pending} onCheckedChange={checked => change(() => update(previous => ({ ...previous, includesBlueskyVerification: checked })))} /></div>
       <VerificationColorPicker name="Bluesky" color={preferences.verifierColors?.bluesky} disabled={!available || pending} onColor={color => setColor("bluesky", color)} />
       <div className="flex min-h-12 items-center justify-between gap-4 text-sm font-medium">
