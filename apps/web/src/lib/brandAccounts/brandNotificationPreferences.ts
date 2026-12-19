@@ -2,15 +2,18 @@
 const PREFIX = "the-social-wire.brand-notifications.v1:";
 const listeners = new Set<() => void>();
 
-/** The preference is local to the personal account and never stores credentials. */
-export function includeBrandNotifications(ownerDid: string): boolean {
-  if (typeof window === "undefined") return true;
-  try { return window.localStorage.getItem(PREFIX + ownerDid) !== "false"; }
-  catch { return true; }
+export function notificationSnapshot(ownerDid: string) {
+  try { return window.localStorage.getItem(PREFIX + ownerDid); }
+  catch { return null; }
 }
 
-export function setIncludeBrandNotifications(ownerDid: string, included: boolean): void {
-  try { window.localStorage.setItem(PREFIX + ownerDid, String(included)); }
+export function includeBrandNotifications(ownerDid: string): boolean {
+  if (typeof window === "undefined") return true;
+  return !notificationSnapshot(ownerDid)?.endsWith("false");
+}
+
+export function setIncludeBrandNotifications(ownerDid: string, included: boolean, synced = false): void {
+  try { window.localStorage.setItem(PREFIX + ownerDid, synced ? "synced:" + included : "pending:" + included); }
   catch { /* Keep the selection usable when browser storage is unavailable. */ }
   for (const listener of [...listeners]) listener();
 }

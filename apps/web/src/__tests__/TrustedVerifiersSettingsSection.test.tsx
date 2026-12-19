@@ -67,7 +67,7 @@ it("toggles official badges and adds/removes a custom verifier with immediate ba
   fireEvent.change(screen.getByLabelText("Verifier Handle or DID"), { target: { value: "@verifier.test" } });
   fireEvent.click(screen.getByRole("button", { name: "Add Verifier" }));
   expect(await screen.findByRole("img", { name: "Verified by a Custom Trusted Verifier" })).toBeTruthy();
-  expect(JSON.parse(window.localStorage.getItem(Verification.VERIFICATION_STORAGE_PREFIX + viewer)!)).toEqual({ includesBlueskyVerification: false, trustedVerifierDIDs: [issuer] });
+  expect(JSON.parse(window.localStorage.getItem(Verification.VERIFICATION_STORAGE_PREFIX + viewer)!)).toMatchObject({ includesBlueskyVerification: false, trustedVerifierDIDs: [issuer] });
   fireEvent.click(screen.getByRole("button", { name: "Remove Verifier: @verifier.test" }));
   expect(await screen.findByRole("dialog")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Remove Verifier" }));

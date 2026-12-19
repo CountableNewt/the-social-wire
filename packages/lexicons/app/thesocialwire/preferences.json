@@ -186,6 +186,39 @@
               }
             }
           },
+          "verification": {
+            "type": "object",
+            "description": "Private Personal Space only. Badge colors are keyed by issuer DID or bluesky.",
+            "required": ["includesBlueskyVerification", "trustedVerifierDIDs"],
+            "properties": {
+              "includesBlueskyVerification": { "type": "boolean" },
+              "verifiesJerry": { "type": "boolean" },
+              "trustedVerifierDIDs": { "type": "array", "items": { "type": "string", "format": "did" } },
+              "verifierColors": { "type": "unknown" }
+            }
+          },
+          "sidebarExpandedKeys": {
+            "type": "array",
+            "description": "Expanded sections and folders in the Personal Space. An empty array collapses all.",
+            "items": { "type": "string" }
+          },
+          "socialSettings": {
+            "type": "object",
+            "description": "Private Social preferences in the Personal Space only.",
+            "properties": {
+              "includeBrandNotifications": { "type": "boolean" },
+              "videoPlaybackPolicy": { "type": "string" },
+              "stockChartStyle": { "type": "string" },
+              "themeColor": { "type": "string" },
+              "requiresAltText": { "type": "boolean" },
+              "allowsComposerAltTextGeneration": { "type": "boolean" },
+              "allowsViewerAltTextGeneration": { "type": "boolean" },
+              "contentProviderProxy": { "type": "string" },
+              "customAppView": { "type": "unknown" },
+              "includesBlueskyModeration": { "type": "boolean" },
+              "additionalLabelerDIDs": { "type": "array", "items": { "type": "string", "format": "did" } }
+            }
+          },
           "socialTerminology": {
             "type": "object",
             "description": "Singular display names shared by Social clients through the account’s Personal Space only. Clients use Post, Follower and Mutual for missing choices.",
