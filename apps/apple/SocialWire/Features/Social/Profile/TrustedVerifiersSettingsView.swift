@@ -19,6 +19,7 @@ struct TrustedVerifiersSettingsView: View {
             List {
                 Section {
                     Toggle("Bluesky Verification", isOn: blueskyVerificationBinding)
+                    badgeMenu("bluesky")
                     Toggle("Verify Jerry", isOn: verifiesJerryBinding)
                 } footer: {
                     Text("Bluesky Verification can be disabled in favor of your selected trusted verifiers. Verify Jerry controls whether Jerry Chen receives a verification badge.")
@@ -100,6 +101,7 @@ struct TrustedVerifiersSettingsView: View {
                                         .lineLimit(1)
                                 }
                                 Spacer()
+                                badgeMenu(did)
                                 Button("Remove", systemImage: "trash", role: .destructive) {
                                     pendingRemoval = did
                                 }
@@ -143,6 +145,26 @@ struct TrustedVerifiersSettingsView: View {
                     if let pendingRemoval { remove(pendingRemoval) }
                 }
             }
+        }
+    }
+
+    private func badgeMenu(_ issuer: String) -> some View {
+        Menu {
+            Button("Default") {
+                settings.first?.verifierColors.removeValue(forKey: issuer)
+                try? modelContext.save()
+            }
+            ForEach(AppThemeColor.allCases) { theme in
+                Button {
+                    settings.first?.verifierColors[issuer] = AppThemeColor.badgeSwatches[theme]
+                    try? modelContext.save()
+                } label: {
+                    Label { Text(theme.label) } icon: { Image(systemName: "circle.fill").foregroundStyle(theme.color) }
+                }
+            }
+        } label: {
+            Label("Badge Color", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(settings.first?.verifierColors[issuer].flatMap(AppThemeColor.badgeColor) ?? .accentColor)
         }
     }
 
@@ -223,6 +245,7 @@ struct TrustedVerifiersSettingsView: View {
     }
 
     private func remove(_ did: String) {
+        settings.first?.verifierColors.removeValue(forKey: did)
         settings.first?.trustedVerifierDIDs.removeAll { $0 == did }
         try? modelContext.save()
         pendingRemoval = nil
