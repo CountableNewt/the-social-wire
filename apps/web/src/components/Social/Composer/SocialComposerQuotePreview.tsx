@@ -19,7 +19,7 @@ export function SocialComposerQuotePreview({
       data-composer-quote-preview=""
       className="composer-quote-bar max-h-48 overflow-y-auto rounded-xl border border-border/75 bg-muted/40 py-2.5 pr-3"
     >
-      <SocialPostCard item={{ post }} moderation={moderation} embedded />
+      <SocialPostCard showListening={false} item={{ post }} moderation={moderation} embedded />
     </div>
   );
 }

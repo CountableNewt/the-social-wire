@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as TealClient from "@/lib/tealListeningStatus";
 import { renderToStaticMarkup } from "react-dom/server";
 import { interpretLabelValueDefinition, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
+import { SocialComposerQuotePreview } from "@/components/Social/Composer/SocialComposerQuotePreview";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
 import { moderateSocialPost } from "@/components/Social/socialModeration";
 import { SocialRichText } from "@/components/Social/SocialRichText";
@@ -278,6 +279,8 @@ describe("Social Post Rendering", () => {
       render(<QueryClientProvider client={cache}>
         <SocialPostCard item={value} moderation={moderation} onOpen={onOpen} />
         <SocialPostCard item={item()} moderation={moderation} detailedTimestamp />
+        <SocialComposerQuotePreview post={item({ author: { ...author, did: "did:plc:composer" } }).post} moderation={moderation} />
+        <SocialPostCard showListening={false} analyticsSurface="messages" item={item({ author: { ...author, did: "did:plc:chat" } })} moderation={moderation} />
         <SocialPostCard item={item({ author: { ...author, did: "did:plc:blocked", viewer: { blockedBy: true } } })} moderation={moderation} />
       </QueryClientProvider>);
       expect(load).not.toHaveBeenCalled();

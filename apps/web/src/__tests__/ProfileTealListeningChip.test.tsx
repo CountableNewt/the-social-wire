@@ -56,6 +56,13 @@ describe("tealListeningStatus parser and loader", () => {
     expect(parsed?.url).toBeUndefined();
   });
 
+  it("rejects future tracks and malformed explicit expiry instead of assuming active playback", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    const item = { trackName: "Not Playing" };
+    expect(TealClient.parseTealListeningStatus({ time: now + 1_000, item }, undefined, now)).toBeNull();
+    expect(TealClient.parseTealListeningStatus({ time: now, expiry: "invalid", item }, undefined, now)).toBeNull();
+  });
+
   it("returns null for expired status records", () => {
     const now = Date.parse("2026-12-10T20:20:00Z");
     expect(TealClient.parseTealListeningStatus({

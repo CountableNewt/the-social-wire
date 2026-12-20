@@ -43,6 +43,7 @@ export function SocialPostCard({
   detailedTimestamp = false,
   onOpenPost,
   embedded = false,
+  showListening = true,
   analyticsSurface = "social-feed",
 }: {
   item: AppBskyFeedDefs.FeedViewPost;
@@ -52,6 +53,7 @@ export function SocialPostCard({
   detailedTimestamp?: boolean;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
   embedded?: boolean;
+  showListening?: boolean;
   analyticsSurface?: "social-feed" | "post-viewer" | "messages";
 }) {
   const terms = useSocialTerminology();
@@ -143,7 +145,7 @@ export function SocialPostCard({
               >
                 <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
               </SocialProfileLink>
-              {!detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} compact /> : null}
+              {showListening && !detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} compact /> : null}
             </div>
             {!identity.blur && !identity.filter && !identity.noOverride ? (
               <div className="flex max-w-full items-center gap-1.5">
@@ -157,7 +159,7 @@ export function SocialPostCard({
         </div>
         {!detailedTimestamp ? <SocialPostTimestamp timestamp={timestamp} /> : null}
       </div>
-      {detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} className="self-start" /> : null}
+      {showListening && detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} className="self-start" /> : null}
       <SocialPostLabels post={post} moderation={moderation} />
       <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={displayRecord} markdown={displayRecord === record.value} cashtags /></div>
       <SocialPostEditHistory record={post.record} />

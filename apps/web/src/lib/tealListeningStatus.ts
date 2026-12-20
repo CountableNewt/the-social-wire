@@ -91,10 +91,12 @@ export function parseTealListeningStatus(
 
   const startedAt = parseTimestampMs(value.time) ?? parseTimestampMs(item.playedTime) ?? parseTimestampMs(item.time);
   const explicitExpiry = parseTimestampMs(value.expiry);
+  if (value.expiry !== undefined && explicitExpiry === undefined) return null;
   const expiresAt = explicitExpiry ?? (startedAt !== undefined ? startedAt + DEFAULT_TEAL_STATUS_TTL_MS : undefined);
   if (expiresAt === undefined || expiresAt <= now) return null;
 
   const effectiveStart = startedAt ?? expiresAt - DEFAULT_TEAL_STATUS_TTL_MS;
+  if (effectiveStart > now) return null;
   const releaseName = typeof item.releaseName === "string" && item.releaseName.trim() ? item.releaseName.trim() : undefined;
   const url = safeHttpsUrl(item.originUri) ?? safeHttpsUrl(item.originUrl);
 

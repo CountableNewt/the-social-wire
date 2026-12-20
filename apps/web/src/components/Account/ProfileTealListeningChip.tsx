@@ -16,7 +16,7 @@ type Props = {
 export function ProfileTealListeningChip({ did, compact, active = true, className }: Props) {
   const query = useQuery({
     queryKey: ["actorTealListeningStatus", did],
-    queryFn: ({ signal }) => loadTealListeningStatus(did, signal),
+    queryFn: ({ signal }) => loadTealListeningStatus(did, AbortSignal.any([signal, AbortSignal.timeout(10_000)])),
     enabled: active && !!did,
     staleTime: query => query.state.data
       ? Math.min(30_000, query.state.data.expiresAt - query.state.dataUpdatedAt)
