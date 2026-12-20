@@ -1,7 +1,9 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { describe, expect, it, mock, spyOn } from "bun:test";
 import * as Terminology from "@/hooks/useSocialTerminology";
 import { socialTerms } from "@/lib/socialTerminology";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as TealClient from "@/lib/tealListeningStatus";
 import { renderToStaticMarkup } from "react-dom/server";
 import { interpretLabelValueDefinition, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
@@ -245,6 +247,69 @@ describe("Social Post Rendering", () => {
     expect(authorLinks[1]!.parentElement!.classList.contains("items-start")).toBe(true);
     expect(authorLinks[1]!.classList.contains("max-w-full")).toBe(true);
     expect(authorLinks[2]!.classList.contains("max-w-full")).toBe(true);
+  });
+  it("loads listening activity only for visible authors and shares it between feed and detail", async () => {
+    const cache = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const onOpen = mock(() => {});
+    const restores: (() => void)[] = [];
+    for (const [name, value] of Object.entries({
+      getComputedStyle: window.getComputedStyle.bind(window),
+      PointerEvent: window.MouseEvent,
+      requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+      cancelAnimationFrame: clearTimeout,
+    })) {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+      Object.defineProperty(globalThis, name, { configurable: true, value });
+      restores.push(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
+    }
+    const observers = new Set<IntersectionObserverCallback>();
+    const original = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+    Object.defineProperty(globalThis, "IntersectionObserver", { configurable: true, value: class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe() { observers.add(this.callback); }
+      disconnect() { observers.delete(this.callback); }
+    } });
+    const load = spyOn(TealClient, "loadTealListeningStatus").mockResolvedValue({
+      trackName: "Teardrop", artists: ["Massive Attack"], startedAt: Date.now(), expiresAt: Date.now() + 60_000,
+    });
+    try {
+      const value = item();
+      value.reason = { $type: "app.bsky.feed.defs#reasonRepost", by: { did: "did:plc:another", handle: "another.test" }, indexedAt: value.post.indexedAt };
+      render(<QueryClientProvider client={cache}>
+        <SocialPostCard item={value} moderation={moderation} onOpen={onOpen} />
+        <SocialPostCard item={item()} moderation={moderation} detailedTimestamp />
+        <SocialPostCard item={item({ author: { ...author, did: "did:plc:blocked", viewer: { blockedBy: true } } })} moderation={moderation} />
+      </QueryClientProvider>);
+      expect(load).not.toHaveBeenCalled();
+      for (const notify of observers) notify([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+      const name = "Listening to Teardrop by Massive Attack on teal.fm";
+      const badge = await screen.findByRole("button", { name });
+      expect(badge.closest("a")).toBeNull();
+      expect((await screen.findByRole("status", { name })).textContent).toContain("Now Playing");
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(load).toHaveBeenCalledWith(author.did, expect.any(AbortSignal));
+      fireEvent.focus(badge);
+      expect((await screen.findByRole("tooltip")).textContent).toContain("teal.fm");
+      fireEvent.blur(badge);
+      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+      fireEvent.mouseEnter(badge);
+      fireEvent.mouseMove(badge);
+      expect((await screen.findByRole("tooltip")).textContent).toContain("Teardrop");
+      fireEvent.keyDown(badge, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+      fireEvent.pointerDown(badge);
+      fireEvent.pointerUp(badge);
+      fireEvent.click(badge);
+      expect(onOpen).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByRole("tooltip").textContent).toContain("Massive Attack"));
+    } finally {
+      cleanup();
+      cache.clear();
+      load.mockRestore();
+      restores.forEach(restore => restore());
+      if (original) Object.defineProperty(globalThis, "IntersectionObserver", original);
+      else Reflect.deleteProperty(globalThis, "IntersectionObserver");
+    }
   });
   it("renders plain text, attribution and canonical Bluesky links", () => {
     const value = item({
