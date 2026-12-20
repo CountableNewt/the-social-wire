@@ -4,6 +4,8 @@ import SwiftUI
 struct ExternalEmbedView: View {
     private let source: TimelineExternalEmbed
     @State private var resolved: TimelineExternalEmbed?
+    @State private var repository: (url: URL, metadata: TangledRepositoryMetadata)?
+    @State private var forgeDetail: (url: URL, metadata: ForgeDetailMetadata)?
 
     private var embed: TimelineExternalEmbed {
         guard let resolved, resolved.uri == source.uri else { return source }
@@ -56,6 +58,11 @@ struct ExternalEmbedView: View {
                     destination: embed.uri,
                     thumbnailURL: embed.thumbnailURL
                 )
+            } else if let forgeDetail, forgeDetail.url == embed.uri {
+                ForgeDetailEmbedView(metadata: forgeDetail.metadata, destination: embed.uri,
+                                     fallbackTitle: embed.title, fallbackDescription: embed.description)
+            } else if let repository, repository.url == embed.uri {
+                TangledRepositoryEmbedView(metadata: repository.metadata, destination: embed.uri)
             } else if let tangledString = embed.tangledString {
                 TangledStringEmbedView(metadata: tangledString, destination: embed.uri)
             } else {
@@ -69,6 +76,25 @@ struct ExternalEmbedView: View {
             resolved = updated
             subscriptionURI = updated.standardSite?.viewerSubscriptionURI
             recommendURI = updated.standardSite?.viewerRecommendURI
+        }
+        .task(id: source.uri) {
+            repository = nil
+            let base = await TangledRepositoryCache.shared.basicMetadata(for: source.uri)
+            guard !Task.isCancelled else { return }
+            repository = base.map { (source.uri, $0) }
+            guard base != nil else { return }
+            let details = await TangledRepositoryCache.shared.metadata(for: source.uri)
+            guard !Task.isCancelled else { return }
+            repository = details.map { (source.uri, $0) }
+            let complete = await TangledRepositoryCache.shared.metadataWithLanguages(for: source.uri)
+            guard !Task.isCancelled else { return }
+            repository = complete.map { (source.uri, $0) }
+        }
+        .task(id: source.uri) {
+            forgeDetail = nil
+            let result = await ForgeDetailCache.shared.metadata(for: source.uri)
+            guard !Task.isCancelled else { return }
+            forgeDetail = result.map { (source.uri, $0) }
         }
         .onChange(of: embed.uri) { loadedGIFAspectRatio = nil }
         .accessibilityHint(
