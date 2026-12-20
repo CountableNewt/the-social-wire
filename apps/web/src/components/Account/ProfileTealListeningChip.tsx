@@ -4,13 +4,25 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Music } from "lucide-react";
 import { loadTealListeningStatus } from "@/lib/tealListeningStatus";
+import { TealListeningBadge } from "./TealListeningBadge";
 
-export function ProfileTealListeningChip({ did }: { did: string }) {
+type Props = {
+  did: string;
+  compact?: boolean;
+  active?: boolean;
+  className?: string;
+};
+
+export function ProfileTealListeningChip({ did, compact, active = true, className }: Props) {
   const query = useQuery({
     queryKey: ["actorTealListeningStatus", did],
     queryFn: ({ signal }) => loadTealListeningStatus(did, signal),
-    enabled: !!did,
-    staleTime: 60_000,
+    enabled: active && !!did,
+    staleTime: query => query.state.data
+      ? Math.min(30_000, query.state.data.expiresAt - query.state.dataUpdatedAt)
+      : 120_000,
+    refetchInterval: query => query.state.data ? 30_000 : 120_000,
+    select: value => value && value.expiresAt > Date.now() ? value : null,
     retry: false,
   });
 
@@ -20,10 +32,6 @@ export function ProfileTealListeningChip({ did }: { did: string }) {
   useEffect(() => {
     if (!status) return;
     const remaining = status.expiresAt - Date.now();
-    if (remaining <= 0) {
-      const immediate = setTimeout(() => setExpiredAt(status.expiresAt), 0);
-      return () => clearTimeout(immediate);
-    }
     const timer = setTimeout(() => setExpiredAt(status.expiresAt), Math.min(remaining, 2_147_483_647));
     return () => clearTimeout(timer);
   }, [status]);
@@ -34,24 +42,30 @@ export function ProfileTealListeningChip({ did }: { did: string }) {
   const label = artistSummary
     ? `Listening to ${status.trackName} by ${artistSummary} on teal.fm`
     : `Listening to ${status.trackName} on teal.fm`;
+  if (compact) return <TealListeningBadge status={status} label={label} />;
+
   const tooltip = [
     artistSummary ? `${status.trackName} — ${artistSummary}` : status.trackName,
     status.releaseName,
     "via teal.fm",
   ].filter(Boolean).join(" · ");
 
-  const chipClasses = "inline-flex max-w-full items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/10 px-3 py-1 text-xs text-foreground transition-colors";
+  const chipClasses = "inline-flex max-w-full items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 py-1.5 pl-2 pr-3 text-left text-xs text-teal-950 transition-colors dark:text-teal-50";
   const content = <>
-    <Music aria-hidden="true" className="size-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-    <span className="min-w-0 truncate">
-      <span className="font-medium">{status.trackName}</span>
-      {artistSummary ? <span className="text-muted-foreground"> — {artistSummary}</span> : null}
+    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-teal-500/15 text-teal-800 dark:text-teal-300">
+      <Music aria-hidden="true" className="size-4" />
     </span>
-    <span className="shrink-0 rounded-full bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-medium text-teal-700 dark:text-teal-300">teal.fm</span>
-    {status.url ? <ExternalLink aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" /> : null}
+    <span className="min-w-0">
+      <span className="block truncate text-[10px] font-medium text-teal-800 dark:text-teal-300">Now Playing · teal.fm</span>
+      <span className="block truncate">
+        <span className="font-semibold">{status.trackName}</span>
+        {artistSummary ? <span> — {artistSummary}</span> : null}
+      </span>
+    </span>
+    {status.url ? <ExternalLink aria-hidden="true" className="size-3 shrink-0" /> : null}
   </>;
 
-  return <div className="flex max-w-full justify-center px-4">
+  return <div className={`flex min-w-0 max-w-full ${className ?? "justify-center px-4"}`}>
     {status.url ? (
       <a
         href={status.url}
