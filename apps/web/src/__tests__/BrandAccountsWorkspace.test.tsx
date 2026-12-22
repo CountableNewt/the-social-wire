@@ -2,6 +2,7 @@ import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "@/components/shared/Toaster";
 import * as Drafts from "@/lib/composerDraftStorage";
 import * as OAuth from "@/lib/auth";
 import * as Compose from "@/lib/blueskyComposeClient";
@@ -42,7 +43,7 @@ beforeEach(() => {
   const social = spyOn(Social, "useBrandAccountSocial").mockImplementation(() => state); restores.push(() => social.mockRestore());
 });
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
-async function mount(children = <BrandAccountViewer ownerDid={owner} brandDid={brand} />) { await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider>{children}</SidebarProvider></QueryClientProvider>); }); }
+async function mount(children = <BrandAccountViewer ownerDid={owner} brandDid={brand} />) { await act(async () => { render(<QueryClientProvider client={client}><Toaster /><SidebarProvider>{children}</SidebarProvider></QueryClientProvider>); }); }
 
 test("renews a linked account before its existing session reports an error", async () => {
   const link = spyOn(Sessions, "linkBrandAccount").mockResolvedValue();
@@ -50,6 +51,19 @@ test("renews a linked account before its existing session reports an error", asy
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Reauthorize Account" }));
   expect(link).toHaveBeenCalledWith(owner, brand);
+});
+
+test("announces button failures as notifications and keeps connection errors inline", async () => {
+  const link = spyOn(Sessions, "linkBrandAccount").mockRejectedValue(new Error("Popup Blocked"));
+  restores.push(() => link.mockRestore());
+  state.mutation.mutateAsync = mock(async () => { throw new Error("Like Rejected"); }) as unknown as typeof state.mutation.mutateAsync;
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Like as Delegated Account" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Like Rejected");
+  fireEvent.click(screen.getByRole("button", { name: "Reauthorize Account" }));
+  await waitFor(() => expect(screen.getAllByRole("alert").some(alert => alert.textContent?.includes("Popup Blocked"))).toBe(true));
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Reauthorize Account" })).toHaveProperty("disabled", false);
 });
 
 test("shows the selected brand identity, immediate reply context and actor-specific engagement", async () => {
@@ -103,7 +117,7 @@ test("reply defaults to the recipient and can publish from another linked or per
     session: personal, text: "A reply", replyTo: target,
   })));
   expect(thread).toHaveBeenCalledWith(expect.objectContaining({ session: personal, uri: target.uri, depth: 0, parentHeight: 0 }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   expect(state.mutation.mutateAsync).not.toHaveBeenCalled();
 });
 test("opens posts inline in the brand workspace and returns with Back", async () => {
@@ -201,7 +215,7 @@ test("edits a delegated account profile using its own session and updates delega
   fireEvent.click(screen.getByRole("button", { name: "Remove Banner" }));
   fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" }) === null).toBe(true));
   expect(save).toHaveBeenCalledTimes(1);
   const options = save.mock.calls[0]![0];
   expect(options.session).toBe(state.connection.session!);
@@ -226,7 +240,7 @@ test("edits a delegated account profile using its own session and updates delega
     displayName: "Updated Brand",
     avatar: expectedAvatarUrl,
   });
-  expect(screen.getByText("Profile Saved.")).toBeTruthy();
+  expect(await screen.findByText("Profile Saved")).toBeTruthy();
 });
 
 test("rejects delegated profile edits when the acting account changes or session is unavailable", async () => {

@@ -6,6 +6,7 @@ import * as Auth from "@/hooks/useAuth";
 import * as OAuth from "@/lib/auth";
 import * as Proto from "@/lib/atprotoClient";
 import { AT_PROTO_OAUTH_METADATA_SCOPES, AT_PROTO_OAUTH_SCOPES, FORGE_STAR_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { Toaster } from "@/components/shared/Toaster";
 import { ForgeStarButton } from "@/components/Social/ForgeEmbed/ForgeStarButton";
 import type { ForgeRepoEmbed } from "@/lib/forgeEmbed/forgeEmbedTypes";
 import { forgeStarTarget, listForgeStars } from "@/lib/forgeEmbed/forgeStars";
@@ -44,7 +45,7 @@ function fixture(data: ForgeRepoEmbed, granted = Object.values(FORGE_STAR_SCOPES
   spyOn(Proto, "createOAuthAgent").mockReturnValue({ com: { atproto: { repo: { listRecords, createRecord, deleteRecord } } } } as unknown as ReturnType<typeof Proto.createOAuthAgent>);
   const cache = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   cleanupFns.push(() => cache.clear());
-  const mount = () => render(<QueryClientProvider client={cache}><ForgeStarButton data={data} /></QueryClientProvider>);
+  const mount = () => render(<QueryClientProvider client={cache}><Toaster /><ForgeStarButton data={data} /></QueryClientProvider>);
   return { mount, oauth, getTokenInfo, listRecords, createRecord, deleteRecord, collection };
 }
 
@@ -131,7 +132,7 @@ test("reports a failed write and leaves the previous state intact", async () => 
   const button = screen.getByRole("button", { name: "Star Repository" }) as HTMLButtonElement;
   await waitFor(() => expect(button.disabled).toBe(false));
   fireEvent.click(button);
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t Update Star");
   expect(button.getAttribute("aria-pressed")).toBe("false");
   expect(f.createRecord).toHaveBeenCalledTimes(1);
 });
@@ -205,6 +206,7 @@ test("keeps trailing action on the same row when star update fails", async () =>
   cleanupFns.push(() => cache.clear());
   render(
     <QueryClientProvider client={cache}>
+      <Toaster />
       <ForgeStarButton data={tangled} trailing={<button type="button">Clone</button>} />
     </QueryClientProvider>,
   );

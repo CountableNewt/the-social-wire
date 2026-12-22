@@ -12,6 +12,7 @@ import * as catalog from "@/lib/blueskySocialClient";
 import * as posts from "@/lib/blueskyPostClient";
 
 
+import { Toaster } from "@/components/shared/Toaster";
 import { SocialPostActions } from "@/components/Social/SocialPostActions";
 
 const restores: (() => void)[] = [];
@@ -44,7 +45,7 @@ function setup(linked: boolean, changed = false) {
       post: { ...post, cid: changed ? "changed" : post.cid, viewer: { like: "at://did:plc:brand/app.bsky.feed.like/one" } } } }),
   ];
   restores.push(...spies.map(spy => () => spy.mockRestore()));
-  render(<QueryClientProvider client={cache}><SocialPostActions post={post} moderation={moderation} /></QueryClientProvider>);
+  render(<QueryClientProvider client={cache}><Toaster /><SocialPostActions post={post} moderation={moderation} /></QueryClientProvider>);
   return write;
 }
 
@@ -83,4 +84,16 @@ it("offers the account picker on reply and cancels without acting", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(write).not.toHaveBeenCalled();
+});
+
+it("reports a failed like, restores the button and clears the error on retry", async () => {
+  const write = setup(false);
+  write.mockRejectedValueOnce(new Error("offline"));
+  const like = screen.getByRole("button", { name: "Like (0)" });
+  fireEvent.click(like);
+  expect((await screen.findByRole("alert")).textContent).toContain("Could Not Update Like");
+  expect(like.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(like);
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
 });

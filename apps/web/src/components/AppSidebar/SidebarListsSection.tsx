@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { List, Plus, Search } from "lucide-react";
 import {
   SidebarGroup,
@@ -16,6 +16,7 @@ import {
   CreateStandardReaderListDialog,
   type StandardReaderListCreator,
 } from "./CreateStandardReaderListDialog";
+import { toast } from "@/lib/toast";
 import type { CreateStandardReaderListInput } from "@/lib/standardReaderList";
 import type { StandardReaderListPublication } from "@/lib/standardReaderListsClient";
 import type { StandardReaderList } from "@/lib/standardReaderListsClient";
@@ -39,6 +40,8 @@ export type SidebarListsSectionProps = {
   onDelete?: (uri: string) => Promise<unknown>;
   onResolveCreator?: (input: string) => Promise<StandardReaderListCreator>;
 };
+
+const LIST_TOAST = "sidebar-lists";
 
 const iconButtonClass =
   "flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -64,28 +67,29 @@ export function SidebarListsSection({
   const [searchOpen, setSearchOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [copyStatus, setCopyStatus] = useState<string | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [confirmation, setConfirmation] = useState<{
     uri: string;
     kind: "remove" | "delete";
   } | null>(null);
-  const run = async (action: () => Promise<unknown>) => {
-    setLocalError(null);
+  const run = async (title: string, action: () => Promise<unknown>) => {
+    toast.close(LIST_TOAST);
     try {
       await action();
       return true;
     } catch (failure) {
+      // An account change remounts this section; its old outcome no longer applies.
+      if (!mounted.current) return false;
       if (
         (failure as { originalDeleted?: boolean } | null)?.originalDeleted ===
         true
       )
         setConfirmation(null);
-      setLocalError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't Update Lists. Try Again.",
-      );
+      toast.error(title, {
+        id: LIST_TOAST,
+        description: failure instanceof Error ? failure.message : "Try again.",
+      });
       return false;
     }
   };
@@ -121,7 +125,7 @@ export function SidebarListsSection({
         onOpenChange={setSearchOpen}
         lists={lists}
         loading={loading}
-        error={localError || error}
+        error={error}
         onSelect={onSelect}
       />
       <AddStandardReaderListDialog
@@ -149,18 +153,13 @@ export function SidebarListsSection({
           onResolveCreator={onResolveCreator}
         />
       ) : null}
-      {copyStatus ? (
-        <p role="status" className="px-2 pb-2 text-xs text-muted-foreground">
-          {copyStatus}
-        </p>
-      ) : null}
-      {localError || error ? (
+      {error ? (
         <div role="alert" className="px-2 pb-2 text-xs text-destructive">
-          {localError || error}
+          {error}
           <button
             type="button"
             className="ml-1 underline"
-            onClick={() => void run(onRefresh)}
+            onClick={() => { onRefresh().catch(() => {}); }}
           >
             Retry
           </button>
@@ -183,7 +182,7 @@ export function SidebarListsSection({
             Loading Lists…
           </SidebarMenuItem>
         ) : null}
-        {!loading && !error && !localError && !skyreaderList && lists.length === 0 ? (
+        {!loading && !error && !skyreaderList && lists.length === 0 ? (
           <SidebarMenuItem className="px-2 py-2 text-xs text-muted-foreground">
             No Lists Yet.
           </SidebarMenuItem>
@@ -202,13 +201,12 @@ export function SidebarListsSection({
                 : undefined
             }
             onCopy={async (url) => {
-              setCopyStatus(null);
-              const success = await run(async () => {
+              const success = await run("Couldn't Copy This Link", async () => {
                 if (!navigator.clipboard?.writeText)
-                  throw new Error("Couldn't Copy This Link. Try Again.");
+                  throw new Error("Try again.");
                 await navigator.clipboard.writeText(url);
               });
-              if (success) setCopyStatus("List Link Copied.");
+              if (success && mounted.current) toast.success("List Link Copied", { id: LIST_TOAST });
             }}
           />
         ))}
@@ -234,10 +232,12 @@ export function SidebarListsSection({
               disabled={saving}
               className="min-h-8 text-destructive"
               onClick={() =>
-                void run(() =>
-                  confirmation.kind === "delete"
-                    ? onDelete!(confirmation.uri)
-                    : onRemove(confirmation.uri),
+                void run(
+                  confirmation.kind === "delete" ? "Couldn't Delete List" : "Couldn't Remove List",
+                  () =>
+                    confirmation.kind === "delete"
+                      ? onDelete!(confirmation.uri)
+                      : onRemove(confirmation.uri),
                 ).then((success) => {
                   if (success) setConfirmation(null);
                 })

@@ -301,12 +301,8 @@ export function useStandardReaderLists() {
     refresh: () => refreshMutation.mutateAsync(context),
     refreshing:
       refreshMutation.variables === context && refreshMutation.isPending,
+    // Create, save and delete failures reject to their caller, which reports them.
     error:
-      (createMutation.variables?.context === context ? createMutation.error : null) ??
-      (deleteMutation.variables?.context === context ? deleteMutation.error : null) ??
-      (saveMutation.variables?.context === context
-        ? saveMutation.error
-        : null) ??
       (refreshMutation.variables === context ? refreshMutation.error : null) ??
       query.error ??
       (query.data?.complete === false

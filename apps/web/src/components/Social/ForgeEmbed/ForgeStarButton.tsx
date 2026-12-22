@@ -9,6 +9,7 @@ import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePer
 import type { ForgeEmbedMetadata, ForgeRepoEmbed } from "@/lib/forgeEmbed/forgeEmbedTypes";
 import { authorizeForgeStar } from "@/lib/forgeEmbed/forgeStarConsent";
 import { forgeStarTarget, listForgeStars, updateForgeStar, type ViewerStar } from "@/lib/forgeEmbed/forgeStars";
+import { toast } from "@/lib/toast";
 
 const pill = "inline-flex min-h-7 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-xs font-semibold tabular-nums text-foreground";
 type Target = NonNullable<ReturnType<typeof forgeStarTarget>>;
@@ -62,6 +63,7 @@ function ViewerStarButton({ target, oauth, count, trailing }: { target: Target; 
     // A lost response or partially removed duplicate can leave the PDS ahead.
     onError: () => client.invalidateQueries({ queryKey }),
   });
+  const toastId = `star-${target.id}`;
   const label = stars.isError ? "Retry Loading Stars" : starred ? "Unstar Repository" : "Star Repository";
   return <div className="flex flex-col items-end gap-1">
     <div className="flex items-center gap-1.5">
@@ -70,15 +72,16 @@ function ViewerStarButton({ target, oauth, count, trailing }: { target: Target; 
         className={pill + " hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"}
         onClick={() => {
           if (stars.isError) void stars.refetch();
-          else if (stars.data && !client.isMutating({ mutationKey })) change.mutate();
+          else if (stars.data && !client.isMutating({ mutationKey })) {
+            toast.close(toastId);
+            change.mutate(undefined, { onError: () => { toast.error("Couldn’t Update Star", { id: toastId, description: "Try again." }); } });
+          }
         }}>
         <Star aria-hidden="true" className="size-3.5 text-amber-500" fill={starred ? "currentColor" : "none"} />
         {count ?? (starred ? "Starred" : "Star")}
       </button>
       {trailing}
     </div>
-    {stars.isError || change.isError ? <span role="alert" className="text-right text-xs text-destructive">
-      {stars.isError ? "Stars unavailable." : "Couldn’t update star."} Try again.
-    </span> : null}
+    {stars.isError ? <span role="alert" className="text-right text-xs text-destructive">Stars unavailable. Try again.</span> : null}
   </div>;
 }

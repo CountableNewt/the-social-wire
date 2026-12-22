@@ -8,10 +8,12 @@ import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useSocialLists } from "@/hooks/useSocialLists";
 import { addSocialListMember, deleteSocialList, removeSocialListMember, saveSocialList } from "@/lib/socialListsClient";
 import { socialErrorMessage, socialFeedHref } from "@/lib/blueskySocialClient";
+import { toast } from "@/lib/toast";
 import { ActorTypeaheadInput } from "@/components/ActorTypeaheadInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { socialActionError } from "./socialActionError";
 
 export function SocialLists() {
   const { session } = useAuth();
@@ -33,10 +35,18 @@ function SocialListsViewer() {
   const own = list?.creator.did === did;
   const members = Array.from(new Map(detail.data?.pages.flatMap(page => page.items).map(item => [item.subject.did, item]) ?? []).values());
   const allLists = Array.from(new Map(lists.data?.pages.flatMap(page => page.lists).map(item => [item.uri, item]) ?? []).values());
+  function addMember(listUri: string) {
+    const id = "social-list-member";
+    toast.close(id);
+    mutation.mutate(session => addSocialListMember(session, listUri, actor), {
+      onSuccess: () => setActor(""),
+      onError: error => { toast.error("Could Not Add Member", { id, description: socialActionError(socialErrorMessage(error)) }); },
+    });
+  }
   return <div className="flex min-h-0 w-full flex-1 flex-col"><FeedHeader title="Lists" subtitle="Social" /><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><section className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
     <div className="flex justify-end gap-3"><Button disabled={!did} onClick={() => { mutation.reset(); setEditor({ name: "", description: "" }); }}>Create List</Button></div>
     <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (/^at:\/\/did:[^/]+\/app\.bsky\.graph\.list\/[^/?#]+$/.test(openUri.trim())) { setSelected(openUri.trim()); mutation.reset(); } }}><Input aria-label="List AT URI" placeholder="at://…/app.bsky.graph.list/…" value={openUri} onChange={event => setOpenUri(event.target.value)} /><Button type="submit" disabled={!/^at:\/\/did:[^/]+\/app\.bsky\.graph\.list\/[^/?#]+$/.test(openUri.trim())}>Open List</Button></form>
-    {lists.error || detail.error || mutation.error || catalog.error ? <div role="alert"><p>{socialErrorMessage(lists.error ?? detail.error ?? mutation.error ?? catalog.error)}</p><Button variant="outline" onClick={() => { void lists.refetch(); if (selected) void detail.refetch(); void catalog.refetch(); mutation.reset(); }}>Retry</Button></div> : null}
+    {lists.error || detail.error || catalog.error ? <div role="alert"><p>{socialErrorMessage(lists.error ?? detail.error ?? catalog.error)}</p><Button variant="outline" onClick={() => { void lists.refetch(); if (selected) void detail.refetch(); void catalog.refetch(); }}>Retry</Button></div> : null}
     {lists.isPending || catalog.isPending ? <p role="status">Loading lists…</p> : null}
     {moderation ? <nav aria-label="Your Lists" className="flex flex-wrap gap-2">{allLists.map(item => {
       const decision = moderateUserList(item, moderation);
@@ -50,10 +60,10 @@ function SocialListsViewer() {
       <div><h2 className="font-semibold">{list.name}</h2><p className="whitespace-pre-wrap break-words text-sm">{list.description}</p></div>
       <div className="flex flex-wrap gap-2">
         {list.purpose === "app.bsky.graph.defs#curatelist" ? <Link className="rounded-md border px-3 py-2 text-sm hover:bg-muted" href={socialFeedHref({ kind: "list", uri: list.uri, name: list.name, pinned: false })}>Open List Feed</Link> : <p className="text-sm text-muted-foreground">This moderation list does not provide a timeline.</p>}
-        {own ? <><Button variant="outline" onClick={() => { mutation.reset(); setEditor({ uri: list.uri, name: list.name, description: list.description ?? "" }); }}>Edit List</Button><Button variant="destructive" onClick={() => setDeleting(true)}>Delete List</Button></> : null}
+        {own ? <><Button variant="outline" onClick={() => { mutation.reset(); setEditor({ uri: list.uri, name: list.name, description: list.description ?? "" }); }}>Edit List</Button><Button variant="destructive" onClick={() => { mutation.reset(); setDeleting(true); }}>Delete List</Button></> : null}
       </div>
       <h3 className="font-medium">Members</h3>
-      {own ? <form className="flex gap-2" onSubmit={event => { event.preventDefault(); mutation.mutate(session => addSocialListMember(session, list.uri, actor), { onSuccess: () => setActor("") }); }}><ActorTypeaheadInput id="social-list-member" aria-label="Member Handle Or DID" value={actor} onValueChange={setActor} disabled={mutation.isPending} placeholder="Handle or DID" wrapperClassName="min-w-0 flex-1" /><Button type="submit" disabled={mutation.isPending || !actor.trim()}>Add Member</Button></form> : null}
+      {own ? <form className="flex gap-2" onSubmit={event => { event.preventDefault(); addMember(list.uri); }}><ActorTypeaheadInput id="social-list-member" aria-label="Member Handle Or DID" value={actor} onValueChange={setActor} disabled={mutation.isPending} placeholder="Handle or DID" wrapperClassName="min-w-0 flex-1" /><Button type="submit" disabled={mutation.isPending || !actor.trim()}>Add Member</Button></form> : null}
       {members.map(item => {
         const decision = moderateProfile(item.subject, moderation!);
         if (decision.ui("profileList").filter || decision.ui("profileList").blur || decision.ui("profileList").noOverride || decision.ui("displayName").blur || decision.ui("displayName").noOverride) return null;

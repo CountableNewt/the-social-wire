@@ -1,7 +1,7 @@
 "use client";
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
-import { memo, useLayoutEffect, useState, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePageReadDelay } from "@/hooks/usePageReadDelay";
 import { AppBskyFeedDefs, moderateProfile, type AppBskyActorDefs, type AppBskyFeedDefs as FeedTypes } from "@atproto/api";
@@ -18,6 +18,7 @@ import { SocialNotificationGroupHeader } from "@/components/Social/SocialNotific
 import { linkBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
 import { ProfileEditorDialog, type ProfileEditSavedResult } from "@/components/Account/ProfileEditorDialog";
 import { Avatar } from "@/components/shared/Avatar";
+import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
 import { SocialReplyContext } from "@/components/Social/SocialReplyContext";
@@ -59,18 +60,33 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   const [threadUri, setThreadUri] = useState<string>();
   const [compose, setCompose] = useState<{ parent?: FeedTypes.PostView }>();
   const [reauthorizing, setReauthorizing] = useState(false);
-  const [authorizationError, setAuthorizationError] = useState<string>();
-  const [profileSaved, setProfileSaved] = useState(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const brand = useBrandAccountSocial(ownerDid, brandDid, threadUri, { includePosts: !notificationsOnly });
   const unreadCount = brand.connection.session && brand.moderation && !brand.unread.isError ? brand.unread.data : undefined;
   const { moderation, connection, mutation } = brand;
-  const error = authorizationError ?? connection.error ?? brand.catalog.error?.message ?? brand.profile.error?.message ?? brand.unread.error?.message ?? (tab === "posts" ? brand.posts.error?.message : brand.notifications.error?.message) ?? mutation.error?.message;
+  // Reading marks an identified boundary as seen without a click, so that failure stays with the list and pauses it.
+  // Button failures are announced by `act`, and the composer shows its own.
+  const seenError = mutation.variables?.kind === "seen" && mutation.variables.seenAt ? mutation.error?.message : undefined;
+  const error = connection.error ?? brand.catalog.error?.message ?? brand.profile.error?.message ?? brand.unread.error?.message ?? (tab === "posts" ? brand.posts.error?.message : brand.notifications.error?.message) ?? seenError;
   const profile = brand.profile.data;
   const showAvatar = profile && moderation && !["filter", "blur", "noOverride"].some(flag => moderateProfile(profile, moderation).ui("avatar")[flag as "filter" | "blur" | "noOverride"]);
   const safeName = profile && moderation && !["filter", "blur", "noOverride"].some(flag => moderateProfile(profile, moderation).ui("displayName")[flag as "filter" | "blur" | "noOverride"]) ? profile.displayName : undefined;
+  function announceFailure(id: string, title: string, failure: unknown) {
+    if (!mounted.current) return;
+    const message = failure instanceof Error ? failure.message : undefined;
+    toast.error(title, { id, description: notificationsOnly ? [recipient, message].filter(Boolean).join(": ") : message });
+  }
+  function act(id: string, title: string, action: Parameters<typeof mutation.mutateAsync>[0]) {
+    toast.close(id);
+    void mutation.mutateAsync(action).catch(failure => announceFailure(id, title, failure));
+  }
   function actions(post: FeedTypes.PostView) {
     const interaction = brand.interactions[post.uri] ?? post.viewer;
-    return <div className="flex gap-5 text-sm text-muted-foreground" aria-label={`${terms.post} Actions`}><button disabled={mutation.isPending} className="flex items-center gap-2 rounded-lg p-1 hover:bg-blue-500/15" onClick={() => setCompose({ parent: post })} aria-label="Reply as Delegated Account"><MessageCircle className="size-4" />{post.replyCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.repost} className="flex items-center gap-2 rounded-lg p-1 hover:bg-green-500/15" aria-label="Repost as Delegated Account" onClick={() => { void mutation.mutateAsync({ kind: "repost", post }).catch(() => {}); }}><Repeat2 className="size-4" />{post.repostCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.like} className="flex items-center gap-2 rounded-lg p-1 hover:bg-pink-500/15" aria-label="Like as Delegated Account" onClick={() => { void mutation.mutateAsync({ kind: "like", post }).catch(() => {}); }}><Heart className={`size-4 ${interaction?.like ? "fill-current text-rose-500" : ""}`} />{post.likeCount ?? 0}</button></div>;
+    return <div className="flex gap-5 text-sm text-muted-foreground" aria-label={`${terms.post} Actions`}><button disabled={mutation.isPending} className="flex items-center gap-2 rounded-lg p-1 hover:bg-blue-500/15" onClick={() => setCompose({ parent: post })} aria-label="Reply as Delegated Account"><MessageCircle className="size-4" />{post.replyCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.repost} className="flex items-center gap-2 rounded-lg p-1 hover:bg-green-500/15" aria-label="Repost as Delegated Account" onClick={() => { act(`brand-repost-${brandDid}-${post.uri}`, "Could Not Update Repost", { kind: "repost", post }); }}><Repeat2 className="size-4" />{post.repostCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.like} className="flex items-center gap-2 rounded-lg p-1 hover:bg-pink-500/15" aria-label="Like as Delegated Account" onClick={() => { act(`brand-like-${brandDid}-${post.uri}`, "Could Not Update Like", { kind: "like", post }); }}><Heart className={`size-4 ${interaction?.like ? "fill-current text-rose-500" : ""}`} />{post.likeCount ?? 0}</button></div>;
   }
   function card(item: FeedTypes.FeedViewPost) {
     if (!moderation) return null;
@@ -107,9 +123,9 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   const recipient = profile?.handle ? `@${profile.handle}` : "Delegated Account";
   function reauthorize() {
     setReauthorizing(true);
-    setAuthorizationError(undefined);
+    toast.close(`brand-authorization-${brandDid}`);
     void linkBrandAccount(ownerDid, brandDid).catch(failure => {
-      setAuthorizationError(failure instanceof Error ? failure.message : "Authorization Could Not Be Opened.");
+      announceFailure(`brand-authorization-${brandDid}`, "Authorization Could Not Be Opened", failure);
       setReauthorizing(false);
     });
   }
@@ -149,9 +165,9 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
     void cache.invalidateQueries({ queryKey: ["blueskySocial", ownerDid] });
     void cache.invalidateQueries({ queryKey: profileKey, exact: true, refetchType: "none" });
     void cache.invalidateQueries({ queryKey: publicProfileKey, exact: true, refetchType: "none" });
-    setProfileSaved(true);
+    toast.success("Profile Saved");
   }
-  const status = error ? <div role="alert" className="space-y-2 rounded-xl border p-3"><p className="text-sm">{notificationsOnly ? `${recipient}: ` : ""}{error}</p>{notificationsOnly && reauthorizeButton}{connection.error ? <Button size="sm" onClick={connection.retry}>Reconnect Account</Button> : <Button size="sm" variant="outline" onClick={() => { if (mutation.isError && mutation.variables?.kind === "seen") mutation.mutate(mutation.variables); else void brand.refresh(); }}>Retry</Button>}</div> : null;
+  const status = error ? <div role="alert" className="space-y-2 rounded-xl border p-3"><p className="text-sm">{notificationsOnly ? `${recipient}: ` : ""}{error}</p>{notificationsOnly && reauthorizeButton}{connection.error ? <Button size="sm" onClick={connection.retry}>Reconnect Account</Button> : <Button size="sm" variant="outline" onClick={() => { if (seenError && mutation.variables) mutation.mutate(mutation.variables); else void brand.refresh(); }}>Retry</Button>}</div> : null;
   const conversation = <>{brand.thread.isPending ? <p role="status">Loading Conversation…</p> : brand.thread.error ? <p role="alert">{brand.thread.error.message}</p> : thread ? <>{AppBskyFeedDefs.isThreadViewPost(thread.parent) ? card({ post: thread.parent.post }) : null}{card({ post: thread.post })}{thread.replies?.filter(AppBskyFeedDefs.isThreadViewPost).map(reply => card({ post: reply.post }))}</> : <p>This Conversation Is Unavailable.</p>}</>;
   const closeComposer = () => setCompose(undefined);
   const composer = compose?.parent && moderation
@@ -217,14 +233,12 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
           triggerDisabled={!connection.session || mutation.isPending}
           missingSessionMessage="Reconnect This Delegated Account to Edit Its Profile."
           accountChangedMessage="The Acting Account Changed. Reopen Delegated Accounts."
-          onOpenChange={open => { if (open) setProfileSaved(false); }}
           onSaved={handleProfileSaved}
         />
         <Button size="sm" disabled={!moderation || mutation.isPending} onClick={() => setCompose({})}>Compose {terms.post}</Button>
         <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void brand.refresh(); }}>Refresh</Button>
-        <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void mutation.mutateAsync({ kind: "seen" }).catch(() => {}); }}>Mark Notifications Read</Button>
+        <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { act(`brand-seen-${brandDid}`, "Could Not Mark Notifications Read", { kind: "seen" }); }}>Mark Notifications Read</Button>
       </div>
-      {profileSaved ? <p role="status" className="text-xs text-muted-foreground">Profile Saved.</p> : null}
       <div className="flex gap-2">
         <Button size="sm" variant={tab === "notifications" ? "default" : "outline"} onClick={() => setTab("notifications")}>Notifications{brand.unread.data != null ? ` · ${brand.unread.data}` : ""}</Button>
         <Button size="sm" variant={tab === "posts" ? "default" : "outline"} onClick={() => setTab("posts")}>{terms.posts}</Button>

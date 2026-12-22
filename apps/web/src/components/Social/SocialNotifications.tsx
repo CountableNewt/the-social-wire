@@ -13,6 +13,7 @@ import { usePageReadDelay } from "@/hooks/usePageReadDelay";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useSocialNotifications, useSocialNotificationUnread, useMarkSocialNotificationsSeen } from "@/hooks/useSocialDiscovery";
 import { notificationIdentity, notificationPostUri, notificationReadBoundary, socialDiscoveryErrorMessage } from "@/lib/blueskySocialDiscoveryClient";
+import { toast } from "@/lib/toast";
 import { SocialPostLink } from "./SocialPostLink";
 import { InteractiveSocialPost } from "./InteractiveSocialPost";
 import { SocialTimelineSkeleton } from "./SocialTimelineSkeleton";
@@ -21,6 +22,9 @@ import { SocialNotificationGroupHeader } from "./SocialNotificationGroupHeader";
 import { moderateSocialNotification } from "@/lib/socialNotificationModeration";
 import { socialModerationScope } from "@/lib/socialQueryScope";
 import { SocialContentWarning } from "./SocialContentWarning";
+import { socialActionError } from "./socialActionError";
+
+const MARK_SEEN_TOAST = "notifications-mark-seen";
 
 export function SocialNotifications() {
   const { session } = useAuth();
@@ -57,7 +61,17 @@ function SocialNotificationsViewer() {
   const readBoundary = notificationReadBoundary(pages.flatMap(page => page.notifications));
   usePageReadDelay(session && readBoundary ? `${session.did}:${readBoundary}` : undefined,
     !!moderation && !!notifications.data && !error && !markSeen.isPending && !markSeen.isError,
-    () => { if (readBoundary) markSeen.mutate(readBoundary); });
+    () => { if (readBoundary) markPersonalSeen(readBoundary); });
+  function markPersonalSeen(seenAt: string) {
+    toast.close(MARK_SEEN_TOAST);
+    markSeen.mutate(seenAt, { onError: error => {
+      toast.error("Could Not Mark Notifications As Read", {
+        id: MARK_SEEN_TOAST,
+        description: socialActionError(socialDiscoveryErrorMessage(error, "Notifications")),
+        action: { label: "Retry", onClick: () => markPersonalSeen(new Date().toISOString()) },
+      });
+    } });
+  }
   const posts = new Map(pages.flatMap(page => page.posts).map(post => [post.uri, post]));
   const unavailablePosts = new Set(pages.flatMap(page => page.unavailablePostUris ?? []));
   const seen = new Set<string>();
@@ -124,7 +138,7 @@ function SocialNotificationsViewer() {
 
   function markAllSeen() {
     const seenAt = new Date().toISOString();
-    if (canMarkPersonal) markSeen.mutate(seenAt);
+    if (canMarkPersonal) markPersonalSeen(seenAt);
     for (const source of sources) source.markSeen?.(seenAt);
   }
 
@@ -152,7 +166,7 @@ function SocialNotificationsViewer() {
         </label> : null}
         {session ? activeBrands.map(did => <BrandAccountViewer key={did} ownerDid={session.did} brandDid={did} reportNotifications={reportNotifications} />) : null}
         {activeBrands.map(did => <div key={did} className="contents">{delegatedSources[did]?.status}</div>)}
-        {markSeen.isError || unread.isError ? <section role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-destructive">{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications")}</p><Button variant="outline" size="sm" onClick={() => { if (markSeen.isError) markSeen.mutate(new Date().toISOString()); else void unread.refetch(); }}>Retry Unread Status</Button></section> : null}
+        {unread.isError ? <section role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-destructive">{socialDiscoveryErrorMessage(unread.error, "Notifications")}</p><Button variant="outline" size="sm" onClick={() => { void unread.refetch(); }}>Retry Unread Status</Button></section> : null}
         {error ? <section role="alert" className="flex flex-col items-start gap-3 py-4">
           <h2 className="text-lg font-semibold">Notifications Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
           <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>

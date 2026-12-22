@@ -29,7 +29,6 @@ export type ProfileEditorDialogProps = {
   triggerDisabled?: boolean;
   missingSessionMessage?: string;
   accountChangedMessage?: string;
-  onOpenChange?: (open: boolean) => void;
   onSaved: (result: ProfileEditSavedResult) => Promise<void> | void;
 };
 
@@ -48,7 +47,6 @@ export function ProfileEditorDialog({
   triggerDisabled = false,
   missingSessionMessage = DEFAULT_MISSING_SESSION,
   accountChangedMessage = DEFAULT_ACCOUNT_CHANGED,
-  onOpenChange,
   onSaved,
 }: ProfileEditorDialogProps) {
   const nameId = useId();
@@ -62,10 +60,10 @@ export function ProfileEditorDialog({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const current = useRef({ did, getOAuthSession, assertCurrent, onOpenChange, onSaved });
+  const current = useRef({ did, getOAuthSession, assertCurrent, onSaved });
   useEffect(() => {
-    current.current = { did, getOAuthSession, assertCurrent, onOpenChange, onSaved };
-  }, [did, getOAuthSession, assertCurrent, onOpenChange, onSaved]);
+    current.current = { did, getOAuthSession, assertCurrent, onSaved };
+  }, [did, getOAuthSession, assertCurrent, onSaved]);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
@@ -137,7 +135,6 @@ export function ProfileEditorDialog({
       });
       assertStillCurrent();
       setOpen(false);
-      current.current.onOpenChange?.(false);
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could Not Save Your Profile.");
     } finally { if (!controller.signal.aborted) setSaving(false); }
@@ -146,7 +143,6 @@ export function ProfileEditorDialog({
   return <Dialog open={open} onOpenChange={next => {
     if (saving) return;
     setOpen(next);
-    current.current.onOpenChange?.(next);
     if (next) void load(); else request.current?.abort();
   }}>
     <DialogTrigger render={<Button variant="outline" size={triggerSize} />} disabled={!did || triggerDisabled}>Edit Profile</DialogTrigger>

@@ -1,6 +1,6 @@
 import * as Thin from "@/lib/thinAppViewClient";
 import { afterEach, expect, it, spyOn } from "bun:test";
-import { act, cleanup, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import type { ReactNode } from "react";
@@ -9,6 +9,7 @@ import * as Pending from "@/hooks/usePendingPDSReadState";
 import * as Runtime from "@/lib/pdsReadStateRuntime";
 import * as Status from "@/hooks/usePDSReadStateStatus";
 import * as Notice from "@/components/Account/PDSReadStateSyncNotice";
+import { Toaster } from "@/components/shared/Toaster";
 import { ReadStateProvider, useReadState } from "@/contexts/ReadStateContext";
 import { effectiveEntryReadState } from "@/lib/pendingReadStateOverlay";
 import type { EntriesPage } from "@/hooks/useEntries";
@@ -44,7 +45,7 @@ function fixture(initialRead: boolean, pds = false, realNotice = false) {
   const read = spyOn(Thin, "writeThroughReadMark").mockResolvedValue();
   const unread = spyOn(Thin, "writeThroughReadMarkDelete").mockResolvedValue();
   restores.push(() => { read.mockRestore(); unread.mockRestore(); spies.forEach(spy => spy.mockRestore()); client.clear(); });
-  const hook = renderHook(useReadState, { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><ReadStateProvider>{children}</ReadStateProvider></QueryClientProvider> });
+  const hook = renderHook(useReadState, { wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><Toaster /><ReadStateProvider>{children}</ReadStateProvider></QueryClientProvider> });
   const effective = () => effectiveEntryReadState(id, client.getQueryData<InfiniteData<EntriesPage>>(key)?.pages[0].entries[0].isRead, hook.result.current.isEntryRead, hook.result.current.pendingEntryReadState);
   return { ...hook, client, key, page, read, unread, effective,
     setDurablePending(value: boolean) { durablePending = value; if (value) pending.set(id, false); else pending.delete(id); hook.rerender(); },
@@ -89,8 +90,8 @@ it("rolls a failed latest gesture back to accepted state rather than skipped opt
   act(() => { env.result.current.markEntryRead(id); env.result.current.markEntryUnread(id); });
   await waitFor(() => expect(screen.getByRole("alert")).toBeDefined());
   expect(env.read).not.toHaveBeenCalled(); expect(env.effective()).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss Notification", hidden: true }));
+  await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
 });
 it("does not resubmit an already-read gesture", async () => {
   const env = fixture(false); await act(async () => {});
@@ -157,19 +158,13 @@ it("stacks a failed gesture and the real PDS synchronization notice without cove
   env.unread.mockRejectedValue(new Error("PDS enqueue failed"));
   act(() => env.result.current.markEntryUnread(id));
   const alert = await screen.findByRole("alert");
-  const notice = screen.getByRole("status");
-  expect(alert.textContent).toContain("Could not confirm");
+  expect(alert.textContent).toContain("Could Not Confirm");
+  const notice = await screen.findByRole("group", { name: "Read History Sync" });
   expect(notice.textContent).toContain("Saved pending changes will retry");
-  const stack = alert.parentElement!;
-  expect(notice.parentElement).toBe(stack);
-  expect(stack.classList.contains("fixed")).toBe(true);
-  expect(stack.classList.contains("bottom-4")).toBe(true);
-  expect(stack.classList.contains("flex-col")).toBe(true);
-  expect(stack.classList.contains("gap-2")).toBe(true);
-  expect(stack.classList.contains("w-[calc(100vw-2rem)]")).toBe(true);
-  expect(alert.classList.contains("fixed")).toBe(false);
-  expect(notice.classList.contains("fixed")).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("status")).toBe(notice);
+  const toaster = notice.parentElement!;
+  expect(toaster.querySelectorAll('[data-slot="toast"]')).toHaveLength(2);
+  const failure = toaster.querySelector<HTMLElement>('[data-type="error"]')!;
+  fireEvent.click(within(failure).getByRole("button", { name: "Dismiss Notification", hidden: true }));
+  await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
+  expect(screen.getByRole("group", { name: "Read History Sync" })).toBe(notice);
 });
