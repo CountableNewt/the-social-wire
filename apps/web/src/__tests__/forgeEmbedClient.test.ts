@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { fetchForgeEmbed, forgeEmbedReference } from "@/lib/forgeEmbed/forgeEmbedClient";
+import { fetchForgeEmbed, fetchTangledRepoLanguages, forgeEmbedReference } from "@/lib/forgeEmbed/forgeEmbedClient";
 
 const OWNER_DID = "did:plc:qy5pluw2bsuq2x6albsgkvx3";
 const REPO_DID = "did:plc:akmh2xiv3o33rhjl6v3iyn6n";
@@ -200,16 +200,21 @@ test("fetches Tangled repo metadata without credentials via Bobbin XRPC", async 
     knot: "knot1.tangled.sh",
     spindle: "spindle.tangled.network",
     topics: ["atprotocol", "bluesky"],
-    languages: [
-      { name: "TypeScript", percentage: 59.1 },
-      { name: "Swift", percentage: 21.3 },
-      { name: "Go", percentage: 19.1 },
-      { name: "CSS", percentage: 0.5 },
-    ],
+    repoDid: REPO_DID,
+    languages: [],
     stars: 18,
     openIssues: 14,
     openPulls: 3,
   });
+  expect(paths.some(path => path.endsWith("org.tangled.git.listLanguages"))).toBe(false);
+
+  if (embed?.kind !== "repo") throw new Error("Expected a repo embed.");
+  expect(await fetchTangledRepoLanguages(embed)).toEqual([
+    { name: "TypeScript", percentage: 59.1 },
+    { name: "Swift", percentage: 21.3 },
+    { name: "Go", percentage: 19.1 },
+    { name: "CSS", percentage: 0.5 },
+  ]);
 });
 
 test("fetches Tangled pull request ticket and patch rounds", async () => {
