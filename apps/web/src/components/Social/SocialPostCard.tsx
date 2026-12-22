@@ -2,6 +2,7 @@
 
 import { bridgedPostRecord } from "./bridgedPostRecord";
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
+import { SocialListeningStatus } from "./SocialListeningStatus";
 import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { CachedImage } from "@/components/shared/CachedImage";
@@ -42,6 +43,7 @@ export function SocialPostCard({
   detailedTimestamp = false,
   onOpenPost,
   embedded = false,
+  showListening = true,
   analyticsSurface = "social-feed",
 }: {
   item: AppBskyFeedDefs.FeedViewPost;
@@ -51,6 +53,7 @@ export function SocialPostCard({
   detailedTimestamp?: boolean;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
   embedded?: boolean;
+  showListening?: boolean;
   analyticsSurface?: "social-feed" | "post-viewer" | "messages";
 }) {
   const terms = useSocialTerminology();
@@ -135,12 +138,15 @@ export function SocialPostCard({
             />
           )}</SocialProfileLink>
           <div className="flex min-w-0 flex-col items-start">
-            <SocialProfileLink
-              actor={post.author.did}
-              className="block max-w-full truncate text-sm font-semibold hover:underline"
-            >
-              <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
-            </SocialProfileLink>
+            <div className="flex max-w-full items-start gap-1.5">
+              <SocialProfileLink
+                actor={post.author.did}
+                className="block max-w-full truncate text-sm font-semibold hover:underline"
+              >
+                <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
+              </SocialProfileLink>
+              {showListening && !detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} compact /> : null}
+            </div>
             {!identity.blur && !identity.filter && !identity.noOverride ? (
               <div className="flex max-w-full items-center gap-1.5">
                 <SocialProfileLink actor={post.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
@@ -153,6 +159,7 @@ export function SocialPostCard({
         </div>
         {!detailedTimestamp ? <SocialPostTimestamp timestamp={timestamp} /> : null}
       </div>
+      {showListening && detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} className="self-start" /> : null}
       <SocialPostLabels post={post} moderation={moderation} />
       <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={displayRecord} markdown={displayRecord === record.value} cashtags /></div>
       <SocialPostEditHistory record={post.record} />
