@@ -1,7 +1,6 @@
 # Production modules not yet loaded by the test suite.
 # Remove entries as coverage is added; newly missing modules fail CI.
 src/app/(auth)/callback/page.tsx
-src/app/(auth)/login/page.tsx
 src/app/archive/layout.tsx
 src/app/archive/page.tsx
 src/app/layout.tsx
