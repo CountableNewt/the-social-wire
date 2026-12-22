@@ -1,7 +1,8 @@
 import { ScopePermissionsTransition, RepoPermission, RpcPermission, BlobPermission, SpacePermission, normalizeAtprotoOauthScopeValue } from "@atproto/oauth-scopes";
+import personalSpaceSchema from "../../../../packages/lexicons/app/thesocialwire/personal.json";
 import { atprotoScopesForNetwork } from "@/lib/atprotoNetwork";
 import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, CALENDAR_RSVP_REPO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
-import { PERSONAL_SPACE_SCOPE } from "@/lib/personalSpaceClient";
+import { PERSONAL_SPACE_SCOPE, PERSONAL_SPACE_TYPE } from "@/lib/personalSpaceClient";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
 import { USER_INPUT_OAUTH_SCOPE, USER_INPUT_UPVOTE_OAUTH_SCOPE, USER_INPUT_BLOB_OAUTH_SCOPE } from "@/lib/userInputFeedback";
@@ -30,22 +31,72 @@ export function fullOAuthPermissionUpgradeScope(granted: string): string {
   return additiveOAuthPermissionScope(granted, current);
 }
 
+type AdditiveOAuthScopeOptions = {
+  declaredScopes?: string;
+  viewerDid?: string;
+};
+
+const PERSONAL_SPACE_COLLECTIONS = new Set<string>(personalSpaceSchema.defs.main.collections);
+
+function resolveDeclaredScopeSpelling(
+  scope: string,
+  declared: readonly string[],
+  spellings: ReadonlyMap<string, string>,
+  viewerDid?: string,
+): string {
+  if (declared.includes(scope)) return scope;
+  const normalized = normalizeAtprotoOauthScopeValue(scope);
+  if (normalized) {
+    const direct = spellings.get(normalized);
+    if (direct) return direct;
+  }
+  const space = SpacePermission.fromString(scope);
+  if (!space) return scope;
+  const selfSpace =
+    viewerDid && space.authority === viewerDid
+      ? new SpacePermission("self", space.spaceType, space.skey, space.collection, space.action, space.manage)
+      : space;
+  const selfMatch = spellings.get(selfSpace.toString());
+  if (selfMatch) return selfMatch;
+  // At token issuance, Spaces PDSes resolve `authority=self` to the viewer DID
+  // and materialize a space type's declared default collections onto bare
+  // `space:<type>` grants (e.g. `space:app.thesocialwire.personal?manage=create`).
+  if (
+    selfSpace.spaceType === PERSONAL_SPACE_TYPE &&
+    selfSpace.authority === "self" &&
+    selfSpace.hasCollections &&
+    selfSpace.collection!.every(collection => PERSONAL_SPACE_COLLECTIONS.has(collection))
+  ) {
+    const bare = new SpacePermission("self", selfSpace.spaceType, selfSpace.skey, undefined, selfSpace.action, selfSpace.manage);
+    const bareMatch = spellings.get(bare.toString());
+    if (bareMatch) return bareMatch;
+  }
+  return scope;
+}
+
 /** Preserve existing grants without requesting unrelated permissions. */
-export function additiveOAuthPermissionScope(granted: string, required: readonly string[]): string {
-  const declared = atprotoScopesForNetwork(AT_PROTO_OAUTH_METADATA_SCOPES).split(/\s+/);
+export function additiveOAuthPermissionScope(
+  granted: string,
+  required: readonly string[],
+  options: AdditiveOAuthScopeOptions = {},
+): string {
+  const declared = (options.declaredScopes?.trim() || atprotoScopesForNetwork(AT_PROTO_OAUTH_METADATA_SCOPES))
+    .split(/\s+/)
+    .filter(Boolean);
   const spellings = new Map<string, string>();
   for (const scope of [...required, ...declared]) {
     const normalized = normalizeAtprotoOauthScopeValue(scope);
     if (normalized && !spellings.has(normalized)) spellings.set(normalized, scope);
   }
-  // Providers normalize defaults, parameter order and escaping in every scope
-  // family. Send the declared spelling of exactly the same permission; do not
-  // infer authority, expand bundles, or discard an unrecognized prior grant.
-  const previous = granted.split(/\s+/).filter(Boolean).map(scope => {
-    if (declared.includes(scope)) return scope;
-    const normalized = normalizeAtprotoOauthScopeValue(scope);
-    return normalized ? spellings.get(normalized) ?? scope : scope;
-  }).join(" ");
+  // Providers normalize defaults, parameter order, escaping, and issued Space
+  // authority/default collections. Send the declared spelling of the same
+  // permission without inferring authority, expanding bundles, or dropping
+  // unrecognized prior grants.
+  const previous = granted
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(scope => resolveDeclaredScopeSpelling(scope, declared, spellings, options.viewerDid))
+    .join(" ");
   return unionOAuthScopes(previous, required);
 }
 export function coversOAuthScope(granted: string, required: string): boolean {
