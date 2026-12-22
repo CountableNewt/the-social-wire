@@ -2,6 +2,7 @@ import { afterEach, expect, it, spyOn } from "bun:test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { Toaster } from "@/components/shared/Toaster";
 import { PodcastOpmlSettings } from "@/components/Podcasts/PodcastOpmlSettings";
 import * as Auth from "@/hooks/useAuth";
 import { parseOpmlFeeds } from "@/lib/opmlImport";
@@ -52,7 +53,7 @@ function setup() {
 it("reviews before writing, keeps private feeds opt-in and retries only failed shows", async () => {
   const { resolve, privateResolve, save } = setup();
   resolve.mockRejectedValueOnce(new Error("sensitive URL"));
-  const view = render(<QueryClientProvider client={new QueryClient()}><PodcastOpmlSettings /></QueryClientProvider>);
+  const view = render(<QueryClientProvider client={new QueryClient()}><Toaster /><PodcastOpmlSettings /></QueryClientProvider>);
   await view.findByText("Export OPML (0)");
   const input = view.getByLabelText("Podcast OPML File");
   await waitFor(() => expect((input as HTMLInputElement).disabled).toBe(false));
@@ -68,6 +69,10 @@ it("reviews before writing, keeps private feeds opt-in and retries only failed s
   expect(privateResolve).toHaveBeenCalledTimes(1);
   expect(save.mock.calls.map(call => call[1].kind)).toEqual(["public", "private"]);
   expect(view.getByText("Import Selected (1)")).toBeTruthy();
+  fireEvent.click(view.getByText("Import Selected (1)"));
+  const complete = await view.findByRole("group", { name: "Import Complete" });
+  expect(complete.textContent).toContain("1 imported · 0 already subscribed · 0 failed");
+  expect(view.container.textContent).not.toContain("imported ·");
 });
 
 it("skips aliases and checks session ownership after resolving a feed", async () => {

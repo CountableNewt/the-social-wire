@@ -3,6 +3,7 @@
 import { Check, Plus, Star } from "lucide-react";
 import { useStandardSiteArticleActions } from "@/hooks/useStandardSiteArticleActions";
 import type { StandardSiteEmbed } from "@/lib/standardSiteEmbedClient";
+import { toast } from "@/lib/toast";
 import { StandardSiteReadLaterButton } from "./StandardSiteReadLaterButton";
 import { StandardSiteArticleCard } from "./StandardSiteArticleCard";
 
@@ -15,24 +16,26 @@ export function StandardSiteArticleActions({
   thumb?: string;
   anchorUrl?: string;
 }) {
+  const toastId = `article-action-${metadata.documentUri}`;
   const {
     isSubscribed,
     isRecommended,
     disabled,
     recommendDisabled,
-    actionError,
     viewerError,
     retryViewer,
     toggleSubscription,
     toggleRecommendation,
-  } = useStandardSiteArticleActions(metadata);
+  } = useStandardSiteArticleActions(metadata, error => {
+    toast.error("Unable to Update Article", { id: toastId, description: error.message });
+  });
 
   const headerActions = (
     <button
       type="button"
       aria-pressed={isSubscribed}
       disabled={disabled}
-      onClick={toggleSubscription}
+      onClick={() => { toast.close(toastId); toggleSubscription(); }}
       className="stansite-btn-on-accent-solid inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-55"
     >
       {isSubscribed ? (
@@ -49,7 +52,7 @@ export function StandardSiteArticleActions({
       type="button"
       aria-pressed={isRecommended}
       disabled={recommendDisabled}
-      onClick={toggleRecommendation}
+      onClick={() => { toast.close(toastId); toggleRecommendation(); }}
       className="stansite-btn-recommend inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-55"
     >
       <Star className={`size-3.5 shrink-0 ${isRecommended ? "fill-current" : ""}`} aria-hidden="true" />
@@ -57,14 +60,11 @@ export function StandardSiteArticleActions({
     </button>
   );
 
-  const statusNotice = actionError || viewerError ? (
+  const statusNotice = viewerError ? (
     <div className="flex w-full flex-wrap items-center gap-2 pt-1 text-xs">
-      {actionError ? <p role="alert" className="text-destructive">{actionError}</p> : null}
-      {viewerError ? (
-        <button type="button" onClick={retryViewer} className="underline underline-offset-2">
-          Retry Article Actions
-        </button>
-      ) : null}
+      <button type="button" onClick={retryViewer} className="underline underline-offset-2">
+        Retry Article Actions
+      </button>
     </div>
   ) : null;
 

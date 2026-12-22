@@ -14,6 +14,7 @@ import {
 import { getAtprotoNetwork, isIsolatedAtprotoNetwork } from "@/lib/atprotoNetwork";
 import { AT_PROTO_OAUTH_SCOPES, LEGACY_APPVIEW_BOUND_RPC_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { createAuthenticatedAppViewAgent } from "@/lib/blueskySocialClient";
+import { Toaster } from "@/components/shared/Toaster";
 import { SocialAppViewSwitcher } from "@/components/Social/SocialAppViewSwitcher";
 
 const browserGlobals = [
@@ -163,7 +164,7 @@ describe("SocialAppViewSwitcher", () => {
   });
 
   it("prompts for re-authorization when an existing session lacks scope for Blacksky", async () => {
-    const signIn = mock(async () => {});
+    const signIn = mock(async () => { throw new Error("Sign-in unavailable"); });
     const legacySession = {
       did: "did:plc:viewer0000000000000000",
       getTokenInfo: async () => ({ scope: `atproto ${LEGACY_APPVIEW_BOUND_RPC_SCOPES.join(" ")}` }),
@@ -180,12 +181,14 @@ describe("SocialAppViewSwitcher", () => {
       signOut: async () => {},
     });
 
-    render(<SocialAppViewSwitcher reload={() => {}} />);
+    render(<><Toaster /><SocialAppViewSwitcher reload={() => {}} /></>);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Blacksky" }));
     });
     const reauthButton = await screen.findByRole("button", { name: "Re-Authorize" });
     fireEvent.click(reauthButton);
     expect(signIn).toHaveBeenCalledWith(legacySession.did);
+    expect((await screen.findByRole("alert")).textContent).toContain("Could Not Start Re-Authorization");
+    expect((reauthButton as HTMLButtonElement).disabled).toBe(false);
   });
 });

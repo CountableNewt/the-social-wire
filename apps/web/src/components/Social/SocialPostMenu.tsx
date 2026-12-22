@@ -1,11 +1,11 @@
 "use client";
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
-import { useState } from "react";
 import Link from "next/link";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import { Bookmark, Copy, MoreHorizontal, Send } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { toast } from "@/lib/toast";
 import { socialPostUrl } from "./socialUrls";
 import { SocialPostManagement } from "./SocialPostManagement";
 
@@ -29,17 +29,15 @@ export function SocialPostMenu({
   bookmark?: SocialPostBookmarkAction;
 }) {
   const terms = useSocialTerminology();
-  const [status, setStatus] = useState("");
   const url = socialPostUrl(uri);
   const messageHref = url ? `/social/messages?draft=${encodeURIComponent(url)}` : undefined;
   async function copyLink() {
-    setStatus("");
+    if (!url) return;
     try {
-      if (!url) return;
       await navigator.clipboard.writeText(url);
-      setStatus(`${terms.post} Link Copied`);
+      toast.success(`${terms.post} Link Copied`, { id: "copy-post-link" });
     } catch {
-      setStatus(`Unable to copy the ${terms.post} link. Please try again.`);
+      toast.error(`Unable to Copy the ${terms.post} Link`, { id: "copy-post-link", description: "Please try again." });
     }
   }
   const items = <>
@@ -52,13 +50,12 @@ export function SocialPostMenu({
     ) : null}
     <DropdownMenuItem disabled={!url} onClick={() => { void copyLink(); }}><Copy className="size-4" />Copy Link</DropdownMenuItem>
   </>;
-  return <div className="ml-auto flex flex-col items-end">
+  return <div className="ml-auto flex">
     {post && moderation && post.author.did === moderation.userDid ? <SocialPostManagement key={`${moderation.userDid}:${uri}`} post={post} moderation={moderation} className={className}>{items}</SocialPostManagement> : <DropdownMenu>
       <DropdownMenuTrigger className={className} aria-label={`More ${terms.post} Actions`}><MoreHorizontal className="size-4" /></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40" onClick={event => event.stopPropagation()}>
         {items}
       </DropdownMenuContent>
     </DropdownMenu>}
-    {status ? <p role="status" className="max-w-40 text-right text-xs text-muted-foreground">{status}</p> : null}
   </div>;
 }

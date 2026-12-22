@@ -47,8 +47,8 @@ function LivePostsViewer() {
   const publication = event?.destination !== "bluesky" ? live.publications.find(value => value.uri === event?.publicationUri) : undefined;
   const disabledPublicationReason = publication ? articlePublicationDisabledReason(publication) : undefined;
   const text = event ? drafts[event.uri] ?? "" : "";
-  const failureSource = failure ?? live.error ?? live.publicationsError;
-  const error = failureSource ? typeof failureSource === "string" ? failureSource : livePostErrorMessage(failureSource) : undefined;
+  const loadError = live.eventsError ?? live.publicationsError;
+  const error = loadError ? livePostErrorMessage(loadError) : undefined;
   async function create(input: LivePostNewEventInput) {
     const created = await live.createEvent(input);
     setSelectedUri(created.uri); setNewEvent(false); setFailure(undefined);
@@ -94,7 +94,7 @@ function LivePostsViewer() {
         </aside>
         {/* The desktop editor owns the glass overlap when its mobile wrappers have no box. */}
         <section aria-label="Live Event Workspace" className="min-w-0 lg:px-4 lg:min-h-0 lg:col-start-1 lg:row-start-2 lg:mt-[calc(-1*var(--floating-glass-top-extent,0px))] lg:pt-[var(--floating-glass-top-extent,0px)] lg:overflow-y-auto lg:overscroll-contain">
-          {error ? <div role="alert" className="mb-4 space-y-2 rounded-xl border p-3 text-sm"><p>{error}</p><Button size="sm" variant="outline" disabled={live.pending} onClick={() => { setFailure(undefined); void live.refresh(); }}>Retry Loading</Button></div> : null}
+          {error ? <div role="alert" className="mb-4 space-y-2 rounded-xl border p-3 text-sm"><p>{error}</p><Button size="sm" variant="outline" disabled={live.pending} onClick={() => { void live.refresh(); }}>Retry Loading</Button></div> : null}
           {!event ? <LivePostSchedule rows={rows} loading={live.loading || live.rsvpLoading} pending={live.pending} onNewEvent={() => openNew()} /> : <>
             <Button variant="ghost" size="sm" className="mb-3" disabled={live.pending} onClick={() => { setSelectedUri(undefined); setFailure(undefined); }}>View Schedule</Button>
             <header className="mb-4 space-y-2"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="break-words text-2xl font-semibold">{event.title}</h2>{!event.endedAt ? <Button variant="outline" disabled={live.pending} onClick={() => { setEndFailure(undefined); setConfirmEndUri(event.uri); }}>End Live Post</Button> : null}</div><p className="text-sm text-muted-foreground">{destinationLabels[event.destination]}</p>{event.tags.length ? <p className="break-words text-xs text-muted-foreground">{event.tags.map(tag => `#${tag}`).join(" ")}</p> : null}</header>

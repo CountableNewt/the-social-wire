@@ -2,6 +2,7 @@ import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "@/components/shared/Toaster";
 import * as Drafts from "@/lib/composerDraftStorage";
 import * as OAuth from "@/lib/auth";
 import * as Compose from "@/lib/blueskyComposeClient";
@@ -16,6 +17,8 @@ import * as Sessions from "@/lib/brandAccounts/brandAccountSessions";
 import * as Social from "@/components/BrandAccounts/useBrandAccountSocial";
 import * as Discovery from "@/lib/blueskySocialDiscoveryClient";
 import * as PublicProfile from "@/lib/brandAccounts/brandAccountPublicProfile";
+import * as Editing from "@/lib/profileEditing";
+import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
 import { BrandAccountViewer } from "@/components/BrandAccounts/BrandAccountViewer";
 import BrandAccountsPage from "@/app/brand-accounts/page";
 import BrandAccountsLayout from "@/app/brand-accounts/layout";
@@ -31,16 +34,16 @@ const restores: (() => void)[] = [];
 beforeEach(() => {
   const suggestions = spyOn(Suggestions, "useLoginHandleSuggestions").mockReturnValue({ data: [], isFetching: false } as unknown as ReturnType<typeof Suggestions.useLoginHandleSuggestions>); restores.push(() => suggestions.mockRestore());
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  for (const [name, value] of Object.entries({ getComputedStyle: window.getComputedStyle.bind(window), HTMLInputElement: window.HTMLInputElement, requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0), cancelAnimationFrame: clearTimeout })) { const previous = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { configurable: true, value }); restores.push(() => { if (previous) Object.defineProperty(globalThis, name, previous); else Reflect.deleteProperty(globalThis, name); }); }
+  for (const [name, value] of Object.entries({ HTMLElement: window.HTMLElement, Element: window.Element, Node: window.Node, MutationObserver: window.MutationObserver, DOMRect: window.DOMRect, getComputedStyle: window.getComputedStyle.bind(window), HTMLInputElement: window.HTMLInputElement, requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0), cancelAnimationFrame: clearTimeout })) { const previous = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { configurable: true, value }); restores.push(() => { if (previous) Object.defineProperty(globalThis, name, previous); else Reflect.deleteProperty(globalThis, name); }); }
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did: owner }, isLoading: false } as ReturnType<typeof Auth.useAuth>); restores.push(() => auth.mockRestore());
   const mobile = spyOn(Mobile, "useIsMobile").mockReturnValue(false); restores.push(() => mobile.mockRestore());
   const publicProfile = spyOn(PublicProfile, "getBrandAccountPublicProfile").mockResolvedValue({ did: brand, handle: "brand.test", displayName: "Brand" }); restores.push(() => publicProfile.mockRestore());
   const list = spyOn(Accounts, "useBrandAccounts").mockReturnValue([brand]); restores.push(() => list.mockRestore());
-  state = { connection: { session: { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: brand } as unknown as OAuthSession, assertCurrentActor: () => {}, retry: mock(() => {}) }, moderation: { userDid: brand, prefs: { adultContentEnabled: false, labels: {}, labelers: [], mutedWords: [], hiddenPosts: [] } }, profile: { data: { did: brand, handle: "brand.test", displayName: "Brand" } }, catalog: {}, posts: { data: { pages: [{ feed: [{ post }] }] }, isPending: false }, notifications: { data: { pages: [{ notifications: [{ uri: "at://did:plc:customer/app.bsky.feed.post/reply", cid, reason: "reply", isRead: false, indexedAt: "2026-10-11T12:01:00Z", author: { did: "did:plc:customer", handle: "customer.test", labels: [] }, record: { $type: "app.bsky.feed.post", text: "Customer Reply", createdAt: "2026-10-11T12:01:00Z", reply: { parent: { uri: post.uri, cid }, root: { uri: post.uri, cid } } } }], posts: [post, { ...post, uri: "at://did:plc:customer/app.bsky.feed.post/reply", author: { did: "did:plc:customer", handle: "customer.test" }, record: { $type: "app.bsky.feed.post", text: "Customer Reply", createdAt: "2026-10-11T12:01:00Z", reply: { parent: { uri: post.uri, cid }, root: { uri: post.uri, cid } } } }] }] }, isPending: false }, unread: { data: 1 }, thread: {}, mutation: { isPending: false, mutateAsync: mock(async () => {}) }, interactions: {}, refresh: mock(async () => {}) } as unknown as ReturnType<typeof Social.useBrandAccountSocial>;
+  state = { key: ["brandAccounts", owner, brand, 0], connection: { session: { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES, aud: "https://pds.brand.test" }), did: brand } as unknown as OAuthSession, assertCurrentActor: () => {}, retry: mock(() => {}), generation: 0 }, moderation: { userDid: brand, prefs: { adultContentEnabled: false, labels: {}, labelers: [], mutedWords: [], hiddenPosts: [] } }, profile: { data: { did: brand, handle: "brand.test", displayName: "Brand", avatar: "https://cdn.example/avatar.jpg", banner: "https://cdn.example/banner.jpg" } }, catalog: {}, posts: { data: { pages: [{ feed: [{ post }] }] }, isPending: false }, notifications: { data: { pages: [{ notifications: [{ uri: "at://did:plc:customer/app.bsky.feed.post/reply", cid, reason: "reply", isRead: false, indexedAt: "2026-10-11T12:01:00Z", author: { did: "did:plc:customer", handle: "customer.test", labels: [] }, record: { $type: "app.bsky.feed.post", text: "Customer Reply", createdAt: "2026-10-11T12:01:00Z", reply: { parent: { uri: post.uri, cid }, root: { uri: post.uri, cid } } } }], posts: [post, { ...post, uri: "at://did:plc:customer/app.bsky.feed.post/reply", author: { did: "did:plc:customer", handle: "customer.test" }, record: { $type: "app.bsky.feed.post", text: "Customer Reply", createdAt: "2026-10-11T12:01:00Z", reply: { parent: { uri: post.uri, cid }, root: { uri: post.uri, cid } } } }] }] }, isPending: false }, unread: { data: 1 }, thread: {}, mutation: { isPending: false, mutateAsync: mock(async () => {}) }, interactions: {}, refresh: mock(async () => {}) } as unknown as ReturnType<typeof Social.useBrandAccountSocial>;
   const social = spyOn(Social, "useBrandAccountSocial").mockImplementation(() => state); restores.push(() => social.mockRestore());
 });
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
-async function mount(children = <BrandAccountViewer ownerDid={owner} brandDid={brand} />) { await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider>{children}</SidebarProvider></QueryClientProvider>); }); }
+async function mount(children = <BrandAccountViewer ownerDid={owner} brandDid={brand} />) { await act(async () => { render(<QueryClientProvider client={client}><Toaster /><SidebarProvider>{children}</SidebarProvider></QueryClientProvider>); }); }
 
 test("renews a linked account before its existing session reports an error", async () => {
   const link = spyOn(Sessions, "linkBrandAccount").mockResolvedValue();
@@ -48,6 +51,19 @@ test("renews a linked account before its existing session reports an error", asy
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Reauthorize Account" }));
   expect(link).toHaveBeenCalledWith(owner, brand);
+});
+
+test("announces button failures as notifications and keeps connection errors inline", async () => {
+  const link = spyOn(Sessions, "linkBrandAccount").mockRejectedValue(new Error("Popup Blocked"));
+  restores.push(() => link.mockRestore());
+  state.mutation.mutateAsync = mock(async () => { throw new Error("Like Rejected"); }) as unknown as typeof state.mutation.mutateAsync;
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Like as Delegated Account" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Like Rejected");
+  fireEvent.click(screen.getByRole("button", { name: "Reauthorize Account" }));
+  await waitFor(() => expect(screen.getAllByRole("alert").some(alert => alert.textContent?.includes("Popup Blocked"))).toBe(true));
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Reauthorize Account" })).toHaveProperty("disabled", false);
 });
 
 test("shows the selected brand identity, immediate reply context and actor-specific engagement", async () => {
@@ -101,7 +117,7 @@ test("reply defaults to the recipient and can publish from another linked or per
     session: personal, text: "A reply", replyTo: target,
   })));
   expect(thread).toHaveBeenCalledWith(expect.objectContaining({ session: personal, uri: target.uri, depth: 0, parentHeight: 0 }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   expect(state.mutation.mutateAsync).not.toHaveBeenCalled();
 });
 test("opens posts inline in the brand workspace and returns with Back", async () => {
@@ -164,4 +180,93 @@ test("selects a suggested brand handle before authorizing the linked account", a
   expect(link).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Authorize Account" }));
   await waitFor(() => expect(link).toHaveBeenCalledWith(owner, "brand.test"));
+});
+
+test("edits a delegated account profile using its own session and updates delegated profile caches", async () => {
+  const avatarBlob = { $type: "blob", ref: { $link: "bafkreinewavatar" }, mimeType: "image/jpeg", size: 4 };
+  const snapshot: Editing.EditableProfileSnapshot = {
+    cid: "brand-profile-cid",
+    record: { $type: "app.bsky.actor.profile", displayName: "Brand PDS Name", description: "Brand Bio", avatar: { ref: "old-avatar" }, banner: { ref: "old-banner" } },
+  };
+  const load = spyOn(Editing, "loadEditableProfile").mockResolvedValue(snapshot);
+  const save = spyOn(Editing, "saveEditableProfile").mockResolvedValue({
+    cid: "brand-profile-cid-2",
+    record: { $type: "app.bsky.actor.profile", displayName: "Updated Brand", description: "Updated Bio", avatar: avatarBlob },
+  });
+  const createObjectURL = spyOn(URL, "createObjectURL").mockReturnValue("blob:brand-avatar-preview");
+  const revokeObjectURL = spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  restores.push(() => load.mockRestore(), () => save.mockRestore(), () => createObjectURL.mockRestore(), () => revokeObjectURL.mockRestore());
+
+  const appView = getAtprotoNetwork().publicAppView;
+  client.setQueryData(["brandPublicProfile", brand, appView], { did: brand, handle: "brand.test", displayName: "Brand", avatar: "https://cdn.example/avatar.jpg" });
+  client.setQueryData(["brandAccounts", owner, brand, 0, "profile"], state.profile.data);
+
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Edit Profile" }));
+  expect(await screen.findByText("Update the public Bluesky profile for @brand.test.")).toBeTruthy();
+  const nameInput = await screen.findByRole("textbox", { name: "Display Name" }) as HTMLInputElement;
+  expect(nameInput.value).toBe("Brand PDS Name");
+  expect(load.mock.calls[0]?.[0]).toBe(state.connection.session!);
+
+  const file = new File(["jpeg"], "brand.jpg", { type: "image/jpeg" });
+  fireEvent.change(nameInput, { target: { value: "Updated Brand" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Bio" }), { target: { value: "Updated Bio" } });
+  fireEvent.change(screen.getByLabelText("Avatar"), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole("button", { name: "Remove Banner" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" }) === null).toBe(true));
+  expect(save).toHaveBeenCalledTimes(1);
+  const options = save.mock.calls[0]![0];
+  expect(options.session).toBe(state.connection.session!);
+  expect(options.expectedDid).toBe(brand);
+  expect(options.displayName).toBe("Updated Brand");
+  expect(options.description).toBe("Updated Bio");
+  expect(options.avatar).toBe(file);
+  expect(options.banner).toBeNull();
+
+  const expectedAvatarUrl = `https://pds.brand.test/xrpc/com.atproto.sync.getBlob?${new URLSearchParams({ did: brand, cid: "bafkreinewavatar" })}`;
+  expect(client.getQueryData(["brandAccounts", owner, brand, 0, "profile"])).toMatchObject({
+    did: brand,
+    handle: "brand.test",
+    displayName: "Updated Brand",
+    description: "Updated Bio",
+    avatar: expectedAvatarUrl,
+    banner: undefined,
+  });
+  expect(client.getQueryData(["brandPublicProfile", brand, appView])).toMatchObject({
+    did: brand,
+    handle: "brand.test",
+    displayName: "Updated Brand",
+    avatar: expectedAvatarUrl,
+  });
+  expect(await screen.findByText("Profile Saved")).toBeTruthy();
+});
+
+test("rejects delegated profile edits when the acting account changes or session is unavailable", async () => {
+  const load = spyOn(Editing, "loadEditableProfile").mockResolvedValue({ cid: "cid-1", record: { $type: "app.bsky.actor.profile", displayName: "Before" } });
+  const save = spyOn(Editing, "saveEditableProfile").mockResolvedValue({ cid: "cid-2", record: { $type: "app.bsky.actor.profile", displayName: "After" } });
+  restores.push(() => load.mockRestore(), () => save.mockRestore());
+
+  let currentActorValid = true;
+  state = {
+    ...state,
+    connection: {
+      ...state.connection,
+      assertCurrentActor: () => { if (!currentActorValid) throw new Error("The Acting Account Changed. Reopen Delegated Accounts."); },
+    },
+  } as unknown as typeof state;
+
+  await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Edit Profile" }));
+  await screen.findByRole("textbox", { name: "Display Name" });
+  currentActorValid = false;
+  fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("The Acting Account Changed. Reopen Delegated Accounts.");
+  expect(save).not.toHaveBeenCalled();
+
+  cleanup();
+  state = { ...state, connection: { ...state.connection, session: undefined } } as unknown as typeof state;
+  await mount();
+  expect((screen.getByRole("button", { name: "Edit Profile" }) as HTMLButtonElement).disabled).toBe(true);
 });

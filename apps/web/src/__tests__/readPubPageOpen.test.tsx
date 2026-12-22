@@ -11,6 +11,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+import { Toaster } from "@/components/shared/Toaster";
 import { ReadRouteProvider } from "@/contexts/ReadRouteContext";
 import * as AuthHook from "@/hooks/useAuth";
 import * as EntryListModule from "@/components/EntryList/EntryList";
@@ -149,6 +150,7 @@ function Wrapper({ children }: { children: ReactNode }) {
   });
   return (
     <QueryClientProvider client={queryClient}>
+      <Toaster />
       <ReadRouteProvider>{children}</ReadRouteProvider>
     </QueryClientProvider>
   );
@@ -206,7 +208,7 @@ describe("ReadPubPage entry open fallback", () => {
       // The tab is claimed synchronously so Safari does not treat it as a popup.
       expect(tabs).toHaveLength(1);
       expect(tabs[0]?.closed).toBe(false);
-      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
     } finally {
       restore();
     }
@@ -222,9 +224,9 @@ describe("ReadPubPage entry open fallback", () => {
       renderPage();
       act(() => screen.getByTestId("entry-row").click());
 
-      const status = await screen.findByRole("status");
-      expect(status.textContent).toContain(
-        "Couldn't Find A Link For This Article.",
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(
+        "Couldn't Find a Link for This Article",
       );
       expect(tabs[0]?.closed).toBe(true);
     } finally {
@@ -386,13 +388,13 @@ describe("automatic article read setting", () => {
       expect(renderedEntryListProps.isEntryRead!(unresolvedEntry.entryId)).toBe(false);
     } finally { restore(); }
   });
-  it("does not mark an article after a blocked popup", () => {
+  it("does not mark an article after a blocked popup", async () => {
     renderedEntry = first;
     const popup = spyOn(window, "open").mockReturnValue(null);
     try {
       const page = renderPage();
       act(() => screen.getByTestId("entry-row").click());
-      expect(screen.getByRole("status").textContent).toContain("Allow Pop-Ups");
+      expect((await screen.findByRole("alert")).textContent).toContain("Allow Pop-Ups");
       page.unmount();
       expect(stored(first.entryId)).toBeUndefined();
     } finally { popup.mockRestore(); }

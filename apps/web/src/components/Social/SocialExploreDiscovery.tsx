@@ -9,6 +9,8 @@ import { useSocialExploreDiscovery } from "@/hooks/useSocialExploreDiscovery";
 import { safeSocialFeedAvatarUrl, socialFeedHref, type SocialFeed } from "@/lib/blueskySocialClient";
 import { socialTrendingSearch } from "@/lib/socialExploreDiscoveryClient";
 import { socialDiscoveryErrorMessage } from "@/lib/blueskySocialDiscoveryClient";
+import { toast } from "@/lib/toast";
+import { socialActionError } from "./socialActionError";
 
 export function SocialExploreDiscovery({ moderation, savedFeeds, search, enabled }: { moderation?: ModerationOpts; savedFeeds: SocialFeed[]; search: (query: string) => void; enabled: boolean }) {
   const { topics, feeds, save } = useSocialExploreDiscovery(moderation, enabled);
@@ -18,7 +20,11 @@ export function SocialExploreDiscovery({ moderation, savedFeeds, search, enabled
     return (["contentList", "contentView", "profileList", "displayName"] as const).every(context => { const ui = decision.ui(context); return !ui.filter && !ui.blur && !ui.noOverride; });
   }) : [];
   const topicRows = !topics.isError ? Array.from(new Map([...(topics.data?.topics ?? []), ...(topics.data?.suggested ?? [])].map(topic => [socialTrendingSearch(topic), topic])).values()).slice(0, 10) : [];
-  const saveError = save.isError ? socialDiscoveryErrorMessage(save.error, "Explore") : undefined;
+  function addFeed(uri: string) {
+    const id = `saved-feed-${uri}`;
+    toast.close(id);
+    save.mutate(uri, { onError: error => { toast.error("Could Not Add Feed", { id, description: socialActionError(socialDiscoveryErrorMessage(error, "Explore")) }); } });
+  }
   return <>
     <section aria-labelledby="explore-trending" className={`${floatingGlassClasses} flex flex-col gap-3 p-3 sm:p-4`}>
       <h2 id="explore-trending" className="text-lg font-semibold">Trending Topics</h2>
@@ -30,10 +36,9 @@ export function SocialExploreDiscovery({ moderation, savedFeeds, search, enabled
         const saved = savedFeeds.find(item => item.uri === feed.uri);
         const avatar = moderateFeedGenerator(feed, moderation).ui("avatar");
         const avatarSource = avatar.filter || avatar.blur || avatar.noOverride ? undefined : safeSocialFeedAvatarUrl(feed.avatar);
-        return <article key={feed.uri} className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4"><div className="flex min-w-0 items-center gap-3"><Avatar src={avatarSource} alt="" size={40} className="shrink-0" /><div className="min-w-0"><h3 className="break-words font-semibold">{feed.displayName}</h3><p className="break-all text-sm text-muted-foreground">By @{feed.creator.handle}</p></div></div>{feed.description ? <p className="whitespace-pre-wrap break-words text-sm">{feed.description}</p> : null}<div className="flex flex-wrap gap-2"><Link className="rounded-md border px-3 py-2 text-sm hover:bg-muted" href={socialFeedHref({ kind: "feed", uri: feed.uri, name: feed.displayName, pinned: saved?.pinned ?? false })}>Open Feed</Link><Button variant="outline" disabled={!!saved || save.isPending} onClick={() => save.mutate(feed.uri)}>{saved ? "Added" : "Add Feed"}</Button></div></article>;
+        return <article key={feed.uri} className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4"><div className="flex min-w-0 items-center gap-3"><Avatar src={avatarSource} alt="" size={40} className="shrink-0" /><div className="min-w-0"><h3 className="break-words font-semibold">{feed.displayName}</h3><p className="break-all text-sm text-muted-foreground">By @{feed.creator.handle}</p></div></div>{feed.description ? <p className="whitespace-pre-wrap break-words text-sm">{feed.description}</p> : null}<div className="flex flex-wrap gap-2"><Link className="rounded-md border px-3 py-2 text-sm hover:bg-muted" href={socialFeedHref({ kind: "feed", uri: feed.uri, name: feed.displayName, pinned: saved?.pinned ?? false })}>Open Feed</Link><Button variant="outline" disabled={!!saved || save.isPending} onClick={() => addFeed(feed.uri)}>{saved ? "Added" : "Add Feed"}</Button></div></article>;
       }) : <p className="text-sm text-muted-foreground">No recommended feeds to show right now.</p>}
       <Link className="self-start text-sm underline underline-offset-4" href="/social/feeds">Browse All Feeds</Link>
-      {saveError ? <div role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-muted-foreground">{saveError}</p><Button variant="outline" onClick={() => save.reset()}>Dismiss</Button></div> : null}
     </section>
   </>;
 }

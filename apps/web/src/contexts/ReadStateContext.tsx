@@ -41,6 +41,9 @@ import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNot
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { cancelViewerFeedRefreshes, invalidateReadFeedRefreshes, recordReadEntryMutations } from "@/lib/feedRefreshCoordinator";
 import type { EntriesPage } from "@/hooks/useEntries";
+import { toast } from "@/lib/toast";
+
+const READ_STATE_ERROR_TOAST = "read-state-error";
 
 type LocalReadAction = {
   oauth: OAuthSession;
@@ -85,7 +88,6 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
   const actions = useRef(new Map<string, LocalReadAction>());
   const writes = useRef(new WeakMap<OAuthSession, Map<string, Promise<void>>>());
   const acceptedStates = useRef(new Map<string, { read: boolean; readAt?: string }>());
-  const [mutationError, setMutationError] = useState<{ viewer: string; message: string }>();
 
   const bumpReadEpoch = useCallback(() => {
     setReadEpoch((e) => e + 1);
@@ -94,6 +96,8 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { session, getOAuthSession } = useAuth();
   const viewerDid = session?.did;
+  // An unconfirmed gesture belongs to one account; drop its notice on account handoff.
+  useEffect(() => () => toast.close(READ_STATE_ERROR_TOAST), [viewerDid]);
   const pendingEntryReadState = useCallback((entryId: string) => {
     void readEpoch;
     return actions.current.get(`${viewerDid}:${entryId}`)?.read ?? pendingReadStates.get(entryId);
@@ -148,7 +152,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
         saveReadState(window.localStorage, next, storageKey);
         return next;
       });
-      setMutationError({ viewer, message: "Could not confirm this read-state change. Please try again." });
+      toast.error("Could Not Confirm This Read-State Change", { id: READ_STATE_ERROR_TOAST, description: "Please try again.", timeout: 0 });
     }
     for (const [entryId] of remaining) {
       actions.current.delete(`${viewer}:${entryId}`);
@@ -187,7 +191,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
       const pending = queue.get(entryId);
       if (pending) prior.push(pending.catch(() => {}));
     }
-    setMutationError(undefined);
+    toast.close(READ_STATE_ERROR_TOAST);
     bumpReadEpoch();
     recordReadEntryMutations(queryClient, oauth, [...targets]);
     // Public read actions already retire the viewer query generation. Avoid
@@ -467,15 +471,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
     <PDSReadStateStatusProvider>
       <ReadStateContext.Provider value={value}>
         {children}
-        <div className="fixed bottom-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2 [body:has([data-social-compose-trigger])_&]:bottom-auto [body:has([data-social-compose-trigger])_&]:top-[calc(var(--environment-banner-height,0px)+1rem)]">
-          {mutationError && mutationError.viewer === viewerDid ? (
-            <aside role="alert" className="rounded-xl border bg-background p-3 text-sm shadow-md">
-              <p>{mutationError.message}</p>
-              <button type="button" className="mt-1 underline" onClick={() => setMutationError(undefined)}>Dismiss</button>
-            </aside>
-          ) : null}
-          <PDSReadStateSyncNotice />
-        </div>
+        <PDSReadStateSyncNotice />
       </ReadStateContext.Provider>
     </PDSReadStateStatusProvider>
   );

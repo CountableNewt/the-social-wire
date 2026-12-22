@@ -74,7 +74,13 @@ struct TimelinePostCardView: View {
                             moderationLabels: post.labels
                         )
 
-                        RichPostTextView(text: services.postManagement.edits[post.uri]?.text ?? post.text, facets: services.postManagement.edits[post.uri]?.facets ?? post.facets)
+                        let edit = services.postManagement.edits[post.uri]
+                        let bridged = edit == nil ? services.postManagement.bridgedBodies[post.uri] : nil
+                        RichPostTextView(
+                            text: edit?.text ?? bridged?.text ?? post.text,
+                            facets: edit?.facets ?? bridged?.facets ?? post.facets,
+                            markdown: bridged == nil
+                        )
                             // Reserve the badge width before its asynchronous metadata arrives.
                             .padding(.trailing, post.replyCount > 0 || post.replyRootURI != nil || threadPosition != nil ? 58 : 0)
                             .overlay(alignment: .bottomTrailing) {
@@ -96,7 +102,12 @@ struct TimelinePostCardView: View {
                 PostEditHistoryButton(edit: edit)
             }
 
-            CashtagCardsView(text: post.text, facets: post.facets)
+            let cardEdit = services.postManagement.edits[post.uri]
+            let cardBridged = cardEdit == nil ? services.postManagement.bridgedBodies[post.uri] : nil
+            CashtagCardsView(
+                text: cardEdit?.text ?? cardBridged?.text ?? post.text,
+                facets: cardEdit?.facets ?? cardBridged?.facets ?? post.facets
+            )
 
             if !post.images.isEmpty || post.video != nil || post.externalEmbed != nil || post.quote != nil {
                 VStack(alignment: .leading, spacing: 6) {
