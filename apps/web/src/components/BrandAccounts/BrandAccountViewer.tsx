@@ -2,9 +2,12 @@
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { memo, useLayoutEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { usePageReadDelay } from "@/hooks/usePageReadDelay";
-import { AppBskyFeedDefs, moderateProfile, type AppBskyFeedDefs as FeedTypes } from "@atproto/api";
+import { AppBskyFeedDefs, moderateProfile, type AppBskyActorDefs, type AppBskyFeedDefs as FeedTypes } from "@atproto/api";
 import { Heart, MessageCircle, Repeat2 } from "lucide-react";
+import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
+import type { BrandAccountPublicProfile } from "@/lib/brandAccounts/brandAccountPublicProfile";
 import { notificationIdentity, notificationPostUri, notificationReadBoundary } from "@/lib/blueskySocialDiscoveryClient";
 import { groupSocialNotifications, type SocialNotificationGroup } from "@/lib/socialNotificationGrouping";
 import { moderateSocialNotification } from "@/lib/socialNotificationModeration";
@@ -13,6 +16,7 @@ import { SocialContentWarning } from "@/components/Social/SocialContentWarning";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SocialNotificationGroupHeader } from "@/components/Social/SocialNotificationGroupHeader";
 import { linkBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
+import { ProfileEditorDialog, type ProfileEditSavedResult } from "@/components/Account/ProfileEditorDialog";
 import { Avatar } from "@/components/shared/Avatar";
 import { Button } from "@/components/ui/button";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
@@ -49,12 +53,14 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   reportNotifications?: ReportDelegatedNotifications;
 }) {
   const terms = useSocialTerminology();
+  const cache = useQueryClient();
   const notificationsOnly = !!reportNotifications;
   const [tab, setTab] = useState<"posts" | "notifications">("notifications");
   const [threadUri, setThreadUri] = useState<string>();
   const [compose, setCompose] = useState<{ parent?: FeedTypes.PostView }>();
   const [reauthorizing, setReauthorizing] = useState(false);
   const [authorizationError, setAuthorizationError] = useState<string>();
+  const [profileSaved, setProfileSaved] = useState(false);
   const brand = useBrandAccountSocial(ownerDid, brandDid, threadUri, { includePosts: !notificationsOnly });
   const unreadCount = brand.connection.session && brand.moderation && !brand.unread.isError ? brand.unread.data : undefined;
   const { moderation, connection, mutation } = brand;
@@ -108,6 +114,43 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
     });
   }
   const reauthorizeButton = <Button size="sm" variant="outline" disabled={reauthorizing} onClick={reauthorize}>{reauthorizing ? "Authorizing…" : "Reauthorize Account"}</Button>;
+  async function handleProfileSaved({ displayName, description, avatar, banner, avatarUrl, bannerUrl, assertCurrent }: ProfileEditSavedResult) {
+    const profileKey = [...(brand.key ?? ["brandAccounts", ownerDid, brandDid, connection.generation]), "profile"] as const;
+    const appView = getAtprotoNetwork().publicAppView;
+    const publicProfileKey = ["brandPublicProfile", brandDid, appView] as const;
+    await Promise.all([
+      cache.cancelQueries({ queryKey: profileKey, exact: true }),
+      cache.cancelQueries({ queryKey: publicProfileKey, exact: true }),
+    ]);
+    assertCurrent();
+    cache.setQueryData<AppBskyActorDefs.ProfileViewDetailed | undefined>(profileKey, previous => {
+      const base = previous ?? profile;
+      if (!base) return previous;
+      return {
+        ...base,
+        did: brandDid,
+        displayName,
+        description,
+        ...(avatar !== undefined ? { avatar: avatarUrl } : {}),
+        ...(banner !== undefined ? { banner: bannerUrl } : {}),
+      };
+    });
+    cache.setQueryData<BrandAccountPublicProfile | undefined>(publicProfileKey, previous => {
+      const handle = previous?.handle ?? profile?.handle;
+      if (!handle) return previous;
+      return {
+        ...previous,
+        did: brandDid,
+        handle,
+        displayName: displayName.trim() || undefined,
+        ...(avatar !== undefined ? { avatar: avatarUrl } : {}),
+      };
+    });
+    void cache.invalidateQueries({ queryKey: ["blueskySocial", ownerDid] });
+    void cache.invalidateQueries({ queryKey: profileKey, exact: true, refetchType: "none" });
+    void cache.invalidateQueries({ queryKey: publicProfileKey, exact: true, refetchType: "none" });
+    setProfileSaved(true);
+  }
   const status = error ? <div role="alert" className="space-y-2 rounded-xl border p-3"><p className="text-sm">{notificationsOnly ? `${recipient}: ` : ""}{error}</p>{notificationsOnly && reauthorizeButton}{connection.error ? <Button size="sm" onClick={connection.retry}>Reconnect Account</Button> : <Button size="sm" variant="outline" onClick={() => { if (mutation.isError && mutation.variables?.kind === "seen") mutation.mutate(mutation.variables); else void brand.refresh(); }}>Retry</Button>}</div> : null;
   const conversation = <>{brand.thread.isPending ? <p role="status">Loading Conversation…</p> : brand.thread.error ? <p role="alert">{brand.thread.error.message}</p> : thread ? <>{AppBskyFeedDefs.isThreadViewPost(thread.parent) ? card({ post: thread.parent.post }) : null}{card({ post: thread.post })}{thread.replies?.filter(AppBskyFeedDefs.isThreadViewPost).map(reply => card({ post: reply.post }))}</> : <p>This Conversation Is Unavailable.</p>}</>;
   const closeComposer = () => setCompose(undefined);
@@ -162,10 +205,26 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
       </div>
       <div className="flex flex-wrap gap-2">
         {reauthorizeButton}
+        <ProfileEditorDialog
+          key={`${ownerDid}:${brandDid}:${connection.generation}`}
+          did={brandDid}
+          getOAuthSession={() => connection.session ?? null}
+          assertCurrent={connection.assertCurrentActor}
+          currentAvatarUrl={socialHttpsUrl(profile?.avatar)}
+          currentBannerUrl={socialHttpsUrl(profile?.banner)}
+          description={profile?.handle ? `Update the public Bluesky profile for @${profile.handle}.` : "Update this delegated account's public Bluesky profile."}
+          triggerSize="sm"
+          triggerDisabled={!connection.session || mutation.isPending}
+          missingSessionMessage="Reconnect This Delegated Account to Edit Its Profile."
+          accountChangedMessage="The Acting Account Changed. Reopen Delegated Accounts."
+          onOpenChange={open => { if (open) setProfileSaved(false); }}
+          onSaved={handleProfileSaved}
+        />
         <Button size="sm" disabled={!moderation || mutation.isPending} onClick={() => setCompose({})}>Compose {terms.post}</Button>
         <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void brand.refresh(); }}>Refresh</Button>
         <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void mutation.mutateAsync({ kind: "seen" }).catch(() => {}); }}>Mark Notifications Read</Button>
       </div>
+      {profileSaved ? <p role="status" className="text-xs text-muted-foreground">Profile Saved.</p> : null}
       <div className="flex gap-2">
         <Button size="sm" variant={tab === "notifications" ? "default" : "outline"} onClick={() => setTab("notifications")}>Notifications{brand.unread.data != null ? ` · ${brand.unread.data}` : ""}</Button>
         <Button size="sm" variant={tab === "posts" ? "default" : "outline"} onClick={() => setTab("posts")}>{terms.posts}</Button>
