@@ -91,7 +91,7 @@ it("rolls a failed latest gesture back to accepted state rather than skipped opt
   await waitFor(() => expect(screen.getByRole("alert")).toBeDefined());
   expect(env.read).not.toHaveBeenCalled(); expect(env.effective()).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Dismiss Notification", hidden: true }));
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
 });
 it("does not resubmit an already-read gesture", async () => {
   const env = fixture(false); await act(async () => {});
@@ -165,6 +165,6 @@ it("stacks a failed gesture and the real PDS synchronization notice without cove
   expect(toaster.querySelectorAll('[data-slot="toast"]')).toHaveLength(2);
   const failure = toaster.querySelector<HTMLElement>('[data-type="error"]')!;
   fireEvent.click(within(failure).getByRole("button", { name: "Dismiss Notification", hidden: true }));
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
   expect(screen.getByRole("group", { name: "Read History Sync" })).toBe(notice);
 });

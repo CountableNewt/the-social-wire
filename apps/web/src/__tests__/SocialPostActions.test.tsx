@@ -95,5 +95,5 @@ it("reports a failed like, restores the button and clears the error on retry", a
   expect(like.getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(like);
   await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
 });

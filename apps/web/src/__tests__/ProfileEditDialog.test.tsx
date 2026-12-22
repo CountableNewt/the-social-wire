@@ -68,7 +68,7 @@ test("saves edited text, preserves untouched images, and refreshes the viewer ca
   fireEvent.change(name, { target: { value: "New Name" } });
   fireEvent.change(screen.getByRole("textbox", { name: "Bio" }), { target: { value: "New Bio" } });
   fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" }) === null).toBe(true));
   expect(save).toHaveBeenCalledTimes(1);
   const options = save.mock.calls[0]![0];
   expect(options.snapshot).toBe(snapshot); expect(options.expectedDid).toBe(oauth.did); expect(options.session).toBe(oauth);
@@ -95,7 +95,7 @@ test("Cancel discards edits and reopening reloads text and images", async () => 
   show(); const name = await open(); fireEvent.change(name, { target: { value: "Discard Me" } });
   fireEvent.click(screen.getByRole("button", { name: "Remove Avatar" }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" }) === null).toBe(true));
   expect(save).not.toHaveBeenCalled();
   expect((await open() as HTMLInputElement).value).toBe("PDS Name");
   expect(screen.getByRole("img", { name: "Avatar Preview" })).toBeTruthy();
@@ -124,7 +124,7 @@ test("pending save disables edits and dismissal, then account handoff aborts sta
   const options = save.mock.calls[0]![0]; const oldDid = oauth.did;
   oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:new-viewer" } as unknown as OAuthSession;
   view.rerender(<QueryClientProvider client={cache}><Toaster /><ProfileEditDialog /></QueryClientProvider>);
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" }) === null).toBe(true));
   expect(options.signal?.aborted).toBe(true); expect(() => options.assertCurrent?.()).toThrow();
   await act(async () => pending.resolve(snapshot));
   expect(cache.getQueryData(Profiles.VIEWER_PROFILE_QUERY_KEY(oldDid))).toBeUndefined();
@@ -136,7 +136,7 @@ test("account handoff aborts a pending read and reopening loads the new account"
   const view = show(); fireEvent.click(screen.getByRole("button", { name: "Edit Profile" }));
   const signal = load.mock.calls[0]![1]; oauth = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:new-viewer" } as unknown as OAuthSession;
   view.rerender(<QueryClientProvider client={cache}><Toaster /><ProfileEditDialog /></QueryClientProvider>);
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" }) === null).toBe(true));
   expect(signal?.aborted).toBe(true); await act(async () => pending.resolve(snapshot));
   await open(); expect(load.mock.calls[1]?.[0]).toBe(oauth);
 });

@@ -77,7 +77,7 @@ test("announces action outcomes as notifications and stays silent once the node 
   expect((await screen.findByRole("alert")).textContent).toContain("Node Offline");
   fireEvent.change(screen.getByLabelText("Livestream Thumbnail"), { target: { files: [new File(["x"], "thumb.png", { type: "image/png" })] } });
   await screen.findByText("Thumbnail Uploaded");
-  await waitFor(() => expect(screen.queryByText("Node Offline")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Node Offline") === null).toBe(true));
 
   let fail!: (reason: Error) => void;
   state.generateKey = mock(() => new Promise<never>((_resolve, reject) => { fail = reject; }));

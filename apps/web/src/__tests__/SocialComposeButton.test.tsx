@@ -209,7 +209,7 @@ it("opens from the floating button and publishes only on explicit submission", a
   expect(screen.queryByRole("dialog")).toBeNull();
   // Composing again retires the previous outcome.
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
-  await waitFor(() => expect(screen.queryByText("Post Published")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Post Published") === null).toBe(true));
 });
 
 it.each(["metaKey", "ctrlKey"] as const)("publishes with the %s Enter composer shortcut while respecting invalid drafts and plain Enter", async modifier => {

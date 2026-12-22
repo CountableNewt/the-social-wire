@@ -117,7 +117,7 @@ test("reply defaults to the recipient and can publish from another linked or per
     session: personal, text: "A reply", replyTo: target,
   })));
   expect(thread).toHaveBeenCalledWith(expect.objectContaining({ session: personal, uri: target.uri, depth: 0, parentHeight: 0 }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   expect(state.mutation.mutateAsync).not.toHaveBeenCalled();
 });
 test("opens posts inline in the brand workspace and returns with Back", async () => {
@@ -215,7 +215,7 @@ test("edits a delegated account profile using its own session and updates delega
   fireEvent.click(screen.getByRole("button", { name: "Remove Banner" }));
   fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit Profile" }) === null).toBe(true));
   expect(save).toHaveBeenCalledTimes(1);
   const options = save.mock.calls[0]![0];
   expect(options.session).toBe(state.connection.session!);

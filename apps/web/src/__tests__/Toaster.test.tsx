@@ -15,7 +15,7 @@ test("renders feedback outside the component that raised it and dismisses it", a
   expect(view.getByTestId("host").contains(card)).toBe(false);
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Dismiss Notification" }));
-  await waitFor(() => expect(screen.queryByText("Profile Saved")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Profile Saved") === null).toBe(true));
 });
 
 test("announces errors assertively and runs the action once", async () => {
@@ -25,7 +25,7 @@ test("announces errors assertively and runs the action once", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe("Could Not Save");
   fireEvent.click(screen.getByRole("button", { name: "Retry", hidden: true }));
   expect(retry).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
 });
 
 test("reuses one card for a repeated ID", async () => {
@@ -47,6 +47,6 @@ test("clears persistent feedback when the account changes", async () => {
     expect(screen.getByText("Needs Attention")).toBeTruthy();
     did = "did:plc:bob";
     view.rerender(tree());
-    await waitFor(() => expect(screen.queryByText("Needs Attention")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Needs Attention") === null).toBe(true));
   } finally { auth.mockRestore(); }
 });

@@ -60,7 +60,7 @@ it("shows failures without marking the person followed and allows retry", async 
   fireEvent.click(retry);
   await screen.findByRole("button", { name: "Following @other.test" });
   expect(follow).toHaveBeenCalledTimes(2);
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
 });
 
 it("rejects mismatched OAuth before the PDS write", async () => {

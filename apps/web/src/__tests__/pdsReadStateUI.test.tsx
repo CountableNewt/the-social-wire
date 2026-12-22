@@ -109,7 +109,7 @@ test("dismissing a sync warning survives retries until recovery or a different e
   const view = render(notice());
   const dismiss = async () => {
     fireEvent.click(await screen.findByRole("button", { name: "Dismiss Notification" }));
-    await waitFor(() => expect(screen.queryByRole("group", { name: "Read History Sync" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Read History Sync" }) === null).toBe(true));
   };
   await dismiss();
   view.rerender(notice());
