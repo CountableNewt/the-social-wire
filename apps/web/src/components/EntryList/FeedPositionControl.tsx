@@ -4,11 +4,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { Button } from "@/components/ui/button";
 import type { EntryListItem } from "@/lib/atprotoClient";
+import { toast } from "@/lib/toast";
 import { readRemoteFeedPositions, writeRemoteFeedPosition } from "@/lib/feedPositionSync";
 import {
   findFeedResumeIndex, loadReaderFeedPosition, storeReaderFeedPosition,
   type ReaderFeedPosition, type ReaderFeedPositionKey,
 } from "@/lib/readerFeedPosition";
+
+const POSITION_TOAST = "feed-position";
 
 interface Props {
   did: string;
@@ -26,7 +29,8 @@ interface Props {
 export function FeedPositionControl({ did, positionKey, rootRef, entries, virtualizer, hasNextPage, fetching, failed, cursor, fetchNextPage }: Props) {
   const [resume, setResume] = useState<ReaderFeedPosition | undefined>(() => loadReaderFeedPosition(did, positionKey));
   const [jumping, setJumping] = useState(false);
-  const [message, setMessage] = useState("");
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const requestedCursors = useRef(new Set<string>());
   const [completedCursor, setCompletedCursor] = useState<string>();
   const latestEntries = useRef(entries);
@@ -118,15 +122,17 @@ export function FeedPositionControl({ did, positionKey, rootRef, entries, virtua
       if (fetching) return;
       if (!cursor || searchFinished || (failed && requested.size > 0)) {
         setJumping(false);
-        setMessage(failed ? "Could not load the saved position." : "Saved position is outside the loaded stories.");
+        if (failed) toast.error("Could Not Load the Saved Position", { id: POSITION_TOAST });
+        else toast.info("Saved Position Is Outside the Loaded Stories", { id: POSITION_TOAST });
         return;
       }
       if (requested.has(cursor)) return;
       requested.add(cursor);
       setCompletedCursor(undefined);
       void fetchNextPage().then(() => setCompletedCursor(cursor)).catch(() => {
+        if (!mounted.current) return;
         setJumping(false);
-        setMessage("Could not load the saved position.");
+        toast.error("Could Not Load the Saved Position", { id: POSITION_TOAST });
       });
     }, 0);
     return () => window.clearTimeout(timer);
@@ -134,14 +140,13 @@ export function FeedPositionControl({ did, positionKey, rootRef, entries, virtua
 
   if (!resume || entries[0]?.entryId === resume.entryId) return null;
   return (
-    <div data-feed-position-control className="flex shrink-0 flex-col items-center gap-1 py-1">
+    <div data-feed-position-control className="flex shrink-0 justify-center py-1">
       <Button type="button" variant="outline" size="sm" disabled={jumping} onClick={() => {
         requestedCursors.current.clear();
         setCompletedCursor(undefined);
-        setMessage("");
+        toast.close(POSITION_TOAST);
         setJumping(true);
       }}>{jumping ? "Finding Saved Position…" : "Resume Where You Left Off"}</Button>
-      {message && <span role="status" className="text-xs text-muted-foreground">{message}</span>}
     </div>
   );
 }

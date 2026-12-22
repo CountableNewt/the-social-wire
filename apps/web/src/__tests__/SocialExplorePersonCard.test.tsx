@@ -9,6 +9,7 @@ import * as Auth from "@/hooks/useAuth";
 import * as Workspace from "@/hooks/useSocialWorkspace";
 import * as Atproto from "@/lib/atprotoClient";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
+import { Toaster } from "@/components/shared/Toaster";
 import { SocialExplorePersonCard } from "@/components/Social/SocialExplorePersonCard";
 
 const alice = "did:plc:alice";
@@ -19,7 +20,7 @@ let oauth: string;
 let cache: QueryClient;
 const follow = mock(async (did: string) => { void did; return { uri: `at://${alice}/app.bsky.graph.follow/one`, cid: "cid" }; });
 const restores: (() => void)[] = [];
-function Wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={cache}>{children}</QueryClientProvider>; }
+function Wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={cache}><Toaster />{children}</QueryClientProvider>; }
 function card(person = actor) { return <SocialExplorePersonCard actor={person} moderation={moderation(viewer)} returnTo="/social/explore?q=trees&type=people" />; }
 beforeEach(() => {
   viewer = alice; oauth = alice;
@@ -53,19 +54,20 @@ it("shows failures without marking the person followed and allows retry", async 
   follow.mockRejectedValueOnce(new Error("Service unavailable"));
   render(card(), { wrapper: Wrapper });
   fireEvent.click(screen.getByRole("button", { name: "Follow @other.test" }));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toContain("Could Not Follow");
   const retry = screen.getByRole("button", { name: "Follow @other.test" });
   expect(retry.hasAttribute("disabled")).toBe(false);
   fireEvent.click(retry);
   await screen.findByRole("button", { name: "Following @other.test" });
   expect(follow).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
 it("rejects mismatched OAuth before the PDS write", async () => {
   oauth = "did:plc:bob";
   render(card(), { wrapper: Wrapper });
   fireEvent.click(screen.getByRole("button", { name: "Follow @other.test" }));
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toContain("Could Not Follow");
   expect(follow).not.toHaveBeenCalled();
 });
 
@@ -86,7 +88,7 @@ it("renders a request failure without reauthorizing and preserves already-follow
   follow.mockRejectedValueOnce(new Error(SCOPE_RECOVERY_MESSAGE));
   const view = render(card(), { wrapper: Wrapper });
   fireEvent.click(screen.getByRole("button", { name: "Follow @other.test" }));
-  await screen.findByText(SCOPE_RECOVERY_MESSAGE);
+  expect((await screen.findByRole("alert")).textContent).toContain(SCOPE_RECOVERY_MESSAGE);
   expect(screen.queryByRole("button", { name: "Allow Posting Permissions" })).toBeNull();
   expect(follow).toHaveBeenCalledTimes(1);
   view.unmount(); cache.clear();

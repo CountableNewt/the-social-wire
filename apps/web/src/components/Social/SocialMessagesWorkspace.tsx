@@ -25,6 +25,22 @@ import { LOCAL_CHAT_UNAVAILABLE, chatErrorMessage, type ChatAction } from "@/lib
 import { SocialChatMessage } from "./SocialChatMessage";
 import { chatMessageDays } from "@/lib/chatMessageDays";
 import { chatConversationName } from "@/lib/chatConversationName";
+import { toast } from "@/lib/toast";
+import { socialActionError } from "./socialActionError";
+
+const CHAT_ACTION_TOAST = "chat-action";
+const FAILURE_TITLES: Partial<Record<ChatAction["kind"], string>> = {
+  read: "Could Not Mark Conversation As Read",
+  mute: "Could Not Mute Conversation",
+  unmute: "Could Not Unmute Conversation",
+  accept: "Could Not Accept Request",
+  send: "Could Not Send Message",
+  delete: "Could Not Delete Message",
+  addReaction: "Could Not Add Reaction",
+  removeReaction: "Could Not Remove Reaction",
+};
+// These actions run from an open dialog, which shows its own error.
+const DIALOG_ACTIONS: ReadonlySet<ChatAction["kind"]> = new Set(["leave", "block", "unblock", "report"]);
 
 export function SocialMessagesWorkspace({ viewerDid, draft = "" }: { viewerDid: string; draft?: string }) {
   const [convoId, setConvoId] = useState<string>();
@@ -35,12 +51,12 @@ export function SocialMessagesWorkspace({ viewerDid, draft = "" }: { viewerDid: 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [reply, setReply] = useState<{ id: string; text: string }>();
   const [text, setText] = useState(draft);
+  // Failure of the open confirmation or report dialog.
   const [actionError, setActionError] = useState<string>();
   const [readRetry, setReadRetry] = useState(0);
   const [inbox, setInbox] = useState<"accepted" | "request">("accepted");
   const [confirm, setConfirm] = useState<{ kind: "leave" | "block" | "unblock"; convoId: string; subjectDid?: string }>();
   const [report, setReport] = useState<{ convoId: string; senderDid: string; messageId?: string }>();
-  const [notice, setNotice] = useState<string>();
   const [blocked, setBlocked] = useState<Record<string, boolean>>({});
   const [deleteId, setDeleteId] = useState<string>();
   const chat = useBlueskyMessages(convoId);
@@ -128,10 +144,10 @@ export function SocialMessagesWorkspace({ viewerDid, draft = "" }: { viewerDid: 
     catch { if (currentConvo.current === id) anchor.current = undefined; }
     finally { pagination.current = false; }
   }
-  const error = actionError ?? (listing.isError ? chatErrorMessage(listing.error) : chat.messages.isError ? chatErrorMessage(chat.messages.error) : catalog.isError ? chatErrorMessage(catalog.error) : undefined);
+  const error = listing.isError ? chatErrorMessage(listing.error) : chat.messages.isError ? chatErrorMessage(chat.messages.error) : catalog.isError ? chatErrorMessage(catalog.error) : undefined;
   async function perform(action: ChatAction) {
     if (lock.current) return;
-    lock.current = true; setActionError(undefined);
+    lock.current = true; setActionError(undefined); toast.close(CHAT_ACTION_TOAST);
     try {
       assertViewer();
       if ((action.kind === "send" || action.kind === "addReaction" || action.kind === "removeReaction") && (!canParticipate || action.convoId !== active?.id)) throw new Error("This conversation is not available for replies.");
@@ -151,8 +167,17 @@ export function SocialMessagesWorkspace({ viewerDid, draft = "" }: { viewerDid: 
         setBlocked(previous => ({ ...previous, [action.subjectDid]: action.kind === "block" }));
         setConfirm(undefined);
       }
-      if (action.kind === "report") { setReport(undefined); setNotice("Report Sent to Bluesky Moderation."); }
-    } catch (failure) { if (mounted.current) setActionError(chatErrorMessage(failure)); }
+      if (action.kind === "report") { setReport(undefined); toast.success("Report Sent to Bluesky Moderation", { id: "chat-report" }); }
+    } catch (failure) {
+      if (!mounted.current) return;
+      const message = chatErrorMessage(failure);
+      if (DIALOG_ACTIONS.has(action.kind)) setActionError(message);
+      else toast.error(FAILURE_TITLES[action.kind] ?? "Could Not Update Messages", {
+        id: CHAT_ACTION_TOAST,
+        description: socialActionError(message),
+        action: action.kind === "read" ? { label: "Retry", onClick: () => { void perform(action); } } : undefined,
+      });
+    }
     finally { lock.current = false; }
   }
   // Bind the read to the loaded newest message, never messages that arrive while
@@ -160,7 +185,7 @@ export function SocialMessagesWorkspace({ viewerDid, draft = "" }: { viewerDid: 
   const newestMessage = chat.messages.data?.pages[0]?.messages[0];
   const readMessageId = newestMessage && "id" in newestMessage ? String(newestMessage.id) : undefined;
   usePageReadDelay(active && readMessageId ? `${viewerDid}:${active.id}:${readMessageId}:${readRetry}` : undefined,
-    !!moderation && !!active && !pendingRequest && active.unreadCount > 0 && !!chat.messages.data && !error && !chat.action.isPending,
+    !!moderation && !!active && !pendingRequest && active.unreadCount > 0 && !!chat.messages.data && !error && !actionError && !chat.action.isPending,
     () => { if (active) void perform({ kind: "read", convoId: active.id, messageId: readMessageId }); });
   return <div className="flex min-h-0 flex-1 flex-col">
     <FeedHeader title={header?.name ?? "Messages"} subtitle={pendingRequest ? "Pending Message Request" : active?.muted ? "Muted Conversation" : isGroup ? `${group?.memberCount ?? activeMembers.length + 1} Participants` : active ? "Private Conversation" : "Private Conversations"} leading={header ? <Avatar src={header.avatar} alt="" size={36} className="shrink-0" /> : undefined} >
@@ -177,19 +202,18 @@ export function SocialMessagesWorkspace({ viewerDid, draft = "" }: { viewerDid: 
       </div> : null}
     </FeedHeader>
     {!chat.available ? <section role="status" className="space-y-2 p-6"><h2 className="font-semibold">Messages Unavailable Locally</h2><p className="text-sm text-muted-foreground">{LOCAL_CHAT_UNAVAILABLE}</p></section> : <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
-      {error ? <section role="alert" className="mb-4 rounded-lg border p-3"><p className="text-sm">{error}</p><Button variant="outline" size="sm" onClick={() => { setActionError(undefined); setReadRetry(attempt => attempt + 1); void listing.refetch(); void catalog.refetch(); if (convoId) void chat.messages.refetch(); }}>Retry</Button></section> : null}
-      {notice ? <p role="status" className="mb-3 text-sm">{notice}</p> : null}
+      {error ? <section role="alert" className="mb-4 rounded-lg border p-3"><p className="text-sm">{error}</p><Button variant="outline" size="sm" onClick={() => { setReadRetry(attempt => attempt + 1); void listing.refetch(); void catalog.refetch(); if (convoId) void chat.messages.refetch(); }}>Retry</Button></section> : null}
       <div className="grid min-h-0 w-full flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] md:grid-rows-[minmax(0,1fr)]">
         <aside className={`${floatingSidebarClassName} max-h-64 w-full min-h-0 space-y-3 overflow-y-auto overscroll-contain md:col-start-2 md:row-start-1 md:max-h-full`} aria-label="Conversations">
           <h2 className="px-2 text-sm font-semibold">Conversations</h2>
-          <SocialNewConversationDialog initialMessage={text} disabled={chat.action.isPending} perform={chat.perform} assertViewer={assertViewer} onSent={id => { setConvoId(id); setText(""); setReply(undefined); setActionError(undefined); }} />
+          <SocialNewConversationDialog initialMessage={text} disabled={chat.action.isPending} perform={chat.perform} assertViewer={assertViewer} onSent={id => { setConvoId(id); setText(""); setReply(undefined); toast.close(CHAT_ACTION_TOAST); }} />
           <div className="flex gap-1" aria-label="Conversation Inbox"><Button variant={inbox === "accepted" ? "secondary" : "ghost"} size="sm" aria-pressed={inbox === "accepted"} onClick={() => setInbox("accepted")}>Chats</Button><Button variant={inbox === "request" ? "secondary" : "ghost"} size="sm" aria-pressed={inbox === "request"} onClick={() => setInbox("request")}>Pending{requests.length ? ` (${requests.length}${chat.requests.hasNextPage ? "+" : ""})` : ""}</Button></div>
           {listing.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading Conversations…</p> : !visibleConvos.length && !listing.isError ? <p className="text-sm text-muted-foreground">{inbox === "request" ? "No Pending Requests." : "No Conversations Yet."}</p> : null}
           {visibleConvos.map(convo => {
             const contacts = convo.members.filter(member => member.did !== viewerDid);
             const safeContacts = contacts.map(contact);
             const name = chatConversationName(convo, safeContacts.map(contact => contact.name));
-            return <SocialConversationRow key={convo.id} convo={convo} viewerDid={viewerDid} name={name} avatar={safeContacts[0]?.avatar} selected={convo.id === convoId} pending={chat.action.isPending} previewHidden={previewHidden(convo)} onSelect={() => { setConvoId(convo.id); setActionError(undefined); setNotice(undefined); setDeleteId(undefined); setReply(undefined); }} onAction={kind => { setActionError(undefined); if (kind === "leave") setConfirm({ kind, convoId: convo.id }); else void perform({ kind, convoId: convo.id }); }} />;
+            return <SocialConversationRow key={convo.id} convo={convo} viewerDid={viewerDid} name={name} avatar={safeContacts[0]?.avatar} selected={convo.id === convoId} pending={chat.action.isPending} previewHidden={previewHidden(convo)} onSelect={() => { setConvoId(convo.id); toast.close(CHAT_ACTION_TOAST); setDeleteId(undefined); setReply(undefined); }} onAction={kind => { setActionError(undefined); if (kind === "leave") setConfirm({ kind, convoId: convo.id }); else void perform({ kind, convoId: convo.id }); }} />;
           })}
           {listing.hasNextPage ? <Button variant="outline" disabled={listing.isFetchingNextPage} onClick={() => { void listing.fetchNextPage(); }}>More Conversations</Button> : null}
         </aside>
@@ -225,12 +249,12 @@ export function SocialMessagesWorkspace({ viewerDid, draft = "" }: { viewerDid: 
         </section>
       </div>
     </div>}
-    {confirm ? <Dialog open onOpenChange={open => { if (!open && !chat.action.isPending) setConfirm(undefined); }}><DialogContent showCloseButton={!chat.action.isPending}>
+    {confirm ? <Dialog open onOpenChange={open => { if (!open && !chat.action.isPending) { setConfirm(undefined); setActionError(undefined); } }}><DialogContent showCloseButton={!chat.action.isPending}>
       <DialogTitle>{confirm.kind === "leave" ? "Delete Conversation?" : confirm.kind === "block" ? "Block Account?" : "Unblock Account?"}</DialogTitle>
       <DialogDescription>{confirm.kind === "leave" ? `This deletes ${confirmedConversationName ? `“${confirmedConversationName}”` : "the conversation"} for you. Other participants keep their messages.` : confirm.kind === "block" ? "This account will be blocked across Bluesky. You can unblock it later." : "This removes your Bluesky block for this account."}</DialogDescription>
       {actionError ? <p role="alert" className="text-destructive">{actionError}</p> : null}
       <DialogFooter><DialogClose disabled={chat.action.isPending} render={<Button variant="outline" />}>Cancel</DialogClose><Button variant={confirm.kind === "unblock" ? "default" : "destructive"} disabled={chat.action.isPending} onClick={() => { if (confirm.kind === "leave") void perform({ kind: "leave", convoId: confirm.convoId }); else if (confirm.subjectDid) void perform({ kind: confirm.kind, convoId: confirm.convoId, subjectDid: confirm.subjectDid, ...(confirm.kind === "unblock" && createdBlocks.current.has(confirm.subjectDid) ? { blockingUri: active?.members.find(member => member.did === confirm.subjectDid)?.viewer?.blocking ?? createdBlocks.current.get(confirm.subjectDid) } : {}) }); }}>{confirm.kind === "leave" ? "Delete Conversation" : confirm.kind === "block" ? "Block Account" : "Unblock Account"}</Button></DialogFooter>
     </DialogContent></Dialog> : null}
-    {report ? <SocialChatReportDialog key={`${report.convoId}:${report.messageId ?? "conversation"}`} pending={chat.action.isPending} error={actionError} onClose={() => setReport(undefined)} onSubmit={(reasonType, reason) => { void perform({ kind: "report", ...report, reasonType, reason }); }} /> : null}
+    {report ? <SocialChatReportDialog key={`${report.convoId}:${report.messageId ?? "conversation"}`} pending={chat.action.isPending} error={actionError} onClose={() => { setReport(undefined); setActionError(undefined); }} onSubmit={(reasonType, reason) => { void perform({ kind: "report", ...report, reasonType, reason }); }} /> : null}
   </div>;
 }

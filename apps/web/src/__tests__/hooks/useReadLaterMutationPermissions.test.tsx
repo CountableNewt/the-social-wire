@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { Toaster } from "@/components/shared/Toaster";
 import { StandardSiteArticleCard } from "@/components/Social/StandardSiteArticleCard";
 import { StandardSiteReadLaterButton } from "@/components/Social/StandardSiteReadLaterButton";
 import { accountPreferencesQueryKey } from "@/hooks/useReadLaterPreferences";
@@ -103,7 +104,7 @@ for (const service of ["latr-link", "semble"] as const) {
       card: { uri: "card", cid: "c" }, link: { uri: "link", cid: "l" }, normalizedUrl: metadata.articleUrl,
     });
     restores.push(() => latr.mockRestore(), () => semble.mockRestore(), () => list.mockRestore(), () => f.qc.clear());
-    render(<StandardSiteArticleCard metadata={metadata} readLaterAction={<StandardSiteReadLaterButton metadata={metadata} />} />, { wrapper: f.wrapper });
+    render(<><Toaster /><StandardSiteArticleCard metadata={metadata} readLaterAction={<StandardSiteReadLaterButton metadata={metadata} />} /></>, { wrapper: f.wrapper });
     const button = screen.getByRole("button", { name: "Read Later" });
     expect(button.previousElementSibling).toBe(screen.getByRole("link", { name: "Open Article" }));
     expect(list).not.toHaveBeenCalled();

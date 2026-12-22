@@ -1,9 +1,12 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as Status from "@/contexts/PDSReadStateStatusContext";
 import { PDSReadStateSettingsSection } from "@/components/Account/PDSReadStateSettingsSection";
+import { Toaster } from "@/components/shared/Toaster";
 import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNotice";
+const syncToast = () => screen.findByRole("group", { name: "Read History Sync" });
+const notice = () => <><Toaster /><PDSReadStateSyncNotice /></>;
 let restore: (() => void) | undefined;
 afterEach(() => { cleanup(); restore?.(); });
 function snapshot(value: Partial<ReturnType<typeof Status.useWorkspaceReadStateStatus>>) {
@@ -22,41 +25,39 @@ test("read-history migration explains automatic Spaces and unsupported public st
   expect(markup).toContain("Validate Read History Sync");
   expect(markup).toContain("includes your existing read and unread history");
 });
-test("pending and denied-access history remains visible without claiming synchronization succeeded", () => {
+test("pending and denied-access history remains visible without claiming synchronization succeeded", async () => {
   snapshot({ status: { authority: "pds", migrationState: "verified", legacyRevision: 1 },
     outbox: { viewerDid: "did:plc:alice", lastError: "reauthorize", entries: [{ intent: { actionId: "pending", state: "unread", actedAt: "2026-09-08T00:00:00Z", selection: "exact", subjectUris: ["article"] }, attempts: 1, retryAt: 0 }] } });
-  expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toContain("Sign in again to synchronize");
+  render(notice());
+  expect((await syncToast()).textContent).toContain("Sign in again to synchronize");
   expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).toContain("1 change is waiting to sync");
   expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).toContain("Sign in again");
 });
 
-test("an unready projection remains visibly restoring with no pending writes", () => {
+test("an unready projection remains visibly restoring with no pending writes", async () => {
   snapshot({ status: { authority: "pds", migrationState: "verified", legacyRevision: 1, projectionReady: false },
     outbox: { viewerDid: "did:plc:alice", entries: [] } });
   const settings = renderToStaticMarkup(<PDSReadStateSettingsSection />);
   expect(settings).toContain("Restoring read history");
   expect(settings).not.toContain("Your PDS stores your read history.");
-  expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toContain("Restoring read history");
+  render(notice());
+  expect((await syncToast()).textContent).toContain("Restoring read history");
 });
 
-test("pending read-history notice fits its shared status stack above podcast playback", () => {
-  snapshot({ status: { authority: "pds", migrationState: "verified", legacyRevision: 1, projectionReady: false } });
-  const markup = renderToStaticMarkup(<PDSReadStateSyncNotice />);
-  expect(markup).not.toContain("fixed");
-  expect(markup).toContain("Read History Settings");
-});
-
-test("historical errors without queued work do not reappear as an active warning", () => {
+test("historical errors without queued work do not reappear as an active warning", async () => {
  const outbox = { viewerDid: "did:plc:alice", entries: [], lastError: "unavailable" };
  snapshot({ status: { authority: "pds", migrationState: "verified", legacyRevision: 1, projectionReady: true }, outbox });
- expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toBe("");
+ render(notice());
+ await act(async () => {});
+ expect(screen.queryByRole("group", { name: "Read History Sync" })).toBeNull();
  expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).not.toContain("could not finish syncing");
  expect(outbox.lastError).toBe("unavailable");
 });
-test("a retained publication checkpoint keeps failure visible with an empty queue", () => {
+test("a retained publication checkpoint keeps failure visible with an empty queue", async () => {
  snapshot({ status: { authority: "pds", migrationState: "verified", legacyRevision: 1, projectionReady: true },
  outbox: { viewerDid: "did:plc:alice", entries: [], lastError: "unavailable", publication: { baseCid: "checkpoint", revision: 2, uploaded: [] } } });
- expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toContain("could not finish syncing");
+ render(notice());
+  expect((await syncToast()).textContent).toContain("could not finish syncing");
  expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).toContain("could not finish syncing");
 });
 
@@ -73,9 +74,11 @@ test("verified Space history is described as access-controlled and surfaces pend
   expect(markup).not.toContain("Public Read History");
 });
 
-test("a failed status check links directly to the read-history settings", () => {
+test("a failed status check links directly to the read-history settings", async () => {
   snapshot({ error: "Could not check migration status (HTTP 503)." });
-  expect(renderToStaticMarkup(<PDSReadStateSyncNotice />)).toContain('href="/me#read-history"');
+  render(notice());
+  await syncToast();
+  expect(screen.getByRole("link", { name: "Read History Settings" }).getAttribute("href")).toBe("/me#read-history");
 });
 
 test("Settings starts explicit validation and announces the current stage while duplicate clicks are disabled", () => {
@@ -100,25 +103,29 @@ test("retry shows progress and disables validation while migration runs", () => 
   expect((screen.getByRole("button", { name: "Validate Read History Sync" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-test("dismissing a sync warning survives retries until recovery or a different error", () => {
+test("dismissing a sync warning survives retries until recovery or a different error", async () => {
   const error = "The service returned HTTP 503.";
   snapshot({ error });
-  const view = render(<PDSReadStateSyncNotice />);
-  const dismiss = () => fireEvent.click(screen.getByRole("button", { name: "Dismiss Read History Warning" }));
-  dismiss();
-  view.rerender(<PDSReadStateSyncNotice />);
-  expect(screen.queryByRole("status")).toBeNull();
+  const view = render(notice());
+  const dismiss = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss Notification" }));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Read History Sync" })).toBeNull());
+  };
+  await dismiss();
+  view.rerender(notice());
+  await act(async () => {});
+  expect(screen.queryByRole("group", { name: "Read History Sync" })).toBeNull();
   expect(renderToStaticMarkup(<PDSReadStateSettingsSection />)).toContain(error);
   restore?.();
   snapshot({ error: "Sign in again" });
-  view.rerender(<PDSReadStateSyncNotice />);
-  expect(screen.getByRole("status").textContent).toContain("Sign in again");
-  dismiss();
+  view.rerender(notice());
+  expect((await syncToast()).textContent).toContain("Sign in again");
+  await dismiss();
   restore?.();
   snapshot({});
-  view.rerender(<PDSReadStateSyncNotice />);
+  view.rerender(notice());
   restore?.();
   snapshot({ error: "Sign in again" });
-  view.rerender(<PDSReadStateSyncNotice />);
-  expect(screen.getByRole("status").textContent).toContain("Sign in again");
+  view.rerender(notice());
+  expect((await syncToast()).textContent).toContain("Sign in again");
 });
