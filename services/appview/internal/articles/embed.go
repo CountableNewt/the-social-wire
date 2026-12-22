@@ -263,32 +263,8 @@ func (s *resolver) remember(key string, entry cachedEmbed) {
 	s.cache[entry.value.ArticleURL] = entry
 }
 
-// publicationIcon returns an HTTPS image URL for a site.standard.publication
-// icon, which is a blob ref (or a legacy HTTPS string). Bridgy relay blobs are
-// omitted because they do not serve hot-linked images reliably.
 func (s *resolver) publicationIcon(ctx context.Context, repoDID string, icon any) string {
-	if raw, ok := icon.(string); ok {
-		if parsed, err := url.Parse(raw); err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil {
-			return parsed.String()
-		}
-		return ""
-	}
-	blob, _ := icon.(map[string]any)
-	ref, _ := blob["ref"].(map[string]any)
-	cid, _ := ref["$link"].(string)
-	if cid == "" || s.pds == nil {
-		return ""
-	}
-	base, err := s.pds(ctx, repoDID)
-	if err != nil || base == "" || atproto.RelayHostOmitsListRecordsReverse(base) {
-		return ""
-	}
-	target, err := url.Parse(strings.TrimRight(base, "/") + "/xrpc/com.atproto.sync.getBlob")
-	if err != nil || target.Scheme != "https" {
-		return ""
-	}
-	target.RawQuery = url.Values{"did": {repoDID}, "cid": {cid}}.Encode()
-	return target.String()
+	return atproto.PublicationIconURL(ctx, repoDID, icon, s.pds)
 }
 
 func validRecord(record *atproto.RepoRecord, uri atproto.ATURI) bool {
