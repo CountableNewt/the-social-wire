@@ -1,6 +1,7 @@
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
+import { Toaster } from "@/components/shared/Toaster";
 import * as AvatarComponent from "@/components/shared/Avatar";
 import * as Hook from "@/hooks/useSocialExploreDiscovery";
 import { SocialExploreDiscovery } from "@/components/Social/SocialExploreDiscovery";
@@ -11,7 +12,7 @@ const feed: AppBskyFeedDefs.GeneratorView = { uri: "at://did:plc:other/app.bsky.
 const restores: (() => void)[] = [];
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 function state(overrides: Record<string, unknown> = {}) {
-  const mutate = mock((uri: string) => { void uri; });
+  const mutate = mock((uri: string, options?: { onError?: (error: Error) => void }) => { void uri; void options; });
   const value: Record<string, unknown> = { topics: { data: { topics: [{ topic: "Space", displayName: "Space News", link: "https://bsky.app/search?q=space%20news" }], suggested: [] }, isPending: false, isError: false, refetch: () => {} }, feeds: { data: [feed], isPending: false, isError: false, refetch: () => {} }, save: { mutate, isPending: false, isError: false, reset: () => {} }, ...overrides };
   const hook = spyOn(Hook, "useSocialExploreDiscovery").mockReturnValue(value as unknown as ReturnType<typeof Hook.useSocialExploreDiscovery>);
   restores.push(() => hook.mockRestore());
@@ -26,7 +27,15 @@ it("uses topic search and existing Open/Add feed actions", () => {
   expect(searched).toBe("space news");
   expect(screen.getByRole("link", { name: "Open Feed" }).getAttribute("href")).toBe(`/social?feed=${encodeURIComponent(feed.uri)}`);
   fireEvent.click(screen.getByRole("button", { name: "Add Feed" }));
-  expect(mutate).toHaveBeenCalledWith(feed.uri);
+  expect(mutate.mock.calls[0]?.[0]).toBe(feed.uri);
+});
+it("reports a failed Add Feed without an inline message", async () => {
+  const { mutate } = state();
+  mutate.mockImplementation((_uri, options) => { options?.onError?.(new Error("offline")); });
+  const view = render(<><Toaster /><SocialExploreDiscovery moderation={moderation} savedFeeds={[]} enabled search={() => {}} /></>);
+  fireEvent.click(screen.getByRole("button", { name: "Add Feed" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Could Not Add Feed");
+  expect(within(view.container).queryByText("Could Not Add Feed")).toBeNull();
 });
 it("filters blocked feeds and gates metadata without moderation", () => {
   state({ feeds: { data: [{ ...feed, creator: { ...feed.creator, viewer: { blocking: "at://did:plc:alice/app.bsky.graph.block/one" } } }], isPending: false, isError: false } });

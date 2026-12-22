@@ -17,6 +17,7 @@ import {
   within,
 } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Toaster } from "@/components/shared/Toaster";
 import { SocialImageGallery } from "@/components/Social/SocialImageGallery";
 import { SocialPostEmbed } from "@/components/Social/SocialPostEmbed";
 import type { ModerationOpts } from "@atproto/api";
@@ -423,7 +424,7 @@ describe("Social Image Gallery", () => {
     );
     Reflect.deleteProperty(globalThis, "ClipboardItem");
     try {
-      render(<SocialImageGallery images={[image]} />);
+      render(<><Toaster /><SocialImageGallery images={[image]} /></>);
       fireEvent.click(
         screen.getByRole("button", { name: "Open Image 1: A portrait" }),
       );
@@ -436,7 +437,7 @@ describe("Social Image Gallery", () => {
       expect((await within(dialog).findByRole("alert")).textContent).toContain(
         "unavailable in this browser",
       );
-      expect(within(dialog).queryByText("Image copied.")).toBeNull();
+      expect(screen.queryByText("Image Copied")).toBeNull();
     } finally {
       if (original)
         Object.defineProperty(globalThis, "ClipboardItem", original);

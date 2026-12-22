@@ -116,6 +116,48 @@ describe("Social Post Rendering", () => {
     expect(card(item({ record }))).toContain("Preview […]");
     expect(card(item({ record: { ...record, text: "Unrelated" } }))).not.toContain("Unrelated content");
   });
+  it("shows the full Wafrn fullText body with links, moderation, and literal asterisks beyond 300 characters", () => {
+    const record = {
+      $type: "app.bsky.feed.post", createdAt: "2026-12-22T16:39:33.252Z",
+      text: "Anonymous asked: Would it be possible to send woots through linotype? I really want to use molten lead for something. \n\nPlease do create an issue for that on https://codeberg.org/wafrn/wafrn \n\nIt wouod be filter them by author…\n\nHere is the thing: its reusing code for the dashboard and feeds. B[...]",
+      fediverseId: "https://app.wafrn.net/fediverse/post/01a29e9f-5a84-73ea-9734-6e2f424ce590",
+      fullText: '<p>anonymous <a href="https://app.wafrn.net/fediverse/post/01a29e9f-5a84-73ea-9734-6e2f424ce590">asked</a> </p> <blockquote>Would it be possible to send woots through linotype? I really want to use molten lead for something. </blockquote> <p>Please do create an issue for that on <a href="https://codeberg.org/wafrn/wafrn" rel="noopener noreferrer" target="_blank">https://codeberg.org/wafrn/wafrn</a> </p>\n<p>It wouod be filter them by author…</p>\n<p>Here is the thing: its reusing code for the dashboard and feeds. But the real problem is “how to make the ui for this nice”</p>',
+    };
+    const element = document.createElement("div");
+    element.innerHTML = card(item({ record }));
+    const body = element.querySelector('[data-social-feed-section="body"]')!;
+    expect(body.textContent).toContain("But the real problem is “how to make the ui for this nice”");
+    expect(body.textContent).not.toContain("B[...]");
+    const links = Array.from(body.querySelectorAll("a"));
+    expect(links.map(link => link.getAttribute("href"))).toEqual([
+      "https://app.wafrn.net/fediverse/post/01a29e9f-5a84-73ea-9734-6e2f424ce590",
+      "https://codeberg.org/wafrn/wafrn",
+    ]);
+    const muted: ModerationOpts = { ...moderation, prefs: { ...moderation.prefs, mutedWords: [{ value: "ui for this nice", targets: ["content"], actorTarget: "all" }] } };
+    expect(card(item({ record }), muted)).not.toContain("ui for this nice");
+    const quoted = item({ embed: { $type: "app.bsky.embed.record#view", record: {
+      $type: "app.bsky.embed.record#viewRecord", uri: "at://did:plc:quoted/app.bsky.feed.post/wafrn", cid: item().post.cid,
+      author: { did: "did:plc:quoted", handle: "wafrn.net" }, value: record, indexedAt: record.createdAt,
+    } } });
+    expect(card(quoted)).toContain("But the real problem is “how to make the ui for this nice”");
+    expect(card(quoted, muted)).not.toContain("ui for this nice");
+
+    const customAsk = {
+      $type: "app.bsky.feed.post", createdAt: "2026-12-22T16:39:33.252Z",
+      text: "Cora :badge: asked: Will we get *blinks cutely* tags? I just need some e[...]",
+      fediverseId: "https://app.wafrn.net/fediverse/post/ask-2",
+      fullText: '<p>@user@app.wafrn.net <a href="https://app.wafrn.net/fediverse/post/ask-2">asked</a> </p> <blockquote>Will we get *blinks cutely* tags?</blockquote> <p>I just need some energy to do it.</p>',
+    };
+    const askEl = document.createElement("div");
+    askEl.innerHTML = card(item({ record: customAsk }));
+    expect(askEl.querySelector('[data-social-feed-section="body"]')?.textContent).toContain("I just need some energy to do it.");
+    expect(askEl.querySelector('[data-social-feed-section="body"] em')).toBeNull();
+
+    const spoofed = { ...record, text: "Unrelated preview [...]" };
+    expect(card(item({ record: spoofed }))).toContain("Unrelated preview [...]");
+    const edited = { ...record, originalText: "Old", updatedAt: "2026-12-22T16:40:00.000Z" };
+    expect(card(item({ record: edited }))).toContain("B[...]");
+  });
   it("renders the full long quoted post and still moderates words beyond character 300", () => {
     const text = "Visible content ".repeat(250) + "secret-tail";
     const quoted = item({ embed: { $type: "app.bsky.embed.record#view", record: {

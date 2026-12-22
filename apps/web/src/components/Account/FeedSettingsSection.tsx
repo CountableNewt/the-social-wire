@@ -9,7 +9,7 @@ import { useConfiguredReadLaterService } from "@/hooks/useReadLaterPreferences";
 export function FeedSettingsSection() {
   const configuredReadLater = useConfiguredReadLaterService();
   const settings = useFeedDisplayPreferences();
-  const { preferences, setRssArticleOpenInReader, setAutomaticallyMarkAsRead, automaticReadReady, isPending, error } = settings;
+  const { preferences, setRssArticleOpenInReader, setAutomaticallyMarkAsRead, automaticReadReady, isPending } = settings;
   const savedLabel = configuredReadLater.serviceId === "semble"
     ? configuredReadLater.sembleConnection?.collectionName || "Semble Collection"
     : "Saved";
@@ -57,13 +57,6 @@ export function FeedSettingsSection() {
         <DiscoveryFeedDisplaySettings {...settings} savedLabel={savedLabel} />
       </section>
       <ReadLaterSettingsSection />
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error instanceof Error
-            ? error.message
-            : "Could not save settings."}
-        </p>
-      ) : null}
     </div>
   );
 }

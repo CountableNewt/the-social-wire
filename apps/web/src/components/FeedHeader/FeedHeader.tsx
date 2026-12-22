@@ -45,13 +45,13 @@ export function FeedHeader({
       ref={header}
       className={cn(
         appChromeMarginClassName,
-        "relative z-20 flex min-h-12 shrink-0 flex-wrap items-center gap-2 px-2 py-1 sm:flex-nowrap sm:gap-2 sm:px-3 md:px-4",
+        "relative z-20 flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1 sm:flex-nowrap sm:gap-2 sm:px-3 md:px-4",
         className,
       )}
     >
       {leading}
       <SidebarTrigger aria-expanded={isMobile ? openMobile : open} className={cn("h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 -ml-0.5 rounded-md border-0 bg-transparent shadow-none hover:bg-muted/50 aria-expanded:bg-muted/50 sm:h-8 sm:w-8 sm:min-h-0 sm:min-w-0 sm:-ml-1", !desktopSidebarToggle && "md:hidden")} />
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-24 flex-1 items-center gap-2 sm:min-w-0">
         <div className="mr-auto min-w-0 px-1 sm:px-0">
           <h1 className="truncate text-base font-bold text-foreground">{title}</h1>
           {subtitle ? (
@@ -60,7 +60,7 @@ export function FeedHeader({
         </div>
       </div>
       {children ? (
-        <div data-slot="feed-header-actions" className="ml-auto flex w-full min-w-0 max-w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+        <div data-slot="feed-header-actions" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 sm:gap-2">
           {children}
         </div>
       ) : null}

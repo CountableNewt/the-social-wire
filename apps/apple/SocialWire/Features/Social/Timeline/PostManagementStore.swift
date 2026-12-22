@@ -15,6 +15,7 @@ final class PostManagementStore {
     }
     private(set) var deleted = Set<String>()
     private(set) var edits: [String: Edit] = [:]
+    private(set) var bridgedBodies: [String: BridgedPostBody] = [:]
     private(set) var moderationLabels: [String: [TimelineLabel]] = [:]
     @ObservationIgnored private var accountAgeRequests: [String: Task<Date?, Never>] = [:]
 
@@ -59,12 +60,16 @@ final class PostManagementStore {
                       object["author"]?.object != nil || object["handle"]?.string != nil {
                 moderationLabels[subject] = []
             }
-            if let uri = object["uri"]?.string, let record = object["record"]?.object,
-               let updatedAt = record["updatedAt"]?.string,
-               let original = record["originalText"]?.string,
-               let text = record["text"]?.string, edits[uri] == nil {
-                edits[uri] = Edit(cid: object["cid"]?.string, text: text, originalText: original, updatedAt: updatedAt,
-                                  facets: PostManagementClient.timelineFacets(record["facets"]))
+            if let uri = object["uri"]?.string, let record = object["record"]?.object ?? object["value"]?.object {
+                if let updatedAt = record["updatedAt"]?.string,
+                   let original = record["originalText"]?.string,
+                   let text = record["text"]?.string, edits[uri] == nil {
+                    edits[uri] = Edit(cid: object["cid"]?.string, text: text, originalText: original, updatedAt: updatedAt,
+                                      facets: PostManagementClient.timelineFacets(record["facets"]))
+                }
+                if let bridged = BridgedPostRecord.resolve(record: record) {
+                    bridgedBodies[uri] = bridged
+                }
             }
             object.values.forEach(ingest)
         default: break

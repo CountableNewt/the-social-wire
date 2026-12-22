@@ -128,6 +128,15 @@ describe("FeedMarkReadButton", () => {
     expect(markAll).not.toHaveBeenCalled();
   });
 
+  it("explains a rejected Mark All As Read inside the confirmation", async () => {
+    render(<FeedMarkReadButton {...props} error="Too many requests. Wait before trying again." onMarkAllRead={async () => false} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Mark All As Read" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Mark All As Read" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Too many requests. Wait before trying again.");
+  });
+
   it("dismisses old confirmations when the feed changes", async () => {
     const view = render(<FeedMarkReadButton {...props} />);
     await openMenu();

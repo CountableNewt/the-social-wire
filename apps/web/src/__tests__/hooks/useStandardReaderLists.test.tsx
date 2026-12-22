@@ -101,12 +101,10 @@ describe("Standard Reader Lists synchronization", () => {
     await waitFor(() => expect(result.current.lists).toHaveLength(1));
     fail = true;
     await act(async () => {
-      try {
-        await result.current.removeList(list.uri);
-      } catch {}
+      await expect(result.current.removeList(list.uri)).rejects.toBeInstanceOf(Error);
     });
     await waitFor(() => expect(result.current.lists).toHaveLength(1));
-    expect(result.current.error).toBeInstanceOf(Error);
+    expect(result.current.error).toBeNull();
   });
   it("does not install delayed projection refresh for a previous account", async () => {
     complete = true;
@@ -153,14 +151,8 @@ describe("Standard Reader Lists synchronization", () => {
     const { result } = renderHook(() => useStandardReaderLists(), { wrapper });
     await waitFor(() => expect(result.current.lists).toHaveLength(1));
     await act(async () => {
-      try {
-        await result.current.removeList(list.uri);
-      } catch {}
+      await expect(result.current.removeList(list.uri)).rejects.toThrow("Sign out and sign in again");
     });
-    await waitFor(() => expect(result.current.error).toBeInstanceOf(Error));
-    expect((result.current.error as Error).message).toContain(
-      "Sign out and sign in again",
-    );
     expect(result.current.lists).toHaveLength(1);
   });
   it("restarts cached list continuations after a refreshed membership scope", async () => {
@@ -230,7 +222,7 @@ describe("Standard Reader Lists synchronization", () => {
     await waitFor(() => expect(result.current.lists).toEqual([]));
     expect(client.getQueryData(resolvedKey)).toBeUndefined();
     expect(client.getQueryDefaults(["standardReaderDeletedLists", oauth.did, 0]).gcTime).toBe(Infinity);
-    expect((result.current.error as Error).message).toContain("Your list was deleted");
+    expect((result.current.error as Error).message).toContain("Some lists could not be refreshed");
   });
   it("rolls back unsuccessful original deletion and rejects deleting another creator", async () => {
     complete = true;

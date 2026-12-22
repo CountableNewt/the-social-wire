@@ -1,13 +1,14 @@
 "use client";
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { SchedulingReadiness } from "@/components/Social/SchedulingReadiness";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
+import { toast } from "@/lib/toast";
 import { isSkejArticleSchedule, type SkejScheduleSummary } from "@/lib/skej/skejSchedulingClient";
 import { CalendarMonth } from "./CalendarMonth";
 import { ContentCalendarAccount, type CalendarAccount } from "./ContentCalendarAccount";
@@ -43,6 +44,11 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
   const [month, setMonth] = useState(() => new Date());
   const [day, setDay] = useState(() => localCalendarDate(new Date()));
   const [error, setError] = useState<string>();
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const sources = accountIds.flatMap(did => accounts[did] ? [accounts[did]] : []);
   const loading = sources.length < accountIds.length || sources.some(account =>
     !account.readiness.isError && (account.readiness.isPending || account.readiness.data?.connected && account.schedules.isPending)
@@ -75,6 +81,14 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Schedule Could Not Be Canceled.");
     }
+  }
+
+  function share(account: CalendarAccount, item: SkejScheduleSummary) {
+    const id = `calendar-sharing-${item.scheduleUri}`;
+    toast.close(id);
+    void account.shareToOperator(item).catch(() => {
+      if (mounted.current) toast.error("Calendar Sharing Could Not Be Completed", { id, description: `This ${terms.post} is still scheduled. Retry sharing.` });
+    });
   }
 
   function refresh() {
@@ -124,10 +138,7 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
             {item.did !== ownerDid ? <div className="mt-3 space-y-2 text-sm">
               {account.sharing?.[item.scheduleUri]?.status === "shared" ? <p role="status">Shared With Your Personal Calendar</p> : <>
                 {account.sharing?.[item.scheduleUri]?.status === "failed" ? <p role="alert">This {terms.post} is scheduled. Its personal calendar hold could not be shared.</p> : account.sharing?.[item.scheduleUri]?.status === "pending" ? <p role="status">This {terms.post} is scheduled. Calendar sharing is pending; the service will retry.</p> : null}
-                <Button size="sm" variant="outline" disabled={account.pending} onClick={() => {
-                  setError(undefined);
-                  void account.shareToOperator(item).catch(() => setError(`This ${terms.post} is still scheduled. Calendar sharing could not be completed. Retry Sharing.`));
-                }}>{account.sharing?.[item.scheduleUri] ? "Retry Sharing" : "Share To My Calendar"}</Button>
+                <Button size="sm" variant="outline" disabled={account.pending} onClick={() => share(account, item)}>{account.sharing?.[item.scheduleUri] ? "Retry Sharing" : "Share To My Calendar"}</Button>
               </>}
               {account.sharingStorageAvailable === false ? <p role="alert">Sharing status could not be saved on this device. Your scheduled {terms.post} is intact; check or retry sharing before leaving.</p> : null}
             </div> : null}
@@ -139,7 +150,6 @@ function AccountCalendarWorkspace({ ownerDid }: { ownerDid: string }) {
             </div> : null}
           </article>)}
         </section>
-        {error && !canceling ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </div>
     </div>
     {editing && editingAccount ? <RescheduleDialog key={editing.scheduleUri} initialTime={editing.scheduledAt}

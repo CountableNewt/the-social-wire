@@ -1,8 +1,7 @@
 "use client";
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Plus, SquarePen, XIcon } from "lucide-react";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,6 +30,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { COMPOSER_DIALOG_CONTENT_CLASS, SocialComposerFolio } from "./Composer/SocialComposerFolio";
 import { handlePostComposerShortcut } from "@/lib/postComposerShortcut";
+import { toast } from "@/lib/toast";
+
+const COMPOSE_TOAST_ID = "social-compose";
 
 type SocialComposeButtonProps = {
   initialDraft?: AppBskyDraftDefs.DraftView;
@@ -60,8 +62,6 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
   const scheduler = useSkejScheduling(session?.did ?? "", session?.did ?? "", { enabled: open && actorDid === session?.did, includeSchedules: false });
   const [mode, setMode] = useState<"now" | "schedule">("now");
   const [scheduledAt, setScheduledAt] = useState("");
-  const [scheduled, setScheduled] = useState(false);
-  const [sharingNeedsAttention, setSharingNeedsAttention] = useState(false);
   const [segments, setSegments] = useState<ThreadSegment[]>([{ id: "first", text: "" }]);
   const previewResolvers = useRef(new Map<string, () => Promise<ComposeLinkPreview | undefined>>());
   const [removedPreviews, setRemovedPreviews] = useState<Record<string, string | undefined>>({});
@@ -99,12 +99,6 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
   }
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const [posted, setPosted] = useState(false);
-  useEffect(() => {
-    if (!posted) return;
-    const timer = setTimeout(() => setPosted(false), 3300);
-    return () => clearTimeout(timer);
-  }, [posted]);
   const busy = useRef(false);
   const closing = useRef(false);
   const closeAttempt = useRef(0);
@@ -139,13 +133,23 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
     }
   }
 
+  function announcePosted(wasScheduled: boolean, sharingNeedsAttention = false) {
+    if (sharingNeedsAttention) {
+      toast.info(`${terms.post} Scheduled; Calendar Sharing Needs Attention`, {
+        id: COMPOSE_TOAST_ID,
+        timeout: 0,
+        action: { label: "Open Content Calendar to Retry Sharing", href: "/content-calendar" },
+      });
+    } else toast.success(wasScheduled ? `${terms.post} Scheduled` : `${terms.post} Published`, { id: COMPOSE_TOAST_ID });
+  }
+
   async function changeOpen(value: boolean) {
     if (busy.current || closing.current) return;
     if (value) {
       closeAttempt.current++;
       setClosingDraft(false); setCloseSaveFailed(false); setError(undefined);
       setSelectedDraft(undefined);
-      setSelectedActor(session?.did); setScheduled(false); setPosted(false); setSharingNeedsAttention(false);
+      setSelectedActor(session?.did); toast.close(COMPOSE_TOAST_ID);
       setOpen(true);
       return;
     }
@@ -242,8 +246,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
       await draft.complete();
       setOpen(false);
       resetDraft();
-      setScheduled(mode === "schedule");
-      setPosted(true);
+      if (currentDid.current === did) announcePosted(mode === "schedule");
       onClose?.();
       void cache.invalidateQueries({ predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === did && ["timeline", "profileTimeline"].includes(String(query.queryKey[2])) });
     } catch (failure) {
@@ -261,7 +264,6 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
   const draftStatus = !draft.loaded ? "Restoring Draft…" : draft.saving ? "Saving Draft…" : draft.status;
   const showDraftStatus = draftStatus !== "Draft Saved Locally" && draftStatus !== "Draft Saved";
   return <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6">
-    {posted ? <p role="status" className={`${sharingNeedsAttention ? "" : "animate-out fade-out-0 duration-300 [animation-delay:3s] [animation-fill-mode:forwards] motion-reduce:animate-none"} rounded-xl border bg-popover/95 px-3 py-2 text-sm shadow-sm`}>{sharingNeedsAttention ? <>{terms.post} Scheduled; Calendar Sharing Needs Attention. <Link href="/content-calendar" className="underline">Open Content Calendar to Retry Sharing</Link></> : scheduled ? `${terms.post} Scheduled` : `${terms.post} Published`}</p> : null}
     <Dialog open={open} onOpenChange={value => { void changeOpen(value); }}>
       {!hideTrigger ? <DialogTrigger data-social-compose-trigger="" aria-label={`Compose ${terms.post}`} className="inline-flex size-14 items-center justify-center rounded-full border border-primary/30 bg-primary text-primary-foreground shadow-[var(--theme-halo),var(--shadow-lg)] transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><SquarePen aria-hidden="true" className="size-6" /></DialogTrigger> : null}
       <DialogContent className={COMPOSER_DIALOG_CONTENT_CLASS} showCloseButton={false}>
@@ -295,7 +297,8 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
           close={() => { void changeOpen(false); }}
           onPublished={(wasScheduled, attention) => {
             clearDelegatedDraft(actorDid!);
-            setOpen(false); setScheduled(wasScheduled); setSharingNeedsAttention(!!attention); setPosted(true);
+            setOpen(false);
+            if (currentDid.current === session.did) announcePosted(wasScheduled, attention);
           }}
           onAddPost={() => {
           const first = { id: crypto.randomUUID(), text: actorDrafts[actorDid!] ?? "", media: actorMedia[actorDid!], actorDid };

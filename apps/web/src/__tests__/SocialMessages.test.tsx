@@ -7,6 +7,7 @@ import * as Auth from "@/hooks/useAuth";
 import * as Network from "@/lib/atprotoNetwork";
 import * as Catalog from "@/hooks/useBlueskySocialCatalog";
 import * as Chat from "@/lib/blueskyChatClient";
+import { Toaster } from "@/components/shared/Toaster";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { SocialMessages } from "@/components/Social/SocialMessages";
 const alice = "did:plc:abcdefghijklmnopqrstuvwx";
@@ -69,7 +70,7 @@ beforeEach(() => {
   const network = spyOn(Network, "getAtprotoNetwork").mockReturnValue({ publicAppView: "https://appview.test", plcDirectory: "https://plc.test", handleResolver: "https://appview.test", appViewDid: "did:web:appview.test", chatServiceDid: "did:web:chat.test" }); restores.push(() => network.mockRestore());
 });
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
-async function mount() { await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><SocialMessages /></SidebarProvider></QueryClientProvider>); }); }
+async function mount() { await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><Toaster /><SocialMessages /></SidebarProvider></QueryClientProvider>); }); }
 it("automatically reads the selected accepted conversation after two seconds through its newest loaded message", async () => {
   const clock = pageReadClock();
   let current = convo;
@@ -430,7 +431,7 @@ describe("Messages workspace", () => {
     fireEvent.change(screen.getByLabelText("Additional Details"), { target: { value: "Repeated harassment" } });
     expect(write).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send Report" }));
-    await screen.findByText("Report Sent to Bluesky Moderation.");
+    await screen.findByText("Report Sent to Bluesky Moderation");
     expect(write.mock.calls[0]![2]).toEqual({ kind: "report", convoId: "c", senderDid: bob, messageId: "m", reasonType: "com.atproto.moderation.defs#reasonViolation", reason: "Repeated harassment" });
     expect(screen.queryByRole("dialog", { name: "Report Chat" })).toBeNull();
   });

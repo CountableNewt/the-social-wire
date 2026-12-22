@@ -47,3 +47,19 @@ it("keeps the feed scroll overlay attached through header rerenders", () => {
   view.unmount();
   expect(disconnect).toHaveBeenCalledTimes(attachments * 2);
 });
+
+it("keeps compact header actions inline on narrow widths instead of forcing a full-width second row", () => {
+  const view = render(
+    <SidebarProvider>
+      <main>
+        <FeedHeader title="Following" subtitle="Social">
+          <button type="button">Feeds</button>
+          <button type="button">Refresh</button>
+        </FeedHeader>
+      </main>
+    </SidebarProvider>,
+  );
+  const actions = view.container.querySelector('[data-slot="feed-header-actions"]');
+  expect(actions).not.toBeNull();
+  expect(actions?.className.split(/\s+/)).not.toContain("w-full");
+});

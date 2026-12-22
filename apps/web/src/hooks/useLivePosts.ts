@@ -90,6 +90,7 @@ export function useLivePosts() {
   return {
     events: events.data ?? [], loading: events.isPending && !!did,
     error: (operation.did === did ? operation.error : undefined) ?? events.error,
+    eventsError: events.error,
     pending: operation.did === did && operation.pending,
     publications: publications.data ?? [], publicationsLoading: publications.isPending && !!did,
     publicationsError: publications.error,

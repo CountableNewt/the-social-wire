@@ -66,21 +66,21 @@ export function ForgeFolioShell({
     >
       <div
         data-social-feed-section={JSON.stringify([anchorUrl, "preview-header"])}
-        className="flex flex-wrap items-center justify-between gap-2 px-1.5 pt-0.5"
+        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-1.5 pt-0.5"
       >
         {headerHref ? (
           <a
             href={headerHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-w-0 items-center gap-2 rounded-md hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex min-w-36 flex-1 items-center gap-2 rounded-md hover:underline focus-visible:outline-2 focus-visible:outline-ring"
           >
             {brandContent}
           </a>
         ) : (
-          <div className="flex min-w-0 items-center gap-2">{brandContent}</div>
+          <div className="flex min-w-36 flex-1 items-center gap-2">{brandContent}</div>
         )}
-        {headerRight ? <div className="flex shrink-0 items-center gap-1.5">{headerRight}</div> : null}
+        {headerRight ? <div className="ml-auto flex max-w-full shrink-0 items-center gap-1.5">{headerRight}</div> : null}
       </div>
 
       <div className="forge-sheet overflow-hidden rounded-xl">

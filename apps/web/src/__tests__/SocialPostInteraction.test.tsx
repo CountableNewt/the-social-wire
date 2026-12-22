@@ -8,6 +8,7 @@ import * as Navigation from "next/navigation";
 import { socialPostPageHref } from "@/lib/socialPostNavigation";
 import * as SocialClient from "@/lib/blueskySocialClient";
 import * as Client from "@/lib/blueskyPostClient";
+import { Toaster } from "@/components/shared/Toaster";
 import { InteractiveSocialPost } from "@/components/Social/InteractiveSocialPost";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
 import { SocialPostLink } from "@/components/Social/SocialPostLink";
@@ -182,7 +183,7 @@ describe("Social Post Interactions", () => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copy } });
   restore.push(() => { if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor); else Reflect.deleteProperty(navigator, "clipboard"); });
-  render(<SocialPostMenu uri={post.uri} className="" bookmark={{ saved: false, isPending: false, toggle: toggleBookmark }} />);
+  render(<><Toaster /><SocialPostMenu uri={post.uri} className="" bookmark={{ saved: false, isPending: false, toggle: toggleBookmark }} /></>);
   fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
   const items = await screen.findAllByRole("menuitem");
   expect(items.map(item => item.textContent)).toEqual(["Send Message", "Bookmark Post", "Copy Link"]);
@@ -194,17 +195,17 @@ describe("Social Post Interactions", () => {
   expect(toggleBookmark).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy Link" }));
-  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Post Link Copied"));
+  expect(await screen.findByText("Post Link Copied")).toBeTruthy();
   expect(copy).toHaveBeenCalledWith(url);
  });
  it("shows a recoverable error when copying a post link is rejected", async () => {
   const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("Denied"); } } });
   restore.push(() => { if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor); else Reflect.deleteProperty(navigator, "clipboard"); });
-  render(<SocialPostMenu uri={post.uri} className="" />);
+  render(<><Toaster /><SocialPostMenu uri={post.uri} className="" /></>);
   fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy Link" }));
-  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Unable to copy"));
+  expect((await screen.findByRole("alert")).textContent).toContain("Unable to Copy the Post Link");
  });
  it("opens content on the post page and reply actions in a composer", () => {
   show();

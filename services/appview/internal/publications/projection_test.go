@@ -224,3 +224,22 @@ func TestOwnPublicationsStayOutOfSubscribedFeedAndInvalidateLegacyCache(t *testi
 		t.Fatalf("stale snapshot with own publication in subscribedUnfoldered was reused: %+v %v", cached, err)
 	}
 }
+
+func TestStandardPublicationBlobIcon(t *testing.T) {
+	record := atproto.RepoRecord{URI: "at://did:plc:publisher/site.standard.publication/news", Value: map[string]any{
+		"icon":    map[string]any{"ref": map[string]any{"$link": "bafkicon"}},
+		"iconUrl": "https://example.org/fallback.png",
+	}}
+	row := resolvedStandardRow(t.Context(), record, "", func(_ context.Context, did string) (string, error) {
+		if did != "did:plc:publisher" {
+			t.Fatal(did)
+		}
+		return "https://pds.example", nil
+	})
+	if row.IconURL != "https://pds.example/xrpc/com.atproto.sync.getBlob?cid=bafkicon&did=did%3Aplc%3Apublisher" {
+		t.Fatal(row.IconURL)
+	}
+	if got := standardRow(record, "").IconURL; got != "https://example.org/fallback.png" {
+		t.Fatal(got)
+	}
+}
