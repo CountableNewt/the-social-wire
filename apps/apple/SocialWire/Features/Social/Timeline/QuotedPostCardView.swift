@@ -40,10 +40,19 @@ struct QuotedPostCardView: View {
 
                 AccountLabelsView(author: quote.author)
 
-                RichPostTextView(text: quote.text, facets: quote.facets)
+                let bridged = services.postManagement.bridgedBodies[quote.uri]
+                RichPostTextView(
+                    text: bridged?.text ?? quote.text,
+                    facets: bridged?.facets ?? quote.facets,
+                    markdown: bridged == nil
+                )
             }
 
-            CashtagCardsView(text: quote.text, facets: quote.facets)
+            let quotedBridged = services.postManagement.bridgedBodies[quote.uri]
+            CashtagCardsView(
+                text: quotedBridged?.text ?? quote.text,
+                facets: quotedBridged?.facets ?? quote.facets
+            )
 
             if !quote.images.isEmpty {
                 PostImagesView(images: quote.images)
