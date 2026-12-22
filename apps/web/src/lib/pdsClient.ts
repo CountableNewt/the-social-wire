@@ -7,6 +7,7 @@
  * The agent handles DPoP signing and transparent token refresh.
  */
 
+import type { VerificationPreferences } from "./socialVerification";
 import type { SocialTerminology } from "./socialTerminology";
 import { withPreferenceWriteLock } from "./preferenceWriteLock";
 import type { ReaderFeedPosition } from "./readerFeedPosition";
@@ -212,6 +213,9 @@ export interface PreferencesRecord {
   >;
   rssArticleOpenMode?: "reader" | "original";
   automaticallyMarkAsRead?: boolean;
+  verification?: VerificationPreferences;
+  sidebarExpandedKeys?: string[];
+  socialSettings?: Record<string, unknown>;
   socialTerminology?: Partial<SocialTerminology>;
   webAppearance?: { theme: ThemePreference; lightSepia?: boolean; darkCharcoal?: boolean; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; lowercaseUi?: boolean; accentColor?: AccentColorPreference; glowIntensity?: number };
   appleAppearance?: { theme: ThemePreference | "sepia" | "charcoal"; glowEnabled?: boolean; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
@@ -291,6 +295,9 @@ export function mergePreferencesRecord(
       : {}),
     ...(previous?.feedPositions ? { feedPositions: previous.feedPositions } : {}),
     ...(previous?.articleLabelPreferences ? { articleLabelPreferences: previous.articleLabelPreferences } : {}),
+    ...(previous?.verification ? { verification: previous.verification } : {}),
+    ...(previous?.sidebarExpandedKeys ? { sidebarExpandedKeys: previous.sidebarExpandedKeys } : {}),
+    ...(previous?.socialSettings ? { socialSettings: previous.socialSettings } : {}),
     ...(previous?.socialTerminology ? { socialTerminology: previous.socialTerminology } : {}),
     ...(previous?.webAppearance ? { webAppearance: previous.webAppearance } : {}),
     ...(previous?.appleAppearance ? { appleAppearance: previous.appleAppearance } : {}),
@@ -1249,6 +1256,9 @@ export class PDSClient {
 
       // A cached private singleton must never supply reading history to a public write.
       delete record.feedPositions;
+      delete record.verification;
+      delete record.sidebarExpandedKeys;
+      delete record.socialSettings;
       delete record.socialTerminology;
       const updated = current
         ? await this.records.putRecord({

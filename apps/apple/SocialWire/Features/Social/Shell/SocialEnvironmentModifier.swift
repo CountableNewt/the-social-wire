@@ -15,7 +15,7 @@ struct SocialEnvironmentModifier: ViewModifier {
             .environment(environment.delegatedAccounts)
             .environment(environment.scheduling)
             .environment(environment.livePosts)
-            .modelContainer(SocialSettingsStore.container)
+            .modelContainer(SocialSettingsStore.store(for: environment.viewerDID).container)
             .readsLayoutTier()
             .readsReservedRegions()
     }

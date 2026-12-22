@@ -66,6 +66,96 @@ struct PersonalSpaceClientTests {
         #expect(anchor.nearbyEntry(in: Array(entries.prefix(1))) == nil)
     }
 
+    @Test("Verifier colors survive web round trips and unknown providers stay inactive")
+    func portableVerifierPreferences() throws {
+        let settings = AppSettings()
+        let issuer = "did:web:example.org"
+        let verification: JSONValue = .object([
+            "trustedVerifierDIDs": .array([.string(issuer), .string("bad"), .string(issuer)]),
+            "verifiesJerry": .bool(false),
+            "includesBlueskyVerification": .bool(false),
+            "verifierColors": .object(["bluesky": .string("#AbC123"), issuer: .string("oklch(0.6 0.23 5)"), "unknown": .string("#123456")])
+        ])
+        settings.applyPortableValues([
+            "verification": verification,
+            "socialSettings": .object(["requiresAltText": .bool(true), "contentProviderProxy": .string("did:web:unknown.example#bsky_appview")])
+        ])
+        #expect(settings.requiresAltText)
+        #expect(settings.usesBlueskyContentProvider)
+        #expect(settings.trustedVerifierDIDs == [issuer])
+        #expect(!settings.verifiesJerry && !settings.includesBlueskyVerification)
+        #expect(settings.portableValues["verification"]?.object?["verifierColors"] == .object([
+            "bluesky": .string("#AbC123"), issuer: .string("oklch(0.6 0.23 5)")
+        ]))
+        settings.applyPortableValues(["verification": .object([:])])
+        #expect(settings.verifiesJerry && settings.includesBlueskyVerification && settings.verifierColors.isEmpty)
+    }
+
+    @Test("Migration respects remote clears, local offline changes and unrelated fields")
+    func portableMigration() throws {
+        let local: [String: JSONValue] = [
+            "sidebarExpandedKeys": .array([.string("folder:test")]),
+            "verification": .object(["trustedVerifierDIDs": .array([.string("did:web:test.example")])]),
+            "socialSettings": .object(["requiresAltText": .bool(true)])
+        ]
+        let remote: [String: JSONValue] = [
+            "sidebarExpandedKeys": .array([]), "verification": .object([:]),
+            "socialSettings": .object(["future": .bool(true)]), "future": .bool(false)
+        ]
+        let merged = SocialWireAppModel.mergePortableValues(local, baseline: local, current: remote)
+        #expect(merged["verification"] == remote["verification"])
+        #expect(merged["sidebarExpandedKeys"] == .array([]))
+        #expect(merged["socialSettings"] == .object(["future": .bool(true), "requiresAltText": .bool(true)]))
+        #expect(merged["future"] == .bool(false))
+        #expect(SocialWireAppModel.mergePortableValues(local, baseline: local, current: [:]) == local)
+        #expect(SocialWireAppModel.mergePortableValues(remote, baseline: local, current: local)["sidebarExpandedKeys"] == .array([]))
+        let body = try XRPCClient.publicRecordBody(collection: collection, record: merged)
+        let fields = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(body))
+        #expect(fields == ["future": .bool(false)])
+    }
+
+    @Test("Fresh installs leave verification absent for web legacy migration")
+    func freshVerification() {
+        let local = AppSettings().portableValues
+        #expect(SocialWireAppModel.mergePortableValues(local, baseline: local, current: [:])["verification"] == nil)
+    }
+
+    @Test("Concurrent verifier, badge and sidebar changes replay only local differences")
+    func concurrentVerification() {
+        let old = "did:web:old.example", added = "did:web:new.example", other = "did:web:other.example"
+        let baseline: [String: JSONValue] = [
+            "verification": .object([
+                "includesBlueskyVerification": .bool(true), "verifiesJerry": .bool(false),
+                "trustedVerifierDIDs": .array([.string(old)]),
+                "verifierColors": .object(["bluesky": .string("#123456"), old: .string("#345678")])
+            ]),
+            "sidebarExpandedKeys": .array([.string("folder:old"), .string("folder:removed-remotely")])
+        ]
+        let local: [String: JSONValue] = [
+            "verification": .object([
+                "includesBlueskyVerification": .bool(true),
+                "trustedVerifierDIDs": .array([.string(added)]),
+                "verifierColors": .object([added: .string("#aaaaaa")])
+            ]),
+            "sidebarExpandedKeys": .array([.string("folder:removed-remotely"), .string("folder:new")])
+        ]
+        let remote: [String: JSONValue] = [
+            "verification": .object([
+                "includesBlueskyVerification": .bool(false), "verifiesJerry": .bool(false),
+                "trustedVerifierDIDs": .array([.string(old), .string(other)]),
+                "verifierColors": .object(["bluesky": .string("#123456"), other: .string("#bbbbbb")])
+            ]),
+            "sidebarExpandedKeys": .array([.string("folder:old"), .string("folder:other")])
+        ]
+        let result = SocialWireAppModel.mergePortableValues(local, baseline: baseline, current: remote)
+        #expect(result["sidebarExpandedKeys"] == .array([.string("folder:other"), .string("folder:new")]))
+        #expect(result["verification"] == .object([
+            "includesBlueskyVerification": .bool(false),
+            "trustedVerifierDIDs": .array([.string(other), .string(added)]),
+            "verifierColors": .object([other: .string("#bbbbbb"), added: .string("#aaaaaa")])
+        ]))
+    }
+
     @Test("Private feed writes merge sibling positions and unknown preferences")
     func feedCheckpointMerge() async throws {
         let scope = try #require(FeedPositionScope(viewer: did, selection: .topLevel(.following), filter: .unread))
