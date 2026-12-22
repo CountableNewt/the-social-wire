@@ -14,6 +14,9 @@ import { usePDSClient } from "@/hooks/usePDSClient";
 import { useSembleCollections } from "@/hooks/useSembleReadLater";
 import { ownsPreferenceRecord } from "@/lib/personalSpaceClient";
 import { fetchSyncPreferences } from "@/lib/syncPreferencesClient";
+import { toast } from "@/lib/toast";
+
+const SAVE_TOAST = "read-later-settings";
 
 export function ReadLaterSettingsSection() {
   const { getOAuthSession } = useAuth();
@@ -101,6 +104,13 @@ export function ReadLaterSettingsSection() {
     },
   });
 
+  const save = (input: Parameters<typeof mutation.mutate>[0]) => {
+    toast.close(SAVE_TOAST);
+    mutation.mutate(input, {
+      onError: (error) => toast.error("Could Not Save Read Later Settings", { id: SAVE_TOAST, description: error.message }),
+    });
+  };
+
   return (
     <section className="rounded-2xl border bg-card p-4 shadow-[var(--soft-elevation)]">
       <h2 className="text-sm font-bold">Read Later</h2>
@@ -118,7 +128,7 @@ export function ReadLaterSettingsSection() {
           onClick={() => {
             setProviderOverride("latr-link");
             if (configured.serviceId !== "latr-link")
-              mutation.mutate({ serviceId: "latr-link" });
+              save({ serviceId: "latr-link" });
           }}
         >
           Use L@tr.link
@@ -148,7 +158,7 @@ export function ReadLaterSettingsSection() {
                 const collectionUri = event.target.value;
                 setSelectedCollectionOverride(collectionUri);
                 if (collectionUri)
-                  mutation.mutate({ serviceId: "semble", collectionUri });
+                  save({ serviceId: "semble", collectionUri });
               }}
               className="h-10 w-full min-w-0 truncate appearance-none rounded-md border border-input bg-background pl-3 pr-10 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -169,11 +179,6 @@ export function ReadLaterSettingsSection() {
       {selectedProvider === "semble" && collectionsQuery.isError ? (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {collectionsQuery.error.message}
-        </p>
-      ) : null}
-      {mutation.error ? (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {mutation.error.message}
         </p>
       ) : null}
       {configured.serviceId === "semble" && configured.sembleConnection ? (

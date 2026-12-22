@@ -30,6 +30,8 @@ type FeedMarkReadButtonProps = {
   scope: GatewayMarkAllReadScope | null;
   displayName: string;
   disabled?: boolean;
+  /** Specific reason for a failed Mark All As Read, shown in the confirmation. */
+  error?: string | null;
   onMarkAllRead: () => boolean | void | Promise<boolean | void>;
 };
 
@@ -48,6 +50,7 @@ function ScopedFeedMarkReadButton({
   scope,
   displayName,
   disabled,
+  error,
   onMarkAllRead,
 }: FeedMarkReadButtonProps) {
   const { loadOptions, markBefore } = useFeedReadAgeActions(scope);
@@ -185,7 +188,7 @@ function ScopedFeedMarkReadButton({
             </DialogDescription>
           </DialogHeader>
           {mutationError ? (
-            <p role="alert" className="text-sm text-destructive">Couldn’t Mark Stories As Read. Please Try Again.</p>
+            <p role="alert" className="text-sm text-destructive">{(!age && error) || "Couldn’t Mark Stories As Read. Please Try Again."}</p>
           ) : null}
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>

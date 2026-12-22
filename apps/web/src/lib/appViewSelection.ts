@@ -123,56 +123,86 @@ export function parseCustomAppViewInput(input: string | { appViewDid?: string; p
   };
 }
 
+let viewer: string | undefined;
 let cachedRaw: string | null | undefined;
-let cachedConfig: AppViewConfig = BLUESKY_APPVIEW;
+let cachedConfig = BLUESKY_APPVIEW;
+
+function storageKey() {
+  return viewer ? `${APPVIEW_STORAGE_KEY}:${viewer}` : APPVIEW_STORAGE_KEY;
+}
+
+export function bindAppViewAccount(did?: string) {
+  viewer = did;
+  cachedRaw = undefined;
+  window.dispatchEvent(new window.Event(APPVIEW_CHANGED_EVENT));
+}
+
+export function appViewSnapshot() {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(storageKey());
+  } catch {
+    return cachedRaw ?? null;
+  }
+}
 
 export function getSelectedAppView(): AppViewConfig {
-  if (typeof window === "undefined") return BLUESKY_APPVIEW;
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(APPVIEW_STORAGE_KEY);
-  } catch {
-    return BLUESKY_APPVIEW;
-  }
+  const raw = appViewSnapshot();
   if (raw === cachedRaw) return cachedConfig;
   cachedRaw = raw;
-  if (!raw) {
-    cachedConfig = BLUESKY_APPVIEW;
-    return cachedConfig;
-  }
   try {
-    const parsed = JSON.parse(raw) as { appViewDid?: string; publicAppView?: string; label?: string };
-    cachedConfig = parseCustomAppViewInput(parsed);
+    cachedConfig = raw ? parseCustomAppViewInput(JSON.parse(raw)) : BLUESKY_APPVIEW;
   } catch {
     cachedConfig = BLUESKY_APPVIEW;
   }
   return cachedConfig;
 }
 
-export function setSelectedAppView(config: AppViewConfig): AppViewConfig {
+export function pendingAppView(did: string) {
+  const raw = appViewSnapshot();
+  if (viewer !== did || !raw) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed.pending === true && parseCustomAppViewInput(parsed).appViewDid === parsed.appViewDid;
+  } catch {
+    return false;
+  }
+}
+
+function storeAppView(config: AppViewConfig, pending: boolean) {
   const normalized = parseCustomAppViewInput(config);
   if (typeof window !== "undefined") {
+    cachedRaw = JSON.stringify({ ...normalized, pending });
+    cachedConfig = normalized;
     try {
-      if (normalized.id === "bluesky") {
-        window.localStorage.removeItem(APPVIEW_STORAGE_KEY);
-        cachedRaw = null;
-      } else {
-        const serialized = JSON.stringify({
-          id: normalized.id,
-          label: normalized.label,
-          appViewDid: normalized.appViewDid,
-          publicAppView: normalized.publicAppView,
-        });
-        window.localStorage.setItem(APPVIEW_STORAGE_KEY, serialized);
-        cachedRaw = serialized;
-      }
-      cachedConfig = normalized;
+      window.localStorage.setItem(storageKey(), cachedRaw);
     } catch {
-      cachedConfig = normalized;
+      // Keep the in-memory selection when storage is disabled.
     }
     window.dispatchEvent(new window.Event(APPVIEW_CHANGED_EVENT));
   }
   return normalized;
+}
+
+export function setSelectedAppView(config: AppViewConfig): AppViewConfig {
+  return storeAppView(config, !!viewer);
+}
+
+export function acceptAppView(did: string, config: AppViewConfig) {
+  if (viewer === did) storeAppView(config, false);
+}
+
+export function appViewFromSettings(settings?: Record<string, unknown>) {
+  const proxy = settings?.contentProviderProxy;
+  if (typeof proxy !== "string" || !proxy.endsWith("#bsky_appview")) return;
+  const appViewDid = proxy.slice(0, -"#bsky_appview".length);
+  if (!DID_PATTERN.test(appViewDid)) return;
+  const custom = settings?.customAppView as Partial<AppViewConfig> | undefined;
+  try {
+    return parseCustomAppViewInput(custom?.appViewDid === appViewDid ? custom : appViewDid);
+  } catch {
+    return undefined;
+  }
 }
 
 export function resetSelectedAppView(): void {
@@ -182,7 +212,7 @@ export function resetSelectedAppView(): void {
 export function subscribeAppViewChange(listener: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === APPVIEW_STORAGE_KEY) listener();
+    if (event.key === null || event.key === storageKey()) listener();
   };
   window.addEventListener(APPVIEW_CHANGED_EVENT, listener);
   window.addEventListener("storage", onStorage);

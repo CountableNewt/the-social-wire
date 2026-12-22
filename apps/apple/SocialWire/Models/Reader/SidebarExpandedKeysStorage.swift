@@ -39,6 +39,14 @@ enum SidebarExpandedKeysStorage {
         return String(key.dropFirst(folderExpandPrefix.count))
     }
 
+    static func keys(for viewer: String) -> [String]? { readStore()[viewer] }
+
+    static func replaceKeys(_ keys: [String], for viewer: String) {
+        var store = readStore()
+        store[viewer] = keys
+        writeStore(store)
+    }
+
     static func load(viewerDid: String) -> SidebarExpandedSnapshot {
         guard !viewerDid.isEmpty else { return .default() }
         let store = readStore()

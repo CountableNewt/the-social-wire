@@ -5,6 +5,7 @@ import * as Auth from "@/hooks/useAuth";
 import * as Brands from "@/hooks/useBrandAccounts";
 import * as Analytics from "@/hooks/useCreatorAnalytics";
 import * as Mobile from "@/hooks/use-mobile";
+import { Toaster } from "@/components/shared/Toaster";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import AnalyticsPage from "@/app/analytics/page";
 import AnalyticsLayout from "@/app/analytics/layout";
@@ -158,10 +159,13 @@ test("displays AppView loading and recoverable errors without inventing a report
 });
 
 test("keeps current AppView data visible if collecting article URLs fails", async () => {
-  state = { ...state, refresh: { ...state.refresh, error: new Error("Article Collection Unavailable") } } as unknown as typeof state;
+  const failure = new Error("Article Collection Unavailable");
+  state = { ...state, collect: mock(async (options?: { onError?: (error: Error) => void }) => { options?.onError?.(failure); throw failure; }) } as unknown as typeof state;
+  render(<Toaster />);
   await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   expect(screen.getByText("42")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("Article Collection Unavailable");
+  expect((await screen.findByRole("alert")).textContent).toContain("Article Collection Unavailable");
 });
 
 test("the Analytics route waits for authentication and redirects signed-out viewers without private children", async () => {

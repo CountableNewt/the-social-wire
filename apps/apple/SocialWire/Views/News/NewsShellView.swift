@@ -71,7 +71,13 @@ struct NewsShellView: View {
             }
         }
         .task(bootstrap)
+        .task(id: appModel.viewerDID) {
+            if let viewer = appModel.viewerDID { appModel.schedulePortableSync(for: viewer) }
+        }
 #if os(iOS)
+        .onChange(of: appModel.viewerDID.map { SocialSettingsStore.store(for: $0).settings.portableValues }) {
+            if let viewer = appModel.viewerDID { appModel.schedulePortableSync(for: viewer) }
+        }
         .task(id: SocialActivityRefreshKey(viewerDID: appModel.viewerDID, isActive: scenePhase == .active)) {
             await refreshSocialActivityWhileActive()
         }

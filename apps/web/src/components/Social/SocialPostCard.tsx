@@ -165,9 +165,9 @@ export function SocialPostCard({
       <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
         <SocialContentWarning decision={media} label="Media">
-          <SocialPostEmbed recordEmbed={record.value.embed} authorDid={post.author.did} videoTitle={record.value.text} videoAuthor={name} embed={post.embed} moderation={moderation} onOpenPost={onOpenPost} />
+          <SocialPostEmbed recordEmbed={record.value.embed} authorDid={post.author.did} videoTitle={displayRecord.text} videoAuthor={name} embed={post.embed} moderation={moderation} onOpenPost={onOpenPost} />
         </SocialContentWarning>
-      }</div> : <div data-social-feed-section="cashtags" className="min-w-0 empty:hidden"><SocialPostCashtagCard text={record.value.text} /></div>}
+      }</div> : <div data-social-feed-section="cashtags" className="min-w-0 empty:hidden"><SocialPostCashtagCard text={displayRecord.text} /></div>}
       {detailedTimestamp && !Number.isNaN(date.getTime()) ? (
         <time className="text-xs text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString()}</time>
       ) : null}

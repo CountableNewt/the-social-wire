@@ -4,7 +4,10 @@ import { LoaderCircle } from "lucide-react";
 import { READ_STATE_RESTORING_MESSAGE, readStateStatusMessage } from "@/lib/pdsReadStateMessages";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceReadStateStatus } from "@/contexts/PDSReadStateStatusContext";
+import { toast } from "@/lib/toast";
 import { PDS_READ_HISTORY_NOTICE, PDS_PUBLIC_READ_HISTORY_NOTICE, PDS_SPACE_READ_HISTORY_NOTICE } from "@/lib/pdsReadStateRuntime";
+
+const VALIDATION_TOAST = "read-history-validation";
 
 export function PDSReadStateSettingsSection() {
   const { enabled, status, outbox, error, migrating, migrate, validate, validation } = useWorkspaceReadStateStatus();
@@ -25,12 +28,18 @@ export function PDSReadStateSettingsSection() {
           {migrating ? "Retrying Read History Sync…" : "Retry Read History Sync"}
         </Button>
       )}
-      <Button className="h-auto min-h-8 max-w-full whitespace-normal" variant="outline" aria-busy={validation?.pending || undefined} disabled={migrating || validation?.pending} onClick={() => { void validate(); }}>
+      <Button className="h-auto min-h-8 max-w-full whitespace-normal" variant="outline" aria-busy={validation?.pending || undefined} disabled={migrating || validation?.pending} onClick={() => {
+        toast.close(VALIDATION_TOAST);
+        void validate(({ message, failed }) => {
+          if (failed) toast.error("Read History Validation Failed", { id: VALIDATION_TOAST, description: message });
+          else toast.info("Read History Validation", { id: VALIDATION_TOAST, description: message, timeout: 10_000 });
+        });
+      }}>
         {validation?.pending && <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />}
         {validation?.pending ? "Validating Read History…" : "Validate Read History Sync"}
       </Button>
     </div>
-    {validation && <p role={validation.failed ? "alert" : "status"} className="mt-2 text-sm">{validation.message}</p>}
+    {validation?.pending && <p role="status" className="mt-2 text-sm">{validation.message}</p>}
     {outbox?.spaceMigration?.cleanupPending ? <p role="status" className="mt-2 text-sm text-muted-foreground">Finishing migration of the previous public history. It remains public until cleanup succeeds.</p> : null}
     {message && !(message === READ_STATE_RESTORING_MESSAGE && !outbox?.entries.length && status?.authority === "pds")
       && <p role="alert" className="mt-2 text-sm text-destructive">{message}</p>}

@@ -14,6 +14,13 @@ const (
 	episodeBatchBytes = 512 << 10
 )
 
+// Refreshes offer every episode in a feed again. Rewriting unchanged rows and
+// their indexes on each poll multiplied billed row writes.
+const episodeUpsertConflict = ` ON CONFLICT(id) DO UPDATE SET
+	episode_json=excluded.episode_json,published_at=excluded.published_at,updated_at=excluded.updated_at
+	WHERE (podcast_catalog_episodes.episode_json,podcast_catalog_episodes.published_at)
+		IS NOT (excluded.episode_json,excluded.published_at)`
+
 type episodeTransaction interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -63,7 +70,7 @@ func saveEpisodeBatch(ctx context.Context, tx episodeTransaction, showID string,
 		}
 		query := `INSERT INTO podcast_catalog_episodes(id,show_id,guid,episode_json,published_at,updated_at) VALUES ` +
 			strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?),", len(values)/6), ",") +
-			` ON CONFLICT(id) DO UPDATE SET episode_json=excluded.episode_json,published_at=excluded.published_at,updated_at=excluded.updated_at`
+			episodeUpsertConflict
 		_, err := tx.ExecContext(ctx, query, values...)
 		values = nil
 		size = 0

@@ -5,6 +5,7 @@ import { PodcastEpisodeRow } from "@/components/Podcasts/PodcastEpisodeRow";
 import { PodcastEpisodeDialog } from "@/components/Podcasts/PodcastEpisodeDialog";
 import * as Player from "@/components/Podcasts/PodcastPlayerProvider";
 import * as Auth from "@/hooks/useAuth";
+import { Toaster } from "@/components/shared/Toaster";
 import * as Downloads from "@/lib/podcasts/downloads";
 import * as Catalog from "@/lib/podcasts/catalogClient";
 import { currentPodcastChapter } from "@/hooks/usePodcastChapters";
@@ -56,6 +57,18 @@ function fixture(loaded = false) {
   spyOn(Player, "usePodcastPlayer").mockReturnValue(player as unknown as ReturnType<typeof Player.usePodcastPlayer>);
   return player;
 }
+
+test("a failed download is reported without changing the row", async () => {
+  fixture();
+  spyOn(Downloads, "downloadEpisode").mockRejectedValue(new Error("Storage Is Full"));
+  const view = render(<QueryClientProvider client={queries}><Toaster /><PodcastEpisodeRow {...props} onSelect={() => {}} /></QueryClientProvider>);
+  const button = screen.getByRole("button", { name: "Download" });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(button);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Storage Is Full");
+  expect(view.container.contains(alert)).toBe(false);
+});
 
 test("card actions play, queue and download without opening notes", async () => {
   const player = fixture();

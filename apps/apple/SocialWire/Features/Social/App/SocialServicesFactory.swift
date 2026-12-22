@@ -22,9 +22,10 @@ enum SocialServicesFactory {
         guard embed.standardSite == nil, embed.tangledString == nil, embed.atmoRsvp == nil,
               embed.animatedGIFURL == nil, embed.uri.scheme?.lowercased() == "https" else { return embed }
         let url = embed.uri
+        if TangledRepositoryCache.reference(url) != nil || ForgeDetailCache.reference(url) != nil { return embed }
         let path = url.pathComponents
         let host = url.host?.lowercased()
-        if (host == "tangled.org" || host == "tangled.sh"), path.count >= 4, path[1] == "strings" {
+        if TangledStringMetadataCache.reference(url) != nil {
             return embed.attachingTangledString(await tangled(url))
         }
         if host == "atmo.rsvp", path.count >= 5, path[1] == "p", path[3] == "e" {

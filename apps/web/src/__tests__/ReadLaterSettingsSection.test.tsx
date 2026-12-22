@@ -12,6 +12,7 @@ import * as PDS from "@/hooks/usePDSClient";
 import * as Preferences from "@/hooks/useReadLaterPreferences";
 import * as Collections from "@/hooks/useSembleReadLater";
 import * as Sync from "@/lib/syncPreferencesClient";
+import { Toaster } from "@/components/shared/Toaster";
 import { ReadLaterSettingsSection } from "@/components/Account/ReadLaterSettingsSection";
 const restores: (() => void)[] = [];
 beforeAll(() => {
@@ -74,6 +75,7 @@ function setup(service: "latr-link" | "semble", fail = false) {
   const cache = new QueryClient();
   render(
     <QueryClientProvider client={cache}>
+      <Toaster />
       <ReadLaterSettingsSection />
     </QueryClientProvider>,
   );

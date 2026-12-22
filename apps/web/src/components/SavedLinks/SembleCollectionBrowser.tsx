@@ -34,6 +34,7 @@ import type { SembleConnection, SembleSavedItem } from "@/lib/semble";
 import { SembleReadError } from "@/lib/sembleClient";
 import type { SembleStrongRef } from "@/lib/semblePdsClient";
 import { OUTBOUND_WINDOW_FEATURES } from "@/lib/outboundLinks";
+import { toast } from "@/lib/toast";
 
 function itemTitle(item: SembleSavedItem): string {
   return item.title?.trim() || item.siteName?.trim() || item.url?.trim() || "Semble Note";
@@ -353,7 +354,10 @@ export function SembleCollectionBrowser({
     retryMutation.mutate(card, { onSuccess: () => saveMutation.reset() });
   };
   const remove = (item: SembleSavedItem) => {
+    const id = `semble-remove-${item.id}`;
+    toast.close(id);
     removeMutation.mutate(item, {
+      onError: (error) => toast.error("Could Not Remove From Collection", { id, description: error.message }),
       onSuccess: () => {
         if (selected?.id === item.id) setSelected(null);
       },
@@ -415,9 +419,9 @@ export function SembleCollectionBrowser({
                 ) : null}
               </div>
             ) : null}
-            {retryMutation.error || removeMutation.error ? (
+            {retryMutation.error ? (
               <p role="alert" className="mt-2 text-sm text-destructive">
-                {(retryMutation.error ?? removeMutation.error)?.message}
+                {retryMutation.error.message}
               </p>
             ) : null}
             {collectionQuery.isError && collectionQuery.items.length > 0 ? (

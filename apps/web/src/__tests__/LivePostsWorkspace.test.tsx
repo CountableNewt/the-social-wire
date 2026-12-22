@@ -14,6 +14,7 @@ import LivePostPage from "@/app/live-post/page";
 import { LivePostNewEventDialog } from "@/components/LivePosts/LivePostNewEventDialog";
 import { localLiveTimeZone } from "@/lib/livePosts/livePostTimestamp";
 import type { LiveEvent } from "@/lib/livePosts/livePostTypes";
+import { Toaster } from "@/components/shared/Toaster";
 
 const event: LiveEvent = { $type: "app.thesocialwire.liveEvent", uri: "at://did:plc:alice/app.thesocialwire.liveEvent/event", cid: "cid", title: "Launch", tags: ["Launch"], destination: "both", createdAt: "2026-10-11T12:00:00Z", updatedAt: "2026-10-11T12:00:00Z", articleUrl: "https://blog.test/live", entries: [{ id: "u", text: "Published Earlier", createdAt: "2026-10-11T12:00:00Z", articleRef: { uri: "at://did:plc:alice/site.standard.document/article", cid: "article" }, postRef: { uri: "at://did:plc:alice/app.bsky.feed.post/post", cid: "post" } }] };
 const restores: (() => void)[] = [];
@@ -30,12 +31,12 @@ beforeEach(() => {
   }
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did: "did:plc:alice" } } as ReturnType<typeof Auth.useAuth>);
   restores.push(() => auth.mockRestore());
-  state = { events: [event], rsvpEvents: [], rsvpLoading: false, rsvpError: null, loading: false, error: null, pending: false, publications: [], publicationsLoading: false, publicationsError: null, refresh: mock(async () => {}), createEvent: mock(async () => event), publishUpdate: mock(async () => event), updateTimestampSettings: mock(async () => event), endEvent: mock(async () => ({ ...event, endedAt: new Date().toISOString() })) };
+  state = { events: [event], rsvpEvents: [], rsvpLoading: false, rsvpError: null, loading: false, error: null, eventsError: null, pending: false, publications: [], publicationsLoading: false, publicationsError: null, refresh: mock(async () => {}), createEvent: mock(async () => event), publishUpdate: mock(async () => event), updateTimestampSettings: mock(async () => event), endEvent: mock(async () => ({ ...event, endedAt: new Date().toISOString() })) };
   const live = spyOn(Live, "useLivePosts").mockImplementation(() => state);
   restores.push(() => live.mockRestore());
 });
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
-async function mount() { await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><LivePostPage /></SidebarProvider></QueryClientProvider>); }); }
+async function mount() { await act(async () => { render(<QueryClientProvider client={client}><Toaster /><SidebarProvider><LivePostPage /></SidebarProvider></QueryClientProvider>); }); }
 function selectEvent(title = "Launch") { fireEvent.click(within(screen.getByRole("complementary", { name: "Live Events" })).getByRole("button", { name: new RegExp(title) })); }
 
 test("renders an empty schedule with a create action when there are no events", async () => {
@@ -136,6 +137,8 @@ test("publishes explicitly, retains failed update for retry, and clears only aft
   expect(publish).toHaveBeenCalledTimes(0);
   fireEvent.click(screen.getByRole("button", { name: "Publish Update" }));
   await screen.findByRole("button", { name: "Retry Publish" });
+  expect(within(screen.getByRole("form", { name: "Live Update Composer" })).getByRole("alert").textContent).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry Loading" })).toBeNull();
   expect((input as HTMLTextAreaElement).value).toBe("New Update");
   expect(publish).toHaveBeenCalledWith(event.uri, "New Update", undefined);
   state.publishUpdate = mock(async () => event);
@@ -314,6 +317,7 @@ test("existing events expose editable format/timezone with preview and explicit 
   expect(state.updateTimestampSettings).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save Timestamp Settings", hidden: true }));
   await waitFor(() => expect(state.updateTimestampSettings).toHaveBeenCalledWith(event, { timestampFormat: "time-12", timeZone: "America/Chicago" }));
+  await screen.findByText("Timestamp Settings Saved");
   expect(state.publishUpdate).not.toHaveBeenCalled();
 });
 

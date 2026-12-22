@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { interpretLabelValueDefinition } from "@atproto/api";
 import * as Auth from "@/hooks/useAuth";
 import * as Hook from "@/hooks/useSocialModerationSettings";
 import * as Suggestions from "@/hooks/useLoginHandleSuggestions";
+import { Toaster } from "@/components/shared/Toaster";
 import { SocialModerationSettingsSection } from "@/components/Account/SocialModerationSettingsSection";
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -31,9 +32,9 @@ it("loads settings only when opened and maps informational actions to label pref
   expect(within(screen.getByRole("group",{name:"Spoiler"})).getByRole("button", { name: "Show Badge" }).getAttribute("aria-pressed")).toBe("true");
   expect(mutate).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole("group",{name:"Spoiler"})).getByRole("button", { name: "Off" }));
-  expect(mutate).toHaveBeenCalledWith({ type: "label", did, label: "spoiler", visibility: "ignore" });
+  expect(mutate.mock.calls.at(-1)?.[0]).toEqual({ type: "label", did, label: "spoiler", visibility: "ignore" });
   fireEvent.click(screen.getByRole("button", { name: "Show Badge" }));
-  expect(mutate).toHaveBeenCalledWith({ type: "label", did, label: "spoiler", visibility: "warn" });
+  expect(mutate.mock.calls.at(-1)?.[0]).toEqual({ type: "label", did, label: "spoiler", visibility: "warn" });
 });
 
 for (const [blurs, severity] of [["media", "inform"], ["content", "none"], ["none", "alert"], ["none", "none"]] as const) {
@@ -149,11 +150,23 @@ it("bounds long lists, searches all pages, and preserves the filter across moder
   expect(screen.getByText("No Matching Labels")).toBeTruthy();
   search("FRUIT");
   fireEvent.click(screen.getByRole("button", { name: "Off" }));
-  expect(mutate).toHaveBeenCalledWith({ type: "label", did, label: "flag-30", visibility: "ignore" });
+  expect(mutate.mock.calls.at(-1)?.[0]).toEqual({ type: "label", did, label: "flag-30", visibility: "ignore" });
   value.settings.isError = true;
   view.rerender(<SocialModerationSettingsSection />);
   value.settings.isError = false;
   view.rerender(<SocialModerationSettingsSection />);
   expect(screen.getByText("Badge 30")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Show Badge" })).toHaveLength(1);
+});
+
+it("reports a failed change in a toast while lookup errors stay with the form", async () => {
+  value.lookup = { ...value.lookup, error: new Error("Labeler not found") } as unknown as typeof value.lookup;
+  render(<><Toaster /><SocialModerationSettingsSection /></>);
+  fireEvent.click(screen.getByRole("button", { name: "Manage Labelers" }));
+  expect(screen.getByRole("alert").closest("form")).toBe(screen.getByRole("combobox", { name: "Add Labeler" }).closest("form"));
+  fireEvent.click(within(screen.getByRole("group", { name: "Spoiler" })).getByRole("button", { name: "Off" }));
+  const options = mutate.mock.calls.at(-1)?.[1] as { onError: (error: Error) => void };
+  act(() => options.onError(new Error("Save failed")));
+  await waitFor(() => expect(screen.getAllByRole("alert").some((alert) =>
+    alert.textContent?.includes("Could Not Update Moderation Settings") && alert.textContent.includes("Save failed"))).toBe(true));
 });

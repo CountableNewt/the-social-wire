@@ -15,8 +15,14 @@ import {
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { ArticleModerationProvider } from "@/contexts/ArticleModerationContext";
 import { SocialVerificationProvider } from "@/contexts/SocialVerificationContext";
+import { AppViewPreferenceSync } from "@/components/AppViewPreferenceSync";
+import { SidebarExpandedKeysSync } from "@/components/SidebarExpandedKeysSync";
+import { BrandNotificationSync } from "@/components/BrandNotificationSync";
+import { VerificationSync } from "@/components/VerificationSync";
 import { SocialTerminologySync } from "@/components/SocialTerminologySync";
 import { SocialTerminologyProvider } from "@/hooks/useSocialTerminology";
+import { Toaster } from "@/components/shared/Toaster";
+import { ToastViewerCleanup } from "@/components/shared/ToastViewerCleanup";
 import { AuthProvider } from "@/hooks/useAuth";
 import { PodcastPlayerProvider } from "@/components/Podcasts/PodcastPlayerProvider";
 import { AppearanceProvider } from "@/hooks/useAppearance";
@@ -78,6 +84,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <AppearanceProvider publicPage={pathname === "/" || pathname === "/login"}>
+      <Toaster />
       <PersistQueryClientProvider
         client={queryClient}
         persistOptions={{
@@ -93,11 +100,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
           <SocialTerminologyProvider>
             <StreamPlayerProvider>
               <SocialViewerCacheCleanup />
+              <ToastViewerCleanup />
               <PostAuthMigrationGate publicContent={children}>
                 <AnalyticsTrafficObserver />
                 <Suspense fallback={null}><TabUsageObserver /></Suspense>
                 <PortableAppearanceSync />
                 <SocialTerminologySync />
+                <VerificationSync />
+                <BrandNotificationSync />
+                <SidebarExpandedKeysSync />
+                <AppViewPreferenceSync />
                 <PodcastPlayerProvider><ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider></PodcastPlayerProvider>
               </PostAuthMigrationGate>
             </StreamPlayerProvider>

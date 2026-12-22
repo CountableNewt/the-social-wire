@@ -6,6 +6,7 @@ import * as Auth from "@/hooks/useAuth";
 import * as OAuth from "@/lib/auth";
 import * as Proto from "@/lib/atprotoClient";
 import { AT_PROTO_OAUTH_METADATA_SCOPES, AT_PROTO_OAUTH_SCOPES, FORGE_STAR_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { Toaster } from "@/components/shared/Toaster";
 import { ForgeStarButton } from "@/components/Social/ForgeEmbed/ForgeStarButton";
 import type { ForgeRepoEmbed } from "@/lib/forgeEmbed/forgeEmbedTypes";
 import { forgeStarTarget, listForgeStars } from "@/lib/forgeEmbed/forgeStars";
@@ -44,7 +45,7 @@ function fixture(data: ForgeRepoEmbed, granted = Object.values(FORGE_STAR_SCOPES
   spyOn(Proto, "createOAuthAgent").mockReturnValue({ com: { atproto: { repo: { listRecords, createRecord, deleteRecord } } } } as unknown as ReturnType<typeof Proto.createOAuthAgent>);
   const cache = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   cleanupFns.push(() => cache.clear());
-  const mount = () => render(<QueryClientProvider client={cache}><ForgeStarButton data={data} /></QueryClientProvider>);
+  const mount = () => render(<QueryClientProvider client={cache}><Toaster /><ForgeStarButton data={data} /></QueryClientProvider>);
   return { mount, oauth, getTokenInfo, listRecords, createRecord, deleteRecord, collection };
 }
 
@@ -131,7 +132,7 @@ test("reports a failed write and leaves the previous state intact", async () => 
   const button = screen.getByRole("button", { name: "Star Repository" }) as HTMLButtonElement;
   await waitFor(() => expect(button.disabled).toBe(false));
   fireEvent.click(button);
-  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t Update Star");
   expect(button.getAttribute("aria-pressed")).toBe("false");
   expect(f.createRecord).toHaveBeenCalledTimes(1);
 });
@@ -152,4 +153,68 @@ test("repeated star page cursors never become successful empty viewer results", 
   f.listRecords.mockResolvedValue({ data: { records: [], cursor: "same" } });
   await expect(listForgeStars(f.oauth, f.collection, new AbortController().signal)).rejects.toThrow("Repeated repository star cursor");
   expect(f.listRecords).toHaveBeenCalledTimes(2);
+});
+
+test("maps PDS-resolved Space authority, default collections, and loopback client scopes back to declared metadata", async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: window.sessionStorage });
+  cleanupFns.push(() => {
+    window.sessionStorage.clear();
+    if (descriptor) Object.defineProperty(globalThis, "sessionStorage", descriptor);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  });
+  const issuedGranted = [
+    "atproto",
+    `space:app.thesocialwire.personal?authority=${did}&collection=app.thesocialwire.folder&collection=app.thesocialwire.preferences&manage=create`,
+    `space:app.thesocialwire.personal?authority=${did}&collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision`,
+    `space:link.latr.personal?authority=${did}&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.actor.preferences&collection=link.latr.bookmarks.metadata&manage=create`,
+    "repo?collection=app.bsky.feed.like&collection=app.bsky.feed.post&action=create&action=delete",
+  ].join(" ");
+  const declaredClientScope = [
+    "atproto",
+    "space:app.thesocialwire.personal?manage=create",
+    "space:app.thesocialwire.personal?collection=at.skej.schedule&collection=community.lexicon.calendar.event&collection=app.thesocialwire.scheduleRevision",
+    "space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences",
+    "repo?collection=app.bsky.feed.post&collection=app.bsky.feed.like&action=create&action=delete",
+    FORGE_STAR_SCOPES["org.tangled.feed.star"],
+  ].join(" ");
+  const f = fixture(tangled, issuedGranted);
+  const signInRedirect = mock(async () => {});
+  spyOn(OAuth, "getStoredOAuthDid").mockReturnValue(did);
+  spyOn(OAuth, "getOAuthClient").mockResolvedValue({
+    clientMetadata: { client_id: "https://thesocialwire.app/oauth-client-metadata.json", scope: declaredClientScope },
+    signInRedirect,
+  } as unknown as Awaited<ReturnType<typeof OAuth.getOAuthClient>>);
+  f.mount();
+  const button = screen.getByRole("button", { name: "Star Repository" }) as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  await waitFor(() => expect(signInRedirect).toHaveBeenCalledTimes(1));
+  const requested = readProgressiveOAuthIntent()?.scope.split(/\s+/) ?? [];
+  const declaredSet = new Set(declaredClientScope.split(/\s+/));
+  expect(requested.every(scope => declaredSet.has(scope))).toBe(true);
+  expect(requested).toContain("space:app.thesocialwire.personal?manage=create");
+  expect(requested).toContain("repo?collection=app.bsky.feed.post&collection=app.bsky.feed.like&action=create&action=delete");
+  expect(requested).toContain(FORGE_STAR_SCOPES["org.tangled.feed.star"]);
+  expect(requested.some(scope => scope.includes(`authority=${did}`))).toBe(false);
+});
+
+test("keeps trailing action on the same row when star update fails", async () => {
+  const f = fixture(tangled);
+  f.createRecord.mockRejectedValueOnce(new Error("offline"));
+  const cache = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  cleanupFns.push(() => cache.clear());
+  render(
+    <QueryClientProvider client={cache}>
+      <Toaster />
+      <ForgeStarButton data={tangled} trailing={<button type="button">Clone</button>} />
+    </QueryClientProvider>,
+  );
+  const starButton = screen.getByRole("button", { name: "Star Repository" }) as HTMLButtonElement;
+  const cloneButton = screen.getByRole("button", { name: "Clone" });
+  await waitFor(() => expect(starButton.disabled).toBe(false));
+  fireEvent.click(starButton);
+  const alert = await screen.findByRole("alert");
+  expect(starButton.parentElement).toBe(cloneButton.parentElement);
+  expect(alert.parentElement).not.toBe(starButton.parentElement);
 });

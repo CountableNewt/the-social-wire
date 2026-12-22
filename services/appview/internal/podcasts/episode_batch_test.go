@@ -13,6 +13,7 @@ import (
 type countedEpisodeTx struct {
 	*sql.Tx
 	queries, writes int
+	rows            int64
 }
 
 func (c *countedEpisodeTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
@@ -22,7 +23,12 @@ func (c *countedEpisodeTx) QueryContext(ctx context.Context, query string, args 
 
 func (c *countedEpisodeTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	c.writes++
-	return c.Tx.ExecContext(ctx, query, args...)
+	result, err := c.Tx.ExecContext(ctx, query, args...)
+	if err == nil {
+		changed, _ := result.RowsAffected()
+		c.rows += changed
+	}
+	return result, err
 }
 
 func batchEpisode(i int) Episode {
@@ -67,6 +73,55 @@ func TestEpisodeBatchStatementsAndAliases(t *testing.T) {
 	if err := s.Database.Reader().QueryRowContext(ctx, `SELECT count(*) FROM podcast_catalog_aliases a JOIN podcast_catalog_episodes e ON e.id=a.canonical_id
 		WHERE a.entity_kind='episode' AND a.alias='alias-'||e.id AND json_extract(e.episode_json,'$.title')='Refreshed'`).Scan(&aliases); err != nil || aliases != len(episodes) {
 		t.Fatalf("aliases=%d err=%v", aliases, err)
+	}
+}
+
+func TestEpisodeRefreshWritesOnlyChangedRows(t *testing.T) {
+	s, _ := newTestService(t)
+	show := seed(t, s).Show
+	ctx := t.Context()
+	save := func(now float64, edit func([]Episode) []Episode) int64 {
+		t.Helper()
+		episodes := make([]Episode, episodeBatchRows+50)
+		for i := range episodes {
+			episodes[i] = batchEpisode(i)
+		}
+		// Episodes without a GUID take the path with no prior-row lookup.
+		episodes[0].Guid = nil
+		var rows int64
+		if err := s.Database.Write(ctx, func(tx *sql.Tx) error {
+			count := &countedEpisodeTx{Tx: tx}
+			err := savePublicEpisodes(ctx, count, show.ID, edit(episodes), now, false)
+			rows = count.rows
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	unchanged := func(items []Episode) []Episode { return items }
+	if rows := save(1, unchanged); rows != episodeBatchRows+50 {
+		t.Fatalf("initial save wrote %d rows", rows)
+	}
+	if rows := save(2, unchanged); rows != 0 {
+		t.Fatalf("unchanged refresh wrote %d rows", rows)
+	}
+	rows := save(3, func(items []Episode) []Episode {
+		items[0].Title = "Edited"
+		items[120].PublishedAt = "2026-02-01T00:00:00Z"
+		return append(items, batchEpisode(9000))
+	})
+	if rows != 3 {
+		t.Fatalf("two edits and one new episode wrote %d rows", rows)
+	}
+	var title string
+	var published float64
+	if err := s.Database.Reader().QueryRowContext(ctx, `SELECT json_extract(a.episode_json,'$.title'),b.published_at
+		FROM podcast_catalog_episodes a, podcast_catalog_episodes b WHERE a.id='entry-0' AND b.id='entry-120'`).Scan(&title, &published); err != nil {
+		t.Fatal(err)
+	}
+	if expected := episodeTime("2026-02-01T00:00:00Z"); title != "Edited" || published != expected {
+		t.Fatalf("title=%q published=%v", title, published)
 	}
 }
 
