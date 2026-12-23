@@ -2,6 +2,7 @@
 
 import { TvMinimalPlay } from "lucide-react";
 import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { useMultiColumnLayoutOptional } from "@/contexts/MultiColumnLayoutContext";
 import { PodcastSidebarItem } from "./PodcastSidebarItem";
 
 export function SidebarMediaSection({ showStreams = true, showPodcasts, pathname, onNavigate }: {
@@ -10,10 +11,11 @@ export function SidebarMediaSection({ showStreams = true, showPodcasts, pathname
   pathname: string;
   onNavigate: (href: string) => void;
 }) {
+  const multiColumn = useMultiColumnLayoutOptional();
   const podcasts = showPodcasts;
   if (!showStreams && !podcasts) return null;
-  const streamsActive = pathname === "/media/streams";
-  const podcastsActive = pathname === "/podcasts" || pathname.startsWith("/podcasts/");
+  const streamsActive = !multiColumn?.isMultiColumnActive && pathname === "/media/streams";
+  const podcastsActive = !multiColumn?.isMultiColumnActive && (pathname === "/podcasts" || pathname.startsWith("/podcasts/"));
   return (
     <SidebarGroup className="pb-1 pt-1">
       <SidebarGroupLabel>Media</SidebarGroupLabel>
@@ -24,7 +26,14 @@ export function SidebarMediaSection({ showStreams = true, showPodcasts, pathname
             tooltip="Streams"
             isActive={streamsActive}
             aria-current={streamsActive ? "page" : undefined}
-            onClick={() => onNavigate("/media/streams")}
+            onPointerDown={(event) => {
+              multiColumn?.startSectionDrag(event, "media:streams", "Streams");
+            }}
+            onClick={() => {
+              if (multiColumn?.wasJustDragging()) return;
+              multiColumn?.exitMultiColumn();
+              onNavigate("/media/streams");
+            }}
           >
             <TvMinimalPlay aria-hidden="true" />
             <span>Streams</span>

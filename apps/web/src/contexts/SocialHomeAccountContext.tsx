@@ -44,8 +44,12 @@ const SocialHomeAccountContext =
 
 export function SocialHomeAccountProvider({
   children,
+  controlledActorDid,
+  onSelectActor,
 }: {
   children: ReactNode;
+  controlledActorDid?: string;
+  onSelectActor?: (did: string) => void;
 }) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const router = useRouter();
@@ -64,9 +68,18 @@ export function SocialHomeAccountProvider({
     !!ownerDid && showHomeAccountSwitcher && accounts.length > 0;
 
   const selectedDid =
-    selection.ownerDid === ownerDid ? selection.actorDid : undefined;
+    controlledActorDid !== undefined
+      ? controlledActorDid === ownerDid
+        ? undefined
+        : controlledActorDid
+      : selection.ownerDid === ownerDid
+        ? selection.actorDid
+        : undefined;
+  const allowDelegatedSelection =
+    !!ownerDid && accounts.length > 0 &&
+    (controlledActorDid !== undefined || showHomeAccountSwitcher);
   const actorDid =
-    canShowSwitcher && selectedDid && accounts.includes(selectedDid)
+    allowDelegatedSelection && selectedDid && accounts.includes(selectedDid)
       ? selectedDid
       : ownerDid;
   const isDelegated = !!ownerDid && actorDid !== ownerDid;
@@ -91,9 +104,13 @@ export function SocialHomeAccountProvider({
     (nextDid: string) => {
       if (!ownerDid) return;
       const resolved =
-        nextDid === ownerDid || (canShowSwitcher && accounts.includes(nextDid))
+        nextDid === ownerDid || (allowDelegatedSelection && accounts.includes(nextDid))
           ? nextDid
           : ownerDid;
+      if (onSelectActor) {
+        onSelectActor(resolved);
+        return;
+      }
       setSelection({
         ownerDid,
         actorDid: resolved === ownerDid ? undefined : resolved,
@@ -105,7 +122,7 @@ export function SocialHomeAccountProvider({
         router.push("/social");
       }
     },
-    [ownerDid, canShowSwitcher, accounts, pathname, searchParams, router],
+    [ownerDid, allowDelegatedSelection, accounts, onSelectActor, pathname, searchParams, router],
   );
 
   const actorScope = useMemo<SocialActorScope>(
