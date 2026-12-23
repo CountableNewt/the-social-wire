@@ -45,7 +45,7 @@ function postItem(key: string, text: string): AppBskyFeedDefs.FeedViewPost {
 const restores: (() => void)[] = [];
 let queryClient: QueryClient;
 let params: URLSearchParams;
-const push = mock((_href: string) => {});
+const push = mock(() => {});
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
 beforeAll(() => {

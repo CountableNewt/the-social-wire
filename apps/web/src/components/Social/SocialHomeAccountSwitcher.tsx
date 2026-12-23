@@ -27,14 +27,14 @@ export function SocialHomeAccountSwitcher() {
   const appView = getAtprotoNetwork().publicAppView;
 
   const ownerDid = homeAccount?.ownerDid ?? "";
-  const accounts = homeAccount?.accounts ?? [];
+  const accounts = homeAccount?.accounts;
   const canShowSwitcher = homeAccount?.canShowSwitcher ?? false;
   const actorDid = homeAccount?.actorDid ?? ownerDid;
   const isDelegated = homeAccount?.isDelegated ?? false;
 
   const dids = useMemo(
     () =>
-      canShowSwitcher && ownerDid
+      canShowSwitcher && ownerDid && accounts?.length
         ? [ownerDid, ...accounts.filter((did) => did !== ownerDid)]
         : [],
     [canShowSwitcher, ownerDid, accounts],

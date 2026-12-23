@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -71,15 +72,16 @@ export function SocialHomeAccountProvider({
   const isDelegated = !!ownerDid && actorDid !== ownerDid;
 
   const brandConnection = useBrandAccountSession(ownerDid, actorDid, isDelegated);
-  const brandSessionRef = useRef<OAuthSession | undefined>(brandConnection.session);
-  brandSessionRef.current = brandConnection.session;
+  const brandSession = brandConnection.session;
   const brandAssertRef = useRef(brandConnection.assertCurrentActor);
-  brandAssertRef.current = brandConnection.assertCurrentActor;
+  useLayoutEffect(() => {
+    brandAssertRef.current = brandConnection.assertCurrentActor;
+  }, [brandConnection.assertCurrentActor]);
 
   const getActiveOAuthSession = useCallback((): OAuthSession | undefined => {
-    if (isDelegated) return brandSessionRef.current;
+    if (isDelegated) return brandSession;
     return getOAuthSession() ?? undefined;
-  }, [isDelegated, getOAuthSession]);
+  }, [isDelegated, brandSession, getOAuthSession]);
 
   const assertActiveActor = useCallback(() => {
     if (isDelegated) brandAssertRef.current();
