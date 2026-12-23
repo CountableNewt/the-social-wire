@@ -5,7 +5,7 @@ import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePageReadDelay } from "@/hooks/usePageReadDelay";
 import { AppBskyFeedDefs, moderateProfile, type AppBskyActorDefs, type AppBskyFeedDefs as FeedTypes } from "@atproto/api";
-import { Heart, MessageCircle, Repeat2 } from "lucide-react";
+import { CheckCheck, Heart, KeyRound, MessageCircle, RefreshCw, Repeat2, SquarePen } from "lucide-react";
 import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
 import type { BrandAccountPublicProfile } from "@/lib/brandAccounts/brandAccountPublicProfile";
 import { notificationIdentity, notificationPostUri, notificationReadBoundary } from "@/lib/blueskySocialDiscoveryClient";
@@ -210,38 +210,122 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
     {composer}
   </>;
 
+  const isRefreshing = Boolean(
+    brand.catalog.isFetching ||
+    brand.profile.isRefetching ||
+    (tab === "posts" ? brand.posts.isRefetching : brand.notifications.isRefetching),
+  );
+
   return <div className="mx-auto max-w-2xl space-y-4 pb-4">
-    <header className="space-y-3 rounded-2xl border bg-card p-4">
-      <div className="flex items-center gap-3">
-        <Avatar src={showAvatar ? socialHttpsUrl(profile?.avatar) : undefined} alt="" size={44} />
-        <div className="min-w-0">
-          <h2 className="truncate font-semibold">{safeName || profile?.handle || "Linked Delegated Account"}</h2>
-          <p className="break-all text-xs text-muted-foreground">Acting as {profile?.handle ? `@${profile.handle} · ` : ""}{brandDid}</p>
+    <header className="rounded-2xl border bg-card">
+      <div className="space-y-3 p-4">
+        <div className="flex items-center gap-3">
+          <Avatar src={showAvatar ? socialHttpsUrl(profile?.avatar) : undefined} alt="" size={44} />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-semibold">{safeName || profile?.handle || "Linked Delegated Account"}</h2>
+            <p className="break-all text-xs text-muted-foreground">Acting as {profile?.handle ? `@${profile.handle} · ` : ""}{brandDid}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" disabled={!moderation || mutation.isPending} onClick={() => setCompose({})}>
+            <SquarePen data-icon="inline-start" aria-hidden="true" />
+            Compose {terms.post}
+          </Button>
+          <ProfileEditorDialog
+            key={`${ownerDid}:${brandDid}:${connection.generation}`}
+            did={brandDid}
+            getOAuthSession={() => connection.session ?? null}
+            assertCurrent={connection.assertCurrentActor}
+            currentAvatarUrl={socialHttpsUrl(profile?.avatar)}
+            currentBannerUrl={socialHttpsUrl(profile?.banner)}
+            description={profile?.handle ? `Update the public Bluesky profile for @${profile.handle}.` : "Update this delegated account's public Bluesky profile."}
+            triggerSize="sm"
+            triggerDisabled={!connection.session || mutation.isPending}
+            missingSessionMessage="Reconnect This Delegated Account to Edit Its Profile."
+            accountChangedMessage="The Acting Account Changed. Reopen Delegated Accounts."
+            onSaved={handleProfileSaved}
+          />
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground hover:text-foreground sm:ml-auto"
+            disabled={reauthorizing}
+            onClick={reauthorize}
+          >
+            <KeyRound data-icon="inline-start" aria-hidden="true" />
+            {reauthorizing ? "Authorizing…" : "Reauthorize Account"}
+          </Button>
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {reauthorizeButton}
-        <ProfileEditorDialog
-          key={`${ownerDid}:${brandDid}:${connection.generation}`}
-          did={brandDid}
-          getOAuthSession={() => connection.session ?? null}
-          assertCurrent={connection.assertCurrentActor}
-          currentAvatarUrl={socialHttpsUrl(profile?.avatar)}
-          currentBannerUrl={socialHttpsUrl(profile?.banner)}
-          description={profile?.handle ? `Update the public Bluesky profile for @${profile.handle}.` : "Update this delegated account's public Bluesky profile."}
-          triggerSize="sm"
-          triggerDisabled={!connection.session || mutation.isPending}
-          missingSessionMessage="Reconnect This Delegated Account to Edit Its Profile."
-          accountChangedMessage="The Acting Account Changed. Reopen Delegated Accounts."
-          onSaved={handleProfileSaved}
-        />
-        <Button size="sm" disabled={!moderation || mutation.isPending} onClick={() => setCompose({})}>Compose {terms.post}</Button>
-        <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { void brand.refresh(); }}>Refresh</Button>
-        <Button size="sm" variant="outline" disabled={!moderation || mutation.isPending} onClick={() => { act(`brand-seen-${brandDid}`, "Could Not Mark Notifications Read", { kind: "seen" }); }}>Mark Notifications Read</Button>
-      </div>
-      <div className="flex gap-2">
-        <Button size="sm" variant={tab === "notifications" ? "default" : "outline"} onClick={() => setTab("notifications")}>Notifications{brand.unread.data != null ? ` · ${brand.unread.data}` : ""}</Button>
-        <Button size="sm" variant={tab === "posts" ? "default" : "outline"} onClick={() => setTab("posts")}>{terms.posts}</Button>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-2.5">
+        <div
+          role="tablist"
+          aria-label="Delegated Account Views"
+          className="inline-flex items-center gap-1 rounded-xl border border-border/60 bg-muted/70 p-1 dark:bg-background/60"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "notifications"}
+            onClick={() => setTab("notifications")}
+            className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[0.8rem] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+              tab === "notifications"
+                ? "bg-background text-foreground shadow-sm dark:bg-muted"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <span>Notifications</span>
+            {brand.unread.data != null ? (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none tabular-nums ${
+                  brand.unread.data > 0
+                    ? "bg-primary/15 text-primary"
+                    : "bg-foreground/10 text-muted-foreground"
+                }`}
+              >
+                {brand.unread.data}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "posts"}
+            onClick={() => setTab("posts")}
+            className={`inline-flex h-7 items-center rounded-lg px-2.5 text-[0.8rem] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+              tab === "posts"
+                ? "bg-background text-foreground shadow-sm dark:bg-muted"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {terms.posts}
+          </button>
+        </div>
+        <div className="flex items-center gap-1">
+          {tab === "notifications" ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-muted-foreground hover:text-foreground"
+              disabled={!moderation || mutation.isPending}
+              onClick={() => { act(`brand-seen-${brandDid}`, "Could Not Mark Notifications Read", { kind: "seen" }); }}
+            >
+              <CheckCheck data-icon="inline-start" aria-hidden="true" />
+              Mark Notifications Read
+            </Button>
+          ) : null}
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground hover:text-foreground"
+            aria-label="Refresh"
+            title="Refresh"
+            disabled={!moderation || mutation.isPending}
+            onClick={() => { void brand.refresh(); }}
+          >
+            <RefreshCw className={isRefreshing ? "animate-spin" : undefined} aria-hidden="true" />
+          </Button>
+        </div>
       </div>
     </header>
     {status}

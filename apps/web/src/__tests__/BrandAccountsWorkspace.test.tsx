@@ -270,3 +270,23 @@ test("rejects delegated profile edits when the acting account changes or session
   await mount();
   expect((screen.getByRole("button", { name: "Edit Profile" }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+test("switches between Notifications and Posts tabs and scopes Mark Notifications Read to Notifications", async () => {
+  await mount();
+  const notificationsTab = screen.getByRole("tab", { name: /Notifications/ });
+  const postsTab = screen.getByRole("tab", { name: "Posts" });
+  expect(notificationsTab.getAttribute("aria-selected")).toBe("true");
+  expect(postsTab.getAttribute("aria-selected")).toBe("false");
+  expect(screen.getByRole("button", { name: "Mark Notifications Read" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+
+  fireEvent.click(postsTab);
+  expect(postsTab.getAttribute("aria-selected")).toBe("true");
+  expect(notificationsTab.getAttribute("aria-selected")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Mark Notifications Read" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(state.refresh).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(notificationsTab);
+  expect(screen.getByRole("button", { name: "Mark Notifications Read" })).toBeTruthy();
+});
