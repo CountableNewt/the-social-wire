@@ -231,7 +231,7 @@ struct SettingsView: View {
 #endif
             }
 
-            Section("Account") {
+            Section {
 #if os(iOS)
                 if DelegatedAccountsModel.isEnabled, let social {
                     NavigationLink {
@@ -241,9 +241,17 @@ struct SettingsView: View {
                         Label("Delegated Accounts", systemImage: "person.2")
                     }
                     .accessibilityIdentifier("settings-delegated-accounts")
+
+                    Toggle(
+                        isOn: Binding(
+                            get: { social.showsHomeAccountSwitcher },
+                            set: { social.showsHomeAccountSwitcher = $0 }
+                        )
+                    ) {
+                        Label("Home Account Switcher", systemImage: "arrow.left.arrow.right")
+                    }
+                    .accessibilityIdentifier("settings-home-account-switcher")
                 }
-#endif
-#if os(iOS)
                 if social != nil {
                     Button("Social Settings", systemImage: "hand.raised") { showsSocialSettings = true }
                 }
@@ -254,6 +262,14 @@ struct SettingsView: View {
                     Label("Account Details", systemImage: "person.crop.circle")
                 }
                 LabeledContent("DID", value: appModel.viewerDID ?? "")
+            } header: {
+                Text("Account")
+            } footer: {
+#if os(iOS)
+                if DelegatedAccountsModel.isEnabled, social != nil {
+                    Text("Show a quick account switcher on the Social Home tab when delegated accounts are linked.")
+                }
+#endif
             }
 
             Section("Help") {

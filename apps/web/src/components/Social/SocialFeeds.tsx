@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSocialHomeAccount } from "@/contexts/SocialHomeAccountContext";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { SOCIAL_FOLLOWING_FEED, socialFeedHref } from "@/lib/blueskySocialClient";
 import { floatingSidebarRowClassName } from "@/components/shared/floatingSidebarStyles";
@@ -12,9 +13,12 @@ export function SocialFeeds({ onSelect }: { onSelect?: () => void }) {
   const params = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
+  const homeAccount = useSocialHomeAccount();
   const [navigating, startNavigation] = useTransition();
   const [destination, setDestination] = useState<string>();
-  const catalog = useBlueskySocialCatalog();
+  const catalog = useBlueskySocialCatalog({
+    actor: pathname === "/social" ? homeAccount?.actorScope : undefined,
+  });
   const feeds = catalog.isError ? [SOCIAL_FOLLOWING_FEED] : catalog.data?.feeds ?? [SOCIAL_FOLLOWING_FEED];
   const selectedFeed = params.get("feed");
   const selectedList = params.get("list");

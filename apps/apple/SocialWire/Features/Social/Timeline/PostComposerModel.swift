@@ -53,8 +53,8 @@ final class PostComposerModel {
     private(set) var didPost = false
     var errorMessage: String?
 
-    init(context: Context = .post) {
-        let draft = Draft()
+    init(context: Context = .post, postingAccountDID: String? = nil) {
+        let draft = Draft(postingAccountDID: postingAccountDID)
         drafts = [draft]
         activeDraftID = draft.id
         self.context = context

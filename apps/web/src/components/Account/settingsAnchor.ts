@@ -7,6 +7,7 @@ const settingsAnchors = {
   "#private-content": "storage",
   "#opml-import": "storage",
   "#social-moderation": "moderation",
+  "#home-account-switcher": "account",
   "#appview": "account",
 } as const;
 
