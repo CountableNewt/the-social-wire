@@ -29,14 +29,33 @@ final class SocialEnvironment {
     let bookmarksStack = RouteStack()
     let listsStack = RouteStack()
     var selectedSection = SocialSection.feeds
+    /// Selected delegated account DID for Social Home; `nil` selects the personal account.
+    var selectedHomeAccountDID: String?
+    /// Per-viewer toggle controlling whether the Home account switcher is shown.
+    var showsHomeAccountSwitcher: Bool {
+        didSet {
+            HomeAccountSwitcherPreference.setEnabled(showsHomeAccountSwitcher, for: viewerDID)
+            if !showsHomeAccountSwitcher {
+                selectedHomeAccountDID = nil
+            }
+        }
+    }
     /// Badge count the Notifications list was last refreshed for.
     @ObservationIgnored private var notificationsRefreshedForBadgeCount: Int?
+    @ObservationIgnored private let articleEmbed: StandardSiteMetadataModel.ArticleLookup
+    @ObservationIgnored private let linkPreview: @Sendable (URL) async -> ComposerLinkPreviewMetadata?
+    @ObservationIgnored private var delegatedHomeContexts: [DelegatedAccountRecord: DelegatedHomeFeedContext] = [:]
 
     init(viewerDID: String, services: AppServices, gateway: SocialWireGatewayClient,
-         xrpc: XRPCClient, auth: ATProtoOAuthService, delegatedAccounts: DelegatedAccountsModel) {
+         xrpc: XRPCClient, auth: ATProtoOAuthService, delegatedAccounts: DelegatedAccountsModel,
+         articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup = { _ in nil },
+         linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { _ in nil }) {
         self.viewerDID = viewerDID
         self.services = services
         self.delegatedAccounts = delegatedAccounts
+        self.showsHomeAccountSwitcher = HomeAccountSwitcherPreference.isEnabled(for: viewerDID)
+        self.articleEmbed = articleEmbed
+        self.linkPreview = linkPreview
         let resolver = ATProtoResolver()
         let resolveHandle: PostFacetEncoder.HandleResolver = { try? await resolver.resolveDID(handleOrDID: $0) }
         scheduling = SchedulingModel(client: SkejSchedulingClient(gateway: gateway, viewerDID: viewerDID, resolveHandle: resolveHandle))
@@ -72,5 +91,41 @@ final class SocialEnvironment {
 
     var messagesStack: RouteStack {
         router.stack(for: .chat) ?? listsStack
+    }
+
+    var availableHomeDelegatedAccounts: [DelegatedAccount] {
+        guard DelegatedAccountsModel.isEnabled else { return [] }
+        return delegatedAccounts.accounts.filter(\.isSignedIn)
+    }
+
+    var canShowHomeAccountSwitcher: Bool {
+        showsHomeAccountSwitcher && !availableHomeDelegatedAccounts.isEmpty
+    }
+
+    var activeHomeDelegatedAccount: DelegatedAccount? {
+        guard canShowHomeAccountSwitcher, let selectedHomeAccountDID else { return nil }
+        return availableHomeDelegatedAccounts.first { $0.did == selectedHomeAccountDID }
+    }
+
+    func delegatedHomeContext(for account: DelegatedAccount) -> DelegatedHomeFeedContext {
+        if let existing = delegatedHomeContexts[account.record] {
+            return existing
+        }
+        let context = DelegatedHomeFeedContext(
+            account: account,
+            articleEmbed: articleEmbed,
+            linkPreview: linkPreview
+        )
+        delegatedHomeContexts[account.record] = context
+        return context
+    }
+
+    func reconcileDelegatedHomeAccounts() {
+        let validRecords = Set(delegatedAccounts.accounts.filter(\.isSignedIn).map(\.record))
+        delegatedHomeContexts = delegatedHomeContexts.filter { validRecords.contains($0.key) }
+        if let selectedHomeAccountDID,
+           !availableHomeDelegatedAccounts.contains(where: { $0.did == selectedHomeAccountDID }) {
+            self.selectedHomeAccountDID = nil
+        }
     }
 }

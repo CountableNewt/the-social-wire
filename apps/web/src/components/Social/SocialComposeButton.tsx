@@ -36,6 +36,7 @@ const COMPOSE_TOAST_ID = "social-compose";
 
 type SocialComposeButtonProps = {
   initialDraft?: AppBskyDraftDefs.DraftView;
+  defaultActorDid?: string;
   autoOpen?: boolean;
   hideTrigger?: boolean;
   onClose?: () => void;
@@ -47,12 +48,12 @@ export function SocialComposeButton(props: SocialComposeButtonProps = {}) {
   return session ? <SocialAccountComposeButton key={`${session.did}:${props.initialDraft?.id ?? "new"}`} {...props} /> : null;
 }
 
-function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigger = false, onClose, onDraftChanged }: SocialComposeButtonProps) {
+function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = false, hideTrigger = false, onClose, onDraftChanged }: SocialComposeButtonProps) {
   const terms = useSocialTerminology();
   const { session, getOAuthSession } = useAuth();
   const cache = useQueryClient();
   const accounts = useBrandAccounts(session?.did ?? "");
-  const [selectedActor, setSelectedActor] = useState<string>();
+  const [selectedActor, setSelectedActor] = useState<string | undefined>(defaultActorDid);
   const [actorMedia, setActorMedia] = useState<Record<string, ComposerMedia | undefined>>({});
   const [actorDrafts, setActorDrafts] = useState<Record<string, string>>({});
   const actorDid = selectedActor && accounts.includes(selectedActor) ? selectedActor : session?.did;
@@ -149,7 +150,7 @@ function SocialAccountComposeButton({ initialDraft, autoOpen = false, hideTrigge
       closeAttempt.current++;
       setClosingDraft(false); setCloseSaveFailed(false); setError(undefined);
       setSelectedDraft(undefined);
-      setSelectedActor(session?.did); toast.close(COMPOSE_TOAST_ID);
+      setSelectedActor(defaultActorDid && accounts.includes(defaultActorDid) ? defaultActorDid : session?.did); toast.close(COMPOSE_TOAST_ID);
       setOpen(true);
       return;
     }

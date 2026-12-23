@@ -1,5 +1,6 @@
 "use client";
 
+import { EnsureSocialHomeAccountProvider, useSocialHomeAccount } from "@/contexts/SocialHomeAccountContext";
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { useSocialNavigationTiming } from "@/hooks/useSocialNavigationTiming";
@@ -25,26 +26,34 @@ import { SOCIAL_POST_SHORTCUT_EVENT } from "./SocialRepostButton";
 import { SocialTimelineSkeleton } from "./SocialTimelineSkeleton";
 import { moderateSocialPost } from "./socialModeration";
 import { SocialFeedsSheet } from "./SocialFeedsSheet";
+import { SocialHomeAccountSwitcher } from "./SocialHomeAccountSwitcher";
 import { SocialComposeButton } from "./SocialComposeButton";
 import { consumeSocialHomeRefresh, SOCIAL_HOME_REFRESH_EVENT } from "@/lib/socialHomeRefresh";
 import { groupSocialFeedItems } from "@/lib/socialFeedGrouping";
 import { resetSocialFeedViewport, SocialFeedViewportBoundary } from "./SocialFeedViewportBoundary";
 
 export function SocialTimeline() {
+  return <EnsureSocialHomeAccountProvider><SocialTimelineContent /></EnsureSocialHomeAccountProvider>;
+}
+
+function SocialTimelineContent() {
   const terms = useSocialTerminology();
   const params = useSearchParams();
   let feed = SOCIAL_FOLLOWING_FEED;
   let routeError: string | undefined;
   try { feed = socialFeedFromSearchParams(params); } catch (error) { routeError = socialErrorMessage(error); }
   const { session } = useAuth();
+  const homeAccount = useSocialHomeAccount();
+  const activeDid = homeAccount?.actorDid || session?.did;
+  const isDelegated = !!homeAccount?.isDelegated;
   const appView = useSelectedAppView();
   const navigation = useSocialPostNavigation();
   const [scrollReset, setScrollReset] = useState(0);
   const [focusedIdentity, setFocusedIdentity] = useState<string | null>(null);
-  const catalog = useBlueskySocialCatalog();
+  const catalog = useBlueskySocialCatalog({ actor: homeAccount?.actorScope });
   const cachedModeration = catalog.data?.moderation;
-  const moderation = !routeError && cachedModeration?.userDid === session?.did ? cachedModeration : undefined;
-  const timeline = useBlueskySocialTimeline(feed, moderation);
+  const moderation = !routeError && cachedModeration?.userDid === activeDid ? cachedModeration : undefined;
+  const timeline = useBlueskySocialTimeline(feed, moderation, homeAccount?.actorScope);
   const selected = catalog.data?.feeds.find(item => item.kind === feed.kind && item.uri === feed.uri) ?? feed;
   const pages = timeline.data?.pages;
   const posts = useMemo(() => {
@@ -53,12 +62,13 @@ export function SocialTimeline() {
       .filter(item => !moderateSocialPost(item.post, moderation).ui("contentList").filter);
   }, [pages, moderation]);
   useSocialNavigationTiming(!!moderation && posts.length > 0);
-  useFeedFirstContentTiming(`social:${session?.did}:${feed.kind}:${feed.uri ?? ""}`, !!moderation && posts.length > 0, !timeline.isFetchedAfterMount);
-  const backgroundError = moderation && timeline.data ? (catalog.isError ? socialErrorMessage(catalog.error) : timeline.isError && !timeline.isFetchNextPageError ? socialErrorMessage(timeline.error) : undefined) : undefined;
-  const error = routeError || (!backgroundError && catalog.isError ? socialErrorMessage(catalog.error) : !backgroundError && timeline.isError && !timeline.isFetchNextPageError ? socialErrorMessage(timeline.error) : undefined);
+  useFeedFirstContentTiming(`social:${activeDid}:${feed.kind}:${feed.uri ?? ""}`, !!moderation && posts.length > 0, !timeline.isFetchedAfterMount);
+  const delegatedSessionError = isDelegated ? homeAccount?.sessionError : undefined;
+  const backgroundError = !delegatedSessionError && moderation && timeline.data ? (catalog.isError ? socialErrorMessage(catalog.error) : timeline.isError && !timeline.isFetchNextPageError ? socialErrorMessage(timeline.error) : undefined) : undefined;
+  const error = routeError || delegatedSessionError || (!backgroundError && catalog.isError ? socialErrorMessage(catalog.error) : !backgroundError && timeline.isError && !timeline.isFetchNextPageError ? socialErrorMessage(timeline.error) : undefined);
   const refreshError = backgroundError ?? (timeline.refreshError ? socialErrorMessage(timeline.refreshError) : undefined);
-  const loading = !error && (catalog.isPending || timeline.isPending);
-  const scrollContainer = useSocialFeedScroll(session?.did, `${feed.kind}:${feed.uri ?? ""}`, !loading && !error && !!moderation);
+  const loading = !error && (!!homeAccount?.sessionLoading || catalog.isPending || timeline.isPending);
+  const scrollContainer = useSocialFeedScroll(activeDid, `${feed.kind}:${feed.uri ?? ""}`, !loading && !error && !!moderation);
 
   const refetchSafety = catalog.refetchSafety;
   const refreshFirstPage = timeline.refreshFirstPage;
@@ -161,12 +171,15 @@ export function SocialTimeline() {
 
   return <div className="relative flex min-h-0 w-full flex-1 flex-col">
     <FeedHeader title={selected.name} subtitle={appView.id === "bluesky" ? "Social" : `Social · ${appView.label}`}>
-      <SocialFeedsSheet />
-      <Button variant="ghost" size="icon" aria-label="Refresh Social Feed" disabled={!!routeError || timeline.isFetching || timeline.isRefreshing} onClick={() => { void refresh(); }}>
-        <RefreshCw data-icon="inline-start" />
-      </Button>
+      <div className="flex w-full min-w-0 items-center justify-end gap-1.5 sm:w-auto sm:gap-2">
+        <SocialHomeAccountSwitcher />
+        <SocialFeedsSheet />
+        <Button variant="ghost" size="icon" className="size-9 shrink-0" aria-label="Refresh Social Feed" disabled={!!routeError || !!delegatedSessionError || !!homeAccount?.sessionLoading || timeline.isFetching || timeline.isRefreshing} onClick={() => { void refresh(); }}>
+          <RefreshCw data-icon="inline-start" />
+        </Button>
+      </div>
     </FeedHeader>
-    <div ref={scrollContainer} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-24" key={`${session?.did}:${feed.kind}:${feed.uri}`}>
+    <div ref={scrollContainer} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-24" key={`${activeDid}:${feed.kind}:${feed.uri}`}>
       {(error ?? refreshError)?.includes("moderation settings") ? <section aria-label="Moderation Recovery" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6"><SocialModerationRecovery error={(error ?? refreshError)!} /></section> : null}
       {catalog.data?.metadataError ? <section role="status" className="mx-auto max-w-2xl p-3 text-sm text-muted-foreground">
         Saved Feed Details Unavailable. {catalog.data.metadataError}
@@ -178,12 +191,13 @@ export function SocialTimeline() {
       {error ? <section role="alert" className="mx-auto flex max-w-2xl flex-col items-start gap-3 p-6">
         <h2 className="text-lg font-semibold">Social Feed Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
         <div className="flex flex-wrap gap-2">
-          {!routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
+          {delegatedSessionError ? <Button variant="outline" onClick={() => { homeAccount?.retrySession(); }}>Retry</Button> : !routeError ? <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button> : null}
+          {isDelegated && session?.did ? <Button variant="outline" onClick={() => { homeAccount?.selectAccount(session.did); }}>Switch to Personal Account</Button> : null}
           {appView.id !== "bluesky" ? <Button variant="outline" onClick={() => { setSelectedAppView(BLUESKY_APPVIEW); window.location.reload(); }}>Switch to Bluesky</Button> : null}
         </div>
       </section> : loading ? <SocialTimelineSkeleton /> : moderation ? <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
-        <SocialFeedViewportBoundary container={scrollContainer} scope={`${session?.did}:${feed.kind}:${feed.uri ?? ""}`} resetKey={scrollReset}>
-          <GroupedSocialFeedPosts items={posts} moderation={moderation} focusedIdentity={focusedPost ? socialPostIdentity(focusedPost) : null} />
+        <SocialFeedViewportBoundary container={scrollContainer} scope={`${activeDid}:${feed.kind}:${feed.uri ?? ""}`} resetKey={scrollReset}>
+          <GroupedSocialFeedPosts items={posts} moderation={moderation} focusedIdentity={focusedPost ? socialPostIdentity(focusedPost) : null} actor={homeAccount?.actorScope} />
         </SocialFeedViewportBoundary>
         {posts.length === 0 ? <section className="flex flex-col gap-2 px-2 py-10 text-center">
           <h2 className="text-lg font-semibold">No {terms.posts} to Show</h2>
@@ -193,6 +207,6 @@ export function SocialTimeline() {
         {timeline.hasNextPage ? <Button variant="outline" disabled={timeline.isFetchingNextPage || timeline.isRefreshing} onClick={() => { void timeline.fetchNextPage(); }}>{timeline.isFetchingNextPage ? "Loading…" : "Load More"}</Button> : null}
       </div> : null}
     </div>
-    <SocialComposeButton key={session?.did} />
+    <SocialComposeButton key={activeDid} defaultActorDid={activeDid} />
   </div>;
 }

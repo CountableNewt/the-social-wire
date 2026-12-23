@@ -13,6 +13,7 @@ import { PDSReadStateSettingsSection } from "./PDSReadStateSettingsSection";
 import { PersonalSpaceCleanupNotice } from "./PersonalSpaceCleanupNotice";
 import { PrivateContentSettingsSection } from "./PrivateContentSettingsSection";
 import { SocialAppViewSwitcher } from "@/components/Social/SocialAppViewSwitcher";
+import { SocialHomeAccountSwitcherSettings } from "./SocialHomeAccountSwitcherSettings";
 import { SocialModerationSettingsSection } from "./SocialModerationSettingsSection";
 import { TrustedVerifiersSettingsSection } from "./TrustedVerifiersSettingsSection";
 import { PodcastSettingsSection } from "./PodcastSettingsSection";
@@ -69,6 +70,7 @@ const categories = [
     Icon: UserRound,
     render: () => <>
       <AccountProfileSettings />
+      <SocialHomeAccountSwitcherSettings />
       <SocialAppViewSwitcher />
     </>,
   },

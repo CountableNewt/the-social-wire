@@ -301,18 +301,27 @@ struct NewsShellView: View {
     /// account changes, so no Social state crosses accounts.
     private func currentSocialEnvironment() -> SocialEnvironment? {
         guard let viewerDID = appModel.viewerDID else { return nil }
+        let articleEmbed: StandardSiteMetadataModel.ArticleLookup = { [gateway = appModel.gateway] url in
+            try await gateway.standardSiteArticleEmbed(url: url, expectedViewer: viewerDID)
+        }
+        let linkPreview: @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { [gateway = appModel.gateway] url in
+            try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
+        }
         return socialEnvironments.environment(for: viewerDID) {
             SocialEnvironment(
                 viewerDID: viewerDID,
-                services: SocialServicesFactory.make(xrpc: appModel.xrpc, viewerDID: viewerDID, articleEmbed: { [gateway = appModel.gateway] url in
-                    try await gateway.standardSiteArticleEmbed(url: url, expectedViewer: viewerDID)
-                }) { [gateway = appModel.gateway] url in
-                    try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
-                },
+                services: SocialServicesFactory.make(
+                    xrpc: appModel.xrpc,
+                    viewerDID: viewerDID,
+                    articleEmbed: articleEmbed,
+                    linkPreview: linkPreview
+                ),
                 gateway: appModel.gateway,
                 xrpc: appModel.xrpc,
                 auth: appModel.authService,
-                delegatedAccounts: appModel.delegatedAccounts(for: viewerDID)
+                delegatedAccounts: appModel.delegatedAccounts(for: viewerDID),
+                articleEmbed: articleEmbed,
+                linkPreview: linkPreview
             )
         }
     }
