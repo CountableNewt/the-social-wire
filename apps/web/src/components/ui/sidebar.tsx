@@ -12,6 +12,10 @@ import {
   SIDEBAR_WIDTH_MAX_PX,
 } from "@/lib/sidebarWidthStorage"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useMultiColumnLayoutOptional } from "@/contexts/MultiColumnLayoutContext"
+import { MultiColumnDragChip } from "@/components/MultiColumn/MultiColumnDragChip"
+import { MultiColumnDropOverlay } from "@/components/MultiColumn/MultiColumnDropOverlay"
+import { MultiColumnWorkspace } from "@/components/MultiColumn/MultiColumnWorkspace"
 import { useSidebarMounted } from "@/hooks/useSidebarMounted"
 import { cn } from "@/lib/utils"
 import { appChromePaddingClassName } from "@/components/shared/appChromeStyles"
@@ -481,16 +485,32 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   )
 }
 
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+function SidebarInset({ className, children, ...props }: React.ComponentProps<"main">) {
+  const multiColumn = useMultiColumnLayoutOptional()
+  const active = !!multiColumn?.isMultiColumnActive
+  const dragSession = multiColumn?.dragSession ?? null
+  const soloHoverZone =
+    !active && dragSession?.hoverTarget?.columnId === "solo"
+      ? dragSession.hoverTarget.zone
+      : null
+
   return (
     <main
       data-slot="sidebar-inset"
+      data-multicolumn-drop-id={!active && dragSession ? "solo" : undefined}
       className={cn(
         "relative flex min-h-0 min-w-0 w-full flex-1 flex-col bg-transparent md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
-        className
+        className,
+        active && "!mr-0"
       )}
       {...props}
-    />
+    >
+      {active ? <MultiColumnWorkspace /> : children}
+      {!active && dragSession ? (
+        <MultiColumnDropOverlay activeZone={soloHoverZone} />
+      ) : null}
+      {dragSession ? <MultiColumnDragChip session={dragSession} /> : null}
+    </main>
   )
 }
 

@@ -84,6 +84,8 @@ import { SidebarListsSection } from "./SidebarListsSection";
 import { useStandardReaderList, useStandardReaderLists } from "@/hooks/useStandardReaderLists";
 import type { StandardReaderList } from "@/lib/standardReaderListsClient";
 import { AppSidebarBrandHeader } from "./AppSidebarBrandHeader";
+import { SidebarLayoutsTab } from "@/components/MultiColumn/SidebarLayoutsTab";
+import { useMultiColumnLayoutOptional } from "@/contexts/MultiColumnLayoutContext";
 import { saveReaderFeedSelection } from "@/lib/readerFeedSelectionStorage";
 import { readLaterSidebarButtonClassName } from "./readLaterSidebarButtonStyles";
 import { navigateReaderFeed } from "@/lib/readerFeedNavigation";
@@ -109,6 +111,7 @@ export function AppSidebar({
   const { session, signOut } = useAuth();
   const socialUnread = useSocialUnreadCounts();
   const { setOpenMobile } = useSidebar();
+  const multiColumn = useMultiColumnLayoutOptional();
 
   const readerLists = useStandardReaderLists();
   const viewerDidRef = useRef(session?.did);
@@ -478,7 +481,7 @@ export function AppSidebar({
     }
   }, [currentFeed, setPublicationTab]);
 
-  const publicationsRail = showPublicationsRail && (selectedListUri || (
+  const publicationsRail = !multiColumn?.isMultiColumnActive && showPublicationsRail && (selectedListUri || (
         currentFeed !== "social")) ? (
         <FloatingChromeSurface className={`${floatingSidebarLayoutClassName} mx-2 flex flex-col self-stretch lg:self-start gap-0 group-data-[collapsible=icon]:overflow-hidden lg:fixed lg:mx-0 lg:bottom-4 lg:right-4 lg:top-[calc(var(--environment-banner-height,0px)+1rem)] lg:z-30 lg:w-60 lg:h-auto lg:max-h-[calc(100svh-var(--environment-banner-height,0px)-2rem)] lg:overflow-y-auto lg:overscroll-contain`}>
           {!selectedListUri && pathname.startsWith("/saved") ? (
@@ -597,6 +600,7 @@ export function AppSidebar({
 
       <SidebarContent className="overflow-y-auto overflow-x-hidden">
         <div className="shrink-0">
+          <SidebarLayoutsTab />
           {visible.has("readLater") || visible.has("archive") ? (
           <SidebarGroup className="pb-1">
             <SidebarGroupLabel>
@@ -613,8 +617,21 @@ export function AppSidebar({
                       ? configuredReadLater.sembleConnection?.collectionName || "Semble Collection"
                       : "Read Later Links"
                   }
-                  isActive={currentFeed === "readLater"}
-                  onClick={() => selectTopLevelFeed("readLater")}
+                  isActive={!multiColumn?.isMultiColumnActive && currentFeed === "readLater"}
+                  onPointerDown={(event) => {
+                    multiColumn?.startSectionDrag(
+                      event,
+                      "saved",
+                      usingSemble
+                        ? configuredReadLater.sembleConnection?.collectionName || "Saved"
+                        : "Saved",
+                    );
+                  }}
+                  onClick={() => {
+                    if (multiColumn?.wasJustDragging()) return;
+                    multiColumn?.exitMultiColumn();
+                    selectTopLevelFeed("readLater");
+                  }}
                   className={readLaterSidebarButtonClassName({
                     usingSemble,
                     count: displayedReadLaterUnread,
@@ -635,8 +652,15 @@ export function AppSidebar({
                 <SidebarMenuButton
                   type="button"
                   tooltip="Archived Read Later Links"
-                  isActive={currentFeed === "archive"}
-                  onClick={() => selectTopLevelFeed("archive")}
+                  isActive={!multiColumn?.isMultiColumnActive && currentFeed === "archive"}
+                  onPointerDown={(event) => {
+                    multiColumn?.startSectionDrag(event, "archive", "Archive");
+                  }}
+                  onClick={() => {
+                    if (multiColumn?.wasJustDragging()) return;
+                    multiColumn?.exitMultiColumn();
+                    selectTopLevelFeed("archive");
+                  }}
                   className={displayedArchiveUnread > 0 ? "relative pr-8" : undefined}
                 >
                   <Archive />

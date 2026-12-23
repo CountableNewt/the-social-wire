@@ -1,6 +1,7 @@
 "use client";
 
 import { EnsureSocialHomeAccountProvider, useSocialHomeAccount } from "@/contexts/SocialHomeAccountContext";
+import { useSocialPaneFeed } from "@/contexts/SocialPaneFeedContext";
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
 import { useSocialNavigationTiming } from "@/hooks/useSocialNavigationTiming";
@@ -39,9 +40,12 @@ export function SocialTimeline() {
 function SocialTimelineContent() {
   const terms = useSocialTerminology();
   const params = useSearchParams();
-  let feed = SOCIAL_FOLLOWING_FEED;
+  const paneFeed = useSocialPaneFeed();
+  let feed = paneFeed?.feed ?? SOCIAL_FOLLOWING_FEED;
   let routeError: string | undefined;
-  try { feed = socialFeedFromSearchParams(params); } catch (error) { routeError = socialErrorMessage(error); }
+  if (!paneFeed) {
+    try { feed = socialFeedFromSearchParams(params); } catch (error) { routeError = socialErrorMessage(error); }
+  }
   const { session } = useAuth();
   const homeAccount = useSocialHomeAccount();
   const activeDid = homeAccount?.actorDid || session?.did;
