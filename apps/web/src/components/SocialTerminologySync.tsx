@@ -14,6 +14,7 @@ export function SocialTerminologySync() {
   const queries = useQueryClient();
   const { data, refetch } = useAccountPreferences();
   const [retry, setRetry] = useState(0);
+  const hasPending = Object.keys(local.pending).length > 0 || local.pendingFeedPosts !== undefined;
 
   useEffect(() => {
     if (!did) return;
@@ -32,14 +33,14 @@ export function SocialTerminologySync() {
 
   // Receiving another tab's local change must not reapply an older query result.
   const hydrate = useEffectEvent(() => {
-    if (did && data?.space && !Object.keys(local.pending).length) {
-      local.accept(data.value.socialTerminology ?? {});
+    if (did && data?.space && !hasPending) {
+      local.accept(data.value.socialTerminology ?? {}, data.value.savedFeedPosts);
     }
   });
   useEffect(() => { hydrate(); }, [data, did]);
 
   useEffect(() => {
-    if (!did || !Object.keys(local.pending).length) return;
+    if (!did || !hasPending) return;
     const oauth = getOAuthSession();
     if (!oauth || oauth.did !== did) return;
     let cancelled = false;
@@ -47,14 +48,16 @@ export function SocialTerminologySync() {
     const timer = setTimeout(() => {
       void writePrivatePreferences(oauth, queries, active, previous => {
         // Only replay fields changed on this device over the latest private record.
-        const choices = { ...previous?.socialTerminology, ...local.pending };
-        return { socialTerminology: choices };
-      }, saved => local.accept(saved.socialTerminology ?? {})).catch(() => {
+        return {
+          ...(Object.keys(local.pending).length ? { socialTerminology: { ...previous?.socialTerminology, ...local.pending } } : {}),
+          ...(local.pendingFeedPosts !== undefined ? { savedFeedPosts: local.pendingFeedPosts } : {}),
+        };
+      }, saved => local.accept(saved.socialTerminology ?? {}, saved.savedFeedPosts)).catch(() => {
         // The pending patch survives reloads and is retried on reconnect or foreground.
       });
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [did, getOAuthSession, local, oauthSessionReloadSeq, queries, retry]);
+  }, [did, getOAuthSession, local, oauthSessionReloadSeq, queries, retry, hasPending]);
 
   return null;
 }

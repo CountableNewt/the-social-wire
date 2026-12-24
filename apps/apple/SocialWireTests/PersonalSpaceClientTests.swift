@@ -120,6 +120,25 @@ struct PersonalSpaceClientTests {
         #expect(SocialWireAppModel.mergePortableValues(local, baseline: local, current: [:])["verification"] == nil)
     }
 
+    @Test("Saved feed opt-outs survive upgrades, sync both ways and stay private")
+    func savedFeedPostsSync() throws {
+        let settings = AppSettings()
+        #expect(settings.savedFeedPosts)
+        let on = settings.portableValues
+        settings.applyPortableValues(["savedFeedPosts": .bool(false)])
+        #expect(!settings.savedFeedPosts)
+        let off = settings.portableValues
+        func merged(_ local: [String: JSONValue], _ baseline: [String: JSONValue], _ remote: Bool) -> JSONValue? {
+            SocialWireAppModel.mergePortableValues(local, baseline: baseline, current: ["savedFeedPosts": .bool(remote)])["savedFeedPosts"]
+        }
+        #expect(merged(on, [:], false) == .bool(false))
+        #expect(merged(off, [:], true) == .bool(false))
+        #expect(merged(on, off, false) == .bool(true))
+        #expect(merged(off, off, true) == .bool(true))
+        let body = try XRPCClient.publicRecordBody(collection: collection, record: JSONValue.object(["savedFeedPosts": .bool(false)]))
+        #expect(try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(body)).isEmpty)
+    }
+
     @Test("Concurrent verifier, badge and sidebar changes replay only local differences")
     func concurrentVerification() {
         let old = "did:web:old.example", added = "did:web:new.example", other = "did:web:other.example"

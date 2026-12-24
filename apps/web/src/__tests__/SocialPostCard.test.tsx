@@ -188,6 +188,20 @@ describe("Social Post Rendering", () => {
       expect(element.querySelector("[data-social-feed-section=author] a.block")?.textContent).toBe("Other");
     }
   });
+  it("shows a linked yellow feed avatar and one attribution chip per reposter", () => {
+    const sourceFeed = { kind: "feed" as const, uri: "at://did:plc:feed/app.bsky.feed.generator/science",
+      name: "Science", avatar: "https://images.example/science.png", pinned: false };
+    const value = { ...item(), sourceFeed, repostedBy: [author, { did: "did:plc:friend", handle: "friend.test", displayName: "Friend" }] };
+    const element = document.createElement("div");
+    element.innerHTML = card(value);
+    const chip = element.querySelector('a[aria-label="From Feed: Science"]')!;
+    expect(chip.className).toContain("bg-yellow-100");
+    expect(chip.textContent).toBe("Science");
+    expect(chip.getAttribute("href")).toBe(`/social?feed=${encodeURIComponent(sourceFeed.uri)}`);
+    expect(chip.querySelector("img")?.getAttribute("src")).toBe(sourceFeed.avatar);
+    expect(Array.from(element.querySelectorAll("p")).map(p => p.textContent).filter(text => text?.startsWith("Reposted by")))
+      .toEqual(["Reposted by Other", "Reposted by Friend"]);
+  });
   it("shows the reposter's own pronouns beside their attribution name", () => {
     const value = item();
     value.reason = { $type: "app.bsky.feed.defs#reasonRepost", by: {

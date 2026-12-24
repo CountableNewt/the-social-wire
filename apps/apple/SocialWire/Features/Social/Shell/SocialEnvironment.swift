@@ -40,6 +40,8 @@ final class SocialEnvironment {
             }
         }
     }
+    /// Synced per viewer with the web **Saved Feed Posts** setting.
+    var savedFeedPosts: Bool { SocialSettingsStore.store(for: viewerDID).settings.savedFeedPosts }
     /// Badge count the Notifications list was last refreshed for.
     @ObservationIgnored private var notificationsRefreshedForBadgeCount: Int?
     @ObservationIgnored private let articleEmbed: StandardSiteMetadataModel.ArticleLookup
@@ -61,7 +63,7 @@ final class SocialEnvironment {
         scheduling = SchedulingModel(client: SkejSchedulingClient(gateway: gateway, viewerDID: viewerDID, resolveHandle: resolveHandle))
         livePosts = LivePostModel(client: LivePostClient(xrpc: xrpc, did: viewerDID, resolveHandle: resolveHandle, pdsURL: { [weak auth] in auth?.session?.pdsURL }))
         feeds = HomeFeedsModel(
-            homeTimeline: TimelineModel(source: services.timelineSource),
+            homeSource: services.timelineSource,
             sourceFactory: services.feedTimelineSource
         )
         pinnedFeeds = PinnedFeedsModel(source: services.pinnedFeedsSource)

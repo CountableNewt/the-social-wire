@@ -118,7 +118,8 @@ struct HomeTimelineView: View {
 
     private var timelineContent: some View {
         TimelineFeedView(
-            timeline: activeFeeds.timeline(for: selectedItem),
+            feed: activeFeeds.feedTimeline(for: selectedItem),
+            mixSavedFeeds: selectedItem.feed == nil && social.savedFeedPosts,
             pinnedFeeds: activePinnedFeeds
         )
         .environment(activeServices)

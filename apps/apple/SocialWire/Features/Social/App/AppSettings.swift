@@ -16,6 +16,7 @@ final class AppSettings {
     var contentProviderProxy: String = ContentProviderPreferences.blueskyProxy
     var includesBlueskyModeration: Bool = true
     var additionalLabelerDIDs: [String] = []
+    var savedFeedPosts: Bool = true
 
     init(
         themeColor: AppThemeColor = .blue,
@@ -84,6 +85,7 @@ extension AppSettings {
         if !verifiesJerry { verification["verifiesJerry"] = .bool(false) }
         if !colors.isEmpty { verification["verifierColors"] = .object(colors.mapValues(JSONValue.string)) }
         return [
+            "savedFeedPosts": .bool(savedFeedPosts),
             "verification": .object(verification),
             "socialSettings": .object([
                 "videoPlaybackPolicy": .string(videoPlaybackPolicy.rawValue),
@@ -108,6 +110,7 @@ extension AppSettings {
                 ($0.key == "bluesky" || trustedVerifierDIDs.contains($0.key)) && AppThemeColor.badgeColor($0.value) != nil
             }
         }
+        if case .bool(let value) = record["savedFeedPosts"] { savedFeedPosts = value }
         guard let fields = record["socialSettings"]?.object else { return }
         if let policy = fields["videoPlaybackPolicy"]?.string.flatMap(VideoPlaybackPolicy.init(rawValue:)) { videoPlaybackPolicy = policy }
         if let style = fields["stockChartStyle"]?.string.flatMap(StockChartStyle.init(rawValue:)) { stockChartStyle = style }

@@ -80,6 +80,26 @@ function servePage(value: Client.BlueskySocialPage = { feed: [] }) {
 }
 
 describe("Social timeline page", () => {
+  it("mixes saved generators after four Following posts, skipping overlaps, lists and failed feeds", async () => {
+    const saved = { kind: "feed" as const, name: "Birdwatching", pinned: false, uri: "at://did:plc:creator/app.bsky.feed.generator/birds" };
+    serveCatalog({ feeds: [Client.SOCIAL_FOLLOWING_FEED, saved, { ...saved, uri: saved.uri + "2" },
+      { ...saved, kind: "list", uri: "at://did:plc:creator/app.bsky.graph.list/list" }], moderation: safety });
+    const following = Array.from({ length: 5 }, (_, index) => item(String(index), "Following row " + index));
+    const fetch = servePage().mockImplementation(async ({ feed }) => {
+      if (feed.kind === "following") return { feed: following };
+      if (feed.uri !== saved.uri) throw new Error("offline");
+      return { feed: [following[0], item("bird", "A rare bird")] };
+    });
+    await show();
+    await screen.findByText("A rare bird");
+    const rows = document.querySelectorAll("[data-social-feed-row]");
+    expect(rows).toHaveLength(6);
+    expect(rows[4].textContent).toContain("Birdwatching");
+    expect(rows[4].textContent).toContain("A rare bird");
+    expect(rows[5].textContent).toContain("Following row 4");
+    expect(fetch.mock.calls.some(([args]) => args.feed.kind === "list")).toBe(false);
+  });
+
   it("groups unchanged timeline pages only once, including sidebar metadata updates", async () => {
     serveCatalog();
     servePage({ feed: [item("visible", "Visible post")] });

@@ -1156,7 +1156,7 @@ final class SocialWireAppModel {
                       self.localPortableValues(for: viewer) == local else { return }
 #if os(iOS)
                 let store = SocialSettingsStore.store(for: viewer)
-                if store.settings.portableValues != result.filter({ $0.key == "verification" || $0.key == "socialSettings" }) {
+                if store.settings.portableValues != result.filter({ ["verification", "socialSettings", "savedFeedPosts"].contains($0.key) }) {
                     store.settings.applyPortableValues(result)
                     try store.container.mainContext.save()
                 }
@@ -1213,6 +1213,9 @@ final class SocialWireAppModel {
                 }
             } else if key == "sidebarExpandedKeys", current[key] != nil {
                 if baseline[key] != value { merged[key] = mergeMembership(value, baseline[key], current[key]) }
+            } else if key == "savedFeedPosts", current[key] != nil {
+                // Baselines saved before this setting existed mean the default, not a local edit.
+                if (baseline[key] ?? .bool(true)) != value { merged[key] = value }
             } else if current[key] == nil || baseline[key] != value {
                 merged[key] = value
             }

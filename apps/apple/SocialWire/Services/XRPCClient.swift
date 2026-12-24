@@ -496,7 +496,7 @@ final class XRPCClient {
         try auth.requireScopes(["repo:\(collection)?action=update"])
     }
 
-    static let spacePreferenceKeys = ["feedPositions", "verification", "socialSettings", "sidebarExpandedKeys"]
+    static let spacePreferenceKeys = ["feedPositions", "verification", "socialSettings", "sidebarExpandedKeys", "savedFeedPosts"]
 
     static func publicRecordBody<Record: Encodable>(collection: String, record: Record) throws -> AnyEncodable {
         guard [PDSRecordService.preferences, PDSRecordService.legacyPreferences].contains(collection) else {
@@ -580,6 +580,7 @@ final class XRPCClient {
         var record = record
         if [PDSRecordService.preferences, PDSRecordService.legacyPreferences].contains(collection) {
             record.removeValue(forKey: "feedPositions")
+            record.removeValue(forKey: "savedFeedPosts")
         }
         func readback() async throws -> StrongRef? {
             let existing: RepoRecord<[String: JSONValue]>? = try await authorizedRepoGetRecord(
