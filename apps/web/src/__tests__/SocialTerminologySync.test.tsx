@@ -5,6 +5,7 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Auth from "@/hooks/useAuth";
 import { SocialTerminologyProvider } from "@/hooks/useSocialTerminology";
 import { accountPreferencesQueryKey } from "@/hooks/useReadLaterPreferences";
+import { FollowingSettings } from "@/components/Account/FollowingSettings";
 import { SocialTerminologySettings } from "@/components/Account/SocialTerminologySettings";
 import { SocialTerminologySync } from "@/components/SocialTerminologySync";
 import { personalSpaceClient } from "@/lib/personalSpaceClient";
@@ -37,7 +38,7 @@ function fixture() {
   const ensure = spyOn(client, "ensure").mockResolvedValue(space);
   restores.push(() => { queries.clear(); auth.mockRestore(); read.mockRestore(); write.mockRestore(); create.mockRestore(); ensure.mockRestore(); });
   const mount = () => render(<QueryClientProvider client={queries}><SocialTerminologyProvider>
-    <SocialTerminologySync /><SocialTerminologySettings />
+    <SocialTerminologySync /><SocialTerminologySettings /><FollowingSettings />
   </SocialTerminologyProvider></QueryClientProvider>);
   return { mount, record, read, write, create };
 }
@@ -75,4 +76,30 @@ it("retains an offline edit across reload and creates only a private record on r
   f.mount();
   await waitFor(() => expect(f.create).toHaveBeenCalledTimes(1));
   expect((f.create.mock.calls[0]![2] as PreferencesRecord).socialTerminology).toEqual({ post: "Skeet" });
+});
+
+it("defaults Following to on, queues an offline opt-out, and preserves it across preference writes", async () => {
+  const f = fixture();
+  f.read.mockResolvedValue(undefined);
+  const view = f.mount();
+  for (const name of ["HTMLElement", "HTMLInputElement", "Element", "Node", "PointerEvent"] as const) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value: window[name] });
+    restores.push(() => descriptor ? Object.defineProperty(globalThis, name, descriptor) : Reflect.deleteProperty(globalThis, name));
+  }
+  const toggle = () => screen.getByRole("switch", { name: "Saved Feed Posts" });
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(toggle());
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  await waitFor(() => expect(f.read).toHaveBeenCalled());
+  expect(f.write).not.toHaveBeenCalled();
+  view.unmount();
+  f.read.mockResolvedValue(f.record);
+  f.mount();
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  await waitFor(() => expect(f.write).toHaveBeenCalledTimes(1));
+  const saved = f.write.mock.calls[0]![2] as PreferencesRecord;
+  expect(saved.savedFeedPosts).toBe(false);
+  expect(saved.socialTerminology).toEqual(f.record.value.socialTerminology);
+  expect(mergePreferencesRecord({ showSocial: true }, saved).savedFeedPosts).toBe(false);
 });

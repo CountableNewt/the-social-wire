@@ -219,6 +219,10 @@
               "additionalLabelerDIDs": { "type": "array", "items": { "type": "string", "format": "did" } }
             }
           },
+          "savedFeedPosts": {
+            "type": "boolean",
+            "description": "Mix saved feed posts into Social Following. Defaults to true when absent. Personal Space only."
+          },
           "socialTerminology": {
             "type": "object",
             "description": "Singular display names shared by Social clients through the account’s Personal Space only. Clients use Post, Follower and Mutual for missing choices.",

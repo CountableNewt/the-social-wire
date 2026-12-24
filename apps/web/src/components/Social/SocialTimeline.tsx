@@ -19,6 +19,9 @@ import { useSelectedAppView } from "@/hooks/useSelectedAppView";
 import { BLUESKY_APPVIEW, setSelectedAppView } from "@/lib/appViewSelection";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useBlueskySocialTimeline } from "@/hooks/useBlueskySocialTimeline";
+import { useSavedFeedCandidates } from "@/hooks/useSavedFeedCandidates";
+import { useSavedFeedPosts } from "@/hooks/useSavedFeedPosts";
+import { interleaveSavedFeedPosts } from "@/lib/interleaveSavedFeedPosts";
 import { useSocialFeedScroll } from "@/hooks/useSocialFeedScroll";
 import { useSocialPostNavigation } from "@/hooks/useSocialPostNavigation";
 import { flattenSocialPages, SOCIAL_FOLLOWING_FEED, socialErrorMessage, socialFeedFromSearchParams, socialPostIdentity } from "@/lib/blueskySocialClient";
@@ -60,11 +63,17 @@ function SocialTimelineContent() {
   const timeline = useBlueskySocialTimeline(feed, moderation, homeAccount?.actorScope);
   const selected = catalog.data?.feeds.find(item => item.kind === feed.kind && item.uri === feed.uri) ?? feed;
   const pages = timeline.data?.pages;
+  const { savedFeedPosts } = useSavedFeedPosts();
+  const { items: candidates, refresh: refreshCandidates } = useSavedFeedCandidates(
+    feed.kind === "following" && savedFeedPosts ? catalog.data?.feeds : undefined,
+    moderation, pages?.length ?? 0, homeAccount?.actorScope,
+  );
   const posts = useMemo(() => {
     if (!moderation || !pages) return [];
-    return groupSocialFeedItems(flattenSocialPages(pages), moderation)
+    const grouped = groupSocialFeedItems([...flattenSocialPages(pages), ...candidates], moderation)
       .filter(item => !moderateSocialPost(item.post, moderation).ui("contentList").filter);
-  }, [pages, moderation]);
+    return interleaveSavedFeedPosts(grouped);
+  }, [pages, moderation, candidates]);
   useSocialNavigationTiming(!!moderation && posts.length > 0);
   useFeedFirstContentTiming(`social:${activeDid}:${feed.kind}:${feed.uri ?? ""}`, !!moderation && posts.length > 0, !timeline.isFetchedAfterMount);
   const delegatedSessionError = isDelegated ? homeAccount?.sessionError : undefined;
@@ -79,8 +88,9 @@ function SocialTimelineContent() {
   const refresh = useCallback(async () => {
     setScrollReset(value => value + 1);
     resetSocialFeedViewport(scrollContainer.current);
+    void refreshCandidates?.();
     await refreshFirstPage(async () => (await refetchSafety()).moderation);
-  }, [refetchSafety, refreshFirstPage, scrollContainer]);
+  }, [refetchSafety, refreshFirstPage, refreshCandidates, scrollContainer]);
 
   const focusedPostIndex = useMemo(() => {
     if (!focusedIdentity) return -1;

@@ -216,13 +216,14 @@ export async function getBlueskySocialPage(args: {
   cursor?: string;
   signal?: AbortSignal;
   deferReplyHydration?: boolean;
+  limit?: number;
 }): Promise<BlueskySocialPage> {
   if (args.moderation.userDid !== args.session.did) throw new Error("Your account changed. Please reload this feed.");
   if (args.feed.kind !== "following" && !validFeedUri(args.feed.uri, args.feed.kind)) throw new Error("This social feed link is invalid.");
   const agent = createAuthenticatedAppViewAgent(args.session);
   agent.configureLabelers(args.moderation.prefs.labelers.map(labeler => labeler.did));
   // Keep the first response small enough to paint promptly. Scrolling uses larger pages.
-  const params = { cursor: args.cursor, limit: args.cursor === undefined ? 12 : 30 };
+  const params = { cursor: args.cursor, limit: args.limit ?? (args.cursor === undefined ? 12 : 30) };
   const options = { signal: args.signal };
   const response = args.feed.kind === "following"
     ? await agent.getTimeline(params, options)

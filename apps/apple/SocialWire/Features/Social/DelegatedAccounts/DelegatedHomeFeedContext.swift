@@ -29,7 +29,7 @@ final class DelegatedHomeFeedContext {
         )
         self.services = services
         self.feeds = HomeFeedsModel(
-            homeTimeline: TimelineModel(source: services.timelineSource),
+            homeSource: services.timelineSource,
             sourceFactory: services.feedTimelineSource
         )
         self.pinnedFeeds = PinnedFeedsModel(source: services.pinnedFeedsSource)

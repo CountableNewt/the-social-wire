@@ -47,3 +47,10 @@ test("tool visibility accepts independent section and per-tool choices", () => {
   expect(() => validate({ showToolsSection: "true" })).toThrow();
   expect(() => validate({ hiddenTools: [false] })).toThrow();
 });
+
+test("saved feed mixing accepts an optional boolean", () => {
+  for (const savedFeedPosts of [true, false]) {
+    expect(() => lexicons.assertValidRecord(record.$type, { ...record, savedFeedPosts })).not.toThrow();
+  }
+  expect(() => lexicons.assertValidRecord(record.$type, { ...record, savedFeedPosts: "false" })).toThrow();
+});

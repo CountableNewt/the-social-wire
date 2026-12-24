@@ -7,6 +7,7 @@ import { AccountProfileSettings } from "./AccountProfileSettings";
 import { SocialTerminologySettings } from "./SocialTerminologySettings";
 import { AppearanceSettingsSection } from "./AppearanceSettingsSection";
 import { ArticleModerationSettingsSection } from "./ArticleModerationSettingsSection";
+import { FollowingSettings } from "./FollowingSettings";
 import { FeedSettingsSection } from "./FeedSettingsSection";
 import { OpmlImportSection } from "./OpmlImportSection";
 import { PDSReadStateSettingsSection } from "./PDSReadStateSettingsSection";
@@ -25,7 +26,7 @@ const categories = [
     label: "Reading & Feeds",
     summary: "Article behavior and sidebar visibility",
     Icon: BookOpen,
-    render: () => <FeedSettingsSection />,
+    render: () => <><FollowingSettings /><FeedSettingsSection /></>,
   },
   {
     id: "podcasts",

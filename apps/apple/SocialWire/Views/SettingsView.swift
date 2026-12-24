@@ -26,6 +26,9 @@ struct SettingsView: View {
                 ScheduledContentPrivacySection(model: appModel.scheduledContentPrivacy, owner: viewerDID)
                 NewsStartupSettingsSection(viewerDID: viewerDID)
                     .id(viewerDID)
+#if os(iOS)
+                FollowingSettingsSection(viewerDID: viewerDID)
+#endif
             }
 
             if appModel.personalSpaceCleanupPending {

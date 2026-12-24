@@ -24,6 +24,9 @@ import { SocialPostEmbed } from "./SocialPostEmbed";
 import { SocialRichText } from "./SocialRichText";
 import { SocialPostCashtagCard } from "./Markets/SocialPostCashtagCard";
 import { SocialReplyLabel } from "./SocialReplyLabel";
+import type { SocialFeedItem } from "@/lib/socialFeedGrouping";
+import { socialFeedHref } from "@/lib/blueskySocialClient";
+import { SocialFeedAvatar } from "./SocialFeedAvatar";
 import { SocialAttributionChip } from "./SocialAttributionChip";
 import { SocialQuoteAttribution } from "./SocialQuoteAttribution";
 import { SocialPostLabels } from "./SocialPostLabels";
@@ -46,7 +49,7 @@ export function SocialPostCard({
   showListening = true,
   analyticsSurface = "social-feed",
 }: {
-  item: AppBskyFeedDefs.FeedViewPost;
+  item: SocialFeedItem;
   moderation: ModerationOpts;
   onOpen?: () => void;
   actions?: ReactNode;
@@ -86,13 +89,7 @@ export function SocialPostCard({
     identity.blur || identity.filter || identity.noOverride
       ? "Account"
       : post.author.displayName || post.author.handle;
-  const repost = AppBskyFeedDefs.isReasonRepost(item.reason)
-    ? item.reason.by
-    : undefined;
-  const reposter = repost ? moderateProfile(repost, moderation) : undefined;
-  const reposterIdentity = reposter?.ui("displayName");
-  const reposterList = reposter?.ui("profileList");
-  const showReposter = repost && ![reposterList, reposterIdentity].some(ui => ui?.filter || ui?.blur || ui?.noOverride);
+  const reposts = item.repostedBy ?? (AppBskyFeedDefs.isReasonRepost(item.reason) ? [item.reason.by] : []);
   const quotedRecord: AppBskyEmbedRecord.View["record"] | undefined = AppBskyEmbedRecord.isView(post.embed)
     ? post.embed.record
     : AppBskyEmbedRecordWithMedia.isView(post.embed)
@@ -111,8 +108,21 @@ export function SocialPostCard({
         const target = event.target;
         if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, input, video, audio') && !window.getSelection()?.toString()) { event.stopPropagation(); onOpen(); }
       } : undefined}>
-      {repost ? (
-        <SocialAttributionChip reason="repost" label={showReposter ? "Reposted by" : "Reposted by an account"} moderation={moderation} author={showReposter ? repost : undefined} />
+      {item.sourceFeed || reposts.length > 0 ? (
+        <div className="flex min-w-0 flex-wrap gap-1.5">
+          {item.sourceFeed && (
+            <a href={socialFeedHref(item.sourceFeed)} aria-label={`From Feed: ${item.sourceFeed.name}`}
+              className="inline-flex max-w-full items-center gap-1.5 self-start rounded-2xl border border-yellow-300 bg-yellow-100 px-2 py-1 text-xs text-yellow-950 hover:underline dark:border-yellow-700 dark:bg-yellow-950 dark:text-yellow-200">
+              <SocialFeedAvatar feed={item.sourceFeed} compact />
+              <span className="truncate">{item.sourceFeed.name}</span>
+            </a>
+          )}
+          {reposts.map(repost => {
+            const profile = moderateProfile(repost, moderation);
+            if ([profile.ui("profileList"), profile.ui("displayName")].some(ui => ui.filter || ui.blur || ui.noOverride)) return null;
+            return <SocialAttributionChip key={repost.did} reason="repost" label="Reposted by" moderation={moderation} author={repost} />;
+          })}
+        </div>
       ) : null}
       {reply ? (
         <SocialReplyLabel reply={reply} moderation={moderation} onOpenPost={onOpenPost} />
