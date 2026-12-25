@@ -7,6 +7,7 @@ import { BRAND_ACCOUNT_OAUTH_SCOPES } from "@/lib/brandAccounts/brandAccountScop
 import { Agent } from "@atproto/api";
 import { resolveAtprotoNetwork, atprotoScopesForNetwork, localLoopbackOAuthScopes, authorizationScopesForClient } from "@/lib/atprotoNetwork";
 import { AT_PROTO_OAUTH_SCOPES, BLUESKY_VIDEO_SCOPES } from "@/lib/atprotoOAuthScopes";
+import { LATR_MIGRATION_CLEANUP_REPO_OAUTH_SCOPES } from "latr-packages/gateway-client";
 import { LocalAppViewAgent } from "@/lib/localAppViewAgent";
 import { getBlueskySocialCatalog } from "@/lib/blueskySocialClient";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -25,6 +26,15 @@ describe("local ATProto network", () => {
       for (const scope of BLUESKY_VIDEO_SCOPES) expect(hosted.split(" ")).toContain(scope);
     }
     expect(isolated).toContain("repo:app.bsky.feed.post?action=create");
+  });
+  it("omits retired L@tr cleanup grants only for the isolated sandbox", () => {
+    const grants = (env: string, input?: typeof local) => atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES, resolveAtprotoNetwork(env, input)).split(" ");
+    for (const scope of LATR_MIGRATION_CLEANUP_REPO_OAUTH_SCOPES) {
+      expect(grants("local", local)).not.toContain(scope);
+      expect(grants("local")).toContain(scope);
+      for (const env of ["prod", "dev"]) expect(grants(env, local)).toContain(scope);
+    }
+    expect(grants("local", local)).toContain("rpc:app.bsky.graph.muteActor?aud=did:web:appview.atmosbox.test%23bsky_appview");
   });
   it("selects the explicit local endpoints and empty app labelers", () => {
     expect(resolveAtprotoNetwork("local", local)).toEqual({ ...local, appLabelers: [], chatServiceDid: undefined });
@@ -48,7 +58,7 @@ describe("local ATProto network", () => {
     const expanded = migrationGrant.defs.main.permissions.flatMap(permission =>
       permission.collection.map(collection => `repo:${collection}?${permission.action.map(action => "action=" + action).join("&")}`));
     const repos = (input: string) => input.split(" ").filter(s => s.startsWith("repo:"));
-    expect([...repos(scopes), ...expanded].sort()).toEqual(repos(AT_PROTO_OAUTH_SCOPES).sort());
+    expect([...repos(scopes), ...expanded, ...LATR_MIGRATION_CLEANUP_REPO_OAUTH_SCOPES].sort()).toEqual(repos(AT_PROTO_OAUTH_SCOPES).sort());
     expect(atprotoScopesForNetwork(AT_PROTO_OAUTH_SCOPES, resolveAtprotoNetwork("prod"))).toBe(AT_PROTO_OAUTH_SCOPES);
   });
   it("keeps the local loopback client within the URL budget with identical metadata and PAR scopes", () => {

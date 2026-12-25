@@ -11,7 +11,7 @@ struct ThreadPostRow: View {
     var body: some View {
         let post = entry.post
 
-        SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
+        SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels, explainsWithheldAuthor: true) {
         if services.postManagement.deleted.contains(post.uri) {
             Label("Post Deleted", systemImage: "trash").foregroundStyle(.secondary)
         } else {

@@ -12,6 +12,7 @@ struct ConversationView: View {
     @State private var replyingTo: ChatModels.Message?
     @State private var reactionTarget: ChatModels.Message?
     @State private var showsLeaveConfirmation = false
+    @State private var moderation = SocialModerationMenuModel()
 
     init(conversationID: String) {
         self.conversationID = conversationID
@@ -33,7 +34,13 @@ struct ConversationView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let member = model.directMember, services.relationships.relationship(with: member.did).isBlocked {
+                SocialAccountStatusBanner(did: member.did)
+            } else {
+                composer
+            }
+        }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { conversationToolbar }
@@ -65,7 +72,16 @@ struct ConversationView: View {
             navigator(.profile(actor))
             return .handled
         })
-        .task { await model.load(services: services) }
+        .socialModerationDialogs(moderation)
+        .alert("Could Not Change Conversation Muting", isPresented: $model.muteDidFail) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Please try again.")
+        }
+        .task {
+            await model.load(services: services)
+            await model.loadRelationship(services: services)
+        }
     }
 
     private var conversationTitle: String {
@@ -173,6 +189,11 @@ struct ConversationView: View {
                     reactionTarget = message
                 }
                 Divider()
+                if !isOwn, let sender = message.sender, message.text != nil {
+                    Button("Report Message", systemImage: "flag", role: .destructive) {
+                        moderation.reportSubject = .message(did: sender.did, conversationID: conversationID, id: message.id)
+                    }
+                }
                 Button("Delete for Me", systemImage: "trash", role: .destructive) {
                     Task { await model.delete(message, services: services) }
                 }
@@ -288,10 +309,16 @@ struct ConversationView: View {
 
         ToolbarItemGroup(placement: .secondaryAction) {
             Button(
-                model.conversation?.muted == true ? "Unmute" : "Mute",
+                model.conversation?.muted == true ? "Unmute Conversation" : "Mute Conversation",
                 systemImage: model.conversation?.muted == true ? "bell" : "bell.slash"
             ) {
                 Task { await model.toggleMute(services: services) }
+            }
+            if let member = model.directMember {
+                Button("Report Conversation", systemImage: "flag", role: .destructive) {
+                    moderation.reportSubject = .conversation(did: member.did, id: conversationID)
+                }
+                SocialAccountModerationItems(did: member.did, handle: member.handle, model: moderation)
             }
             Button("Leave Conversation", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                 showsLeaveConfirmation = true

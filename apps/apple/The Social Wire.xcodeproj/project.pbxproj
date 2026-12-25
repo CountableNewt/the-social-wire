@@ -1066,6 +1066,29 @@
 		FF0BCD6863C067B348EA6E80 /* SocialListsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8472CACEFD8F12264206C4AD /* SocialListsView.swift */; };
 		FF97964879710270D92F2D16 /* StandardSiteRecommendRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE822842FE05262330E519E4 /* StandardSiteRecommendRecord.swift */; };
 		FFE46CED3F1CFF1335140BD8 /* LibraryNewsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0F6A7CA7D8969DB8EC6E06D /* LibraryNewsView.swift */; };
+		79F53530011314FA98DF1001 /* AppServices+Moderation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E290EE55EAE635BB9E78BB68 /* AppServices+Moderation.swift */; };
+		8AA5307712AFF55FB6557419 /* EnvironmentValues+OpenedProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1626121571D752B130E54A69 /* EnvironmentValues+OpenedProfile.swift */; };
+		A54854AF9EF0C3E2F3E39219 /* ModeratedAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = C927DDE1E56D7BE0DAFF6D53 /* ModeratedAccount.swift */; };
+		211DF816DCC9BFC314CBDD6F /* ModeratedAccountList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400574B6BAE796F49072EAE9 /* ModeratedAccountList.swift */; };
+		FF1D0BBB380E400B93ABDA48 /* ModeratedAccountRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A1CA4B6305221D4FCF5B27C /* ModeratedAccountRow.swift */; };
+		25EFD2E4B2EE9A4123403116 /* ModeratedAccountsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77D5851D07148FD6EA9ACC2 /* ModeratedAccountsModel.swift */; };
+		177B5955F4B00709F250A7FD /* ModeratedAccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65C068AFC3124925F6FDA783 /* ModeratedAccountsView.swift */; };
+		29E1A9281FC2E670DBCEE622 /* SocialAccountModerationItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28B0DDF75BD7EFC7F60C72AF /* SocialAccountModerationItems.swift */; };
+		E88DCBB81E0607F266590696 /* SocialAccountStatusBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7211787CFBCC12FFC77A504C /* SocialAccountStatusBanner.swift */; };
+		044B921371F63B308E3EEA49 /* SocialModerationAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 705827655F6943788C69CC01 /* SocialModerationAction.swift */; };
+		BABB5F8AAD71FE643B434DC2 /* SocialModerationClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70AFB324B6C53923F8095835 /* SocialModerationClient.swift */; };
+		DA7B5998F970623987C2F5B4 /* SocialModerationDialogsModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34D1A9AEABC3F6B69EA640D6 /* SocialModerationDialogsModifier.swift */; };
+		443564EC3FF209314AAA9E4F /* SocialModerationError.swift in Sources */ = {isa = PBXBuildFile; fileRef = A629699BA9CACA58AF4A2EC2 /* SocialModerationError.swift */; };
+		EF6D04CBB7A119E796584CC2 /* SocialModerationMenuModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E6F022FF9B5ED9A77F677B4 /* SocialModerationMenuModel.swift */; };
+		162AF37F4C37F4FEF11A2078 /* SocialReauthorizeButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8627FD7E12C5E89E41425E37 /* SocialReauthorizeButton.swift */; };
+		1562835DF2C02ED8070997C8 /* SocialRelationship.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA37A39A18710D1DE57D70FA /* SocialRelationship.swift */; };
+		34F2D8B13020FDB63D4DF20E /* SocialRelationshipStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5082EFF03A8591259B1FC35C /* SocialRelationshipStore.swift */; };
+		344819CC759AE88E4445FBAE /* SocialReportReason.swift in Sources */ = {isa = PBXBuildFile; fileRef = 514B717D833DC7F6C1E5E164 /* SocialReportReason.swift */; };
+		C5EF0ABE608B334B1366CC03 /* SocialReportSubject.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E5BD8F79926B3F3A1EA6AB /* SocialReportSubject.swift */; };
+		5390FE43396A003A19217421 /* SocialReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F337C4B3CDF3170333C891E0 /* SocialReportView.swift */; };
+		2C2683B70EBC544A5E564E2A /* SocialThreadMuteButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB1D6A000AFDEBD08DA850D /* SocialThreadMuteButton.swift */; };
+		C8CDEB56CFC093A3F4A17794 /* SocialRelationshipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C0B087484329980D93BEBB /* SocialRelationshipTests.swift */; };
+		897838BA28E05030DAE57E1C /* SocialRelationshipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9C0B087484329980D93BEBB /* SocialRelationshipTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1768,6 +1791,28 @@
 		FEB43552E41C7E2B8B669ECA /* SkejScheduleStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkejScheduleStatus.swift; sourceTree = "<group>"; };
 		FF9D2449DB18481FCD074923 /* AccountBadgePillView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountBadgePillView.swift; sourceTree = "<group>"; };
 		FFE9476E13D9DFA09916FDFB /* PDSNoRedirectDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDSNoRedirectDelegate.swift; sourceTree = "<group>"; };
+		E290EE55EAE635BB9E78BB68 /* AppServices+Moderation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppServices+Moderation.swift"; sourceTree = "<group>"; };
+		1626121571D752B130E54A69 /* EnvironmentValues+OpenedProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EnvironmentValues+OpenedProfile.swift"; sourceTree = "<group>"; };
+		C927DDE1E56D7BE0DAFF6D53 /* ModeratedAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeratedAccount.swift; sourceTree = "<group>"; };
+		400574B6BAE796F49072EAE9 /* ModeratedAccountList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeratedAccountList.swift; sourceTree = "<group>"; };
+		4A1CA4B6305221D4FCF5B27C /* ModeratedAccountRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeratedAccountRow.swift; sourceTree = "<group>"; };
+		A77D5851D07148FD6EA9ACC2 /* ModeratedAccountsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeratedAccountsModel.swift; sourceTree = "<group>"; };
+		65C068AFC3124925F6FDA783 /* ModeratedAccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeratedAccountsView.swift; sourceTree = "<group>"; };
+		28B0DDF75BD7EFC7F60C72AF /* SocialAccountModerationItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialAccountModerationItems.swift; sourceTree = "<group>"; };
+		7211787CFBCC12FFC77A504C /* SocialAccountStatusBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialAccountStatusBanner.swift; sourceTree = "<group>"; };
+		705827655F6943788C69CC01 /* SocialModerationAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialModerationAction.swift; sourceTree = "<group>"; };
+		70AFB324B6C53923F8095835 /* SocialModerationClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialModerationClient.swift; sourceTree = "<group>"; };
+		34D1A9AEABC3F6B69EA640D6 /* SocialModerationDialogsModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialModerationDialogsModifier.swift; sourceTree = "<group>"; };
+		A629699BA9CACA58AF4A2EC2 /* SocialModerationError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialModerationError.swift; sourceTree = "<group>"; };
+		1E6F022FF9B5ED9A77F677B4 /* SocialModerationMenuModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialModerationMenuModel.swift; sourceTree = "<group>"; };
+		8627FD7E12C5E89E41425E37 /* SocialReauthorizeButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialReauthorizeButton.swift; sourceTree = "<group>"; };
+		EA37A39A18710D1DE57D70FA /* SocialRelationship.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialRelationship.swift; sourceTree = "<group>"; };
+		5082EFF03A8591259B1FC35C /* SocialRelationshipStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialRelationshipStore.swift; sourceTree = "<group>"; };
+		514B717D833DC7F6C1E5E164 /* SocialReportReason.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialReportReason.swift; sourceTree = "<group>"; };
+		A3E5BD8F79926B3F3A1EA6AB /* SocialReportSubject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialReportSubject.swift; sourceTree = "<group>"; };
+		F337C4B3CDF3170333C891E0 /* SocialReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialReportView.swift; sourceTree = "<group>"; };
+		EAB1D6A000AFDEBD08DA850D /* SocialThreadMuteButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialThreadMuteButton.swift; sourceTree = "<group>"; };
+		A9C0B087484329980D93BEBB /* SocialRelationshipTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialRelationshipTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1938,6 +1983,7 @@
 				75AD27243DCA424E132BCB9E /* SkejSchedulingTests.swift */,
 				6F053E087F6E5C8E9CF86986 /* SkyreaderSubscriptionsTests.swift */,
 				48BBD5C5031C537C41A28CF0 /* SocialModerationTests.swift */,
+				A9C0B087484329980D93BEBB /* SocialRelationshipTests.swift */,
 				F218C32E74FE8B1620069DD2 /* SocialWireGatewayClientTests.swift */,
 				F3130A8F5508FDC17BA1F4D7 /* SocialWireUtilityTests.swift */,
 				83A73D5CF8D305D80037880E /* StandardReaderListTests.swift */,
@@ -2226,6 +2272,7 @@
 				0FE50072D4AE264A1D5817CF /* Lists */,
 				9CC17B188D749A5CE140E2D5 /* LivePosts */,
 				157DF3FD9C29F706FDDAC0F4 /* Markets */,
+				61EF261228D196F05F6DDFF1 /* Moderation */,
 				F6CBEE13B0944CFFE14CE23E /* Notifications */,
 				EBADA72DE2F19220A14691F6 /* Profile */,
 				C6EE9EAFAF753C8D0286BCF8 /* Scheduling */,
@@ -3005,6 +3052,34 @@
 			path = Records;
 			sourceTree = "<group>";
 		};
+		61EF261228D196F05F6DDFF1 /* Moderation */ = {
+			isa = PBXGroup;
+			children = (
+				E290EE55EAE635BB9E78BB68 /* AppServices+Moderation.swift */,
+				1626121571D752B130E54A69 /* EnvironmentValues+OpenedProfile.swift */,
+				C927DDE1E56D7BE0DAFF6D53 /* ModeratedAccount.swift */,
+				400574B6BAE796F49072EAE9 /* ModeratedAccountList.swift */,
+				4A1CA4B6305221D4FCF5B27C /* ModeratedAccountRow.swift */,
+				A77D5851D07148FD6EA9ACC2 /* ModeratedAccountsModel.swift */,
+				65C068AFC3124925F6FDA783 /* ModeratedAccountsView.swift */,
+				28B0DDF75BD7EFC7F60C72AF /* SocialAccountModerationItems.swift */,
+				7211787CFBCC12FFC77A504C /* SocialAccountStatusBanner.swift */,
+				705827655F6943788C69CC01 /* SocialModerationAction.swift */,
+				70AFB324B6C53923F8095835 /* SocialModerationClient.swift */,
+				34D1A9AEABC3F6B69EA640D6 /* SocialModerationDialogsModifier.swift */,
+				A629699BA9CACA58AF4A2EC2 /* SocialModerationError.swift */,
+				1E6F022FF9B5ED9A77F677B4 /* SocialModerationMenuModel.swift */,
+				8627FD7E12C5E89E41425E37 /* SocialReauthorizeButton.swift */,
+				EA37A39A18710D1DE57D70FA /* SocialRelationship.swift */,
+				5082EFF03A8591259B1FC35C /* SocialRelationshipStore.swift */,
+				514B717D833DC7F6C1E5E164 /* SocialReportReason.swift */,
+				A3E5BD8F79926B3F3A1EA6AB /* SocialReportSubject.swift */,
+				F337C4B3CDF3170333C891E0 /* SocialReportView.swift */,
+				EAB1D6A000AFDEBD08DA850D /* SocialThreadMuteButton.swift */,
+			);
+			path = Moderation;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -3571,6 +3646,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C8CDEB56CFC093A3F4A17794 /* SocialRelationshipTests.swift in Sources */,
 				0CB5B4B32238F3E8BE68F12F /* ATProtoOAuthServiceTests.swift in Sources */,
 				5001A4B1D412EFD54BE8E9CB /* ATProtoSessionDPoPTests.swift in Sources */,
 				0765C7F2BB97445DE0645AC6 /* AggregateFeedSnapshotCacheTests.swift in Sources */,
@@ -3634,6 +3710,27 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2C2683B70EBC544A5E564E2A /* SocialThreadMuteButton.swift in Sources */,
+				5390FE43396A003A19217421 /* SocialReportView.swift in Sources */,
+				C5EF0ABE608B334B1366CC03 /* SocialReportSubject.swift in Sources */,
+				344819CC759AE88E4445FBAE /* SocialReportReason.swift in Sources */,
+				34F2D8B13020FDB63D4DF20E /* SocialRelationshipStore.swift in Sources */,
+				1562835DF2C02ED8070997C8 /* SocialRelationship.swift in Sources */,
+				162AF37F4C37F4FEF11A2078 /* SocialReauthorizeButton.swift in Sources */,
+				EF6D04CBB7A119E796584CC2 /* SocialModerationMenuModel.swift in Sources */,
+				443564EC3FF209314AAA9E4F /* SocialModerationError.swift in Sources */,
+				DA7B5998F970623987C2F5B4 /* SocialModerationDialogsModifier.swift in Sources */,
+				BABB5F8AAD71FE643B434DC2 /* SocialModerationClient.swift in Sources */,
+				044B921371F63B308E3EEA49 /* SocialModerationAction.swift in Sources */,
+				E88DCBB81E0607F266590696 /* SocialAccountStatusBanner.swift in Sources */,
+				29E1A9281FC2E670DBCEE622 /* SocialAccountModerationItems.swift in Sources */,
+				177B5955F4B00709F250A7FD /* ModeratedAccountsView.swift in Sources */,
+				25EFD2E4B2EE9A4123403116 /* ModeratedAccountsModel.swift in Sources */,
+				FF1D0BBB380E400B93ABDA48 /* ModeratedAccountRow.swift in Sources */,
+				211DF816DCC9BFC314CBDD6F /* ModeratedAccountList.swift in Sources */,
+				A54854AF9EF0C3E2F3E39219 /* ModeratedAccount.swift in Sources */,
+				8AA5307712AFF55FB6557419 /* EnvironmentValues+OpenedProfile.swift in Sources */,
+				79F53530011314FA98DF1001 /* AppServices+Moderation.swift in Sources */,
 				868A6DDC9B182E72B6889BB3 /* ATProtoBlob.swift in Sources */,
 				4CE7098B11918CDACD5AA09C /* ATProtoOAuthConfig.swift in Sources */,
 				68209C85E92EA3DC4791D5C1 /* ATProtoOAuthService.swift in Sources */,
@@ -4226,6 +4323,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				897838BA28E05030DAE57E1C /* SocialRelationshipTests.swift in Sources */,
 				A96FD7E9DC94ACFB4C9B18D2 /* ATProtoOAuthServiceTests.swift in Sources */,
 				B53246B0BA1039AEE8DDA9DF /* ATProtoSessionDPoPTests.swift in Sources */,
 				5DDFEFFE49EEE69B84D2EAC7 /* AggregateFeedSnapshotCacheTests.swift in Sources */,

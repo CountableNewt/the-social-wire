@@ -48,6 +48,8 @@ final class AppServices {
     let postManagement: PostManagementStore
     let postPDSRequest: AppViewRequest
     let postPDSProcedure: AppViewProcedure
+    /// Sends `com.atproto.moderation` calls to Bluesky Moderation.
+    let moderationProcedure: AppViewProcedure
     let postActionSource: MarkdownPostActionSource
     let currentProfile: CurrentProfileModel
     let accountBadgeProfiles: AccountBadgeProfileStore
@@ -86,11 +88,13 @@ final class AppServices {
         updateEventRsvp: @escaping EventRsvpUpdate,
         postManagement: PostManagementStore? = nil,
         postPDSRequest: @escaping AppViewRequest = { _, _ in throw URLError(.unsupportedURL) },
-        postPDSProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) }
+        postPDSProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
+        moderationProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) }
     ) {
         self.postManagement = postManagement ?? PostManagementStore()
         self.postPDSRequest = postPDSRequest
         self.postPDSProcedure = postPDSProcedure
+        self.moderationProcedure = moderationProcedure
         self.timelineSource = timelineSource
         self.appViewRequest = appViewRequest
         self.appViewProcedure = appViewProcedure

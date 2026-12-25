@@ -140,6 +140,14 @@ export const BLUESKY_MODERATION_RPC_SCOPES = [
   "rpc:app.bsky.graph.getList?aud=*",
 ] as const;
 
+/** Account and thread mutes are private AppView state; blocks are public repo records. */
+export const BLUESKY_MUTE_RPC_SCOPES = [
+  "rpc:app.bsky.graph.muteActor?aud=*",
+  "rpc:app.bsky.graph.unmuteActor?aud=*",
+  "rpc:app.bsky.graph.muteThread?aud=*",
+  "rpc:app.bsky.graph.unmuteThread?aud=*",
+] as const;
+
 export const STANDARD_SITE_SOCIAL_PERMISSION_SCOPE =
   "include:site.standard.authSocial";
 
@@ -194,6 +202,7 @@ export const AT_PROTO_OAUTH_SCOPES = [
   ...BLUESKY_DRAFT_RPC_SCOPES,
   ...BLUESKY_CHAT_RPC_SCOPES,
   ...BLUESKY_MODERATION_RPC_SCOPES,
+  ...BLUESKY_MUTE_RPC_SCOPES,
   ...BLUESKY_SOCIAL_REPO_SCOPES,
   ...CALENDAR_RSVP_REPO_SCOPES,
   ...LATR_REPO_OAUTH_SCOPES,

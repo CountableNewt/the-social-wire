@@ -1,7 +1,7 @@
 import { ScopePermissionsTransition, RepoPermission, RpcPermission, BlobPermission, SpacePermission, normalizeAtprotoOauthScopeValue } from "@atproto/oauth-scopes";
 import personalSpaceSchema from "../../../../packages/lexicons/app/thesocialwire/personal.json";
 import { atprotoScopesForNetwork } from "@/lib/atprotoNetwork";
-import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, CALENDAR_RSVP_REPO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
+import { AT_PROTO_OAUTH_SCOPES, AT_PROTO_OAUTH_METADATA_SCOPES, ARTICLE_PUBLISHING_SCOPES, BLUESKY_CHAT_RPC_SCOPES, BLUESKY_DRAFT_RPC_SCOPES, BLUESKY_MODERATION_RPC_SCOPES, BLUESKY_MUTE_RPC_SCOPES, BLUESKY_SOCIAL_REPO_SCOPES, BLUESKY_SOCIAL_RPC_SCOPES, BLUESKY_VIDEO_SCOPES, CALENDAR_RSVP_REPO_SCOPES, PDS_READ_STATE_REPO_SCOPES, SEMBLE_REPO_OAUTH_SCOPES, SKYREADER_REPO_SCOPES, SOCIAL_WIRE_REPO_SCOPES, STREAMPLACE_REPO_SCOPES, STANDARD_SITE_SOCIAL_PERMISSION_SCOPE, STANDARD_SITE_SUBSCRIPTION_SCOPE } from "@/lib/atprotoOAuthScopes";
 import { PERSONAL_SPACE_SCOPE, PERSONAL_SPACE_TYPE } from "@/lib/personalSpaceClient";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import { STANDARD_READER_LIST_SAVE_SCOPE, STANDARD_READER_LIST_WRITE_SCOPE } from "@/lib/standardReaderList";
@@ -19,9 +19,10 @@ export const OAUTH_FEATURE_SCOPES = {
   livestream: [...STREAMPLACE_REPO_SCOPES, USER_INPUT_BLOB_OAUTH_SCOPE],
   livePosts: SOCIAL_WIRE_REPO_SCOPES.filter(scope => scope.startsWith("repo:app.thesocialwire.liveEvent?")),
   chat: [...BLUESKY_CHAT_RPC_SCOPES],
+  mutes: [...BLUESKY_MUTE_RPC_SCOPES],
 } as const;
 export type OAuthFeature = keyof typeof OAUTH_FEATURE_SCOPES;
-export const OAUTH_FEATURE_LABELS: Record<OAuthFeature, string> = { reader: "Reader", personalSpace: "Personal Data", profile: "Profile", socialRead: "Social", posting: "Posting", readLater: "Read Later", semble: "Semble", feedback: "Feedback", livestream: "Livestream", livePosts: "Live Posts", chat: "Messages" };
+export const OAUTH_FEATURE_LABELS: Record<OAuthFeature, string> = { reader: "Reader", personalSpace: "Personal Data", profile: "Profile", socialRead: "Social", posting: "Posting", readLater: "Read Later", semble: "Semble", feedback: "Feedback", livestream: "Livestream", livePosts: "Live Posts", chat: "Messages", mutes: "Muting" };
 export function unionOAuthScopes(granted: string, required: readonly string[]): string {
   return [...new Set([...granted.split(/\s+/), ...required].filter(Boolean))].join(" ");
 }

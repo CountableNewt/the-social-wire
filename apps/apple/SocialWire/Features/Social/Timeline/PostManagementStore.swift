@@ -17,6 +17,7 @@ final class PostManagementStore {
     private(set) var edits: [String: Edit] = [:]
     private(set) var bridgedBodies: [String: BridgedPostBody] = [:]
     private(set) var moderationLabels: [String: [TimelineLabel]] = [:]
+    let relationships = SocialRelationshipStore()
     @ObservationIgnored private var accountAgeRequests: [String: Task<Date?, Never>] = [:]
 
     /// Share the profile lookup between all visible posts by the same viewer.
@@ -46,6 +47,7 @@ final class PostManagementStore {
         switch value {
         case .array(let values): values.forEach(ingest)
         case .object(let object):
+            relationships.ingest(object)
             // Quotes lose labels in the narrower Feeds model; retain the original envelopes.
             if let subject = object["uri"]?.string ?? object["did"]?.string,
                let labels = object["labels"]?.array {

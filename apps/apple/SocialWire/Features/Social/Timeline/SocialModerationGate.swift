@@ -6,10 +6,14 @@ struct SocialModerationGate<Content: View>: View {
     let uri: String
     let author: TimelineAuthor
     var labels: [TimelineLabel] = []
+    /// Threads and quotes explain a withheld post; feeds omit it.
+    var explainsWithheldAuthor = false
     @ViewBuilder let content: () -> Content
 
     @Environment(AppServices.self) private var services
+    @Environment(\.openedProfileDID) private var openedProfileDID
     @State private var revealedKey: String?
+    @State private var revealsMutedAuthor = false
 
     private var decision: SocialModerationDecision? {
         guard let snapshot = services.moderation.snapshot else { return nil }
@@ -32,36 +36,60 @@ struct SocialModerationGate<Content: View>: View {
     }
 
     var body: some View {
+        let relationship = services.relationships.relationship(with: author.did)
         Group {
-            switch decision {
-            case .show:
-                content()
-            case .warn:
-                VStack(alignment: .leading, spacing: 8) {
-                    SocialContentWarningDisclosure(isRevealed: revealedKey == revealKey) {
-                        revealedKey = revealedKey == revealKey ? nil : revealKey
-                    }
-                    if revealedKey == revealKey {
-                        content()
-                    }
+            if relationship.isBlocked {
+                if explainsWithheldAuthor {
+                    Label("Post From a Blocked Account", systemImage: "nosign").foregroundStyle(.secondary)
                 }
-            case .hide:
-                EmptyView()
-            case nil:
-                if let error = services.moderation.errorMessage {
+            } else if relationship.isMuted, author.did != openedProfileDID {
+                if explainsWithheldAuthor {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(error).foregroundStyle(.secondary)
-                        Button("Retry Moderation Settings") {
-                            Task { await services.moderation.refresh(services: services) }
+                        SocialContentWarningDisclosure(isRevealed: revealsMutedAuthor, title: "Muted Account") {
+                            revealsMutedAuthor.toggle()
                         }
+                        if revealsMutedAuthor { labeledContent }
                     }
-                } else {
-                    EmptyView()
                 }
+            } else {
+                labeledContent
             }
         }
         .task { await services.moderation.load(services: services) }
-        .onChange(of: uri) { _, _ in revealedKey = nil }
+        .onChange(of: uri) { _, _ in
+            revealedKey = nil
+            revealsMutedAuthor = false
+        }
         .onChange(of: decision) { _, _ in revealedKey = nil }
+    }
+
+    @ViewBuilder
+    private var labeledContent: some View {
+        switch decision {
+        case .show:
+            content()
+        case .warn:
+            VStack(alignment: .leading, spacing: 8) {
+                SocialContentWarningDisclosure(isRevealed: revealedKey == revealKey) {
+                    revealedKey = revealedKey == revealKey ? nil : revealKey
+                }
+                if revealedKey == revealKey {
+                    content()
+                }
+            }
+        case .hide:
+            EmptyView()
+        case nil:
+            if let error = services.moderation.errorMessage {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(error).foregroundStyle(.secondary)
+                    Button("Retry Moderation Settings") {
+                        Task { await services.moderation.refresh(services: services) }
+                    }
+                }
+            } else {
+                EmptyView()
+            }
+        }
     }
 }

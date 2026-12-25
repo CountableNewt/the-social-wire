@@ -6,7 +6,7 @@ import { ChatBskyConvoDefs, moderateProfile, type ChatBskyActorDefs } from "@atp
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { SocialConversationRow } from "./SocialConversationRow";
-import { SocialChatReportDialog } from "./SocialChatReportDialog";
+import { SocialReportDialog } from "./SocialReportDialog";
 import { chatProfileSafety } from "@/lib/chatProfileSafety";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { Button } from "@/components/ui/button";
@@ -255,6 +255,6 @@ export function SocialMessagesWorkspace({ viewerDid, draft = "" }: { viewerDid: 
       {actionError ? <p role="alert" className="text-destructive">{actionError}</p> : null}
       <DialogFooter><DialogClose disabled={chat.action.isPending} render={<Button variant="outline" />}>Cancel</DialogClose><Button variant={confirm.kind === "unblock" ? "default" : "destructive"} disabled={chat.action.isPending} onClick={() => { if (confirm.kind === "leave") void perform({ kind: "leave", convoId: confirm.convoId }); else if (confirm.subjectDid) void perform({ kind: confirm.kind, convoId: confirm.convoId, subjectDid: confirm.subjectDid, ...(confirm.kind === "unblock" && createdBlocks.current.has(confirm.subjectDid) ? { blockingUri: active?.members.find(member => member.did === confirm.subjectDid)?.viewer?.blocking ?? createdBlocks.current.get(confirm.subjectDid) } : {}) }); }}>{confirm.kind === "leave" ? "Delete Conversation" : confirm.kind === "block" ? "Block Account" : "Unblock Account"}</Button></DialogFooter>
     </DialogContent></Dialog> : null}
-    {report ? <SocialChatReportDialog key={`${report.convoId}:${report.messageId ?? "conversation"}`} pending={chat.action.isPending} error={actionError} onClose={() => { setReport(undefined); setActionError(undefined); }} onSubmit={(reasonType, reason) => { void perform({ kind: "report", ...report, reasonType, reason }); }} /> : null}
+    {report ? <SocialReportDialog title="Report Chat" key={`${report.convoId}:${report.messageId ?? "conversation"}`} pending={chat.action.isPending} error={actionError} onClose={() => { setReport(undefined); setActionError(undefined); }} onSubmit={(reasonType, reason) => { void perform({ kind: "report", ...report, reasonType, reason }); }} /> : null}
   </div>;
 }

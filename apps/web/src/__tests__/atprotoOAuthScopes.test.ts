@@ -21,6 +21,7 @@ import {
   SEMBLE_REPO_OAUTH_SCOPES,
   STANDARD_SITE_SOCIAL_PERMISSION_SCOPE,
   BLUESKY_MODERATION_RPC_SCOPES,
+  BLUESKY_MUTE_RPC_SCOPES,
 } from "@/lib/atprotoOAuthScopes";
 import {
   USER_INPUT_BLOB_OAUTH_SCOPE,
@@ -203,6 +204,12 @@ describe("atprotoOAuthScopes", () => {
       "rpc:app.bsky.graph.getListMutes?aud=*",
       "rpc:app.bsky.graph.getListBlocks?aud=*",
       "rpc:app.bsky.graph.getList?aud=*",
+    ]);
+    expect(BLUESKY_MUTE_RPC_SCOPES).toEqual([
+      "rpc:app.bsky.graph.muteActor?aud=*",
+      "rpc:app.bsky.graph.unmuteActor?aud=*",
+      "rpc:app.bsky.graph.muteThread?aud=*",
+      "rpc:app.bsky.graph.unmuteThread?aud=*",
     ]);
   });
 

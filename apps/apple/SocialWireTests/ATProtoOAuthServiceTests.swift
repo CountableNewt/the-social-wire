@@ -247,6 +247,10 @@ struct ATProtoOAuthServiceTests {
             "app.bsky.graph.getListMutes",
             "app.bsky.graph.getListBlocks",
             "app.bsky.graph.getList",
+            "app.bsky.graph.muteActor",
+            "app.bsky.graph.unmuteActor",
+            "app.bsky.graph.muteThread",
+            "app.bsky.graph.unmuteThread",
         ].map { "rpc:\($0)\(audience)" }
         let actual = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
         #expect(expected.allSatisfy(actual.contains))

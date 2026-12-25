@@ -25,6 +25,24 @@ struct ModerationSettingsView: View {
                 }
 
                 Section {
+                    ForEach([ModeratedAccountList.muted, .blocked], id: \.self) { list in
+                        NavigationLink {
+                            ModeratedAccountsView(list: list)
+                        } label: {
+                            Label {
+                                Text(list.title)
+                            } icon: {
+                                Image(systemName: list.systemImage)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Accounts")
+                } footer: {
+                    Text("Mutes are private. Blocks are public. Both apply across Bluesky.")
+                }
+
+                Section {
                     if contentPreferences.isLoading {
                         ProgressView("Loading Content Preferences…")
                     } else if let error = contentPreferences.errorMessage {
