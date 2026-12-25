@@ -54,7 +54,7 @@ for (const reason of ["expired", "edited", "young", "unknown"] as const) test(`e
  show(post, reason === "unknown" ? null : new Date(Date.now() - (reason === "young" ? 1 : 8) * 86400000).toISOString()); await menu(); expect(screen.getByRole("menuitem", { name: "Edit Post" }).getAttribute("aria-disabled")).toBe("true");
 });
 test("canceling deletion leaves both cards and never writes", async () => {
- const write = deleting(); show(makePost(), null, true); const dialog = await deletion(); fireEvent.click(dialog.getByRole("button", { name: "Cancel" })); await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+ const write = deleting(); show(makePost(), null, true); const dialog = await deletion(); fireEvent.click(dialog.getByRole("button", { name: "Cancel" })); await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
  expect(write).not.toHaveBeenCalled(); expect(authorize).not.toHaveBeenCalled(); expect(screen.getAllByText("Original Post")).toHaveLength(2);
 });
 test("failed deletion retains content and permits retry", async () => {
@@ -63,11 +63,11 @@ test("failed deletion retains content and permits retry", async () => {
 });
 test("successful deletion tombstones every rendered copy", async () => {
  const write = deleting(); show(makePost(), null, true); const dialog = await deletion(); fireEvent.click(dialog.getByRole("button", { name: "Delete Post" }));
- await waitFor(() => expect(screen.queryByText("Original Post")).toBeNull()); expect(screen.queryByLabelText("First Card")).toBeNull(); expect(screen.queryByLabelText("Second Card")).toBeNull(); expect(write).toHaveBeenCalledTimes(1);
+ await waitFor(() => expect(screen.queryByText("Original Post") === null).toBe(true)); expect(screen.queryByLabelText("First Card") === null).toBe(true); expect(screen.queryByLabelText("Second Card") === null).toBe(true); expect(write).toHaveBeenCalledTimes(1);
 });
 test("duplicate delete clicks perform one write", async () => {
  let finish!: () => void; const write = deleting(() => new Promise<void>(resolve => { finish = resolve; })); show(); const dialog = await deletion(); const button = dialog.getByRole("button", { name: "Delete Post" }); fireEvent.click(button); fireEvent.click(button);
- await waitFor(() => expect(write).toHaveBeenCalledTimes(1)); finish(); await waitFor(() => expect(screen.queryByText("Original Post")).toBeNull());
+ await waitFor(() => expect(write).toHaveBeenCalledTimes(1)); finish(); await waitFor(() => expect(screen.queryByText("Original Post") === null).toBe(true));
 });
 test("account switching during permission recovery prevents deletion", async () => {
  const write = deleting(); authorize.mockImplementation(async () => { activeDid = "did:plc:other"; return oauth; }); show(); const dialog = await deletion(); fireEvent.click(dialog.getByRole("button", { name: "Delete Post" }));
@@ -80,7 +80,7 @@ test("editing requires engagement acknowledgement and renders original history o
  const dialog = within(await screen.findByRole("dialog", { name: "Edit Post" })); const input = await dialog.findByRole("textbox", { name: "Post Text" }); fireEvent.change(input, { target: { value: "Corrected Post" } });
  expect(dialog.getByRole("button", { name: "Save Edit" }).hasAttribute("disabled")).toBe(true); expect(dialog.getByText(/resets its likes, reposts, and reply associations/)).toBeTruthy();
  fireEvent.click(dialog.getByRole("checkbox")); fireEvent.change(input, { target: { value: "Corrected Post Again" } }); expect((dialog.getByRole("checkbox") as HTMLInputElement).checked).toBe(false); expect(dialog.getByRole("button", { name: "Save Edit" }).hasAttribute("disabled")).toBe(true);
- fireEvent.click(dialog.getByRole("checkbox")); fireEvent.click(dialog.getByRole("button", { name: "Save Edit" })); await waitFor(() => expect(screen.getAllByText("Corrected Post")).toHaveLength(2)); expect(edit).toHaveBeenCalledTimes(1); expect(screen.getAllByText("Edited · View Original Text")).toHaveLength(2); expect(screen.getAllByText("Original Post").every(item => item.closest("details"))).toBe(true);
+ fireEvent.click(dialog.getByRole("checkbox")); fireEvent.click(dialog.getByRole("button", { name: "Save Edit" })); await waitFor(() => expect(screen.queryAllByText("Corrected Post").length).toBe(2)); expect(edit).toHaveBeenCalledTimes(1); expect(screen.getAllByText("Edited · View Original Text")).toHaveLength(2); expect(screen.getAllByText("Original Post").every(item => item.closest("details"))).toBe(true);
 });
 
 test("deletes and edits posts authored by a linked delegated account using its session", async () => {
@@ -142,7 +142,7 @@ test("deletes and edits posts authored by a linked delegated account using its s
  fireEvent.change(input, { target: { value: "Delegated Edited" } });
  fireEvent.click(editDialog.getByRole("checkbox"));
  fireEvent.click(editDialog.getByRole("button", { name: "Save Edit" }));
- await waitFor(() => expect(screen.getAllByText("Delegated Edited")).toHaveLength(2));
+ await waitFor(() => expect(screen.queryAllByText("Delegated Edited").length).toBe(2));
  expect(loadSpy).toHaveBeenCalledWith(expect.objectContaining({ session: brandOAuth, uri: brandPost.uri }));
  expect(editSpy).toHaveBeenCalledWith(expect.objectContaining({ session: brandOAuth, uri: brandPost.uri, text: "Delegated Edited" }));
  expect(authorize).toHaveBeenCalledWith("posting", ["repo:app.bsky.feed.post?action=create", "repo:app.bsky.feed.post?action=delete"], brandOAuth);
@@ -150,7 +150,7 @@ test("deletes and edits posts authored by a linked delegated account using its s
  // Delete delegated post and confirm both personal and delegated views tombstone
  const deleteDialog = await deletion();
  fireEvent.click(deleteDialog.getByRole("button", { name: "Delete Post" }));
- await waitFor(() => expect(screen.queryByLabelText("Personal View")).toBeNull());
- expect(screen.queryByLabelText("Delegated View")).toBeNull();
+ await waitFor(() => expect(screen.queryByLabelText("Personal View") === null).toBe(true));
+ expect(screen.queryByLabelText("Delegated View") === null).toBe(true);
  expect(deleteSpy).toHaveBeenCalledWith(expect.objectContaining({ session: brandOAuth, uri: brandPost.uri }));
 });

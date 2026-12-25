@@ -1,6 +1,6 @@
 import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -85,7 +85,7 @@ it("offers the account picker on reply and cancels without acting", async () => 
   fireEvent.contextMenu(screen.getByRole("button", { name: "Reply (0)" }));
   expect(await screen.findByLabelText("Act As")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
   expect(write).not.toHaveBeenCalled();
 });
 
@@ -153,6 +153,6 @@ it("supports Act As from a delegated timeline to act as the personal account and
   fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete Post" }));
   const dialog = await screen.findByRole("dialog", { name: "Delete Post?" });
-  fireEvent.click(dialog.querySelector("button:last-child")!);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete Post" }));
   await waitFor(() => expect(remove).toHaveBeenCalledWith(expect.objectContaining({ session: brand, uri: brandPost.uri })));
 });
