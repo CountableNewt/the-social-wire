@@ -130,4 +130,18 @@ final class SocialEnvironment {
             self.selectedHomeAccountDID = nil
         }
     }
+
+    func markPostDeleted(_ uri: String) {
+        services.postManagement.markDeleted(uri)
+        for context in delegatedHomeContexts.values {
+            context.services.postManagement.markDeleted(uri)
+        }
+    }
+
+    func markPostEdited(_ uri: String, edit: PostManagementStore.Edit) {
+        services.postManagement.markEdited(uri, edit: edit)
+        for context in delegatedHomeContexts.values {
+            context.services.postManagement.markEdited(uri, edit: edit)
+        }
+    }
 }

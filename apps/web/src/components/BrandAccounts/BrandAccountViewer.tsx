@@ -1,9 +1,11 @@
 "use client";
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePageReadDelay } from "@/hooks/usePageReadDelay";
+import { useBrandAccounts } from "@/hooks/useBrandAccounts";
+import type { SocialActorScope } from "@/contexts/SocialHomeAccountContext";
 import { AppBskyFeedDefs, moderateProfile, type AppBskyActorDefs, type AppBskyFeedDefs as FeedTypes } from "@atproto/api";
 import { CheckCheck, Heart, KeyRound, MessageCircle, RefreshCw, Repeat2, SquarePen } from "lucide-react";
 import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
@@ -20,7 +22,9 @@ import { ProfileEditorDialog, type ProfileEditSavedResult } from "@/components/A
 import { Avatar } from "@/components/shared/Avatar";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
+import { SocialActionAccountDialog, type AccountAction } from "@/components/Social/SocialActionAccountDialog";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
+import { SocialPostMenu } from "@/components/Social/SocialPostMenu";
 import { SocialReplyContext } from "@/components/Social/SocialReplyContext";
 import { moderateSocialPost } from "@/components/Social/socialModeration";
 import { socialHttpsUrl } from "@/components/Social/socialUrls";
@@ -55,10 +59,12 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
 }) {
   const terms = useSocialTerminology();
   const cache = useQueryClient();
+  const accounts = useBrandAccounts(ownerDid);
   const notificationsOnly = !!reportNotifications;
   const [tab, setTab] = useState<"posts" | "notifications">("notifications");
   const [threadUri, setThreadUri] = useState<string>();
-  const [compose, setCompose] = useState<{ parent?: FeedTypes.PostView }>();
+  const [compose, setCompose] = useState<{ mode?: "reply" | "quote"; parent?: FeedTypes.PostView; actor?: string }>();
+  const [actionDialog, setActionDialog] = useState<{ action: AccountAction; post: FeedTypes.PostView }>();
   const [reauthorizing, setReauthorizing] = useState(false);
   const mounted = useRef(true);
   useLayoutEffect(() => {
@@ -84,9 +90,35 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
     toast.close(id);
     void mutation.mutateAsync(action).catch(failure => announceFailure(id, title, failure));
   }
+  const actorScope: SocialActorScope = {
+    ownerDid,
+    actorDid: brandDid,
+    isDelegated: true,
+    getOAuthSession: () => connection.session,
+    sessionGeneration: connection.generation,
+    assertCurrentActor: connection.assertCurrentActor,
+  };
+  function chooseAccount(event: MouseEvent, post: FeedTypes.PostView) {
+    if (!accounts.length || !(event.target instanceof Element)) return;
+    const target = event.target.closest<HTMLElement>("[data-social-action], [data-actor-action]");
+    if (!target || target.matches(":disabled, [aria-disabled=true], [data-disabled]")) return;
+    const kind = target.dataset.actorAction ?? target.dataset.socialAction;
+    if (kind !== "like" && kind !== "reply" && kind !== "repost" && kind !== "quote" && kind !== "bookmark") return;
+    event.preventDefault();
+    event.stopPropagation();
+    setActionDialog({ action: kind, post });
+  }
+  const menuButton = "inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg px-1 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50";
   function actions(post: FeedTypes.PostView) {
     const interaction = brand.interactions[post.uri] ?? post.viewer;
-    return <div className="flex gap-5 text-sm text-muted-foreground" aria-label={`${terms.post} Actions`}><button disabled={mutation.isPending} className="flex items-center gap-2 rounded-lg p-1 hover:bg-blue-500/15" onClick={() => setCompose({ parent: post })} aria-label="Reply as Delegated Account"><MessageCircle className="size-4" />{post.replyCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.repost} className="flex items-center gap-2 rounded-lg p-1 hover:bg-green-500/15" aria-label="Repost as Delegated Account" onClick={() => { act(`brand-repost-${brandDid}-${post.uri}`, "Could Not Update Repost", { kind: "repost", post }); }}><Repeat2 className="size-4" />{post.repostCount ?? 0}</button><button disabled={mutation.isPending} aria-pressed={!!interaction?.like} className="flex items-center gap-2 rounded-lg p-1 hover:bg-pink-500/15" aria-label="Like as Delegated Account" onClick={() => { act(`brand-like-${brandDid}-${post.uri}`, "Could Not Update Like", { kind: "like", post }); }}><Heart className={`size-4 ${interaction?.like ? "fill-current text-rose-500" : ""}`} />{post.likeCount ?? 0}</button></div>;
+    return <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1 text-sm text-muted-foreground" onContextMenu={event => chooseAccount(event, post)} aria-label={`${terms.post} Actions`}>
+      <div className="flex flex-wrap items-center gap-5">
+        <button type="button" data-social-action="reply" disabled={mutation.isPending} className="flex items-center gap-2 rounded-lg p-1 hover:bg-blue-500/15" onClick={() => setCompose({ mode: "reply", parent: post, actor: brandDid })} aria-label="Reply as Delegated Account"><MessageCircle className="size-4" />{post.replyCount ?? 0}</button>
+        <button type="button" data-actor-action="repost" disabled={mutation.isPending} aria-pressed={!!interaction?.repost} className="flex items-center gap-2 rounded-lg p-1 hover:bg-green-500/15" aria-label="Repost as Delegated Account" onClick={() => { act(`brand-repost-${brandDid}-${post.uri}`, "Could Not Update Repost", { kind: "repost", post }); }}><Repeat2 className="size-4" />{post.repostCount ?? 0}</button>
+        <button type="button" data-social-action="like" disabled={mutation.isPending} aria-pressed={!!interaction?.like} className="flex items-center gap-2 rounded-lg p-1 hover:bg-pink-500/15" aria-label="Like as Delegated Account" onClick={() => { act(`brand-like-${brandDid}-${post.uri}`, "Could Not Update Like", { kind: "like", post }); }}><Heart className={`size-4 ${interaction?.like ? "fill-current text-rose-500" : ""}`} />{post.likeCount ?? 0}</button>
+      </div>
+      <SocialPostMenu uri={post.uri} post={post} moderation={moderation} actor={actorScope} onActAs={accounts.length > 0 ? kind => setActionDialog({ action: kind, post }) : undefined} className={menuButton} />
+    </div>;
   }
   function card(item: FeedTypes.FeedViewPost) {
     if (!moderation) return null;
@@ -171,12 +203,34 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
   const conversation = <>{brand.thread.isPending ? <p role="status">Loading Conversation…</p> : brand.thread.error ? <p role="alert">{brand.thread.error.message}</p> : thread ? <>{AppBskyFeedDefs.isThreadViewPost(thread.parent) ? card({ post: thread.parent.post }) : null}{card({ post: thread.post })}{thread.replies?.filter(AppBskyFeedDefs.isThreadViewPost).map(reply => card({ post: reply.post }))}</> : <p>This Conversation Is Unavailable.</p>}</>;
   const closeComposer = () => setCompose(undefined);
   const composer = compose?.parent && moderation
-    ? <SocialPostComposeDialog mode="reply" initialActor={brandDid} post={compose.parent} moderation={moderation} onClose={closeComposer} />
+    ? <SocialPostComposeDialog mode={compose.mode ?? "reply"} initialActor={compose.actor ?? brandDid} post={compose.parent} moderation={moderation} onClose={closeComposer} />
     : compose && moderation && connection.session
       ? <BrandPostComposer ownerDid={ownerDid} session={connection.session} moderation={moderation} profile={profile}
           pending={mutation.isPending} assertCurrentActor={connection.assertCurrentActor}
           publish={(text, linkPreview, media) => mutation.mutateAsync({ kind: "post", text, linkPreview, media })} close={closeComposer} />
       : null;
+  const activeDialogInteraction = actionDialog ? (brand.interactions[actionDialog.post.uri] ?? actionDialog.post.viewer) : undefined;
+  const accountDialog = actionDialog && accounts.length > 0 ? (
+    <SocialActionAccountDialog
+      action={actionDialog.action}
+      ownerDid={ownerDid}
+      accounts={accounts}
+      post={actionDialog.post}
+      currentActorDid={actionDialog.action === "bookmark" ? null : brandDid}
+      initialActorDid={brandDid}
+      personalActive={actionDialog.action === "like" ? !!activeDialogInteraction?.like : !!activeDialogInteraction?.repost}
+      personalPending={mutation.isPending}
+      onPersonal={() => {
+        if (actionDialog.action === "like") {
+          act(`brand-like-${brandDid}-${actionDialog.post.uri}`, "Could Not Update Like", { kind: "like", post: actionDialog.post });
+        } else if (actionDialog.action === "repost") {
+          act(`brand-repost-${brandDid}-${actionDialog.post.uri}`, "Could Not Update Repost", { kind: "repost", post: actionDialog.post });
+        }
+      }}
+      onCompose={(mode, actor) => setCompose({ mode, parent: actionDialog.post, actor })}
+      onClose={() => setActionDialog(undefined)}
+    />
+  ) : null;
 
   // Each keyed viewer keeps its own session and actions. The list owns row order.
   useLayoutEffect(() => {
@@ -207,6 +261,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
         {conversation}
       </DialogContent>
     </Dialog> : null}
+    {accountDialog}
     {composer}
   </>;
 
@@ -342,6 +397,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
       {brand.notifications.isPending ? <p role="status">Loading Notifications…</p> : !notifications.length ? <p>No Notifications Yet</p> : null}
       {brand.notifications.hasNextPage ? <Button variant="outline" disabled={brand.notifications.isFetchingNextPage} onClick={() => { void brand.notifications.fetchNextPage(); }}>Load More Notifications</Button> : null}
     </>}
+    {accountDialog}
     {composer}
   </div>;
 });

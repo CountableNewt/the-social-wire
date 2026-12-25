@@ -11,9 +11,47 @@ struct PostActionsView: View {
     @State private var managementError: String?
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(AppServices.self) private var services
+    @Environment(SocialEnvironment.self) private var social
+    @Environment(DelegatedAccountsModel.self) private var delegatedAccounts
 
     init(post: TimelinePost) {
         model = PostActionsModel(post: post)
+    }
+
+    private var managedDelegatedAccount: DelegatedAccount? {
+        guard DelegatedAccountsModel.isEnabled else { return nil }
+        return delegatedAccounts.accounts.first { $0.did == model.post.author.did }
+    }
+
+    private var canManagePost: Bool {
+        viewerDID == model.post.author.did
+            || appModel.viewerDID == model.post.author.did
+            || managedDelegatedAccount != nil
+    }
+
+    private func resolveManagementServices() async throws -> AppServices {
+        let authorDID = model.post.author.did
+        if viewerDID == authorDID { return services }
+        if appModel.viewerDID == authorDID { return social.services }
+        guard let account = managedDelegatedAccount,
+              appModel.viewerDID == delegatedAccounts.ownerDID,
+              delegatedAccounts.isCurrent(account) else {
+            throw DelegatedAccountError.accountChanged
+        }
+        await account.restoreSession()
+        guard appModel.viewerDID == delegatedAccounts.ownerDID,
+              delegatedAccounts.isCurrent(account) else {
+            throw DelegatedAccountError.accountChanged
+        }
+        guard account.isSignedIn else {
+            throw DelegatedAccountError.sessionUnavailable
+        }
+        return SocialServicesFactory.make(
+            xrpc: account.xrpc,
+            viewerDID: account.did,
+            articleEmbed: { _ in nil },
+            linkPreview: { _ in nil }
+        )
     }
 
     var body: some View {
@@ -65,7 +103,7 @@ struct PostActionsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Menu {
-                if viewerDID == model.post.author.did {
+                if canManagePost {
                     if PostManagementClient.canEdit(createdAt: model.post.createdAt, updatedAt: services.postManagement.edits[model.post.uri]?.updatedAt, accountCreatedAt: accountCreatedAt) {
                         Button("Edit Post", systemImage: "pencil") { editsPost = true }
                     }
@@ -92,20 +130,26 @@ struct PostActionsView: View {
             }
             .frame(width: 28, alignment: .trailing)
         }
-        .task {
+        .task(id: "\(model.post.uri):\(delegatedAccounts.accounts.map(\.did).joined(separator: ","))") {
             viewerDID = try? await services.currentAccountDID()
-            guard viewerDID == model.post.author.did else { return }
+            guard canManagePost else { return }
             accountCreatedAt = await services.postManagement.accountCreatedAt(did: model.post.author.did, request: services.appViewRequest)
         }
         .confirmationDialog("Delete Post?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Delete Post", role: .destructive) {
                 Task {
-                    guard let viewerDID, !managementPending else { return }
+                    guard canManagePost, !managementPending else { return }
                     managementPending = true
                     defer { managementPending = false }
                     do {
-                        try await PostManagementClient(did: viewerDID, query: services.postPDSRequest, procedure: services.postPDSProcedure).delete(model.post)
+                        let managementServices = try await resolveManagementServices()
+                        try await PostManagementClient(
+                            did: model.post.author.did,
+                            query: managementServices.postPDSRequest,
+                            procedure: managementServices.postPDSProcedure
+                        ).delete(model.post)
                         services.postManagement.markDeleted(model.post.uri)
+                        social.markPostDeleted(model.post.uri)
                         model.didPublishReply()
                     } catch { managementError = error.localizedDescription }
                 }
@@ -113,14 +157,25 @@ struct PostActionsView: View {
             Button("Cancel", role: .cancel) { }
         } message: { Text("This permanently deletes your post.") }
         .alert("Post Could Not Be Changed", isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
-            Button("Sign In Again") {
-                Task { _ = await appModel.reauthorizeSocialSession() }
+            if let account = managedDelegatedAccount {
+                Button("Reauthorize Account") {
+                    Task { _ = await delegatedAccounts.reauthorize(account) }
+                }
+            } else {
+                Button("Sign In Again") {
+                    Task { _ = await appModel.reauthorizeSocialSession() }
+                }
             }
             Button("OK", role: .cancel) { managementError = nil }
         } message: { Text(managementError ?? "") }
         .sheet(isPresented: $editsPost) {
-            if let viewerDID {
-                PostEditView(post: model.post, viewerDID: viewerDID, accountCreatedAt: accountCreatedAt)
+            if canManagePost {
+                PostEditView(
+                    post: model.post,
+                    viewerDID: model.post.author.did,
+                    accountCreatedAt: accountCreatedAt,
+                    delegatedAccount: managedDelegatedAccount
+                )
             }
         }
         .disabled(services.postManagement.deleted.contains(model.post.uri))

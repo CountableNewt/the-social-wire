@@ -7,19 +7,43 @@ export type SocialPostOverride = { deleted: true } | { deleted: false; post: App
 export const socialPostManagementKey = (did: string, uri: string) => ["blueskySocial", did, "postManagement", "cache-v1", uri] as const;
 
 /** Retain successful writes while stale AppView responses finish indexing. */
-export function rememberSocialPostChange(cache: QueryClient, did: string, uri: string, change: SocialPostOverride) {
-  const key = socialPostManagementKey(did, uri);
-  cache.setQueryDefaults(key, { gcTime: Infinity });
-  cache.setQueryData(key, change);
-  // Also patch loaded pages without refetching or moving the feed position.
-  // Persistence retains a bounded overlay to cover late, stale responses.
-  cache.setQueriesData<InfiniteData<BlueskySocialPage>>({ predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === did && query.queryKey[2] === "timeline" }, data => {
-    if (!data?.pages) return data;
-    const pages = data.pages.map(page => updateSocialPostPage(page, uri, change));
-    return pages.every((page, index) => page === data.pages[index]) ? data : { ...data, pages };
-  });
-  // An earlier optimistic like/repost belongs to the deleted record CID.
-  cache.setQueriesData({ predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === did && query.queryKey[2] === "engagement" && query.queryKey.at(-1) === uri }, {});
+export function rememberSocialPostChange(
+  cache: QueryClient,
+  did: string,
+  uri: string,
+  change: SocialPostOverride,
+  extraViewerDids: readonly string[] = [],
+) {
+  const viewerDids = [...new Set([did, ...extraViewerDids].filter(Boolean))];
+  for (const viewerDid of viewerDids) {
+    const key = socialPostManagementKey(viewerDid, uri);
+    cache.setQueryDefaults(key, { gcTime: Infinity });
+    cache.setQueryData(key, change);
+    // Also patch loaded pages without refetching or moving the feed position.
+    // Persistence retains a bounded overlay to cover late, stale responses.
+    cache.setQueriesData<InfiniteData<BlueskySocialPage>>(
+      { predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === viewerDid && query.queryKey[2] === "timeline" },
+      data => {
+        if (!data?.pages) return data;
+        const pages = data.pages.map(page => updateSocialPostPage(page, uri, change));
+        return pages.every((page, index) => page === data.pages[index]) ? data : { ...data, pages };
+      },
+    );
+    // An earlier optimistic like/repost belongs to the deleted record CID.
+    cache.setQueriesData(
+      { predicate: query => query.queryKey[0] === "blueskySocial" && query.queryKey[1] === viewerDid && query.queryKey[2] === "engagement" && query.queryKey.at(-1) === uri },
+      {},
+    );
+  }
+  // Also patch loaded Delegated Accounts post pages (`["brandAccounts", ownerDid, brandDid, generation, "posts"]`).
+  cache.setQueriesData<InfiniteData<BlueskySocialPage>>(
+    { predicate: query => query.queryKey[0] === "brandAccounts" && query.queryKey[2] === did && query.queryKey[4] === "posts" },
+    data => {
+      if (!data?.pages) return data;
+      const pages = data.pages.map(page => updateSocialPostPage(page, uri, change));
+      return pages.every((page, index) => page === data.pages[index]) ? data : { ...data, pages };
+    },
+  );
 }
 
 export function updateSocialPostPage(page: BlueskySocialPage, uri: string, change: SocialPostOverride): BlueskySocialPage {
