@@ -8,6 +8,10 @@ import * as Catalog from "@/hooks/useBlueskySocialCatalog";
 import * as Discovery from "@/hooks/useSocialDiscovery";
 import * as Social from "@/components/BrandAccounts/useBrandAccountSocial";
 import * as Mobile from "@/hooks/use-mobile";
+import * as BrandProfile from "@/lib/brandAccounts/brandAccountPublicProfile";
+import * as BlueskyCatalog from "@/lib/blueskySocialClient";
+import * as BlueskyPosts from "@/lib/blueskyPostClient";
+import * as StoredAuth from "@/lib/auth";
 import { SocialNotifications } from "@/components/Social/SocialNotifications";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import type { SocialNotification } from "@/lib/blueskySocialDiscoveryClient";
@@ -112,4 +116,84 @@ test("does not mount brand notifications or add their unread counts without link
   expect(screen.getByText("2 Unread")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Mark All As Read" })).toBeTruthy();
   expect(Social.useBrandAccountSocial).not.toHaveBeenCalled();
+});
+
+test("supports Act As post actions on delegated notification rows in the notifications tab", async () => {
+  for (const [name, value] of Object.entries({
+    getComputedStyle: window.getComputedStyle.bind(window),
+    requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 0),
+    cancelAnimationFrame: clearTimeout,
+  })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    restores.push(() => { if (original) Object.defineProperty(globalThis, name, original); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const personalOAuth = { did: owner } as unknown as OAuthSession;
+  const delegatedPost = {
+    uri: "at://did:plc:customer/app.bsky.feed.post/reply-one",
+    cid: "bafyreply1",
+    author: { did: "did:plc:customer", handle: "customer.test", displayName: "Customer" },
+    record: { $type: "app.bsky.feed.post", text: "Customer mentioned brand", createdAt: "2026-11-12T02:30:00Z" },
+    indexedAt: "2026-11-12T02:30:00Z",
+    replyCount: 0,
+    repostCount: 0,
+    likeCount: 0,
+  };
+  const mentionNotification: SocialNotification = {
+    uri: delegatedPost.uri,
+    cid: delegatedPost.cid,
+    author: delegatedPost.author,
+    reason: "mention",
+    record: delegatedPost.record,
+    isRead: false,
+    indexedAt: delegatedPost.indexedAt,
+  };
+  const write = spyOn(BlueskyPosts, "setBlueskyPostEngagement").mockResolvedValue("at://did:plc:owner/app.bsky.feed.like/one");
+  const authSpy = spyOn(Auth, "useAuth").mockReturnValue({ session: { did: owner }, getOAuthSession: () => personalOAuth } as ReturnType<typeof Auth.useAuth>);
+  const storedSpy = spyOn(StoredAuth, "getStoredOAuthDid").mockReturnValue(owner);
+  const profileSpy = spyOn(BrandProfile, "getBrandAccountPublicProfile").mockImplementation(async did => ({ did, handle: did === brand ? "brand.test" : "owner.test" }));
+  const catalogSpy = spyOn(BlueskyCatalog, "getBlueskySocialCatalog").mockImplementation(async session => ({ feeds: [], moderation: moderation(session.did) }));
+  const threadSpy = spyOn(BlueskyPosts, "getBlueskyPostThread").mockResolvedValue({
+    thread: { $type: "app.bsky.feed.defs#threadViewPost", post: { ...delegatedPost, viewer: {} } },
+  });
+  const socialSpy = spyOn(Social, "useBrandAccountSocial").mockImplementation((_owner, did) => ({
+    connection: { session: { did } as OAuthSession, generation: 0, assertCurrentActor: () => {} },
+    moderation: moderation(did),
+    profile: { data: { did, handle: "brand.test" } },
+    catalog: {},
+    notifications: {
+      data: { pages: [{ posts: [delegatedPost], notifications: [mentionNotification] }] },
+      isPending: false,
+      hasNextPage: false,
+      fetchNextPage: delegatedPage,
+    },
+    unread: { data: 1 },
+    posts: {},
+    thread: {},
+    mutation: { mutate: brandAction, mutateAsync: brandAction, isPending: false },
+    interactions: {},
+    refresh: () => {},
+  }) as unknown as ReturnType<typeof Social.useBrandAccountSocial>);
+  restores.push(
+    () => write.mockRestore(),
+    () => authSpy.mockRestore(),
+    () => storedSpy.mockRestore(),
+    () => profileSpy.mockRestore(),
+    () => catalogSpy.mockRestore(),
+    () => threadSpy.mockRestore(),
+    () => socialSpy.mockRestore(),
+  );
+
+  mount();
+
+  const likeBtn = screen.getByRole("button", { name: "Like as Delegated Account" });
+  fireEvent.contextMenu(likeBtn);
+  const picker = await screen.findByLabelText("Act As") as HTMLSelectElement;
+  expect(picker.value).toBe(brand);
+  fireEvent.change(picker, { target: { value: owner } });
+  const confirmLike = await screen.findByRole("button", { name: "Like" });
+  await waitFor(() => expect(confirmLike.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(confirmLike);
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  expect(write.mock.calls[0][0]).toMatchObject({ session: personalOAuth, kind: "like", uri: delegatedPost.uri });
 });

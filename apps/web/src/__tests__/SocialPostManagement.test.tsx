@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import * as Auth from "@/hooks/useAuth";
+import * as BrandAccounts from "@/hooks/useBrandAccounts";
 import * as Stored from "@/lib/auth";
 import * as Permissions from "@/hooks/useForegroundFeaturePermissions";
 import * as Client from "@/lib/blueskyPostManagementClient";
@@ -80,4 +81,76 @@ test("editing requires engagement acknowledgement and renders original history o
  expect(dialog.getByRole("button", { name: "Save Edit" }).hasAttribute("disabled")).toBe(true); expect(dialog.getByText(/resets its likes, reposts, and reply associations/)).toBeTruthy();
  fireEvent.click(dialog.getByRole("checkbox")); fireEvent.change(input, { target: { value: "Corrected Post Again" } }); expect((dialog.getByRole("checkbox") as HTMLInputElement).checked).toBe(false); expect(dialog.getByRole("button", { name: "Save Edit" }).hasAttribute("disabled")).toBe(true);
  fireEvent.click(dialog.getByRole("checkbox")); fireEvent.click(dialog.getByRole("button", { name: "Save Edit" })); await waitFor(() => expect(screen.getAllByText("Corrected Post")).toHaveLength(2)); expect(edit).toHaveBeenCalledTimes(1); expect(screen.getAllByText("Edited · View Original Text")).toHaveLength(2); expect(screen.getAllByText("Original Post").every(item => item.closest("details"))).toBe(true);
+});
+
+test("deletes and edits posts authored by a linked delegated account using its session", async () => {
+ const brandDid = "did:plc:brand";
+ const brandOAuth = grantedOAuthSessionFixture(brandDid);
+ const brandPost: AppBskyFeedDefs.PostView = {
+  uri: `at://${brandDid}/app.bsky.feed.post/delegated`,
+  cid: "bafybrand",
+  author: { did: brandDid, handle: "brand.test" },
+  record: { $type: "app.bsky.feed.post", text: "Delegated Original", createdAt: new Date().toISOString() },
+  indexedAt: new Date().toISOString(),
+  likeCount: 1,
+  repostCount: 0,
+  replyCount: 0,
+ };
+ const listSpy = spyOn(BrandAccounts, "useBrandAccounts").mockReturnValue([brandDid]);
+ const sessionSpy = spyOn(BrandAccounts, "useBrandAccountSession").mockReturnValue({
+  session: brandOAuth,
+  error: undefined,
+  retry: () => {},
+  assertCurrentActor: () => {},
+  generation: 0,
+ });
+ const loadSpy = spyOn(Client, "getBlueskyPostForEdit").mockResolvedValue({
+  uri: brandPost.uri,
+  cid: brandPost.cid,
+  record: brandPost.record as Awaited<ReturnType<typeof Client.getBlueskyPostForEdit>>["record"],
+ });
+ const editSpy = spyOn(Client, "editBlueskyPost").mockResolvedValue({
+  uri: brandPost.uri,
+  cid: "bafybrand-edited",
+  record: { ...brandPost.record, text: "Delegated Edited", originalText: "Delegated Original", updatedAt: new Date().toISOString() } as Awaited<ReturnType<typeof Client.editBlueskyPost>>["record"],
+ });
+ const deleteSpy = deleting();
+ restore.push(
+  () => listSpy.mockRestore(),
+  () => sessionSpy.mockRestore(),
+  () => loadSpy.mockRestore(),
+  () => editSpy.mockRestore(),
+ );
+
+ const cache = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+ cache.setQueryData(["blueskySocial", brandDid, "postManagementProfile"], { did: brandDid, createdAt: new Date(Date.now() - 10 * 86400000).toISOString() });
+ function View() {
+  const personalCurrent = useManagedSocialPost(brandPost, did);
+  const delegatedCurrent = useManagedSocialPost(brandPost, brandDid);
+  return <>
+   {personalCurrent ? <section aria-label="Personal View"><SocialPostCard item={{ post: personalCurrent }} moderation={moderation} embedded /><SocialPostManagement post={brandPost} moderation={moderation} className="">{null}</SocialPostManagement></section> : null}
+   {delegatedCurrent ? <section aria-label="Delegated View"><SocialPostCard item={{ post: delegatedCurrent }} moderation={{ ...moderation, userDid: brandDid }} embedded /></section> : null}
+  </>;
+ }
+ render(<QueryClientProvider client={cache}><View /></QueryClientProvider>);
+
+ // Edit delegated post from the personal view
+ await menu();
+ fireEvent.click(screen.getByRole("menuitem", { name: "Edit Post" }));
+ const editDialog = within(await screen.findByRole("dialog", { name: "Edit Post" }));
+ const input = await editDialog.findByRole("textbox", { name: "Post Text" });
+ fireEvent.change(input, { target: { value: "Delegated Edited" } });
+ fireEvent.click(editDialog.getByRole("checkbox"));
+ fireEvent.click(editDialog.getByRole("button", { name: "Save Edit" }));
+ await waitFor(() => expect(screen.getAllByText("Delegated Edited")).toHaveLength(2));
+ expect(loadSpy).toHaveBeenCalledWith(expect.objectContaining({ session: brandOAuth, uri: brandPost.uri }));
+ expect(editSpy).toHaveBeenCalledWith(expect.objectContaining({ session: brandOAuth, uri: brandPost.uri, text: "Delegated Edited" }));
+ expect(authorize).toHaveBeenCalledWith("posting", ["repo:app.bsky.feed.post?action=create", "repo:app.bsky.feed.post?action=delete"], brandOAuth);
+
+ // Delete delegated post and confirm both personal and delegated views tombstone
+ const deleteDialog = await deletion();
+ fireEvent.click(deleteDialog.getByRole("button", { name: "Delete Post" }));
+ await waitFor(() => expect(screen.queryByLabelText("Personal View")).toBeNull());
+ expect(screen.queryByLabelText("Delegated View")).toBeNull();
+ expect(deleteSpy).toHaveBeenCalledWith(expect.objectContaining({ session: brandOAuth, uri: brandPost.uri }));
 });
