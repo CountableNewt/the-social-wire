@@ -65,23 +65,25 @@ function ViewerStarButton({ target, oauth, count, trailing }: { target: Target; 
   });
   const toastId = `star-${target.id}`;
   const label = stars.isError ? "Retry Loading Stars" : starred ? "Unstar Repository" : "Star Repository";
-  return <div className="flex flex-col items-end gap-1">
-    <div className="flex items-center gap-1.5">
-      <button type="button" title={label} aria-label={label} aria-pressed={starred}
-        disabled={busy || stars.isFetching} aria-busy={busy || stars.isFetching}
-        className={pill + " hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"}
-        onClick={() => {
-          if (stars.isError) void stars.refetch();
-          else if (stars.data && !client.isMutating({ mutationKey })) {
-            toast.close(toastId);
-            change.mutate(undefined, { onError: () => { toast.error("Couldn’t Update Star", { id: toastId, description: "Try again." }); } });
-          }
-        }}>
-        <Star aria-hidden="true" className="size-3.5 text-amber-500" fill={starred ? "currentColor" : "none"} />
-        {count ?? (starred ? "Starred" : "Star")}
-      </button>
-      {trailing}
-    </div>
-    {stars.isError ? <span role="alert" className="text-right text-xs text-destructive">Stars unavailable. Try again.</span> : null}
+  return <div className="flex items-center gap-1.5">
+    <button type="button" title={label} aria-label={label} aria-pressed={starred}
+      disabled={busy || stars.isFetching} aria-busy={busy || stars.isFetching}
+      className={pill + " hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"}
+      onClick={() => {
+        if (stars.isError) {
+          toast.close(toastId);
+          void stars.refetch().then(result => {
+            if (result.isError) toast.error("Couldn’t Load Stars", { id: toastId, description: "Try again." });
+          });
+        } else if (stars.data && !client.isMutating({ mutationKey })) {
+          toast.close(toastId);
+          change.mutate(undefined, { onError: () => { toast.error("Couldn’t Update Star", { id: toastId, description: "Try again." }); } });
+        }
+      }}>
+      <Star aria-hidden="true" className="size-3.5 text-amber-500" fill={starred ? "currentColor" : "none"} />
+      {count ?? (starred ? "Starred" : "Star")}
+    </button>
+    {trailing}
   </div>;
+
 }

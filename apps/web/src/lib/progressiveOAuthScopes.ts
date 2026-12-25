@@ -93,9 +93,23 @@ export function additiveOAuthPermissionScope(
   // authority/default collections. Send the declared spelling of the same
   // permission without inferring authority, expanding bundles, or dropping
   // unrecognized prior grants.
-  const previous = granted
-    .split(/\s+/)
-    .filter(Boolean)
+  const issued = granted.split(/\s+/).filter(Boolean);
+  // The PDS can expand include:site.standard.authSocial into a grouped
+  // permission or two records. Only restore the bundle for its exact grants.
+  const subscription = "repo:site.standard.graph.subscription";
+  const recommend = "repo:site.standard.graph.recommend";
+  const grouped = "repo?collection=site.standard.graph.recommend&collection=site.standard.graph.subscription";
+  const normalizedIssued = new Set(issued.map(normalizeAtprotoOauthScopeValue));
+  const hasPair = normalizedIssued.has(subscription) && normalizedIssued.has(recommend);
+  const previous = issued
+    .map(scope => {
+      if (!declared.includes(STANDARD_SITE_SOCIAL_PERMISSION_SCOPE)) return scope;
+      const normalized = normalizeAtprotoOauthScopeValue(scope);
+      if (normalized === grouped || (hasPair && (normalized === subscription || normalized === recommend))) {
+        return STANDARD_SITE_SOCIAL_PERMISSION_SCOPE;
+      }
+      return scope;
+    })
     .map(scope => resolveDeclaredScopeSpelling(scope, declared, spellings, options.viewerDid))
     .join(" ");
   return unionOAuthScopes(previous, required);
