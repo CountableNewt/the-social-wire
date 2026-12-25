@@ -9,6 +9,7 @@ struct PostActionsView: View {
     @State private var editsPost = false
     @State private var managementPending = false
     @State private var managementError: String?
+    @State private var moderation = SocialModerationMenuModel()
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(AppServices.self) private var services
     @Environment(SocialEnvironment.self) private var social
@@ -124,6 +125,20 @@ struct PostActionsView: View {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                 }
+
+                if let viewerDID {
+                    Section {
+                        SocialThreadMuteButton(rootURI: model.post.replyRootURI ?? model.post.uri, model: moderation)
+                        if viewerDID != model.post.author.did {
+                            SocialAccountModerationItems(
+                                did: model.post.author.did,
+                                handle: model.post.author.handle,
+                                post: .post(uri: model.post.uri, cid: model.post.cid),
+                                model: moderation
+                            )
+                        }
+                    }
+                }
             } label: {
                 Label("More", systemImage: "ellipsis")
                     .labelStyle(.iconOnly)
@@ -178,6 +193,7 @@ struct PostActionsView: View {
                 )
             }
         }
+        .socialModerationDialogs(moderation)
         .disabled(services.postManagement.deleted.contains(model.post.uri))
         .onChange(of: services.postManagement.edits[model.post.uri]?.updatedAt, initial: true) { _, value in
             if value != nil, let edit = services.postManagement.edits[model.post.uri] { model.didEditPost(edit) }

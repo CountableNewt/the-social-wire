@@ -7,7 +7,7 @@ struct QuotedPostCardView: View {
     var onOpenThread: (() -> Void)? = nil
 
     var body: some View {
-        SocialModerationGate(uri: quote.uri, author: quote.author) {
+        SocialModerationGate(uri: quote.uri, author: quote.author, explainsWithheldAuthor: true) {
         if services.postManagement.deleted.contains(quote.uri) {
             Label("Post Deleted", systemImage: "trash").foregroundStyle(.secondary)
         } else if let edit = services.postManagement.edits[quote.uri], let cid = edit.cid, cid != quote.cid {

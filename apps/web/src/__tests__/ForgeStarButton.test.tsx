@@ -218,3 +218,16 @@ test("keeps trailing action on the same row when star update fails", async () =>
   expect(starButton.parentElement).toBe(cloneButton.parentElement);
   expect(alert.parentElement).not.toBe(starButton.parentElement);
 });
+
+test("failed star retries use a toast without adding an inline alert to every card", async () => {
+  const f = fixture(tangled);
+  f.listRecords.mockRejectedValue(new Error("offline"));
+  f.mount();
+  const retry = await screen.findByRole("button", { name: "Retry Loading Stars" });
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(retry);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Couldn’t Load Stars");
+  expect(retry.parentElement?.contains(alert)).toBe(false);
+  expect(f.createRecord).not.toHaveBeenCalled();
+});

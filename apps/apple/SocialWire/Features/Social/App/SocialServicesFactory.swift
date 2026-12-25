@@ -11,6 +11,7 @@ import Foundation
 enum SocialServicesFactory {
     static let appViewService = "did:web:api.bsky.app#bsky_appview"
     static let chatService = "did:web:api.bsky.chat#bsky_chat"
+    static let moderationService = "\(AppServices.requiredLabelerDID)#atproto_labeler"
 
     /// Select one provider per visible link. The timeline and thread can return their base posts immediately.
     nonisolated static func resolveExternalEmbed(
@@ -193,7 +194,12 @@ enum SocialServicesFactory {
             },
             postManagement: postManagement,
             postPDSRequest: pdsGet,
-            postPDSProcedure: pdsPost
+            postPDSProcedure: pdsPost,
+            moderationProcedure: { method, body in
+                try await mapScopeErrors {
+                    try await xrpc.socialServicePostData(method: method, service: moderationService, body: body, expectedViewer: did)
+                }
+            }
         )
     }
 

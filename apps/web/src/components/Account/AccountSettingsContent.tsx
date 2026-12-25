@@ -9,6 +9,7 @@ import { AppearanceSettingsSection } from "./AppearanceSettingsSection";
 import { ArticleModerationSettingsSection } from "./ArticleModerationSettingsSection";
 import { FollowingSettings } from "./FollowingSettings";
 import { FeedSettingsSection } from "./FeedSettingsSection";
+import { ModeratedAccountsSection } from "./ModeratedAccountsSection";
 import { OpmlImportSection } from "./OpmlImportSection";
 import { PDSReadStateSettingsSection } from "./PDSReadStateSettingsSection";
 import { PersonalSpaceCleanupNotice } from "./PersonalSpaceCleanupNotice";
@@ -45,11 +46,12 @@ const categories = [
   {
     id: "moderation",
     label: "Moderation & Trust",
-    summary: "Warnings, labelers, and verification",
+    summary: "Mutes, blocks, labelers, and verification",
     Icon: ShieldCheck,
     render: () => <>
       <ArticleModerationSettingsSection />
       <SocialModerationSettingsSection />
+      <ModeratedAccountsSection />
       <TrustedVerifiersSettingsSection />
     </>,
   },

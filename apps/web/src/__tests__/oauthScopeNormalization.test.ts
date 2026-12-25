@@ -69,3 +69,16 @@ test("resolved Space authority and materialized personal Space collections map b
   expect(readOnlyResult).not.toContain(PERSONAL_SPACE_SCOPE);
 });
 
+
+test("star consent restores the declared Standard.site bundle only for complete grants", () => {
+  const star = FORGE_STAR_SCOPES["org.tangled.feed.star"];
+  const upgrade = (grant: string) => additiveOAuthPermissionScope("atproto " + grant, [star]);
+  for (const grant of [
+    "repo?collection=site.standard.graph.subscription&collection=site.standard.graph.recommend",
+    "repo:site.standard.graph.subscription repo:site.standard.graph.recommend",
+  ]) {
+    expect(upgrade(grant)).toBe(`atproto include:site.standard.authSocial ${star}`);
+  }
+  expect(upgrade("repo:site.standard.graph.recommend")).not.toContain("include:");
+  expect(upgrade("repo:site.standard.graph.subscription repo:site.standard.graph.recommend?action=create")).not.toContain("include:");
+});

@@ -7,6 +7,8 @@ struct SocialEnvironmentModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(environment)
+            // The post or profile that asked for a mute or block is often gone once it succeeds.
+            .sensoryFeedback(.success, trigger: environment.services.relationships.confirmedActions)
             .environment(environment.services)
             .environment(environment.router)
             .environment(environment.feeds)

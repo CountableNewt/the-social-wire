@@ -21,6 +21,7 @@ import { toast } from "@/lib/toast";
 import type { AccountAction } from "./SocialActionAccountDialog";
 import { socialPostUrl } from "./socialUrls";
 import { SocialPostManagement } from "./SocialPostManagement";
+import { useSocialModerationMenu } from "./useSocialModerationMenu";
 
 export interface SocialPostBookmarkAction {
   saved: boolean;
@@ -111,6 +112,7 @@ function AuthenticatedSocialPostMenu({
   const { session } = useAuth();
   const ownerDid = session?.did ?? "";
   const accounts = useBrandAccounts(ownerDid);
+  const moderationMenu = useSocialModerationMenu({ account: post.author, post, moderation, actor });
   const canManage =
     post.author.did === moderation.userDid ||
     (!!ownerDid && (post.author.did === ownerDid || accounts.includes(post.author.did)));
@@ -131,9 +133,10 @@ function AuthenticatedSocialPostMenu({
         </DropdownMenuSubContent>
       </DropdownMenuSub>
     ) : null}
+    {moderationMenu.items}
   </>;
   if (canManage) {
-    return (
+    return <>
       <SocialPostManagement
         key={`${moderation.userDid}:${post.author.did}:${uri}`}
         post={post}
@@ -143,14 +146,16 @@ function AuthenticatedSocialPostMenu({
       >
         {items}
       </SocialPostManagement>
-    );
+      {moderationMenu.dialogs}
+    </>;
   }
-  return (
+  return <>
     <DropdownMenu>
       <DropdownMenuTrigger className={className} aria-label={`More ${terms.post} Actions`}><MoreHorizontal className="size-4" /></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40" onClick={event => event.stopPropagation()}>
         {items}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
+    {moderationMenu.dialogs}
+  </>;
 }
