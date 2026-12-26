@@ -45,7 +45,7 @@ struct AtmoRsvpEmbedView: View {
                         if let startsAt = metadata.startsAt, !dynamicTypeSize.isAccessibilitySize {
                             AtmoTicketDateBadge(
                                 date: startsAt,
-                                accentColor: AtmoTicketColor.color(for: metadata.accentColor)
+                                accentColor: AtmoTicketColor.color(forEventURI: metadata.eventURI)
                             )
                         }
 
@@ -112,7 +112,7 @@ struct AtmoRsvpEmbedView: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .background(AtmoTicketColor.color(for: metadata.accentColor).opacity(0.10))
+            .background(AtmoTicketColor.color(forEventURI: metadata.eventURI).opacity(0.10))
             .clipShape(AtmoTicketShape(notchAtTop: false), style: FillStyle(eoFill: true))
 
             AtmoTicketPerforation()
@@ -123,7 +123,7 @@ struct AtmoRsvpEmbedView: View {
 
             rsvpButtons
                 .padding(14)
-                .background(AtmoTicketColor.color(for: metadata.accentColor).opacity(0.18))
+                .background(AtmoTicketColor.color(forEventURI: metadata.eventURI).opacity(0.18))
                 .clipShape(AtmoTicketShape(notchAtTop: true), style: FillStyle(eoFill: true))
         }
         .task(id: destination) {

@@ -1,6 +1,24 @@
+import os
 import SwiftUI
 
 enum AtmoTicketColor {
+    private static let cachedAccentNames = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
+
+    static func record(_ name: String?, for eventURI: String) {
+        cachedAccentNames.withLock { cache in
+            if let name, !name.isEmpty {
+                cache[eventURI] = name
+            } else {
+                cache.removeValue(forKey: eventURI)
+            }
+        }
+    }
+
+    static func color(forEventURI eventURI: String) -> Color {
+        let name = cachedAccentNames.withLock { $0[eventURI] }
+        return color(for: name)
+    }
+
     static func color(for name: String?) -> Color {
         let rgb: UInt
         switch name {

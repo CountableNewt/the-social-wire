@@ -34,6 +34,7 @@ actor AtmoRsvpMetadataCache {
         }
         let eventURI = "at://\(did)/community.lexicon.calendar.event/\(reference.rkey)"
         guard let event = await event(uri: eventURI) else { return nil }
+        AtmoTicketColor.record(event.accentColor, for: eventURI)
         return AtmoRsvpEmbedMetadata(
             eventURI: eventURI,
             eventCID: event.cid,
@@ -45,8 +46,7 @@ actor AtmoRsvpMetadataCache {
             mutualAttendees: [],
             responseCount: event.responseCount,
             viewerStatus: nil,
-            viewerRkey: nil,
-            accentColor: event.accentColor
+            viewerRkey: nil
         )
     }
 
@@ -75,8 +75,7 @@ actor AtmoRsvpMetadataCache {
             mutualAttendees: mutualAttendees,
             responseCount: event.responseCount,
             viewerStatus: ownRsvp?.status,
-            viewerRkey: ownRsvp?.rkey,
-            accentColor: event.accentColor
+            viewerRkey: ownRsvp?.rkey
         )
     }
 
@@ -97,8 +96,7 @@ actor AtmoRsvpMetadataCache {
                 mutualAttendees: current.mutualAttendees,
                 responseCount: current.responseCount,
                 viewerStatus: status,
-                viewerRkey: rkey,
-                accentColor: current.accentColor
+                viewerRkey: rkey
             )
         }
     }
