@@ -2,6 +2,10 @@
   "name": "web",
   "version": "0.1.0",
   "private": true,
+  "elyx": {
+    "root": "./src/elyx/ElyxRoot.tsx#ElyxRoot",
+    "adapters": ["./src/elyx/publication.adapter.ts", "./src/elyx/verification.adapter.ts"]
+  },
   "scripts": {
     "dev": "next dev --turbopack",
     "dev:turbo": "next dev --turbopack",
