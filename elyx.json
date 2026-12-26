@@ -1,0 +1,35 @@
+{
+  "assets": {
+    "include": [
+      "design/assets",
+      "apps/web/public",
+      "apps/web/src/app",
+      "apps/apple/SocialWire/Assets.xcassets",
+      ".mockups/photo-viewer",
+      ".mockups/video-viewer"
+    ]
+  },
+  "fonts": {
+    "include": [
+      "node_modules/geist/dist/fonts/geist-sans",
+      "node_modules/geist/dist/fonts/geist-serif",
+      "node_modules/geist/dist/fonts/geist-mono"
+    ]
+  },
+  "code": {
+    "include": [
+      "apps/web/src/components/ui",
+      "apps/web/src/components/shared",
+      "apps/web/src/elyx/previews"
+    ]
+  },
+  "files": {
+    "include": [
+      ".",
+      "apps/web/src/elyx/dist/globals.css"
+    ]
+  },
+  "git": {
+    "flow": "relaxed"
+  }
+}
