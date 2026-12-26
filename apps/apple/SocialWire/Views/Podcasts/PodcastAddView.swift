@@ -40,9 +40,7 @@ struct PodcastAddView: View {
                 }
                 Section {
                     TextField("https://example.com/feed.xml", text: $url)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
+                        .platformLoginTextInputBehavior()
                     Button("Add") { Task { await add(url.trimmingCharacters(in: .whitespacesAndNewlines)) } }
                         .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || isWorking)
                 } header: { Text("Feed URL, AT-URI Or Handle") } footer: {
@@ -52,7 +50,7 @@ struct PodcastAddView: View {
                 if let error { Text(error).foregroundStyle(.red) }
             }
             .navigationTitle("Add Podcast")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .sensoryFeedback(.success, trigger: added)
             .alert("Add As A Private Podcast?", isPresented: Binding(get: { privateFeed != nil }, set: { if !$0 { privateFeed = nil } })) {

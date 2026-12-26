@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct FeedRouteView: View {
+    @Environment(\.socialTerms) private var terms
     @State private var timeline: TimelineModel
     let stockTicker: String?
 
@@ -47,7 +48,7 @@ struct FeedRouteView: View {
                                     ProgressView()
                                         .frame(maxWidth: .infinity)
                                         .padding()
-                                        .accessibilityLabel("Loading More Posts")
+                                        .accessibilityLabel("Loading More \(terms.posts)")
                                 } else if timeline.didFail {
                                     Button("Try Loading More") {
                                         Task { await timeline.retry() }
@@ -71,8 +72,10 @@ struct FeedRouteView: View {
                 }
             }
         }
+#if os(iOS)
         .toolbarBackground(.background, for: .navigationBar)
         .toolbarBackground(stockTicker == nil ? .automatic : .visible, for: .navigationBar)
+#endif
         .task {
             await timeline.load()
         }

@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct ThreadPostRow: View {
+    @Environment(\.socialTerms) private var terms
     let entry: ThreadEntry
     let threadPosition: (position: Int, total: Int)?
 
@@ -13,7 +14,7 @@ struct ThreadPostRow: View {
 
         SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels, explainsWithheldAuthor: true) {
         if services.postManagement.deleted.contains(post.uri) {
-            Label("Post Deleted", systemImage: "trash").foregroundStyle(.secondary)
+            Label("\(terms.post.rawValue) Deleted", systemImage: "trash").foregroundStyle(.secondary)
         } else {
         HStack(alignment: .top, spacing: 8) {
             if entry.depth > 0 {
@@ -39,10 +40,15 @@ struct ThreadPostRow: View {
                                 .foregroundStyle(.tertiary)
                                 .lineLimit(1)
                             }
-                            Text(verbatim: "@\(post.author.handle)")
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                            HStack(spacing: 5) {
+                                Text(verbatim: "@\(post.author.handle)")
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                if services.postManagement.mutualDIDs.contains(post.author.did) {
+                                    FollowBadge(isFollowing: true)
+                                }
+                            }
                         }
                         .font(.subheadline)
 
@@ -52,11 +58,12 @@ struct ThreadPostRow: View {
                         )
 
                         let edit = services.postManagement.edits[post.uri]
-                        let bridged = edit == nil ? services.postManagement.bridgedBodies[post.uri] : nil
+                        let extendedBody = edit == nil ? services.postManagement.extendedBodies[post.uri] : nil
                         RichPostTextView(
-                            text: edit?.text ?? bridged?.text ?? post.text,
-                            facets: edit?.facets ?? bridged?.facets ?? post.facets,
-                            markdown: bridged == nil
+                            text: edit?.text ?? post.text,
+                            facets: edit?.facets ?? post.facets,
+                            embeddedURL: post.externalEmbed?.uri,
+                            extendedBody: extendedBody
                         )
                             .font(.body)
                             .textSelection(.enabled)
@@ -77,16 +84,19 @@ struct ThreadPostRow: View {
 
                 if let edit = services.postManagement.edits[post.uri] { PostEditHistoryButton(edit: edit) }
 
-                let cardEdit = services.postManagement.edits[post.uri]
-                let cardBridged = cardEdit == nil ? services.postManagement.bridgedBodies[post.uri] : nil
                 CashtagCardsView(
-                    text: cardEdit?.text ?? cardBridged?.text ?? post.text,
-                    facets: cardEdit?.facets ?? cardBridged?.facets ?? post.facets
+                    text: services.postManagement.edits[post.uri]?.text ?? services.postManagement.extendedBodies[post.uri]?.plainText ?? post.text,
+                    facets: services.postManagement.edits[post.uri]?.facets ?? post.facets
                 )
+                .padding(.leading, avatarSize + 10)
 
                 VStack(alignment: .leading, spacing: 8) {
                     if !post.images.isEmpty {
                         PostImagesView(images: post.images)
+                    }
+
+                    if let video = post.video {
+                        TimelineVideoView(video: video)
                     }
 
                     if let externalEmbed = post.externalEmbed {

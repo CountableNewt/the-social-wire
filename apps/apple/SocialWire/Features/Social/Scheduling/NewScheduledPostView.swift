@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct NewScheduledPostView: View {
+    @Environment(\.socialTerms) private var terms
     @Environment(SchedulingModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -30,8 +31,8 @@ struct NewScheduledPostView: View {
                     Section { Text(error).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle("Schedule Post")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Schedule \(terms.post.rawValue)")
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(model.isMutating)

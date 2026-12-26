@@ -2,7 +2,6 @@ import SwiftData
 import SwiftUI
 
 struct RootView: View {
-    @Environment(\.themeCanvasColor) private var canvas
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
@@ -32,7 +31,7 @@ struct RootView: View {
 #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(canvas ?? Color(.systemBackground))
+        .background(Color(.systemBackground))
         .task {
 #if DEBUG
             guard !isNewsShellUITest, !isLoginUITest else { return }
@@ -47,6 +46,7 @@ struct RootView: View {
                 return
             }
             guard phase == .active, appModel.isSignedIn, appModel.loginMigration.status == .ready else { return }
+            Task { await appModel.refreshSocialTerminology() }
             Task {
                 await appModel.syncCrossClientReadState()
                 appModel.resumeProactiveFeedRefreshLoop()

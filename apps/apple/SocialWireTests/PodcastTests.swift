@@ -67,14 +67,52 @@ struct PodcastTests {
         #expect(interval.destination(at: 1.0) == nil)
     }
 
+    @Test("TestFlight sign-in omits only podcast permissions")
+    @MainActor
+    func pausedPodcastPermissions() {
+        let requested = ATProtoOAuthService.removingPodcastPermissions(from: ATProtoOAuthService.featureScopeCatalog)
+        let actual = Set(requested.split(separator: " ").map(String.init))
+        let full = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
+        let removed: Set<String> = [PersonalSpaceClient.podcastScope,
+                                    "repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete",
+                                    "blob:audio/*"]
+        #expect(full.subtracting(actual) == removed)
+        #expect(actual == full.subtracting(removed))
+        #expect(!OAuthScopePermissions.grants(requested, contain: [PersonalSpaceClient.podcastScope], actorDID: "did:plc:viewer"))
+        #expect(ATProtoOAuthService.parRequestFields(codeChallenge: "challenge", state: "state", loginHint: "did:plc:viewer", requestedScopes: requested)["scope"] == requested)
+    }
+
     @Test("Podcast Space access is required only for podcast features")
     @MainActor
     func scopes() {
         let did = "did:plc:viewer"
-        #expect(OAuthScopePermissions.grants(ATProtoOAuthService.scopes, contain: [PersonalSpaceClient.podcastScope], actorDID: did))
+        let requestsPodcastAccess = SocialWireAPIEnvironment.podcastsEnabled
+        #expect(OAuthScopePermissions.grants(ATProtoOAuthService.scopes, contain: [PersonalSpaceClient.podcastScope], actorDID: did) == requestsPodcastAccess)
+        #expect(OAuthScopePermissions.grants(ATProtoOAuthService.featureScopeCatalog, contain: [PersonalSpaceClient.podcastScope], actorDID: did))
         let legacy = [PersonalSpaceClient.scope, PersonalSpaceClient.schedulingScope, PersonalSpaceClient.migrationScope].joined(separator: " ")
         #expect(OAuthScopePermissions.grants(legacy, contain: [PersonalSpaceClient.scope], actorDID: did))
         #expect(!OAuthScopePermissions.grants(legacy, contain: [PersonalSpaceClient.podcastScope], actorDID: did))
-        #expect(ATProtoOAuthService.scopes.contains("repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete"))
+        #expect(ATProtoOAuthService.scopes.contains("repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete") == requestsPodcastAccess)
     }
+
+#if DEBUG
+    @Test("Missing podcast permissions offer reauthorization before any network request")
+    @MainActor
+    func missingPermissionsRecovery() async throws {
+        let auth = ATProtoOAuthService(keychain: OAuthTestSessionStore())
+        auth.configureNewsShellFixtureSession(includePodcastPermissions: false)
+        let viewer = try #require(auth.session?.did)
+        let xrpc = XRPCClient(auth: auth, resolver: ATProtoResolver())
+        let gateway = SocialWireGatewayClient(auth: auth)
+        let library = PodcastLibraryModel(viewer: viewer, gateway: gateway, xrpc: xrpc, auth: auth)
+        #expect(library.requiresAuthorization)
+        await library.load()
+        #expect(library.hasLoaded)
+        #expect(library.errorMessage != nil)
+        #expect(library.requiresAuthorization)
+        auth.configureNewsShellFixtureSession(includePodcastPermissions: true)
+        #expect(!library.requiresAuthorization)
+    }
+#endif
+
 }

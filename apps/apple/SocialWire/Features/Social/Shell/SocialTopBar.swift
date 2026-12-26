@@ -8,7 +8,7 @@ struct SocialTopBar: ToolbarContent {
     let unreadNotifications: Int
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItem(placement: .socialLeading) {
             Button {
                 isProfilePresented = true
             } label: {
@@ -17,7 +17,7 @@ struct SocialTopBar: ToolbarContent {
             .buttonStyle(.plain)
             .accessibilityLabel("Profile")
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .socialTrailing) {
             ForEach(SocialSection.allCases.filter { $0 != selection }) { section in
                 Button {
                     selection = section

@@ -29,6 +29,37 @@ struct SocialModerationTests {
         return result
     }
 
+    private actor RequestCounter {
+        private(set) var active = 0
+        private(set) var maximum = 0
+        func begin() { active += 1; maximum = max(maximum, active) }
+        func end() { active -= 1 }
+    }
+
+    @Test("Loads labeler policies concurrently while preserving their order")
+    func concurrentLabelerPolicies() async throws {
+        let counter = RequestCounter()
+        let dids = ["did:plc:first", "did:plc:second", "did:plc:third"]
+        let values = try await SocialModerationStore.loadDefinitions(dids: dids) { _, query in
+            await counter.begin()
+            try await Task.sleep(for: .milliseconds(40))
+            await counter.end()
+            return Data((query["dids"] ?? "").utf8)
+        }
+        #expect(values.map { String(decoding: $0, as: UTF8.self) } == dids)
+        #expect(await counter.maximum > 1)
+    }
+
+    @Test("A failed labeler lookup fails the moderation load")
+    func failedLabelerPolicy() async {
+        await #expect(throws: (any Error).self) {
+            try await SocialModerationStore.loadDefinitions(dids: ["did:plc:first", "did:plc:second"]) { _, query in
+                if query["dids"] == "did:plc:second" { throw URLError(.timedOut) }
+                return Data()
+            }
+        }
+    }
+
     @Test("Scoped label preference wins over global preference")
     func scopedPreference() throws {
         let policy = try snapshot([preference("hide"), preference("ignore", source: labeler)])
@@ -101,6 +132,22 @@ struct SocialModerationTests {
         #expect(try snapshot().decision(labels: [label], authorDID: author) == .show)
         #expect(try snapshot([preference("ignore", label: "badge")]).decision(labels: [label], authorDID: author) == .show)
         #expect(try snapshot([preference("hide", label: "badge")]).decision(labels: [label], authorDID: author) == .hide)
+    }
+
+    @Test("Warning reasons include only effective labels")
+    func warningReasons() throws {
+        let policy = try snapshot()
+        let labels: [SocialModerationSnapshot.Label] = [
+            .init(source: labeler, value: "spoiler"),
+            .init(source: labeler, value: "spoiler"),
+            .init(source: labeler, value: "badge"),
+            .init(source: "did:plc:stranger", value: "spoiler"),
+            .init(source: labeler, value: "sexual"),
+            .init(source: labeler, value: "sexual", negated: true)
+        ]
+        #expect(policy.warningLabels(labels, authorDID: author).map(\.value) == ["spoiler"])
+        let ignored = try snapshot([preference("ignore")])
+        #expect(ignored.warningLabels(labels, authorDID: author).isEmpty)
     }
 
     @Test("Adult-disabled restrictions cannot be revealed or overridden")

@@ -1,7 +1,6 @@
 import Feeds
 import Foundation
 import Observation
-import UIKit
 
 @MainActor
 @Observable
@@ -42,6 +41,7 @@ final class PostComposerModel {
         var attachments: [Attachment] = []
         var linkPreview: TimelineExternalEmbed?
         var externalAttachment: PostExternalAttachment?
+        var dismissedPreviewURL: URL?
     }
 
     private(set) var drafts: [Draft]
@@ -54,7 +54,8 @@ final class PostComposerModel {
     var errorMessage: String?
 
     init(context: Context = .post, postingAccountDID: String? = nil) {
-        let draft = Draft(postingAccountDID: postingAccountDID)
+        var draft = Draft()
+        draft.postingAccountDID = postingAccountDID
         drafts = [draft]
         activeDraftID = draft.id
         self.context = context
@@ -102,10 +103,21 @@ final class PostComposerModel {
     func updateText(_ text: String, for draftID: UUID) {
         guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
         drafts[index].text = text
-        if externalURL(in: text) != drafts[index].externalAttachment?.uri {
+        let url = externalURL(in: text)
+        if url != drafts[index].dismissedPreviewURL {
+            drafts[index].dismissedPreviewURL = nil
+        }
+        if url != drafts[index].externalAttachment?.uri {
             drafts[index].linkPreview = nil
             drafts[index].externalAttachment = nil
         }
+    }
+
+    func removeLinkPreview(for draftID: UUID) {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
+        drafts[index].dismissedPreviewURL = externalURL(in: drafts[index].text)
+        drafts[index].linkPreview = nil
+        drafts[index].externalAttachment = nil
     }
 
     func setMention(handle: String, did: String, for draftID: UUID) {
@@ -138,14 +150,12 @@ final class PostComposerModel {
             errorMessage = "You can attach up to 10 images."
             return
         }
-        let image = UIImage(data: data)
-        let width = max(1, Int((image?.size.width ?? 1) * (image?.scale ?? 1)))
-        let height = max(1, Int((image?.size.height ?? 1) * (image?.scale ?? 1)))
+        let size = ComposerImageProcessor.pixelDimensions(of: data)
         drafts[index].attachments.append(Attachment(
             data: data,
             mimeType: mimeType,
-            width: width,
-            height: height,
+            width: size?.width ?? 1,
+            height: size?.height ?? 1,
             altText: altText
         ))
         drafts[index].linkPreview = nil
@@ -158,16 +168,15 @@ final class PostComposerModel {
             errorMessage = "A GIF needs its own post. Add another post or remove the existing attachments first."
             return
         }
-        guard let preview = UIImage(data: previewData),
-              let thumbnailData = preview.jpegData(compressionQuality: 0.8),
-              thumbnailData.count <= ComposerImageProcessor.maximumByteCount else {
+        guard let preview = ComposerImageProcessor.pixelDimensions(of: previewData),
+              let thumbnail = ComposerImageProcessor.prepareCardThumbnail(previewData, mimeType: "image/gif") else {
             errorMessage = "The Social Wire couldn’t prepare that GIF’s preview."
             return
         }
         let width = gif.width.flatMap { $0 > 0 ? $0 : nil }
-            ?? max(1, Int(preview.size.width * preview.scale))
+            ?? preview.width
         let height = gif.height.flatMap { $0 > 0 ? $0 : nil }
-            ?? max(1, Int(preview.size.height * preview.scale))
+            ?? preview.height
         var resolvedGIF = gif
         resolvedGIF.width = width
         resolvedGIF.height = height
@@ -179,7 +188,7 @@ final class PostComposerModel {
             altText: gif.description,
             sourceURL: resolvedGIF.externalURL,
             sourceTitle: gif.description.isEmpty ? gif.title : gif.description,
-            thumbnailData: thumbnailData
+            thumbnailData: thumbnail.data
         ))
         drafts[index].linkPreview = nil
         drafts[index].externalAttachment = nil
@@ -221,13 +230,14 @@ final class PostComposerModel {
               let url = externalURL(in: drafts[index].text) else {
             return
         }
-        if drafts[index].externalAttachment?.uri == url { return }
+        if drafts[index].externalAttachment?.uri == url || drafts[index].dismissedPreviewURL == url { return }
 
         try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled,
               let preview = await resolver(url),
               let currentIndex = drafts.firstIndex(where: { $0.id == draftID }),
               drafts[currentIndex].attachments.isEmpty,
+              drafts[currentIndex].dismissedPreviewURL != url,
               externalURL(in: drafts[currentIndex].text) == url else { return }
         drafts[currentIndex].linkPreview = preview.embed
         drafts[currentIndex].externalAttachment = preview.attachment

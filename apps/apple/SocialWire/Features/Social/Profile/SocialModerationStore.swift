@@ -21,10 +21,7 @@ final class SocialModerationStore {
             task = Task {
                 async let preferences = preferencesRequest()
                 let dids = try await activeLabelers()
-                var definitions: [Data] = []
-                for did in dids {
-                    definitions.append(try await appViewRequest("app.bsky.labeler.getServices", ["dids": did, "detailed": "true"]))
-                }
+                let definitions = try await Self.loadDefinitions(dids: dids, request: appViewRequest)
                 return try await SocialModerationSnapshot(preferencesData: preferences, activeLabelers: dids, labelerData: definitions)
             }
             loading = task
@@ -41,6 +38,23 @@ final class SocialModerationStore {
             errorMessage = "Moderation Settings Are Unavailable. Posts Are Withheld Until Settings Can Be Loaded."
         }
         loading = nil
+    }
+
+    nonisolated static func loadDefinitions(
+        dids: [String],
+        request: @escaping @Sendable (String, [String: String]) async throws -> Data
+    ) async throws -> [Data] {
+        try await withThrowingTaskGroup(of: (Int, Data).self) { group in
+            for (index, did) in dids.enumerated() {
+                group.addTask {
+                    let data = try await request("app.bsky.labeler.getServices", ["dids": did, "detailed": "true"])
+                    return (index, data)
+                }
+            }
+            var results: [Int: Data] = [:]
+            for try await (index, data) in group { results[index] = data }
+            return dids.indices.compactMap { results[$0] }
+        }
     }
 
     func refresh(services: AppServices) async {

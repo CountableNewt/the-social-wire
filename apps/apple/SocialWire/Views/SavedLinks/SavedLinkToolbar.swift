@@ -14,6 +14,7 @@ struct SavedLinkToolbar: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 if let url = resolvedURL {
+                    SendToArticleDraftButton(url: url)
                     ShareLink(item: url) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }

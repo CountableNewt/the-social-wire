@@ -126,6 +126,7 @@ final class ProfileModel {
 
     private(set) var profile: Profile?
     private(set) var publications: [Publication] = []
+    private(set) var pinnedLinks: [ProfileLinkLoader.Link] = []
     private(set) var lists: [NamedResource] = []
     private(set) var starterPacks: [NamedResource] = []
     private(set) var reviews: [ExternalItem] = []
@@ -196,19 +197,16 @@ final class ProfileModel {
             guard let profile else { return }
             isCurrentProfile = profile.did == currentDID
             followingURI = profile.viewer?.following
-            followsViewer = profile.viewer?.followedBy != nil
+            followsViewer = profile.viewer?.followedBy?.isEmpty == false
             configureTimelines(actor: profile.did, services: services)
             hasLoaded = true
 
             // Publish the primary profile immediately. Each optional source publishes
             // independently, so a slow repository cannot hold back another tab.
             isLoading = false
-            async let initialTimelineLoad: Void = loadInitialTimeline()
-            async let extras: Void = loadOptionalProfileData(did: profile.did, currentDID: currentDID, services: services)
-            async let loadedReviews: Void = loadExternalSection(.reviews, did: profile.did)
-            async let loadedReading: Void = loadExternalSection(.reading, did: profile.did)
-            async let loadedSemble: Void = loadExternalSection(.semble, did: profile.did)
-            _ = await (initialTimelineLoad, extras, loadedReviews, loadedReading, loadedSemble)
+            await loadInitialTimeline()
+            guard !Task.isCancelled else { return }
+            await loadOptionalProfileData(did: profile.did, currentDID: currentDID, services: services)
         } catch {
             didFail = true
         }
@@ -300,10 +298,16 @@ final class ProfileModel {
 
     private func loadProfileRecord(did: String) async {
         let revision = profileEditRevision
-        guard let data = try? await ATProtoPublicRepository.record(uri: "at://\(did)/app.bsky.actor.profile/self"),
+        guard let pds = try? await ATProtoPublicRepository.resolvePDS(for: did),
+              let data = try? await ATProtoPublicRepository.record(uri: "at://\(did)/app.bsky.actor.profile/self", pds: pds),
               let record = try? JSONDecoder().decode(ProfileRecordResponse.self, from: data),
-              revision == profileEditRevision else { return }
+              revision == profileEditRevision, !Task.isCancelled else { return }
         profile = profile?.merging(record.value)
+        let links = await ProfileLinkLoader.load(profileData: data, did: did, pds: pds) { uri, cid in
+            try await ATProtoPublicRepository.record(uri: uri, cid: cid, pds: pds)
+        }
+        guard revision == profileEditRevision, !Task.isCancelled, profile?.did == did else { return }
+        pinnedLinks = links
     }
 
     var isFollowing: Bool {
@@ -339,6 +343,7 @@ final class ProfileModel {
             followingURI = previousURI
             followErrorGeneration += 1
         }
+        services.postManagement.setMutual(isFollowing && followsViewer, for: profile.did)
     }
 
     private func configureTimelines(actor: String, services: AppServices) {

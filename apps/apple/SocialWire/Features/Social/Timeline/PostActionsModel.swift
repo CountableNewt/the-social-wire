@@ -138,6 +138,15 @@ final class PostActionsModel {
         }
     }
 
+    func refreshEngagement(from updated: TimelinePost) {
+        guard updated.uri == post.uri, updated.cid == post.cid else { return }
+        likeURI = updated.viewerLikeURI
+        repostURI = updated.viewerRepostURI
+        likeCount = updated.likeCount
+        repostCount = updated.repostCount
+        quoteCount = updated.quoteCount
+    }
+
     func didEditPost(_ edit: PostManagementStore.Edit) {
         let resetsEngagement = edit.cid != nil && edit.cid != post.cid
         post = TimelinePost(uri: post.uri, cid: edit.cid ?? post.cid, author: post.author,

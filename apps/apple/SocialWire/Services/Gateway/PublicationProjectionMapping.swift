@@ -102,25 +102,30 @@ enum PublicationProjectionMapping {
         }
 
         let recordMap = projection.unreadCountsByPublicationId
-        for row in projection.sidebarPublicationRows() {
-            let count: Int?
-            if recordMap != nil {
-                // Record map is authoritative once present — do not resurrect stale embedded row counts.
-                let fromRecord = PublicationUnreadCountLookup.lookup(
-                    in: recordMap ?? [:],
-                    publicationId: row.publicationId
-                )
-                count = fromRecord > 0 ? fromRecord : nil
-            } else {
-                count = row.unreadCount
+        var normalizedRecord: [String: Int] = [:]
+        if let recordMap {
+            for (key, count) in recordMap {
+                let normalized = normalizeATRepoParam(key)
+                if normalizedRecord[normalized] == nil || key == normalized {
+                    normalizedRecord[normalized] = count
+                }
             }
+        }
+        var mappedKeys = Set<String>()
+        for row in projection.sidebarPublicationRows() {
+            let normalized = normalizeATRepoParam(row.publicationId)
+            // The record map is authoritative once present, including sparse zeros.
+            let count = recordMap == nil ? row.unreadCount : normalizedRecord[normalized]
             applyCount(publicationId: row.publicationId, count: count)
+            if let count, count > 0 { mappedKeys.insert(normalized) }
         }
 
-        if let unreadCountsByPublicationId = recordMap {
-            for (publicationId, count) in unreadCountsByPublicationId
-                where PublicationUnreadCountLookup.lookup(in: map, publicationId: publicationId) == 0 {
-                applyCount(publicationId: publicationId, count: count)
+        if let recordMap {
+            for (publicationId, count) in recordMap where count > 0 {
+                let normalized = normalizeATRepoParam(publicationId)
+                if mappedKeys.insert(normalized).inserted {
+                    applyCount(publicationId: publicationId, count: count)
+                }
             }
         }
 
@@ -134,35 +139,48 @@ enum PublicationProjectionMapping {
         replacePublicationIds: [String]? = nil
     ) -> PublicationSidebarResponseDTO {
         var record = projection.unreadCountsByPublicationId ?? [:]
-
-        if let replacePublicationIds {
-            for publicationId in replacePublicationIds {
-                let fresh = PublicationUnreadCountLookup.lookup(in: counts, publicationId: publicationId)
-                if fresh > 0 {
-                    record[normalizeATRepoParam(publicationId)] = fresh
-                } else {
-                    PublicationUnreadCountLookup.remove(for: publicationId, from: &record)
+        // Normalize each key once. The sidebar can contain the same publication in
+        // several sections; repeatedly scanning every replacement for every row
+        // made a large bootstrap event quadratic on the main thread.
+        var normalizedCounts: [String: Int] = [:]
+        for (key, value) in counts {
+            let normalized = normalizeATRepoParam(key)
+            if normalizedCounts[normalized] == nil || key == normalized {
+                normalizedCounts[normalized] = value
+            }
+        }
+        let replacements = replacePublicationIds.map { Set($0.map(normalizeATRepoParam)) }
+        let keysToRemove: Set<String>
+        if let replacements {
+            keysToRemove = Set(replacements.filter { (normalizedCounts[$0] ?? 0) <= 0 })
+        } else {
+            keysToRemove = Set(normalizedCounts.keys)
+        }
+        if !keysToRemove.isEmpty {
+            record = record.filter { !keysToRemove.contains(normalizeATRepoParam($0.key)) }
+        }
+        if let replacements {
+            for key in replacements {
+                if let count = normalizedCounts[key], count > 0 {
+                    record[key] = count
                 }
             }
         } else {
-            for (publicationId, count) in counts {
-                PublicationUnreadCountLookup.store(count, for: publicationId, in: &record)
+            for (key, count) in normalizedCounts where count > 0 {
+                record[key] = count
             }
         }
 
         func patchRow(_ row: SidebarPublicationRowDTO) -> SidebarPublicationRowDTO {
-            if let replacePublicationIds,
-               replacePublicationIds.contains(where: { PublicationUnreadCountLookup.publicationIdsMatch($0, row.publicationId) })
-            {
-                let count = PublicationUnreadCountLookup.lookup(in: counts, publicationId: row.publicationId)
-                return row.withUnreadCount(count > 0 ? count : 0)
+            let key = normalizeATRepoParam(row.publicationId)
+            if replacements?.contains(key) == true {
+                return row.withUnreadCount(max(0, normalizedCounts[key] ?? 0))
             }
             if let count = counts[row.publicationId] {
                 return row.withUnreadCount(count)
             }
-            let lookedUp = PublicationUnreadCountLookup.lookup(in: counts, publicationId: row.publicationId)
-            if lookedUp > 0 {
-                return row.withUnreadCount(lookedUp)
+            if let count = normalizedCounts[key], count > 0 {
+                return row.withUnreadCount(count)
             }
             return row
         }

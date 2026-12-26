@@ -36,7 +36,7 @@ struct NotificationActorsView: View {
                 .buttonStyle(.plain)
             }
             .navigationTitle("People")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

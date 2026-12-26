@@ -32,7 +32,9 @@ struct ModeratedAccountsView: View {
         .overlay { emptyState }
         .refreshable { await model.refresh(request: services.appViewRequest) }
         .navigationTitle(Text(model.list.title))
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .socialModerationDialogs(moderation)
         .task { await model.load(request: services.appViewRequest) }
     }

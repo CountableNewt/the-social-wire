@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct TimelinePostCardView: View {
+    @Environment(\.socialTerms) private var terms
     let post: TimelinePost
     @Environment(AppServices.self) private var services
     var threadPosition: (position: Int, total: Int)? = nil
@@ -83,10 +84,15 @@ struct TimelinePostCardView: View {
                                 .foregroundStyle(.tertiary)
                                 .lineLimit(1)
                             }
-                            Text(verbatim: "@\(post.author.handle)")
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                            HStack(spacing: 5) {
+                                Text(verbatim: "@\(post.author.handle)")
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                if services.postManagement.mutualDIDs.contains(post.author.did) {
+                                    FollowBadge(isFollowing: true)
+                                }
+                            }
                         }
                         .font(.subheadline)
 
@@ -96,11 +102,12 @@ struct TimelinePostCardView: View {
                         )
 
                         let edit = services.postManagement.edits[post.uri]
-                        let bridged = edit == nil ? services.postManagement.bridgedBodies[post.uri] : nil
+                        let extendedBody = edit == nil ? services.postManagement.extendedBodies[post.uri] : nil
                         RichPostTextView(
-                            text: edit?.text ?? bridged?.text ?? post.text,
-                            facets: edit?.facets ?? bridged?.facets ?? post.facets,
-                            markdown: bridged == nil
+                            text: edit?.text ?? post.text,
+                            facets: edit?.facets ?? post.facets,
+                            embeddedURL: post.externalEmbed?.uri,
+                            extendedBody: extendedBody
                         )
                             // Reserve the badge width before its asynchronous metadata arrives.
                             .padding(.trailing, post.replyCount > 0 || post.replyRootURI != nil || threadPosition != nil ? 58 : 0)
@@ -123,12 +130,11 @@ struct TimelinePostCardView: View {
                 PostEditHistoryButton(edit: edit)
             }
 
-            let cardEdit = services.postManagement.edits[post.uri]
-            let cardBridged = cardEdit == nil ? services.postManagement.bridgedBodies[post.uri] : nil
             CashtagCardsView(
-                text: cardEdit?.text ?? cardBridged?.text ?? post.text,
-                facets: cardEdit?.facets ?? cardBridged?.facets ?? post.facets
+                text: services.postManagement.edits[post.uri]?.text ?? services.postManagement.extendedBodies[post.uri]?.plainText ?? post.text,
+                facets: services.postManagement.edits[post.uri]?.facets ?? post.facets
             )
+            .padding(.leading, avatarSize + 10)
 
             if !post.images.isEmpty || post.video != nil || post.externalEmbed != nil || post.quote != nil {
                 VStack(alignment: .leading, spacing: 6) {
@@ -174,7 +180,7 @@ struct TimelinePostCardView: View {
                 .onTapGesture(perform: onOpenThread)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { onOpenThread() }
-                .accessibilityHint("Opens the post thread")
+                .accessibilityHint("Opens the \(terms.post.rawValue.lowercased()) thread")
         } else {
             VStack(alignment: .leading, spacing: 6, content: content)
         }

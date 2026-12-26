@@ -13,9 +13,20 @@ final class PostManagementStore {
         let updatedAt: String
         let facets: [TimelineFacet]
     }
+    private(set) var mutualDIDs = Set<String>()
+
+    func setMutual(_ mutual: Bool, for did: String) {
+        guard mutualDIDs.contains(did) != mutual else { return }
+        if mutual {
+            mutualDIDs.insert(did)
+        } else {
+            mutualDIDs.remove(did)
+        }
+    }
+
     private(set) var deleted = Set<String>()
     private(set) var edits: [String: Edit] = [:]
-    private(set) var bridgedBodies: [String: BridgedPostBody] = [:]
+    private(set) var extendedBodies: [String: ExtendedPostBody] = [:]
     private(set) var moderationLabels: [String: [TimelineLabel]] = [:]
     let relationships = SocialRelationshipStore()
     @ObservationIgnored private var accountAgeRequests: [String: Task<Date?, Never>] = [:]
@@ -40,7 +51,42 @@ final class PostManagementStore {
     /// Read the original envelopes before Feeds decodes its narrower post model.
     func ingest(_ data: Data) {
         guard let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return }
+        // Only trust AppView author envelopes. A user-authored record may contain arbitrary viewer fields.
+        if let response = value.object {
+            for row in response["feed"]?.array ?? [] {
+                ingestPostAuthor(row.object?["post"])
+            }
+            for post in response["posts"]?.array ?? [] {
+                ingestPostAuthor(post)
+            }
+            ingestThreadAuthors(response["thread"])
+            ingestRelationship(response)
+        }
         ingest(value)
+    }
+
+    private func ingestThreadAuthors(_ thread: JSONValue?) {
+        guard let node = thread?.object else { return }
+        ingestPostAuthor(node["post"])
+        ingestThreadAuthors(node["parent"])
+        for reply in node["replies"]?.array ?? [] {
+            ingestThreadAuthors(reply)
+        }
+    }
+
+    private func ingestPostAuthor(_ post: JSONValue?) {
+        guard let post = post?.object else { return }
+        if let author = post["author"]?.object { ingestRelationship(author) }
+        if let record = post["embed"]?.object?["record"]?.object {
+            if let author = (record["record"]?.object ?? record)["author"]?.object {
+                ingestRelationship(author)
+            }
+        }
+    }
+
+    private func ingestRelationship(_ actor: [String: JSONValue]) {
+        guard let did = actor["did"]?.string, let viewer = actor["viewer"]?.object else { return }
+        setMutual(viewer["following"]?.string?.isEmpty == false && viewer["followedBy"]?.string?.isEmpty == false, for: did)
     }
 
     private func ingest(_ value: JSONValue) {
@@ -69,8 +115,8 @@ final class PostManagementStore {
                     edits[uri] = Edit(cid: object["cid"]?.string, text: text, originalText: original, updatedAt: updatedAt,
                                       facets: PostManagementClient.timelineFacets(record["facets"]))
                 }
-                if let bridged = BridgedPostRecord.resolve(record: record) {
-                    bridgedBodies[uri] = bridged
+                if let extended = ExtendedPostBody.resolve(record: record) {
+                    extendedBodies[uri] = extended
                 }
             }
             object.values.forEach(ingest)

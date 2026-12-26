@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct NotificationGroupRow: View {
+    @Environment(\.socialTerms) private var terms
     let group: NotificationsModel.NotificationGroup
     let postPreview: NotificationsModel.PostPreview?
 
@@ -70,7 +71,7 @@ struct NotificationGroupRow: View {
                                 } placeholder: { Color.secondary.opacity(0.12) }
                                 .frame(width: 64, height: 64)
                                 .clipShape(.rect(cornerRadius: 6))
-                                .accessibilityLabel(image.altText.isEmpty ? "Post Image" : image.altText)
+                                .accessibilityLabel(image.altText.isEmpty ? "\(terms.post.rawValue) Image" : image.altText)
                             }
                         }
                         .foregroundStyle(.primary)
@@ -111,12 +112,12 @@ struct NotificationGroupRow: View {
 
     private var message: LocalizedStringResource {
         switch group.latest.reason {
-        case "like", "like-via-repost": "liked your post"
-        case "repost", "repost-via-repost": "reposted your post"
+        case "like", "like-via-repost": "liked your \(terms.post.rawValue.lowercased())"
+        case "repost", "repost-via-repost": "reposted your \(terms.post.rawValue.lowercased())"
         case "follow": "followed you"
         case "mention": "mentioned you"
         case "reply": "replied to you"
-        case "quote": "quoted your post"
+        case "quote": "quoted your \(terms.post.rawValue.lowercased())"
         case "verified": "verified your account"
         case "unverified": "removed your verification"
         case "starterpack-joined": "joined through your starter pack"

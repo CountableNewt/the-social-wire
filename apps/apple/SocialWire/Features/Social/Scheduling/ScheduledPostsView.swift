@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Upcoming and past Skej schedules for the personal account.
 struct ScheduledPostsView: View {
+    @Environment(\.socialTerms) private var terms
     @Environment(SchedulingModel.self) private var model
     @State private var showsNewPost = false
     @State private var rescheduling: SkejScheduleSummary?
@@ -18,10 +19,10 @@ struct ScheduledPostsView: View {
                 list
             }
         }
-        .navigationTitle("Scheduled Posts")
+        .navigationTitle("Scheduled \(terms.posts)")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Schedule Post", systemImage: "plus") { showsNewPost = true }
+                Button("Schedule \(terms.post.rawValue)", systemImage: "plus") { showsNewPost = true }
                     .disabled(model.connection != .connected)
             }
         }
@@ -35,7 +36,7 @@ struct ScheduledPostsView: View {
         List {
             if model.upcoming.isEmpty && model.history.isEmpty {
                 ContentUnavailableView("Nothing Scheduled", systemImage: "clock",
-                                       description: Text("Posts you schedule will appear here."))
+                                       description: Text("\(terms.posts) you schedule will appear here."))
                     .listRowBackground(Color.clear)
             }
             if !model.upcoming.isEmpty {

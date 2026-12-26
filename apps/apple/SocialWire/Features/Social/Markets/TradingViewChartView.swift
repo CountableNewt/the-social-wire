@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 
 struct TradingViewChartView: View {
@@ -37,3 +38,4 @@ struct TradingViewChartView: View {
         .onChange(of: configuration) { _, _ in loadState = .loading }
     }
 }
+#endif

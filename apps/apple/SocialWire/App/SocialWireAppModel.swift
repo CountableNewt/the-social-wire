@@ -20,7 +20,51 @@ final class SocialWireAppModel {
     private(set) var migrationSessionID = UUID()
     @ObservationIgnored private var migrationTask: Task<Void, Never>?
     let scheduledContentPrivacy = ScheduledContentPrivacy()
-#if os(iOS)
+    private(set) var socialEnvironments = SocialEnvironmentCache()
+
+    var socialProxy: String {
+        if let viewerDID, let saved = UserDefaults.standard.string(forKey: "social.appview." + viewerDID),
+           let did = saved.components(separatedBy: "#").first, MacAppViewPicker.proxy(did) == saved { return saved }
+        return SocialServicesFactory.appViewService
+    }
+
+    func selectSocialProxy(_ proxy: String) {
+        guard let viewerDID, proxy != socialProxy else { return }
+        UserDefaults.standard.set(proxy, forKey: "social.appview." + viewerDID)
+        socialEnvironments = SocialEnvironmentCache()
+    }
+
+    /// Builds the Social environment lazily for the signed-in viewer and replaces it when the
+    /// account changes, so no Social state crosses accounts.
+    func currentSocialEnvironment() -> SocialEnvironment? {
+        guard let viewerDID = self.viewerDID else { return nil }
+        let articleEmbed: StandardSiteMetadataModel.ArticleLookup = { [gateway = self.gateway] url in
+            try await gateway.standardSiteArticleEmbed(url: url, expectedViewer: viewerDID)
+        }
+        let linkPreview: @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { [gateway = self.gateway] url in
+            try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
+        }
+        return socialEnvironments.environment(for: viewerDID) {
+            SocialEnvironment(
+                viewerDID: viewerDID,
+                services: SocialServicesFactory.make(
+                    xrpc: self.xrpc,
+                    viewerDID: viewerDID,
+                    appViewService: socialProxy,
+                    articleEmbed: articleEmbed,
+                    linkPreview: linkPreview
+                ),
+                gateway: self.gateway,
+                xrpc: self.xrpc,
+                auth: self.authService,
+                delegatedAccounts: self.delegatedAccounts(for: viewerDID),
+                appViewService: socialProxy,
+                articleEmbed: articleEmbed,
+                linkPreview: linkPreview
+            )
+        }
+    }
+
     @ObservationIgnored private var linkedActors: DelegatedAccountsModel?
     func delegatedAccounts(for did: String) -> DelegatedAccountsModel {
         if let linkedActors, linkedActors.ownerDID == did { return linkedActors }
@@ -29,7 +73,6 @@ final class SocialWireAppModel {
         linkedActors = model
         return model
     }
-#endif
     let standardReaderLists: StandardReaderListsModel
     @ObservationIgnored private var readerSessionIdentity: ReaderSessionIdentity
     let readStateSync: PDSReadStateSyncService
@@ -66,9 +109,7 @@ final class SocialWireAppModel {
     var selectedEntry: EntryDetail?
     var selectedSavedLink: MergedLatrSave?
     var pendingKeyboardSection: NewsRootSection?
-#if os(iOS)
     var isGlobalPostComposerPresented = false
-#endif
     var sembleCollections: [SembleCollectionSummary] = []
     var sembleCollection: SembleCollectionSummary?
     var sembleItems: [SembleCollectionItem] = []
@@ -256,9 +297,9 @@ final class SocialWireAppModel {
                 self.loginMigration.reset()
                 self.readStateSync.reset()
                 self.scheduledContentPrivacy.reset()
-#if os(iOS)
                 self.linkedActors = nil
-#endif
+                self.socialEnvironments = SocialEnvironmentCache()
+                self.isGlobalPostComposerPresented = false
                 self.invalidateReaderRequests()
                 self.sidebarRefreshRevision += 1
                 self.restoredFeedViewerDID = nil
@@ -1110,129 +1151,6 @@ final class SocialWireAppModel {
         persistSidebarExpandedKeysIfLoaded()
     }
 
-    private func localPortableValues(for viewer: String) -> [String: JSONValue] {
-        var values: [String: JSONValue] = [:]
-#if os(iOS)
-        values = SocialSettingsStore.store(for: viewer).settings.portableValues
-#endif
-        if let keys = SidebarExpandedKeysStorage.keys(for: viewer) {
-            values["sidebarExpandedKeys"] = .array(keys.map(JSONValue.string))
-        }
-        return values
-    }
-
-    @ObservationIgnored private var portableSyncTask: Task<Void, Never>?
-
-    func schedulePortableSync(for viewer: String) {
-        guard viewerDID == viewer else { return }
-        let key = "the-social-wire.portable-baseline.v1:" + viewer
-        let defaults = UserDefaults.standard
-        let local = localPortableValues(for: viewer)
-        // Persist the comparison point before going online so offline edits survive restart.
-        let baseline = defaults.data(forKey: key).flatMap {
-            try? JSONDecoder().decode([String: JSONValue].self, from: $0)
-        } ?? local
-        defaults.set(try? JSONEncoder().encode(baseline), forKey: key)
-        portableSyncTask?.cancel()
-        portableSyncTask = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .milliseconds(250))
-                guard let self, self.viewerDID == viewer else { return }
-                let space = try await self.xrpc.personalSpaceClient()
-                guard space.did == viewer, !Task.isCancelled else { return }
-                var result: [String: JSONValue] = [:]
-                let supported = try await space.updatePrivatePreferences { current in
-                    let merged = Self.mergePortableValues(local, baseline: baseline, current: current ?? [:])
-                    result = merged
-                    guard merged != (current ?? [:]) else { return nil }
-                    let now = JSONValue.string(DateFormatters.string())
-                    var record = merged
-                    record["$type"] = .string(PDSRecordService.preferences)
-                    record["createdAt"] = current?["createdAt"] ?? now
-                    record["updatedAt"] = now
-                    return record
-                }
-                guard supported, !Task.isCancelled, self.viewerDID == viewer,
-                      self.localPortableValues(for: viewer) == local else { return }
-#if os(iOS)
-                let store = SocialSettingsStore.store(for: viewer)
-                if store.settings.portableValues != result.filter({ ["verification", "socialSettings", "savedFeedPosts"].contains($0.key) }) {
-                    store.settings.applyPortableValues(result)
-                    try store.container.mainContext.save()
-                }
-#endif
-                if let keys = result["sidebarExpandedKeys"]?.array, keys.allSatisfy({ $0.string != nil }) {
-                    SidebarExpandedKeysStorage.replaceKeys(keys.compactMap(\.string), for: viewer)
-                    self.loadSidebarExpandedKeys(for: viewer)
-                }
-                defaults.set(try JSONEncoder().encode(self.localPortableValues(for: viewer)), forKey: key)
-            } catch {
-                // Keep the last baseline and local edits for the next foreground sync.
-            }
-        }
-    }
-
-    static func mergePortableValues(
-        _ local: [String: JSONValue], baseline: [String: JSONValue], current: [String: JSONValue]
-    ) -> [String: JSONValue] {
-        var merged = current
-        for (key, value) in local {
-            if key == "socialSettings", let fields = value.object, var remote = current[key]?.object {
-                for (name, field) in fields where remote[name] == nil || baseline[key]?.object?[name] != field {
-                    remote[name] = field
-                }
-                merged[key] = .object(remote)
-            } else if key == "verification", let fields = value.object {
-                let previous = baseline[key]?.object ?? [:]
-                if var remote = current[key]?.object {
-                    guard previous != fields else { continue }
-                    for name in ["includesBlueskyVerification", "verifiesJerry"] where previous[name] != fields[name] {
-                        remote[name] = fields[name]
-                    }
-                    let trusted = "trustedVerifierDIDs"
-                    if previous[trusted] != fields[trusted] {
-                        remote[trusted] = mergeMembership(fields[trusted], previous[trusted], remote[trusted])
-                    }
-                    let colors = "verifierColors"
-                    let oldColors = previous[colors]?.object ?? [:]
-                    let newColors = fields[colors]?.object ?? [:]
-                    var palette = remote[colors]?.object ?? [:]
-                    for issuer in Set(oldColors.keys).union(newColors.keys) where oldColors[issuer] != newColors[issuer] {
-                        palette[issuer] = newColors[issuer]
-                    }
-                    let allowed = Set(remote[trusted]?.array?.compactMap(\.string) ?? []).union(["bluesky"])
-                    palette = palette.filter { allowed.contains($0.key) }
-                    remote[colors] = palette.isEmpty ? nil : .object(palette)
-                    merged[key] = .object(remote)
-                } else if current[key] == nil {
-                    // Leave room for another client's legacy choices on a fresh Apple install.
-                    let defaults: [String: JSONValue] = [
-                        "includesBlueskyVerification": .bool(true), "trustedVerifierDIDs": .array([])
-                    ]
-                    if fields != defaults || (previous != defaults && !previous.isEmpty) { merged[key] = value }
-                }
-            } else if key == "sidebarExpandedKeys", current[key] != nil {
-                if baseline[key] != value { merged[key] = mergeMembership(value, baseline[key], current[key]) }
-            } else if key == "savedFeedPosts", current[key] != nil {
-                // Baselines saved before this setting existed mean the default, not a local edit.
-                if (baseline[key] ?? .bool(true)) != value { merged[key] = value }
-            } else if current[key] == nil || baseline[key] != value {
-                merged[key] = value
-            }
-        }
-        return merged
-    }
-
-    /// Replay only local additions and removals, retaining the other client's ordering.
-    private static func mergeMembership(_ local: JSONValue?, _ previous: JSONValue?, _ remote: JSONValue?) -> JSONValue {
-        let before = Set(previous?.array?.compactMap(\.string) ?? [])
-        let after = local?.array?.compactMap(\.string) ?? []
-        let removed = before.subtracting(after)
-        var seen = Set<String>()
-        let candidates = (remote?.array?.compactMap(\.string) ?? []) + after.filter { !before.contains($0) }
-        return .array(candidates.filter { !removed.contains($0) && seen.insert($0).inserted }.map(JSONValue.string))
-    }
-
     private func loadSidebarExpandedKeys(for viewerDid: String) {
         isLoadingSidebarExpandedKeys = true
         defer { isLoadingSidebarExpandedKeys = false }
@@ -1262,7 +1180,6 @@ final class SocialWireAppModel {
                 expandedFolderRkeys: sidebarExpandedFolderRkeys
             )
         )
-        schedulePortableSync(for: viewerDID)
     }
 
     private func migrateSidebarFolderExpandKey(oldRkey: String, newRkey: String) {
@@ -2306,9 +2223,22 @@ final class SocialWireAppModel {
         }
     }
 
+    /// A foreground terminology refresh should not reapply unrelated reader preferences.
+    func refreshSocialTerminology() async {
+        guard let viewerDID, let terms = currentSocialEnvironment()?.terminologyStore else { return }
+        let revision = terms.revision
+        guard let response = try? await gateway.fetchSyncPreferences(ifNoneMatch: nil),
+              self.viewerDID == viewerDID, (200 ..< 300).contains(response.statusCode),
+              let envelope = try? JSONDecoder().decode(SyncPreferencesEnvelope.self, from: response.body),
+              envelope.isPrivatePreferences(for: viewerDID) else { return }
+        terms.receive(envelope.record?.socialTerminology, savedFeedPosts: envelope.record?.savedFeedPosts, at: revision)
+    }
+
     private func refreshGatewayPreferencesSnapshot(forceRefetch: Bool = false) async {
         guard let coordinator = readerCacheCoordinator else { return }
         let refreshingViewerDID = viewerDID
+        let terminology = currentSocialEnvironment()?.terminologyStore
+        let requestedRevision = terminology?.revision ?? 0
         if forceRefetch {
             try? coordinator.removeGatewayCachedResponse(for: Self.preferencesSyncCacheKey)
         }
@@ -2321,7 +2251,7 @@ final class SocialWireAppModel {
             guard viewerDID == refreshingViewerDID else { return }
 
             if response.statusCode == 304, let body = coordinator.gatewayCachedBody(for: Self.preferencesSyncCacheKey) {
-                applyPreferencesGatewayBody(body)
+                applyPreferencesGatewayBody(body, terminologyRevision: requestedRevision)
                 return
             }
 
@@ -2332,21 +2262,20 @@ final class SocialWireAppModel {
                 etag: response.etagHeader,
                 body: response.body
             )
-            applyPreferencesGatewayBody(response.body)
+            applyPreferencesGatewayBody(response.body, terminologyRevision: requestedRevision)
         } catch {
             // Non-fatal when the gateway preferences snapshot is unavailable.
         }
     }
 
-    private func applyPreferencesGatewayBody(_ data: Data) {
+    private func applyPreferencesGatewayBody(_ data: Data, terminologyRevision: Int) {
         guard let envelope = try? JSONDecoder().decode(SyncPreferencesEnvelope.self, from: data) else {
             preferencesFromGateway = nil
             return
         }
-        if let space = envelope.space {
-            guard let viewerDID,
-                  space == "at:space/\(viewerDID)/app.thesocialwire.personal/self",
-                  envelope.uri == "\(space)/\(viewerDID)/app.thesocialwire.preferences/self" else { return }
+        if envelope.space != nil {
+            guard let viewerDID, envelope.isPrivatePreferences(for: viewerDID) else { return }
+            currentSocialEnvironment()?.terminologyStore.receive(envelope.record?.socialTerminology, savedFeedPosts: envelope.record?.savedFeedPosts, at: terminologyRevision)
         }
         personalSpaceCleanupPending = envelope.cleanupPending ?? false
         preferencesFromGateway = envelope.record
@@ -3081,7 +3010,6 @@ final class SocialWireAppModel {
     /// Foreground checks never start migration. They resume only opted-in history.
     func syncCrossClientReadState() async {
         guard let viewer = viewerDID else { return }
-        schedulePortableSync(for: viewer)
         if PDSReadStateSyncService.isEnabled {
             try? await readStateSync.refreshStatus(viewer: viewer)
             guard viewerDID == viewer else { return }

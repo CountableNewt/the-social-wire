@@ -67,4 +67,45 @@ struct ForgeDetailRouteTests {
         #expect(ForgeDetailCache.httpsURL("http://example.com/a") == nil)
         #expect(ForgeDetailCache.httpsURL("https://user@example.com/a") == nil)
     }
+
+    @Test("Parses YouTube links into a fixed player origin")
+    func youtubePlayer() throws {
+        let source = try #require(URL(string: "https://youtu.be/abcdefghijk?t=1m30s"))
+        #expect(ExternalMediaURL.youtubePlayer(source)?.absoluteString == "https://www.youtube-nocookie.com/embed/abcdefghijk?start=90")
+        let watch = try #require(URL(string: "https://www.youtube.com/watch?v=abcdefghijk"))
+        #expect(ExternalMediaURL.youtubePlayer(watch)?.host == "www.youtube-nocookie.com")
+        let impostor = try #require(URL(string: "https://youtube.com.example/watch?v=abcdefghijk"))
+        #expect(ExternalMediaURL.youtubePlayer(impostor) == nil)
+        let invalid = try #require(URL(string: "https://youtu.be/short"))
+        #expect(ExternalMediaURL.youtubePlayer(invalid) == nil)
+    }
+
+    @Test("Parses only hosted Streamplace channels")
+    func streamplacePlayer() throws {
+        let source = try #require(URL(string: "https://stream.place/alice.test"))
+        let player = try #require(ExternalMediaURL.streamplacePlaylist(source))
+        #expect(player.host == "stream.place")
+        #expect(URLComponents(url: player, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "alice.test")
+        let invalid = try #require(URL(string: "https://stream.place/alice.test/extra"))
+        #expect(ExternalMediaURL.streamplacePlaylist(invalid) == nil)
+    }
+    @Test("Stream directory excludes ended streams and keeps live metadata")
+    func liveDirectory() throws {
+        let data = Data(#"{"streams":[{"author":{"did":"did:plc:abc","handle":"alice.test"},"record":{"title":"Live Coding","endedAt":null,"activity":{"name":"Coding"}},"viewerCount":{"count":12}},{"author":{"did":"did:plc:ended"},"record":{"endedAt":"2026-01-01T00:00:00Z"}}]}"#.utf8)
+        let streams = try #require(StreamplaceDirectoryCache.parse(data))
+        #expect(streams.count == 1)
+        #expect(streams[0].title == "Live Coding")
+        #expect(streams[0].viewers == 12)
+        #expect(streams[0].activity == "Coding")
+        #expect(streams[0].poster?.host == "stream.place")
+    }
+    @Test("TestFlight hides Streamplace and Podcasts")
+    func testFlightFeatureAvailability() {
+        #if SOCIALWIRE_TESTFLIGHT
+        #expect(!SocialWireAPIEnvironment.streamplaceEnabled)
+        #expect(!SocialWireAPIEnvironment.podcastsEnabled)
+        #else
+        #expect(SocialWireAPIEnvironment.streamplaceEnabled)
+        #endif
+    }
 }

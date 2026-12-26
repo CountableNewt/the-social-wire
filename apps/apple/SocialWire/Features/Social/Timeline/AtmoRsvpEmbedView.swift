@@ -2,13 +2,16 @@ import Feeds
 import SwiftUI
 
 struct AtmoRsvpEmbedView: View {
+    @Environment(\.socialTerms) private var terms
     let metadata: AtmoRsvpEmbedMetadata
     let destination: URL
     let thumbnailURL: URL?
 
     @Environment(AppServices.self) private var services
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var status: AtmoRsvpStatus?
     @State private var rkey: String?
+    @State private var details: AtmoRsvpEmbedMetadata?
     @State private var isUpdating = false
     @State private var feedbackGeneration = 0
 
@@ -21,9 +24,13 @@ struct AtmoRsvpEmbedView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             Link(destination: destination) {
-                VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("atmo.rsvp", systemImage: "ticket")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
                     if let thumbnailURL {
                         FeedMediaViewport(aspectRatio: 1.91, cornerRadius: 8) {
                             AsyncImage(url: thumbnailURL) { image in
@@ -34,19 +41,32 @@ struct AtmoRsvpEmbedView: View {
                         }
                     }
 
-                    Text(metadata.name)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-
-                    if let startsAt = metadata.startsAt {
-                        Label {
-                            Text(startsAt, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
-                        } icon: {
-                            Image(systemName: "calendar")
+                    HStack(alignment: .center, spacing: 12) {
+                        if let startsAt = metadata.startsAt, !dynamicTypeSize.isAccessibilitySize {
+                            AtmoTicketDateBadge(
+                                date: startsAt,
+                                accentColor: AtmoTicketColor.color(for: metadata.accentColor)
+                            )
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(metadata.name)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if let startsAt = metadata.startsAt {
+                                Label {
+                                    Text(startsAt, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                                } icon: {
+                                    Image(systemName: "calendar")
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .layoutPriority(1)
                     }
 
                     if let location = metadata.location {
@@ -63,10 +83,10 @@ struct AtmoRsvpEmbedView: View {
                             .lineLimit(2)
                     }
 
-                    if !metadata.mutualAttendees.isEmpty {
+                    if !(details?.mutualAttendees ?? []).isEmpty {
                         HStack(spacing: 8) {
                             HStack(spacing: -8) {
-                                ForEach(metadata.mutualAttendees.prefix(5)) { attendee in
+                                ForEach((details?.mutualAttendees ?? []).prefix(5)) { attendee in
                                     AsyncImage(url: attendee.avatarURL) { image in
                                         image.resizable().scaledToFill()
                                     } placeholder: {
@@ -76,7 +96,7 @@ struct AtmoRsvpEmbedView: View {
                                     .background(.background, in: .circle)
                                     .clipShape(.circle)
                                     .overlay { Circle().stroke(.background, lineWidth: 2) }
-                                    .accessibilityLabel(attendee.displayName ?? "Mutual attendee")
+                                    .accessibilityLabel(attendee.displayName ?? "\(terms.mutual.rawValue) attendee")
                                 }
                             }
 
@@ -87,15 +107,40 @@ struct AtmoRsvpEmbedView: View {
                         }
                     }
                 }
-                .padding(10)
+                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.fill.quaternary, in: .rect(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(.separator, lineWidth: 0.5) }
-                .clipShape(.rect(cornerRadius: 12))
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .background(AtmoTicketColor.color(for: metadata.accentColor).opacity(0.10))
+            .clipShape(AtmoTicketShape(notchAtTop: false), style: FillStyle(eoFill: true))
 
-            HStack(spacing: 6) {
+            AtmoTicketPerforation()
+                .stroke(.separator, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .frame(height: 1)
+                .padding(.horizontal, 14)
+                .accessibilityHidden(true)
+
+            rsvpButtons
+                .padding(14)
+                .background(AtmoTicketColor.color(for: metadata.accentColor).opacity(0.18))
+                .clipShape(AtmoTicketShape(notchAtTop: true), style: FillStyle(eoFill: true))
+        }
+        .task(id: destination) {
+            details = nil
+            guard let loaded = await services.resolveAtmoRsvpDetails(destination), !Task.isCancelled else { return }
+            status = loaded.viewerStatus
+            rkey = loaded.viewerRkey
+            details = loaded
+        }
+        .sensoryFeedback(.selection, trigger: feedbackGeneration)
+    }
+
+    private var rsvpButtons: some View {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 6))
+            return layout {
                 Button {
                     update(.going)
                 } label: {
@@ -107,6 +152,7 @@ struct AtmoRsvpEmbedView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(status == .going ? .isSelected : [])
 
                 Button {
                     update(.interested)
@@ -119,15 +165,14 @@ struct AtmoRsvpEmbedView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(status == .interested ? .isSelected : [])
             }
             .buttonStyle(ThemeChipButtonStyle())
-            .disabled(isUpdating)
-        }
-        .sensoryFeedback(.selection, trigger: feedbackGeneration)
+            .disabled(isUpdating || details == nil)
     }
 
     private var followingResponseLabel: String {
-        let count = metadata.mutualAttendees.count
+        let count = (details?.mutualAttendees ?? []).count
         return count == 1 ? "1 person you follow responded" : "\(count) people you follow responded"
     }
 

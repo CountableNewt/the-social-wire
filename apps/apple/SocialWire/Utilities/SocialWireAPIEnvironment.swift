@@ -36,16 +36,27 @@ enum SocialWireAPIEnvironment {
         baseURL.appendingPathComponent("ios-client-metadata.json")
     }
 
-    /// Native tool workflows remain unreleased until their client implementation is ready.
-    /// Enable deliberately when the native release is ready; no runtime preference can bypass this gate.
+#if os(macOS) || DEBUG || SOCIALWIRE_TESTING_API
+    static let toolsFeaturesReleased = true
+#else
     static let toolsFeaturesReleased = false
+#endif
 
-    /// Podcasts ship to Development first: testing builds show them; Release builds wait for this flag.
+    /// iOS podcasts remain limited to testing builds.
     static var podcastsEnabled: Bool {
-        #if DEBUG || SOCIALWIRE_TESTING_API
+        #if os(macOS) || DEBUG || SOCIALWIRE_TESTING_API
         true
         #else
         false
+        #endif
+    }
+
+    /// Streamplace remains available to other builds while TestFlight testing is paused.
+    static var streamplaceEnabled: Bool {
+        #if SOCIALWIRE_TESTFLIGHT
+        false
+        #else
+        true
         #endif
     }
 

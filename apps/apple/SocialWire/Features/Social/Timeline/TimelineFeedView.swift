@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct TimelineFeedView: View {
+    @Environment(\.socialTerms) private var terms
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(AppServices.self) private var services
     let timeline: TimelineModel
@@ -74,9 +75,9 @@ struct TimelineFeedView: View {
                         // Loaded with no posts, or a load was interrupted; either way offer a refresh
                         // instead of an empty screen.
                         ContentUnavailableView {
-                            Label("No Posts Yet", systemImage: "text.bubble")
+                            Label("No \(terms.posts) Yet", systemImage: "text.bubble")
                         } description: {
-                            Text("New posts in this feed will appear here.")
+                            Text("New \(terms.posts.lowercased()) in this feed will appear here.")
                         } actions: {
                             Button("Refresh") { Task { await timeline.refresh() } }
                                 .buttonStyle(.bordered)
@@ -109,7 +110,7 @@ struct TimelineFeedView: View {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
                                 .padding()
-                                .accessibilityLabel("Loading More Posts")
+                                .accessibilityLabel("Loading More \(terms.posts)")
                         } else if timeline.didFail {
                             recoveryButton(title: "Try Loading More")
                             .frame(maxWidth: .infinity)
@@ -153,8 +154,54 @@ struct TimelineFeedView: View {
                     for: timeline, pages: source.pageCount, services: services, pinned: pinnedFeeds.feeds
                 )
             }
+            .task(id: timeline.posts) {
+                await prefetchEmbeds(in: timeline.posts)
+            }
             .task { await services.moderation.load(services: services) }
             .onDisappear { refreshExtrasTask?.cancel() }
         }
+    }
+
+    private func prefetchEmbeds(in posts: [TimelinePost]) async {
+        var seen = Set<URL>()
+        let embeds = posts.flatMap { [$0.externalEmbed, $0.quote?.externalEmbed].compactMap { $0 } }
+            .filter { seen.insert($0.uri).inserted }
+        let resolveEmbed = services.resolveExternalEmbed
+        let resolveArticle = services.resolveStandardSiteArticle
+
+        await withTaskGroup(of: Void.self) { group in
+            var iterator = embeds.makeIterator()
+            for _ in 0..<6 {
+                guard let embed = iterator.next() else { break }
+                group.addTask {
+                    await Self.prefetch(embed, resolveEmbed: resolveEmbed, resolveArticle: resolveArticle)
+                }
+            }
+            while await group.next() != nil {
+                guard !Task.isCancelled, let embed = iterator.next() else { continue }
+                group.addTask {
+                    await Self.prefetch(embed, resolveEmbed: resolveEmbed, resolveArticle: resolveArticle)
+                }
+            }
+        }
+    }
+
+    private static func prefetch(
+        _ embed: TimelineExternalEmbed,
+        resolveEmbed: @escaping AppServices.ExternalEmbedResolver,
+        resolveArticle: @escaping @Sendable (URL) async -> StandardSiteSocialEmbed?
+    ) async {
+        async let metadata: Void = { _ = await resolveEmbed(embed) }()
+        async let repository: Void = { _ = await TangledRepositoryCache.shared.metadata(for: embed.uri) }()
+        async let forge: Void = { _ = await ForgeDetailCache.shared.metadata(for: embed.uri) }()
+        if embed.animatedGIFURL == nil, ExternalMediaURL.youtubePlayer(embed.uri) == nil,
+           ExternalMediaURL.streamplacePlaylist(embed.uri) == nil,
+           TangledStringMetadataCache.reference(embed.uri) == nil,
+           TangledRepositoryCache.reference(embed.uri) == nil,
+           ForgeDetailCache.reference(embed.uri) == nil,
+           embed.uri.host?.lowercased() != "atmo.rsvp" {
+            _ = await resolveArticle(embed.uri)
+        }
+        _ = await (metadata, repository, forge)
     }
 }

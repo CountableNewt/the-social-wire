@@ -76,3 +76,27 @@ extension View {
 #endif
     }
 }
+
+extension ToolbarItemPlacement {
+#if os(macOS)
+    static var socialLeading: Self { .navigation }
+    static var socialTrailing: Self { .primaryAction }
+#else
+    static var socialLeading: Self { .topBarLeading }
+    static var socialTrailing: Self { .topBarTrailing }
+#endif
+}
+
+extension View {
+    func socialMediaViewer<Content: View>(
+        isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+#if os(macOS)
+        sheet(isPresented: isPresented) {
+            content().frame(minWidth: 520, idealWidth: 800, minHeight: 400, idealHeight: 600)
+        }
+#else
+        fullScreenCover(isPresented: isPresented, content: content)
+#endif
+    }
+}

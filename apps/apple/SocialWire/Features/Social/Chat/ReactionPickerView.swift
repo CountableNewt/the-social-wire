@@ -44,7 +44,9 @@ struct ReactionPickerView: View {
                     TextField("Choose any emoji", text: $customReaction)
                         .focused($isEmojiFieldFocused)
                         .textFieldStyle(.plain)
+#if os(iOS)
                         .textInputAutocapitalization(.never)
+#endif
                         .autocorrectionDisabled()
                         .onChange(of: customReaction) { _, value in
                             guard let reaction = validReaction(from: value) else { return }

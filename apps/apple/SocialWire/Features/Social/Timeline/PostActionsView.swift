@@ -2,9 +2,11 @@ import Feeds
 import SwiftUI
 
 struct PostActionsView: View {
+    @Environment(\.socialTerms) private var terms
     @State private var model: PostActionsModel
     @State private var viewerDID: String?
     @State private var accountCreatedAt: Date?
+    @State private var accountAction: SocialPostAccountAction?
     @State private var confirmsDelete = false
     @State private var editsPost = false
     @State private var managementPending = false
@@ -50,6 +52,7 @@ struct PostActionsView: View {
         return SocialServicesFactory.make(
             xrpc: account.xrpc,
             viewerDID: account.did,
+            appViewService: appModel.socialProxy,
             articleEmbed: { _ in nil },
             linkPreview: { _ in nil }
         )
@@ -63,6 +66,9 @@ struct PostActionsView: View {
                 actionLabel("Reply", systemImage: "bubble", count: model.post.replyCount)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                Button("Reply As Account…") { accountAction = .reply }
+            }
 
             Menu {
                 Button {
@@ -78,7 +84,7 @@ struct PostActionsView: View {
                 Button {
                     model.isQuotePresented = true
                 } label: {
-                    Label("Quote Post", systemImage: "quote.bubble")
+                    Label("Quote \(terms.post.rawValue)", systemImage: "quote.bubble")
                 }
             } label: {
                 actionLabel(
@@ -89,6 +95,10 @@ struct PostActionsView: View {
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                Button("Repost As Account…") { accountAction = .repost }
+                Button("Quote As Account…") { accountAction = .quote }
+            }
 
             Button {
                 Task { await model.toggleLike(using: services.postActionSource) }
@@ -102,13 +112,23 @@ struct PostActionsView: View {
             }
             .disabled(model.isUpdatingLike)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                Button("Like As Account…") { accountAction = .like }
+            }
 
             Menu {
+                Button("Bookmark", systemImage: "bookmark") { accountAction = .bookmark }
+                Menu("Act As Account", systemImage: "person.2") {
+                    Button("Like") { accountAction = .like }
+                    Button("Repost") { accountAction = .repost }
+                    Button("Reply") { accountAction = .reply }
+                    Button("Quote") { accountAction = .quote }
+                }
                 if canManagePost {
                     if PostManagementClient.canEdit(createdAt: model.post.createdAt, updatedAt: services.postManagement.edits[model.post.uri]?.updatedAt, accountCreatedAt: accountCreatedAt) {
-                        Button("Edit Post", systemImage: "pencil") { editsPost = true }
+                        Button("Edit \(terms.post.rawValue)", systemImage: "pencil") { editsPost = true }
                     }
-                    Button("Delete Post", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                    Button("Delete \(terms.post.rawValue)", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                         .disabled(managementPending)
                 }
                 Button {
@@ -150,8 +170,8 @@ struct PostActionsView: View {
             guard canManagePost else { return }
             accountCreatedAt = await services.postManagement.accountCreatedAt(did: model.post.author.did, request: services.appViewRequest)
         }
-        .confirmationDialog("Delete Post?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-            Button("Delete Post", role: .destructive) {
+        .confirmationDialog("Delete \(terms.post.rawValue)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Delete \(terms.post.rawValue)", role: .destructive) {
                 Task {
                     guard canManagePost, !managementPending else { return }
                     managementPending = true
@@ -171,8 +191,8 @@ struct PostActionsView: View {
             }
             Button("Cancel", role: .cancel) { }
         } message: { Text("This permanently deletes your post.") }
-        .alert("Post Could Not Be Changed", isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
-            if let account = managedDelegatedAccount {
+        .alert("\(terms.post.rawValue) Could Not Be Changed", isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
+            if let account = managedDelegatedAccount, model.post.author.did != appModel.viewerDID {
                 Button("Reauthorize Account") {
                     Task { _ = await delegatedAccounts.reauthorize(account) }
                 }
@@ -183,13 +203,16 @@ struct PostActionsView: View {
             }
             Button("OK", role: .cancel) { managementError = nil }
         } message: { Text(managementError ?? "") }
+        .sheet(item: $accountAction) { action in
+            PostActionAccountSheet(post: model.post, action: action, onPersonalUpdate: model.refreshEngagement)
+        }
         .sheet(isPresented: $editsPost) {
             if canManagePost {
                 PostEditView(
                     post: model.post,
                     viewerDID: model.post.author.did,
                     accountCreatedAt: accountCreatedAt,
-                    delegatedAccount: managedDelegatedAccount
+                    delegatedAccount: model.post.author.did == appModel.viewerDID ? nil : managedDelegatedAccount
                 )
             }
         }

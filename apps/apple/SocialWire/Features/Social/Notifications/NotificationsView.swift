@@ -1,11 +1,20 @@
 import ATProtoCore
+import Feeds
 import SwiftUI
 
+private struct NotificationAccountAction: Identifiable {
+    let id = UUID()
+    let post: TimelinePost
+    let action: SocialPostAccountAction
+}
+
 struct NotificationsView: View {
+    @Environment(\.socialTerms) private var terms
     @Environment(AppServices.self) private var services
     @Environment(SocialEnvironment.self) private var social
     @Environment(\.routeNavigator) private var navigator
     @State private var actorGroup: NotificationsModel.NotificationGroup?
+    @State private var accountAction: NotificationAccountAction?
 
     private var model: NotificationsModel { social.notifications }
 
@@ -28,7 +37,7 @@ struct NotificationsView: View {
         }
         .roundedNavigationTitle("Notifications", inlineTitleFont: .body.weight(.semibold))
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .socialTrailing) {
                 Button("Mark All As Read", systemImage: "checkmark.circle") {
                     Task {
                         if await model.markAllRead(using: services.appViewProcedure) {
@@ -52,6 +61,9 @@ struct NotificationsView: View {
                 guard let actor = try? ActorIdentifier(author.did) else { return }
                 navigator?(.profile(actor))
             }
+        }
+        .sheet(item: $accountAction) { target in
+            PostActionAccountSheet(post: target.post, action: target.action)
         }
         .sensoryFeedback(.selection, trigger: actorGroup?.id)
         .task {
@@ -86,7 +98,7 @@ struct NotificationsView: View {
                 systemImage: model.filter == .mentions ? "at" : "bell",
                 description: Text(
                     model.filter == .mentions
-                        ? "Posts that mention you will appear here."
+                        ? "\(terms.posts) that mention you will appear here."
                         : "New activity will appear here."
                 )
             )
@@ -98,6 +110,27 @@ struct NotificationsView: View {
                     onOpen: { openAndMarkRead(group.latest) },
                     onShowActors: { actorGroup = group }
                 )
+                .contextMenu {
+                    if let actionPost = model.actionPost(for: group.latest) {
+                        Menu("Act As Account", systemImage: "person.2") {
+                            Button("Like", systemImage: "heart") {
+                                accountAction = NotificationAccountAction(post: actionPost, action: .like)
+                            }
+                            Button("Repost", systemImage: "arrow.2.squarepath") {
+                                accountAction = NotificationAccountAction(post: actionPost, action: .repost)
+                            }
+                            Button("Reply", systemImage: "bubble") {
+                                accountAction = NotificationAccountAction(post: actionPost, action: .reply)
+                            }
+                            Button("Quote \(terms.post.rawValue)", systemImage: "quote.bubble") {
+                                accountAction = NotificationAccountAction(post: actionPost, action: .quote)
+                            }
+                            Button("Bookmark", systemImage: "bookmark") {
+                                accountAction = NotificationAccountAction(post: actionPost, action: .bookmark)
+                            }
+                        }
+                    }
+                }
                 .listRowBackground(group.isRead ? Color.clear : Color.accentColor.opacity(0.06))
                 .task {
                     async let pagination: Void = model.loadMore(

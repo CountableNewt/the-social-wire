@@ -3,6 +3,7 @@ import Feeds
 import SwiftUI
 
 struct PostThreadView: View {
+    @Environment(\.socialTerms) private var terms
     @State private var model: PostThreadModel
 
     init(uri: ATProtoCore.ATURI, source: any PostThreadSource) {
@@ -16,7 +17,7 @@ struct PostThreadView: View {
                     .refreshable { await model.refresh() }
             } else if model.didFail {
                 ContentUnavailableView {
-                    Label("Post Unavailable", systemImage: "exclamationmark.bubble")
+                    Label("\(terms.post.rawValue) Unavailable", systemImage: "exclamationmark.bubble")
                 } description: {
                     Text("The Social Wire couldn’t load this conversation.")
                 } actions: {

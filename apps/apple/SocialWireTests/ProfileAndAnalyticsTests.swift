@@ -77,6 +77,46 @@ struct ProfileAndAnalyticsTests {
         }
     }
 
+    @Test("Loads only pinned profile links in order and checks record identity")
+    func pinnedProfileLinks() async throws {
+        let did = "did:plc:example"
+        let first = "at://\(did)/app.bsky.actor.link/first"
+        let second = "at://\(did)/app.bsky.actor.link/second"
+        let cid = "bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        let profile = try JSONSerialization.data(withJSONObject: [
+            "uri": "at://\(did)/app.bsky.actor.profile/self", "cid": cid,
+            "value": ["$type": "app.bsky.actor.profile", "links": [
+                ["uri": first, "cid": cid], ["uri": second, "cid": cid],
+                ["uri": first, "cid": cid],
+                ["uri": "at://did:plc:other/app.bsky.actor.link/nope", "cid": cid]
+            ]]
+        ])
+        let pds = try #require(URL(string: "https://pds.example"))
+        let links = await ProfileLinkLoader.load(profileData: profile, did: did, pds: pds) { uri, requestedCID in
+            #expect(requestedCID == cid)
+            let body: [String: Any] = ["uri": uri, "cid": cid,
+                "value": ["$type": "app.bsky.actor.link", "url": uri == first ? "https://one.example" : "https://two.example",
+                          "title": uri == first ? "First" : "Second", "createdAt": "2026-12-10T12:00:00Z"]]
+            return try JSONSerialization.data(withJSONObject: body)
+        }
+        #expect(links.map(\.id) == [first, second])
+        #expect(links.map(\.title) == ["First", "Second"])
+    }
+
+    @Test("Rejects changed records and unsafe profile links")
+    func invalidPinnedProfileLinks() throws {
+        let did = "did:plc:example"
+        let uri = "at://\(did)/app.bsky.actor.link/site"
+        let cid = "bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        let reference = ProfileLinkLoader.Reference(uri: uri, cid: cid)
+        let pds = try #require(URL(string: "https://pds.example"))
+        for (recordCID, destination) in [("bafyreidifferentdifferentdifferent", "https://example.com"), (cid, "http://example.com"), (cid, "https://user@example.com")] {
+            let data = try JSONSerialization.data(withJSONObject: ["uri": uri, "cid": recordCID,
+                "value": ["$type": "app.bsky.actor.link", "url": destination, "createdAt": "2026-12-10T12:00:00Z"]])
+            #expect(ProfileLinkLoader.parse(data, reference: reference, did: did, pds: pds) == nil)
+        }
+    }
+
     @Test("Analytics requests decode missing metrics without treating them as zero and clear on logout")
     func analyticsContract() async throws {
         let auth = try await auth()

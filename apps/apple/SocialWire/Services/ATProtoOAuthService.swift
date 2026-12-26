@@ -141,8 +141,20 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
         "blob:audio/*"
     ].joined(separator: " ")
 
-    // Ask for the complete supported catalog once, at initial sign-in.
-    static let scopes = featureScopeCatalog
+    static var scopes: String {
+        SocialWireAPIEnvironment.podcastsEnabled
+            ? featureScopeCatalog
+            : removingPodcastPermissions(from: featureScopeCatalog)
+    }
+
+    static func removingPodcastPermissions(from scopes: String) -> String {
+        let omitted: Set<String> = [
+            PersonalSpaceClient.podcastScope,
+            "repo:app.thesocialwire.podcast.clip?action=create&action=update&action=delete",
+            "blob:audio/*",
+        ]
+        return scopes.split(separator: " ").filter { !omitted.contains(String($0)) }.joined(separator: " ")
+    }
 
     /// Network/background callers can fail without launching an unexpected browser.
     func requireScopes(_ required: Set<String>) throws {
@@ -213,12 +225,15 @@ final class ATProtoOAuthService: NSObject, ASWebAuthenticationPresentationContex
     }
 
 #if DEBUG
-    func configureNewsShellFixtureSession() {
+    func configureNewsShellFixtureSession(includePodcastPermissions: Bool = true) {
+        let fixtureScopes = includePodcastPermissions
+            ? Self.featureScopeCatalog
+            : Self.removingPodcastPermissions(from: Self.featureScopeCatalog)
         session = AuthSession(
             did: "did:plc:fixture", pdsURL: URL(string: "https://pds.example.test")!,
             tokenEndpoint: URL(string: "https://pds.example.test/oauth/token")!,
             accessToken: "fixture", refreshToken: "fixture", tokenType: "DPoP",
-            scope: Self.featureScopeCatalog, expiresAt: .distantFuture)
+            scope: fixtureScopes, expiresAt: .distantFuture)
     }
 #endif
 

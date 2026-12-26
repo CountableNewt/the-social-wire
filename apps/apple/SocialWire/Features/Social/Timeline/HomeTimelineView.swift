@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct HomeTimelineView: View {
+    @Environment(\.socialTerms) private var terms
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SocialEnvironment.self) private var social
     @State private var selectedFeedID = HomeFeedItem.home.id
@@ -42,41 +43,64 @@ struct HomeTimelineView: View {
     }
 
     var body: some View {
-        chromeContent
-            .onChange(of: selectedFeedID) { _, _ in prefetchAdjacentFeeds() }
-            .onChange(of: activeAccountID) { _, _ in
-                selectedFeedID = HomeFeedItem.home.id
-                prefetchAdjacentFeeds()
+        TimelineFeedView(
+            feed: activeFeeds.feedTimeline(for: selectedItem),
+            mixSavedFeeds: selectedItem.feed == nil && social.savedFeedPosts,
+            pinnedFeeds: activePinnedFeeds
+        )
+        .environment(activeServices)
+        .id("\(activeAccountID):\(selectedFeedID)")
+            .overlay(alignment: .bottomTrailing) {
+                Button {
+                    showsComposer = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 23, weight: .semibold))
+                        .frame(width: 56, height: 56, alignment: .center)
+                }
+                .foregroundStyle(.white)
+                .buttonStyle(.glass(.regular.tint(.accentColor.opacity(0.65))))
+                .buttonBorderShape(.circle)
+                .tint(.accentColor)
+                .padding(20)
+                .sensoryFeedback(.selection, trigger: showsComposer)
+                .accessibilityLabel("New \(terms.post.rawValue)")
             }
-            .onChange(of: social.delegatedAccounts.accounts.map(\.record)) { _, _ in
-                social.reconcileDelegatedHomeAccounts()
-            }
-            .onChange(of: scenePhase) { _, phase in
-                handleScenePhaseChange(phase)
-            }
-            .onChange(of: items) { _, updatedItems in
-                handleItemsChange(updatedItems)
-            }
-            .task(id: activeAccountID) {
-                await loadActiveAccount()
-            }
-            .onDisappear {
-                tapRejectionTask?.cancel()
-                rejectsFeedTaps = false
-            }
-            .sheet(isPresented: $showsComposer) {
-                PostComposerView(postingAccountDID: activeDelegatedContext?.account.did) {
-                    let feeds = activeFeeds
-                    let item = selectedItem
-                    Task { await feeds.timeline(for: item).refresh() }
+            .overlay {
+                // Intercept new taps without setting isEnabled, which dims every
+                // control (and the chart) while a horizontal swipe is in flight.
+                if rejectsFeedTaps {
+                    Color.clear
+                        .contentShape(.rect)
+                        .onTapGesture {}
+                        .accessibilityHidden(true)
                 }
             }
-    }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { value in
+                        guard FeedSwipeGestureEvaluator.isHorizontalIntent(
+                            translation: value.translation
+                        ) else { return }
 
-    private var chromeContent: some View {
-        timelineContent
+                        tapRejectionTask?.cancel()
+                        rejectsFeedTaps = true
+                    }
+                    .onEnded { value in
+                        if let destination = FeedSwipeGestureEvaluator.destinationIndex(
+                            currentIndex: selectedIndex,
+                            feedCount: items.count,
+                            translation: value.translation,
+                            predictedEndTranslation: value.predictedEndTranslation
+                        ) {
+                            select(items[destination])
+                        }
+
+                        releaseFeedTapsAfterGesture()
+                    }
+            )
             .navigationTitle("Home")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar {
                 if social.canShowHomeAccountSwitcher {
                     ToolbarItem(placement: .principal) {
@@ -93,90 +117,42 @@ struct HomeTimelineView: View {
             }
             .sensoryFeedback(.selection, trigger: selectedFeedID)
             .sensoryFeedback(.selection, trigger: activeAccountID)
-    }
-
-    private func handleScenePhaseChange(_ phase: ScenePhase) {
-        guard phase == .active else { return }
-        let pinnedFeeds = activePinnedFeeds
-        Task { await pinnedFeeds.load() }
-    }
-
-    private func handleItemsChange(_ updatedItems: [HomeFeedItem]) {
-        if !updatedItems.contains(where: { $0.id == selectedFeedID }) {
-            selectedFeedID = HomeFeedItem.home.id
-        }
-        prefetchAdjacentFeeds()
-    }
-
-    private func loadActiveAccount() async {
-        if let context = activeDelegatedContext {
-            await context.services.moderation.load(services: context.services)
-            await context.pinnedFeeds.load()
-        }
-        prefetchAdjacentFeeds()
-    }
-
-    private var timelineContent: some View {
-        TimelineFeedView(
-            feed: activeFeeds.feedTimeline(for: selectedItem),
-            mixSavedFeeds: selectedItem.feed == nil && social.savedFeedPosts,
-            pinnedFeeds: activePinnedFeeds
-        )
-        .environment(activeServices)
-        .id("\(activeAccountID):\(selectedFeedID)")
-        .overlay(alignment: .bottomTrailing) {
-            composeButton
-        }
-        .overlay {
-            // Intercept new taps without setting isEnabled, which dims every
-            // control (and the chart) while a horizontal swipe is in flight.
-            if rejectsFeedTaps {
-                Color.clear
-                    .contentShape(.rect)
-                    .onTapGesture {}
-                    .accessibilityHidden(true)
+            .onChange(of: selectedFeedID) { _, _ in prefetchAdjacentFeeds() }
+            .onChange(of: activeAccountID) { _, _ in
+                selectedFeedID = HomeFeedItem.home.id
+                prefetchAdjacentFeeds()
             }
-        }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 10)
-                .onChanged { value in
-                    guard FeedSwipeGestureEvaluator.isHorizontalIntent(
-                        translation: value.translation
-                    ) else { return }
-
-                    tapRejectionTask?.cancel()
-                    rejectsFeedTaps = true
+            .onChange(of: social.delegatedAccounts.accounts.map(\.record)) { _, _ in
+                social.reconcileDelegatedHomeAccounts()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active else { return }
+                Task {
+                    await activePinnedFeeds.load()
                 }
-                .onEnded { value in
-                    if let destination = FeedSwipeGestureEvaluator.destinationIndex(
-                        currentIndex: selectedIndex,
-                        feedCount: items.count,
-                        translation: value.translation,
-                        predictedEndTranslation: value.predictedEndTranslation
-                    ) {
-                        select(items[destination])
-                    }
-
-                    releaseFeedTapsAfterGesture()
+            }
+            .onChange(of: items) { _, updatedItems in
+                if !updatedItems.contains(where: { $0.id == selectedFeedID }) {
+                    selectedFeedID = HomeFeedItem.home.id
                 }
-        )
-    }
-
-    private var composeButton: some View {
-        Button {
-            showsComposer = true
-        } label: {
-            Image(systemName: "square.and.pencil")
-                .font(.system(size: 23, weight: .semibold))
-                .frame(width: 56, height: 56, alignment: .center)
-        }
-        .foregroundStyle(.white)
-        .buttonStyle(.glass(.regular.tint(.accentColor.opacity(0.65))))
-        .buttonBorderShape(.circle)
-        .tint(.accentColor)
-        .padding(20)
-        .sensoryFeedback(.selection, trigger: showsComposer)
-        .accessibilityLabel("New Post")
+                prefetchAdjacentFeeds()
+            }
+            .task(id: activeAccountID) {
+                if let context = activeDelegatedContext {
+                    await context.services.moderation.load(services: context.services)
+                    await context.pinnedFeeds.load()
+                }
+                prefetchAdjacentFeeds()
+            }
+            .onDisappear {
+                tapRejectionTask?.cancel()
+                rejectsFeedTaps = false
+            }
+            .sheet(isPresented: $showsComposer) {
+                PostComposerView(postingAccountDID: activeDelegatedContext?.account.did) {
+                    Task { await activeFeeds.timeline(for: selectedItem).refresh() }
+                }
+            }
     }
 
     private func releaseFeedTapsAfterGesture() {

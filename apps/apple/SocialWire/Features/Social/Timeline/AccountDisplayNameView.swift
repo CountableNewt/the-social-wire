@@ -9,7 +9,7 @@ struct AccountDisplayNameView: View {
 
     @Environment(AppServices.self) private var services
     @Query private var settings: [AppSettings]
-    @State private var remoteIssuer: String?
+    @State private var isRemotelyVerified = false
 
     var body: some View {
         HStack(spacing: 3) {
@@ -21,7 +21,7 @@ struct AccountDisplayNameView: View {
             if showsVerification {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.caption2)
-                    .foregroundStyle(badgeColor)
+                    .foregroundStyle(Color.accentColor)
                     .accessibilityLabel("Verified")
             }
 
@@ -45,18 +45,11 @@ struct AccountDisplayNameView: View {
         .lineLimit(1)
         .layoutPriority(2)
         .task(id: verifierTaskID) {
-            remoteIssuer = nil
-            let issuer = await services.remoteVerifications.issuer(
+            isRemotelyVerified = await services.remoteVerifications.isVerified(
                 subjectDID: author.did,
                 verifierDIDs: settings.first?.trustedVerifierDIDs ?? []
             )
-            if !Task.isCancelled { remoteIssuer = issuer }
         }
-    }
-
-    private var badgeColor: Color {
-        let key = showsBlueskyVerification ? "bluesky" : (remoteIssuer ?? "")
-        return settings.first?.verifierColors[key].flatMap(AppThemeColor.badgeColor) ?? .accentColor
     }
 
     private var verifierTaskID: String {
@@ -72,6 +65,6 @@ struct AccountDisplayNameView: View {
         guard author.did != Self.jerryDID || (settings.first?.verifiesJerry ?? true) else {
             return false
         }
-        return showsBlueskyVerification || remoteIssuer != nil
+        return showsBlueskyVerification || isRemotelyVerified
     }
 }

@@ -15,14 +15,15 @@ struct NewsShellView: View {
     @State private var slotFeeds: [NewsPrimaryFeed] = []
     @State private var isTabConfigurationLoaded = false
     @State private var isProfilePresented = false
+    @State private var isAppSettingsPresented = false
+    @State private var isPodcastPlayerPresented = false
+    @AppStorage(NativeTabLayout.storageKey) private var nativeTabLayoutData = Data()
 #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+#endif
     @Environment(\.scenePhase) private var scenePhase
-    /// One viewer's Social state, shared by the Social and DMs tabs.
-    @State private var socialEnvironments = SocialEnvironmentCache()
     /// One viewer's podcast library; playback continues while other tabs are open.
     @State private var podcastLibrary: PodcastLibraryModel?
-#endif
     private var availableTabs: [NewsTab] {
         NewsTab.available
     }
@@ -70,18 +71,21 @@ struct NewsShellView: View {
                 feedTabs
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if selectedSection != .podcasts, let library = currentPodcastLibrary() {
+                PodcastNowPlayingBar(player: library.player) {
+                    if visibleRootSections.contains(.podcasts) {
+                        selectedSection = .podcasts
+                    } else {
+                        isPodcastPlayerPresented = true
+                    }
+                }
+            }
+        }
         .task(bootstrap)
-        .task(id: appModel.viewerDID) {
-            if let viewer = appModel.viewerDID { appModel.schedulePortableSync(for: viewer) }
-        }
-#if os(iOS)
-        .onChange(of: appModel.viewerDID.map { SocialSettingsStore.store(for: $0).settings.portableValues }) {
-            if let viewer = appModel.viewerDID { appModel.schedulePortableSync(for: viewer) }
-        }
-        .task(id: SocialActivityRefreshKey(viewerDID: appModel.viewerDID, isActive: scenePhase == .active)) {
+        .task(id: SocialActivityRefreshKey(viewerDID: appModel.viewerDID, isActive: scenePhase == .active, proxy: appModel.socialProxy)) {
             await refreshSocialActivityWhileActive()
         }
-#endif
         .onChange(of: selectedSlot, selectedSlotChanged)
         .onChange(of: selectedSection, selectedSectionChanged)
         .onChange(of: appModel.viewerDID, viewerDidChange)
@@ -106,34 +110,52 @@ struct NewsShellView: View {
         .onChange(of: appModel.selectedSidebar, sidebarSelectionChanged)
         .onChange(of: appModel.pendingKeyboardSection) { _, requested in
             guard let requested else { return }
-            selectedSection = requested
+            if visibleRootSections.contains(requested) { selectedSection = requested }
             appModel.pendingKeyboardSection = nil
         }
         .sheet(isPresented: $isProfilePresented) {
-#if os(iOS)
-            if let environment = currentSocialEnvironment() {
+            if let environment = appModel.currentSocialEnvironment() {
+#if os(macOS)
+                NavigationStack {
+                    ProfileView()
+                }
+                .environment(environment)
+                .frame(minWidth: 540, idealWidth: 660, minHeight: 500, idealHeight: 680)
+#else
                 CurrentProfileView()
                     .socialEnvironment(environment)
-            }
-#else
-            NavigationStack {
-                ProfileView()
-            }
 #endif
+            }
         }
-#if os(iOS)
+        .sheet(isPresented: $isPodcastPlayerPresented) {
+            if let library = currentPodcastLibrary(), let episode = library.player.episode {
+                NavigationStack {
+                    PodcastEpisodeDetailView(
+                        library: library, episode: episode, show: library.shows[episode.showId],
+                        showTitle: library.player.showTitle ?? ""
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { isPodcastPlayerPresented = false }
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $isAppSettingsPresented) {
+            NavigationStack { SettingsView() }
+        }
         .sheet(isPresented: Binding(
             get: { appModel.isGlobalPostComposerPresented },
             set: { appModel.isGlobalPostComposerPresented = $0 }
         )) {
-            if let environment = currentSocialEnvironment() {
+            if let environment = appModel.currentSocialEnvironment() {
                 PostComposerView {
                     Task { await environment.feeds.timeline(for: .home).refresh() }
                 }
                 .socialEnvironment(environment)
             }
         }
-#endif
     }
 
     private var feedTabs: some View {
@@ -236,51 +258,85 @@ struct NewsShellView: View {
         )
     }
 
+    private var visibleRootSections: [NewsRootSection] {
+        NativeTabLayout(data: nativeTabLayoutData)
+            .visibleSections(available: NativeTabLayout.availableSections)
+    }
+
+    private func reconcileRootSection() {
+        guard !visibleRootSections.contains(selectedSection), let first = visibleRootSections.first else { return }
+        selectedSection = first
+    }
+
     private var feedTabsContent: some View {
         TabView(selection: $selectedSection) {
-            Tab("Read Later", systemImage: "bookmark", value: NewsRootSection.readLater) {
-                sectionPager(.readLater, items: readLaterNavigationItems)
+            ForEach(visibleRootSections) { section in
+                Tab(value: section) {
+                    rootSectionContent(section)
+                } label: {
+                    Label { Text(section.title) } icon: { Image(systemName: section.systemImage) }
+                }
+                .badge(section == .social
+                    ? appModel.socialEnvironments.existing(for: appModel.viewerDID)?.services.notificationBadge.unreadCount ?? 0
+                    : 0)
             }
-            Tab("News", systemImage: "newspaper", value: NewsRootSection.feeds) {
-                sectionPager(.feeds, items: navigationItems(for: .feeds))
-            }
-            Tab("Lists", systemImage: "list.bullet", value: NewsRootSection.lists) {
-                listsWorkspace
-            }
+        }
+        .onChange(of: visibleRootSections) { _, _ in reconcileRootSection() }
+    }
+
+    private func usesOverflowNavigation(for section: NewsRootSection) -> Bool {
 #if os(iOS)
-            Tab("Social", systemImage: NewsRootSection.social.systemImage, value: NewsRootSection.social) {
-                socialContent { environment in
-                    SocialTabView(isProfilePresented: $isProfilePresented)
-                        .socialEnvironment(environment)
-                }
-            }
-            .badge(socialEnvironments.existing(for: appModel.viewerDID)?.services.notificationBadge.unreadCount ?? 0)
-            Tab("DMs", systemImage: NewsRootSection.messages.systemImage, value: NewsRootSection.messages) {
-                socialContent { environment in
-                    MessagesTabView(isProfilePresented: $isProfilePresented)
-                        .socialEnvironment(environment)
-                }
-            }
-            if showsPodcastsTab {
-                Tab("Podcasts", systemImage: NewsRootSection.podcasts.systemImage, value: NewsRootSection.podcasts) {
-                    if let library = currentPodcastLibrary() {
-                        PodcastsRootView(library: library, isProfilePresented: $isProfilePresented)
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-            }
+        horizontalSizeClass == .compact && visibleRootSections.count > 5
+            && (visibleRootSections.firstIndex(of: section) ?? 0) >= 4
+#else
+        false
 #endif
+    }
+
+    @ViewBuilder
+    private func rootSectionContent(_ section: NewsRootSection) -> some View {
+        switch section {
+        case .readLater:
+            sectionPager(.readLater, items: readLaterNavigationItems)
+        case .feeds:
+            sectionPager(.feeds, items: navigationItems(for: .feeds))
+        case .lists:
+            listsWorkspace
+        case .social:
+            socialContent { environment in
+                SocialTabView(isProfilePresented: $isProfilePresented)
+                    .socialEnvironment(environment)
+            }
+        case .messages:
+            socialContent { environment in
+                MessagesTabView(isProfilePresented: $isProfilePresented)
+                    .socialEnvironment(environment)
+            }
+        case .streams:
+            MacStreamsView(
+                usesOverflowNavigation: usesOverflowNavigation(for: .streams),
+                onOpenSettings: { isAppSettingsPresented = true }
+            )
+                .id(appModel.migrationSessionID)
+        case .podcasts:
+            if let library = currentPodcastLibrary() {
+                PodcastsRootView(
+                    library: library,
+                    usesOverflowNavigation: usesOverflowNavigation(for: .podcasts),
+                    onOpenSettings: { isAppSettingsPresented = true }
+                )
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
-#if os(iOS)
     @ViewBuilder
     private func socialContent<Content: View>(
         @ViewBuilder content: (SocialEnvironment) -> Content
     ) -> some View {
-        if let environment = currentSocialEnvironment() {
-            content(environment)
+        if let environment = appModel.currentSocialEnvironment() {
+            content(environment).id(ObjectIdentifier(environment))
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -290,46 +346,11 @@ struct NewsShellView: View {
     /// Keeps the Social badge and Notifications list current while the app is open, before
     /// the viewer visits Social. Restarts on account changes; stops in the background.
     private func refreshSocialActivityWhileActive() async {
-        guard scenePhase == .active, let environment = currentSocialEnvironment() else { return }
+        guard scenePhase == .active, let environment = appModel.currentSocialEnvironment() else { return }
         while !Task.isCancelled {
             await environment.refreshActivity()
             try? await Task.sleep(for: .seconds(30))
         }
-    }
-
-    /// Builds the Social environment lazily for the signed-in viewer and replaces it when the
-    /// account changes, so no Social state crosses accounts.
-    private func currentSocialEnvironment() -> SocialEnvironment? {
-        guard let viewerDID = appModel.viewerDID else { return nil }
-        let articleEmbed: StandardSiteMetadataModel.ArticleLookup = { [gateway = appModel.gateway] url in
-            try await gateway.standardSiteArticleEmbed(url: url, expectedViewer: viewerDID)
-        }
-        let linkPreview: @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { [gateway = appModel.gateway] url in
-            try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
-        }
-        return socialEnvironments.environment(for: viewerDID) {
-            SocialEnvironment(
-                viewerDID: viewerDID,
-                services: SocialServicesFactory.make(
-                    xrpc: appModel.xrpc,
-                    viewerDID: viewerDID,
-                    articleEmbed: articleEmbed,
-                    linkPreview: linkPreview
-                ),
-                gateway: appModel.gateway,
-                xrpc: appModel.xrpc,
-                auth: appModel.authService,
-                delegatedAccounts: appModel.delegatedAccounts(for: viewerDID),
-                articleEmbed: articleEmbed,
-                linkPreview: linkPreview
-            )
-        }
-    }
-#endif
-
-#if os(iOS)
-    private var showsPodcastsTab: Bool {
-        SocialWireAPIEnvironment.podcastsEnabled && appModel.feedPreferences.showPodcasts
     }
 
     private func currentPodcastLibrary() -> PodcastLibraryModel? {
@@ -346,8 +367,13 @@ struct NewsShellView: View {
         podcastLibrary = appModel.viewerDID.map {
             PodcastLibraryModel(viewer: $0, gateway: appModel.gateway, xrpc: appModel.xrpc, auth: appModel.authService)
         }
-    }
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing-podcast-grid"),
+           appModel.viewerDID == "did:plc:fixture" {
+            podcastLibrary?.configureGridFixture()
+        }
 #endif
+    }
 
     private var listsWorkspace: some View {
         StandardReaderListsWorkspace(isProfilePresented: $isProfilePresented)
@@ -426,10 +452,15 @@ struct NewsShellView: View {
             standardListNavigationItems
         case .social, .messages, .podcasts:
             []
+        case .streams: []
         }
     }
 
     private func selectedSectionChanged(_ oldValue: NewsRootSection, _ section: NewsRootSection) {
+        guard visibleRootSections.contains(section) else {
+            reconcileRootSection()
+            return
+        }
         defer { rememberDestination() }
         guard section != .lists, section.isReaderSection else { return }
         reconcileSectionSelection(section)
@@ -458,12 +489,10 @@ struct NewsShellView: View {
         sceneModel.updateContext(viewerDID: appModel.viewerDID, availableTabs: availableTabs)
 
         applyStartupDestination()
+        reconcileRootSection()
         isTabConfigurationLoaded = true
-#if os(iOS)
         preparePodcastLibrary()
-#endif
     }
-
 
     private func applyStartupDestination() {
         let viewerDID = appModel.viewerDID ?? ""
@@ -542,18 +571,15 @@ struct NewsShellView: View {
 
     private func viewerDidChange(_ oldValue: String?, _ viewerDID: String?) {
         appModel.pendingKeyboardSection = nil
-#if os(iOS)
         appModel.isGlobalPostComposerPresented = false
-#endif
         isTabConfigurationLoaded = false
         sceneModel.updateContext(viewerDID: viewerDID, availableTabs: availableTabs)
         appModel.loadPrimaryTabPreferences()
         slotFeeds = appModel.primaryTabFeeds
         applyStartupDestination()
+        reconcileRootSection()
         isTabConfigurationLoaded = true
-#if os(iOS)
         preparePodcastLibrary()
-#endif
     }
 
     private func primaryTabFeedsChanged(

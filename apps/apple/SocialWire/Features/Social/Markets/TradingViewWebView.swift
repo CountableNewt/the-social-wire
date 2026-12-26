@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 import WebKit
 
@@ -43,3 +44,4 @@ struct TradingViewWebView: UIViewRepresentable {
         view.loadHTMLString("", baseURL: nil)
     }
 }
+#endif

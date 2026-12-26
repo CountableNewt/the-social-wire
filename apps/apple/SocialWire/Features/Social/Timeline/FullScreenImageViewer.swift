@@ -96,13 +96,15 @@ struct FullScreenImageViewer: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .socialTrailing) {
                     Button("Done", systemImage: "xmark") { dismiss() }
                         .labelStyle(.iconOnly)
                 }
             }
+#if os(iOS)
             .toolbarVisibility(altTextModel.showsControls ? .visible : .hidden, for: .navigationBar, .statusBar)
             .toolbarColorScheme(.dark, for: .navigationBar, .statusBar)
+#endif
             .onChange(of: selectedImageID) {
                 altTextModel.select(selectedImageID)
             }

@@ -9,6 +9,7 @@ struct RoundedNavigationTitleModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
+#if os(iOS)
             .navigationBarTitleDisplayMode(usesLargeTitle ? .large : .inline)
             .toolbar {
                 if usesLargeTitle {
@@ -27,6 +28,7 @@ struct RoundedNavigationTitleModifier: ViewModifier {
                     }
                 }
             }
+#endif
     }
 }
 

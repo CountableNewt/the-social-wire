@@ -28,6 +28,17 @@ struct StandardSiteSocialEmbedTests {
         #expect(embed.description == nil)
     }
 
+    @Test("Preserves verified article metadata and content labels")
+    func articlePresentation() throws {
+        let data = Data(##"{"documentUri":"at://did:plc:author/site.standard.document/doc","publicationUri":"at://did:plc:author/site.standard.publication/pub","publicationName":"Blog","publicationUrl":"https://example.com","articleUrl":"https://example.com/story","title":"Verified title","description":"Verified summary","authorDid":"did:plc:author","contentLabels":["nsfw"],"theme":{"background":"#123456","foreground":"#ffffff"}}"##.utf8)
+        let article = try JSONDecoder().decode(StandardSiteSocialEmbed.self, from: data)
+        #expect(article.isValid)
+        #expect(article.title == "Verified title")
+        #expect(article.description == "Verified summary")
+        #expect(article.contentLabels == ["nsfw"])
+        #expect(article.theme?.background == "#123456")
+    }
+
     @Test(arguments: ["javascript:alert(1)", "http://example.com/article", "https://user@example.com/article"])
     func rejectsUnsafeArticleDestinations(url: String) throws {
         #expect(try !decode(articleURL: url).isValid)

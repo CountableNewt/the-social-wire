@@ -5,7 +5,8 @@ import Testing
 struct NewsRootSectionTests {
     @Test("The native tab bar and sidebar share ordered destinations")
     func sections() {
-        #expect(NewsRootSection.allCases == [.readLater, .feeds, .lists, .social, .messages, .podcasts])
+        let expected: [NewsRootSection] = [.readLater, .feeds, .lists, .social, .messages, .podcasts, .streams]
+        #expect(NewsRootSection.allCases == expected)
         #expect(NewsRootSection(rawValue: "topics") == nil)
         #expect(NewsRootSection(rawValue: "social") == .social)
         #expect(NewsRootSection.allCases.filter(\.isReaderSection) == [.readLater, .feeds, .lists])

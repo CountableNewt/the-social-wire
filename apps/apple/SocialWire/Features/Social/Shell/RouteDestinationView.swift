@@ -4,6 +4,7 @@ import Feeds
 
 /// Maps a route to its screen. Feature screens replace this unavailable state as they are built.
 struct RouteDestinationView: View {
+    @Environment(\.socialTerms) private var terms
     let route: Route
 
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
@@ -16,7 +17,7 @@ struct RouteDestinationView: View {
         switch route {
         case let .thread(uri):
             PostThreadView(uri: uri, source: services.postThreadSource)
-                .roundedNavigationTitle("Post")
+                .roundedNavigationTitle(route.title(terms: terms))
                 .toolbar { routeToolbar }
         case let .feed(uri):
             FeedRouteView(
@@ -24,7 +25,7 @@ struct RouteDestinationView: View {
                     source: services.feedTimelineSource(PinnedFeed(uri: uri, name: "Feed"))
                 )
             )
-            .roundedNavigationTitle(feedName.map { "\($0)" } ?? route.title)
+            .roundedNavigationTitle(feedName.map { "\($0)" } ?? route.title(terms: terms))
             .toolbar { routeToolbar }
             .task(id: uri) {
                 feedName = nil
@@ -53,11 +54,11 @@ struct RouteDestinationView: View {
                 .toolbar { routeToolbar }
         default:
             ContentUnavailableView(
-                route.title,
+                route.title(terms: terms),
                 systemImage: "hammer",
                 description: Text("This screen is under construction.")
             )
-            .roundedNavigationTitle(route.title)
+            .roundedNavigationTitle(route.title(terms: terms))
             .toolbar { routeToolbar }
         }
     }

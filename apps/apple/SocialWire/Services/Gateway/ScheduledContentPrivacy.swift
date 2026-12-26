@@ -118,11 +118,7 @@ extension SocialWireAppModel {
     var schedulePrivacyScope: [String] {
         guard let owner = self.viewerDID else { return [] }
         let personal = [owner, self.authService.loginIdentity.uuidString]
-#if os(iOS)
         return personal + self.delegatedAccounts(for: owner).accounts.map(\.record.slot)
-#else
-        return personal
-#endif
     }
 
     func verifySchedulePrivacy(force: Bool = false) async {
@@ -132,7 +128,6 @@ extension SocialWireAppModel {
         var actors = [ScheduledContentPrivacy.Actor(did: owner, slot: identity.uuidString) {
             try await ScheduledContentPrivacy.check(self.gateway, xrpc: self.xrpc, did: owner)
         }]
-#if os(iOS)
         let linked = self.delegatedAccounts(for: owner)
         actors += linked.accounts.map { account in
                 ScheduledContentPrivacy.Actor(did: account.did, slot: account.record.slot) {
@@ -145,7 +140,6 @@ extension SocialWireAppModel {
                     return try await ScheduledContentPrivacy.check(gateway, xrpc: account.xrpc, did: account.did)
                 }
             }
-#endif
         await self.scheduledContentPrivacy.verify(owner: owner, actors: actors) {
             self.viewerDID == owner && self.authService.loginIdentity == identity
         }
