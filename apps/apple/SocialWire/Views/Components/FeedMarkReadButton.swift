@@ -32,6 +32,10 @@ struct FeedMarkReadButton: View {
             selectedAge = nil
             showsConfirmation = true
         }
+#if os(macOS)
+        // SwiftUI caches the native menu. Invalidate its snapshot when streamed counts settle.
+        .id(options.map { "\($0.days):\($0.count):\($0.before)" } + [String(isLoading)])
+#endif
         .accessibilityIdentifier("feed-mark-all-read")
         .disabled(isMarking)
         .alert(selectedAge == nil ? "Mark All As Read?" : "Mark Older Stories As Read?", isPresented: $showsConfirmation) {

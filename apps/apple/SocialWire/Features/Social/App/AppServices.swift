@@ -58,6 +58,8 @@ final class AppServices {
     let notificationBadge: NotificationBadgeModel
     let updateFollow: FollowUpdate
     let resolveExternalEmbed: ExternalEmbedResolver
+    let resolveAtmoRsvpDetails: @Sendable (URL) async -> AtmoRsvpEmbedMetadata?
+    let resolveStandardSiteArticle: @Sendable (URL) async -> StandardSiteSocialEmbed?
     let resolveLinkPreview: LinkPreviewResolver
     let updatePublicationSubscription: StandardSiteRecordUpdate
     let updateDocumentRecommend: StandardSiteRecordUpdate
@@ -89,7 +91,9 @@ final class AppServices {
         postManagement: PostManagementStore? = nil,
         postPDSRequest: @escaping AppViewRequest = { _, _ in throw URLError(.unsupportedURL) },
         postPDSProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
-        moderationProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) }
+        moderationProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
+        resolveStandardSiteArticle: @escaping @Sendable (URL) async -> StandardSiteSocialEmbed? = { _ in nil },
+        resolveAtmoRsvpDetails: @escaping @Sendable (URL) async -> AtmoRsvpEmbedMetadata? = { _ in nil }
     ) {
         self.postManagement = postManagement ?? PostManagementStore()
         self.postPDSRequest = postPDSRequest
@@ -114,6 +118,8 @@ final class AppServices {
         notificationBadge = NotificationBadgeModel(request: appViewRequest)
         self.updateFollow = updateFollow
         self.resolveExternalEmbed = resolveExternalEmbed
+        self.resolveAtmoRsvpDetails = resolveAtmoRsvpDetails
+        self.resolveStandardSiteArticle = resolveStandardSiteArticle
         self.resolveLinkPreview = resolveLinkPreview
         self.updatePublicationSubscription = updatePublicationSubscription
         self.updateDocumentRecommend = updateDocumentRecommend

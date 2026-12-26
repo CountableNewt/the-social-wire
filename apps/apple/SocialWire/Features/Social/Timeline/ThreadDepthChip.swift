@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ThreadDepthChip: View {
+    @Environment(\.socialTerms) private var terms
     let position: Int
     let total: Int
 
@@ -11,6 +12,6 @@ struct ThreadDepthChip: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(.quaternary, in: .capsule)
-            .accessibilityLabel("Post \(position) of \(total) in thread")
+            .accessibilityLabel("\(terms.post.rawValue) \(position) of \(total) in thread")
     }
 }

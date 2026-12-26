@@ -34,7 +34,9 @@ struct SocialReportView: View {
             }
             .disabled(model.isPerforming)
             .navigationTitle(Text(subject.title))
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

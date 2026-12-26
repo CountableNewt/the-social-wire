@@ -53,6 +53,11 @@ final class PodcastLibraryModel {
         player.onFinished = { [weak self] episode in self?.finished(episode) }
     }
 
+    var requiresAuthorization: Bool {
+        guard let session = auth.session, session.did == viewer else { return false }
+        return !OAuthScopePermissions.grants(session.scope, contain: Self.requiredScopes, actorDID: viewer)
+    }
+
     private var catalog: PodcastCatalogClient { PodcastCatalogClient(gateway: gateway, viewer: viewer) }
 
     private func store() async throws -> PodcastSpaceStore {
@@ -69,6 +74,33 @@ final class PodcastLibraryModel {
     func artwork(for subscription: PodcastSubscription) -> String? {
         subscription.showId.flatMap { shows[$0]?.artworkUrl } ?? episodes[subscription.rkey]?.show?.artworkUrl ?? subscription.artworkUrl
     }
+
+#if DEBUG
+    /// Local-only sample data for verifying podcast navigation without repository writes.
+    func configureGridFixture() {
+        subscriptions = (1...8).map { index in
+            PodcastSubscription(
+                rkey: "fixture-show-\(index)", kind: index == 2 ? "private" : "public",
+                showId: "fixture-show-\(index)", feedUrl: "https://example.test/feed-\(index)",
+                title: index == 3 ? "A Podcast With a Longer Title About Science and Everyday Discoveries" : "Sample Podcast \(index)",
+                artworkUrl: nil, createdAt: "2026-12-20T00:00:00Z"
+            )
+        }
+        episodes = Dictionary(uniqueKeysWithValues: subscriptions.map { subscription in
+            let episode = PodcastEpisode(
+                id: "\(subscription.rkey)-episode", showId: subscription.rkey,
+                title: "Latest Episode of \(subscription.title)", description: "A sample episode for navigation checks.",
+                publishedAt: "2026-12-20T00:00:00Z", audioUrl: "https://example.test/audio.mp3",
+                audioMimeType: "audio/mpeg", durationSeconds: 1800, artworkUrl: nil,
+                showArtworkUrl: nil, guid: nil, visibility: nil, chapterSourceUrl: nil,
+                chapters: nil, transcripts: nil
+            )
+            return (subscription.rkey, ShowEpisodes(episodes: [episode]))
+        })
+        errorMessage = nil
+        hasLoaded = true
+    }
+#endif
 
     // MARK: Library
 
@@ -125,19 +157,36 @@ final class PodcastLibraryModel {
     }
 
     /// Adds a public feed, AT-URI or handle. Throws `PodcastPrivateFeedError` for credential-bearing feeds.
-    func subscribe(_ url: String, asPrivate: Bool = false) async throws {
+    func subscribe(_ url: String, asPrivate: Bool = false, refresh: Bool = true) async throws {
+        let login = auth.loginIdentity
         let store = try await store()
         let now = ISO8601DateFormatter().string(from: .now)
-        if asPrivate {
-            let page = try await catalog.resolvePrivate(url)
-            _ = try await store.save(PodcastSubscription(kind: "private", showId: nil, feedUrl: url, title: page.show.title, artworkUrl: page.show.artworkUrl, createdAt: now))
-        } else {
-            let page = try await catalog.resolve(url)
-            shows[page.show.id] = page.show
-            _ = try await store.save(PodcastSubscription(kind: "public", showId: page.show.id, feedUrl: page.show.feedUrl ?? page.show.sourceUri ?? url,
-                title: page.show.title, artworkUrl: page.show.artworkUrl, createdAt: now))
+        let page = try await (asPrivate ? catalog.resolvePrivate(url) : catalog.resolve(url))
+        try Task.checkCancellation()
+        guard auth.loginIdentity == login, auth.session?.did == viewer else {
+            throw ReadStateSyncFailure.accountChanged
         }
-        await load()
+        let subscription = PodcastSubscription(
+            kind: asPrivate ? "private" : "public", showId: asPrivate ? nil : page.show.id,
+            feedUrl: asPrivate ? url : page.show.feedUrl ?? page.show.sourceUri ?? url,
+            title: page.show.title, artworkUrl: page.show.artworkUrl, createdAt: now
+        )
+        if !asPrivate {
+            let publicIDs = Set(subscriptions.compactMap { $0.isPrivate ? nil : $0.showId })
+            guard publicIDs.contains(page.show.id) || publicIDs.count < PodcastOPML.maximumPublicShows else {
+                throw SocialWireError.badResponse(String(localized: "Your library can hold up to 500 public podcasts."))
+            }
+        }
+        let saved = try await store.save(subscription)
+        guard auth.loginIdentity == login else { throw ReadStateSyncFailure.accountChanged }
+        subscriptions.removeAll { $0.rkey == saved.rkey }
+        subscriptions.append(saved)
+        if !asPrivate { shows[page.show.id] = page.show }
+        if refresh { await load() }
+    }
+
+    func requireCurrentViewer() throws {
+        guard auth.session?.did == viewer else { throw ReadStateSyncFailure.accountChanged }
     }
 
     func unsubscribe(_ subscription: PodcastSubscription) async {

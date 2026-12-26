@@ -95,7 +95,9 @@ struct ModerationSettingsView: View {
 
                 Section("Add Labeler") {
                     TextField("Search Accounts", text: $search)
+#if os(iOS)
                         .textInputAutocapitalization(.never)
+#endif
                         .autocorrectionDisabled()
                     ForEach(typeahead.results.filter {
                         !labelerDIDs.contains($0.did) && !activeLabelerDIDs.contains($0.did)
@@ -132,6 +134,9 @@ struct ModerationSettingsView: View {
                 await contentPreferences.load(services: services)
                 await loadActiveLabelers()
             }
+#if os(macOS)
+            .frame(minWidth: 480, minHeight: 440)
+#endif
             .roundedNavigationTitle("Moderation")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

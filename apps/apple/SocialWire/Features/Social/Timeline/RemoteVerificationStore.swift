@@ -22,14 +22,14 @@ final class RemoteVerificationStore {
         self.loader = loader
     }
 
-    func issuer(subjectDID: String, verifierDIDs: [String]) async -> String? {
+    func isVerified(subjectDID: String, verifierDIDs: [String]) async -> Bool {
         for issuer in verifierDIDs {
             await load(issuer: issuer)
             if verifiedSubjectsByIssuer[issuer]?.contains(subjectDID) == true {
-                return issuer
+                return true
             }
         }
-        return nil
+        return false
     }
 
     private func load(issuer: String) async {

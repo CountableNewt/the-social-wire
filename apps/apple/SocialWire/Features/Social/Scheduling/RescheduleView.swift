@@ -21,7 +21,7 @@ struct RescheduleView: View {
                 }
             }
             .navigationTitle("Reschedule")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(model.isMutating)

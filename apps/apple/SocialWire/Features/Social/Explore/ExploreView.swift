@@ -22,10 +22,12 @@ struct ExploreView: View {
                 discoveryContent
             }
         }
+#if os(iOS)
         .listStyle(.insetGrouped)
+#endif
         .roundedNavigationTitle("Explore", usesLargeTitle: true)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItem(placement: .socialLeading) {
                 Button("Manage Feeds", systemImage: "rectangle.stack.badge.plus") {
                     showsFeedManagement = true
                 }

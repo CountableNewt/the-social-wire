@@ -6,16 +6,61 @@ struct RichPostTextView: View {
     let text: String
     let facets: [TimelineFacet]
     var textAlignment: TextAlignment = .leading
-    var markdown: Bool = true
+    var embeddedURL: URL? = nil
+    var extendedBody: ExtendedPostBody? = nil
 
     @Environment(\.routeNavigator) private var navigator
 
     var body: some View {
-        let displayFacets = CashtagTickerDetector.addingMissingFacets(in: text, to: facets)
         Group {
-            if markdown {
+            if let extendedBody {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(extendedBody.blocks.enumerated()), id: \.offset) { _, block in
+                        switch block {
+                        case .paragraph(let attributed):
+                            Text(attributed)
+                                .frame(maxWidth: .infinity, alignment: frameAlignment)
+                        case .heading(_, let attributed):
+                            Text(attributed)
+                                .fontWeight(.semibold)
+                                .frame(maxWidth: .infinity, alignment: frameAlignment)
+                        case .quote(let attributed):
+                            HStack(alignment: .top, spacing: 8) {
+                                RoundedRectangle(cornerRadius: 1)
+                                    .fill(.separator)
+                                    .frame(width: 2)
+                                Text(attributed)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: frameAlignment)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        case .code(let contents):
+                            SyntaxHighlightedCodeView(
+                                code: contents,
+                                language: nil,
+                                showsLanguage: false
+                            )
+                        case .list(let ordered, let items):
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                        Text(ordered ? "\(index + 1)." : "•")
+                                            .foregroundStyle(.secondary)
+                                        Text(item)
+                                            .frame(maxWidth: .infinity, alignment: frameAlignment)
+                                    }
+                                }
+                            }
+                        case .rule:
+                            Divider()
+                        }
+                    }
+                }
+            } else {
+                let filtered = EmbeddedLinkText.removingLink(to: embeddedURL, from: text, facets: facets)
+                let displayFacets = CashtagTickerDetector.addingMissingFacets(in: filtered.text, to: filtered.facets)
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(MarkdownCodeParser.segments(in: text)) { segment in
+                    ForEach(MarkdownCodeParser.segments(in: filtered.text)) { segment in
                         switch segment.kind {
                         case .prose(let prose):
                             if !prose.isEmpty {
@@ -31,9 +76,6 @@ struct RichPostTextView: View {
                         }
                     }
                 }
-            } else {
-                Text(attributedText(text, byteStart: 0, facets: displayFacets))
-                    .frame(maxWidth: .infinity, alignment: frameAlignment)
             }
         }
             .foregroundStyle(.primary)
@@ -96,9 +138,7 @@ struct RichPostTextView: View {
                 }
             }
         }
-        if markdown {
-            result = PostMarkdownFormatting.render(result)
-        }
+        result = PostMarkdownFormatting.render(result)
         return result
     }
 

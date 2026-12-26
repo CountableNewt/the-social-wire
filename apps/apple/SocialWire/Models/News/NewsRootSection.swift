@@ -11,6 +11,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .social: "Social"
         case .messages: "DMs"
         case .podcasts: "Podcasts"
+        case .streams: "Streams"
         }
     }
 
@@ -21,14 +22,16 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
     case social
     /// Bluesky direct messages.
     case messages
-    /// Podcast listening, available on iOS where enabled.
+    /// Podcast listening, where enabled.
     case podcasts
+    case streams
 
     /// Reader sections own feed slots; Social and DMs keep their own navigation.
     var isReaderSection: Bool {
         switch self {
         case .readLater, .feeds, .lists: true
         case .social, .messages, .podcasts: false
+        case .streams: false
         }
     }
 
@@ -40,6 +43,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .social: "at"
         case .messages: "bubble.left.and.text.bubble.right"
         case .podcasts: "headphones"
+        case .streams: "video"
         }
     }
 
@@ -48,6 +52,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .readLater: .readLater
         case .feeds: .subscribed
         case .lists, .social, .messages, .podcasts: .standardList("")
+        case .streams: .standardList("")
         }
     }
 
@@ -59,6 +64,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .social: "No Posts"
         case .messages: "No Conversations"
         case .podcasts: "No Podcasts"
+        case .streams: "No Live Streams"
         }
     }
 
@@ -70,6 +76,7 @@ enum NewsRootSection: String, CaseIterable, Codable, Identifiable, Hashable {
         case .social: "Posts from people you follow will appear here."
         case .messages: "Your direct messages will appear here."
         case .podcasts: "Podcasts you subscribe to will appear here."
+        case .streams: "Live channels will appear here."
         }
     }
 }

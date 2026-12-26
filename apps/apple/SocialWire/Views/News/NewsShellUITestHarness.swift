@@ -1,4 +1,5 @@
 #if DEBUG
+import Feeds
 import SwiftUI
 
 /// Deterministic shell used only by UI automation so navigation chrome can be tested without live OAuth.
@@ -8,16 +9,45 @@ struct NewsShellUITestHarness: View {
     @State private var isShellConfigured = false
     @State private var lastFeedAction = "Ready"
     @State private var readAgeRevision = 0
+#if os(macOS)
+    @State private var countsLoaded = false
+#endif
 
     var body: some View {
-        if ProcessInfo.processInfo.arguments.contains("--ui-testing-read-age") {
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing-post-actions") {
+            if isShellConfigured, let environment = fixtureModel.currentSocialEnvironment() {
+                NavigationStack {
+                    VStack(spacing: 24) {
+                        Text("Post Action Fixture")
+                        PostActionsView(post: TimelinePost(
+                            uri: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.bsky.feed.post/fixture",
+                            cid: "fixture-cid",
+                            author: TimelineAuthor(did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "fixture.test"),
+                            text: "A fixture post for inspecting account actions.", createdAt: .now
+                        ))
+                    }
+                    .padding()
+                }
+                .environment(fixtureModel)
+                .socialEnvironment(environment)
+            } else {
+                ProgressView().task {
+                    fixtureModel.authService.configureNewsShellFixtureSession(
+                        includePodcastPermissions: !ProcessInfo.processInfo.arguments.contains("--ui-testing-podcast-permissions")
+                    )
+                    isShellConfigured = true
+                }
+            }
+        } else if ProcessInfo.processInfo.arguments.contains("--ui-testing-read-age") {
             readAgeFixture
         } else if ProcessInfo.processInfo.arguments.contains("--ui-testing-feed-position") {
             if isShellConfigured {
                 EntryListView().environment(fixtureModel)
             } else {
                 ProgressView().task {
-                    fixtureModel.authService.configureNewsShellFixtureSession()
+                    fixtureModel.authService.configureNewsShellFixtureSession(
+                        includePodcastPermissions: !ProcessInfo.processInfo.arguments.contains("--ui-testing-podcast-permissions")
+                    )
                     fixtureModel.feedSelection = .topLevel(.subscribed)
                     fixtureModel.readerListSource = .subscribed
                     fixtureModel.readerFilter = .all
@@ -59,12 +89,18 @@ struct NewsShellUITestHarness: View {
                         try await Task.sleep(for: .seconds(5))
                     }
                     onOptions(options)
+#if os(macOS)
+                    countsLoaded = true
+#endif
                     return options
                 },
                 markAllRead: { lastFeedAction = "All Read" },
                 markOlderRead: { lastFeedAction = "Read Before \($0.before)" },
                 markAllUnread: { lastFeedAction = "All Unread" }
             )
+#if os(macOS)
+            if countsLoaded { Text("Counts Loaded") }
+#endif
             Button("Read Yesterday's Stories") { readAgeRevision += 1 }
                 .accessibilityIdentifier("fixture-read-stories")
         }
@@ -118,7 +154,9 @@ struct NewsShellUITestHarness: View {
                             UserDefaults.standard.set(NewsStartupDestination.subscribed.rawValue,
                                                       forKey: NewsStartupDestination.key(viewerDID: "did:plc:fixture"))
                         }
-                        fixtureModel.authService.configureNewsShellFixtureSession()
+                        fixtureModel.authService.configureNewsShellFixtureSession(
+                            includePodcastPermissions: !ProcessInfo.processInfo.arguments.contains("--ui-testing-podcast-permissions")
+                        )
                         fixtureModel.feedPreferences = ReaderFeedPreferences(
                             visibleFeeds: [.readLater, .archive, .subscribed, .following],
                             feedsWithUnreadCounts: [])

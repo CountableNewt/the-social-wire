@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct SocialProfileView: View {
+    @Environment(\.socialTerms) private var terms
     var actor: String?
     var isAccountRoot = false
 
@@ -9,7 +10,9 @@ struct SocialProfileView: View {
     @Environment(AppServices.self) private var services
     @State private var model = ProfileModel()
     @State private var selectedSection = ProfileSection.posts
+#if os(iOS)
     @State private var showsSettings = false
+#endif
     @State private var showsEditor = false
     @State private var showsStickyIdentity = false
     @State private var moderation = SocialModerationMenuModel()
@@ -23,6 +26,7 @@ struct SocialProfileView: View {
                                 ProfileHeaderView(
                                     profile: profile,
                                     links: model.links,
+                                    pinnedLinks: model.pinnedLinks,
                                     germAvailability: model.availableGermDM,
                                     topSafeAreaInset: geometry.safeAreaInsets.top,
                                     isCurrentProfile: model.isCurrentProfile,
@@ -74,15 +78,23 @@ struct SocialProfileView: View {
             }
         }
         .navigationTitle(isAccountRoot ? "Profile" : "")
+#if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+#endif
         .toolbar {
             if let profile = model.profile {
                 // Keep title geometry stable while scrolling. Inserting/removing the
                 // title can resize the bar and feed back into scroll geometry.
+#if os(macOS)
+                ToolbarItem(placement: .principal) {
+                    ProfileStickyIdentityView(profile: profile, isVisible: showsStickyIdentity)
+                }
+#else
                 ToolbarItem(placement: .title) {
                     ProfileStickyIdentityView(profile: profile, isVisible: showsStickyIdentity)
                 }
+#endif
             }
             if let profile = model.profile, !model.isCurrentProfile {
                 ToolbarItem(placement: .primaryAction) {
@@ -93,6 +105,11 @@ struct SocialProfileView: View {
                 }
             }
             if isAccountRoot || model.isCurrentProfile {
+#if os(iOS)
+                ToolbarItem(placement: .primaryAction) {
+                    ProfilePublishingMenu()
+                }
+#endif
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink {
                         AnalyticsView()
@@ -102,19 +119,26 @@ struct SocialProfileView: View {
                     .accessibilityIdentifier("profile-analytics")
                 }
                 ToolbarItem(placement: .primaryAction) {
+#if os(macOS)
+                    SettingsLink { Label("Settings", systemImage: "gearshape") }
+                        .accessibilityIdentifier("profile-settings")
+#else
                     Button("Settings", systemImage: "gearshape") {
                         showsSettings = true
                     }
                     .sensoryFeedback(.selection, trigger: showsSettings)
                     .accessibilityIdentifier("profile-settings")
+#endif
                 }
             }
         }
+#if os(iOS)
         .sheet(isPresented: $showsSettings) {
             NavigationStack {
                 SettingsView()
             }
         }
+#endif
         .sheet(isPresented: $showsEditor) {
             if let did = model.profile?.did {
                 EditProfileView(did: did) { record in
@@ -129,11 +153,17 @@ struct SocialProfileView: View {
         .videoPlaybackViewport()
         .task {
             await model.load(actor: actor, services: services)
-            await model.timeline(for: selectedSection)?.load()
         }
+        .task { await services.moderation.load(services: services) }
         .sensoryFeedback(.selection, trigger: selectedSection)
-        .onChange(of: selectedSection) { _, section in
-            Task { await model.timeline(for: section)?.load() }
+        .task(id: "\(model.profile?.did ?? ""):\(selectedSection.rawValue)") {
+            guard let did = model.profile?.did else { return }
+            let section = selectedSection
+            if let timeline = model.timeline(for: section) {
+                await timeline.load()
+            } else if [.reviews, .reading, .semble].contains(section), model.externalStates[section] == nil {
+                await model.loadExternalSection(section, did: did)
+            }
         }
     }
 
@@ -141,7 +171,7 @@ struct SocialProfileView: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(model.availableSections) { section in
-                    Button(section.rawValue) {
+                    Button(section == .posts ? terms.posts : section.rawValue) {
                         selectedSection = section
                     }
                     .buttonStyle(.bordered)
@@ -181,13 +211,29 @@ struct SocialProfileView: View {
         if let did = model.profile?.did, services.relationships.relationship(with: did).isBlocked {
             ContentUnavailableView("Posts Hidden", systemImage: "nosign")
                 .padding(.vertical, 40)
+        } else if services.moderation.snapshot == nil, let error = services.moderation.errorMessage {
+            ContentUnavailableView {
+                Label("Moderation Settings Unavailable", systemImage: "exclamationmark.shield")
+            } description: {
+                Text(error)
+            } actions: {
+                Button("Retry Moderation Settings") {
+                    Task { await services.moderation.refresh(services: services) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.vertical, 40)
+        } else if services.moderation.snapshot == nil {
+            ProgressView("Loading \(terms.posts)")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
         } else if let timeline = model.timeline(for: selectedSection) {
             if timeline.posts.isEmpty, timeline.isLoading {
                 ProgressView()
                     .frame(maxWidth: .infinity)
                     .padding()
             } else if timeline.posts.isEmpty {
-                ContentUnavailableView("No \(selectedSection.rawValue)", systemImage: "text.bubble")
+                ContentUnavailableView("No \(selectedSection == .posts ? terms.posts : selectedSection.rawValue)", systemImage: "text.bubble")
                     .padding(.vertical, 40)
             } else {
                 ForEach(timeline.posts) { post in

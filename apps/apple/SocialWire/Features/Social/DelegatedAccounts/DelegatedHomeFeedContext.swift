@@ -16,6 +16,7 @@ final class DelegatedHomeFeedContext {
 
     init(
         account: DelegatedAccount,
+        appViewService: String,
         articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup,
         linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?
     ) {
@@ -24,6 +25,7 @@ final class DelegatedHomeFeedContext {
         let services = SocialServicesFactory.make(
             xrpc: account.xrpc,
             viewerDID: account.did,
+            appViewService: appViewService,
             articleEmbed: articleEmbed,
             linkPreview: linkPreview
         )

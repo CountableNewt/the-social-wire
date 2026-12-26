@@ -8,6 +8,7 @@ struct AnalyticsView: View {
     @State private var refreshRevision = 0
 
     var body: some View {
+        let terms = appModel.currentSocialEnvironment()?.terminology ?? SocialTerminology()
         List {
             Section {
                 Picker("Period", selection: $days) {
@@ -40,16 +41,16 @@ struct AnalyticsView: View {
             }
             if let bluesky = model.bluesky {
                 Section("Bluesky") {
-                    metric("Followers", bluesky.profile.followers)
+                    metric(terms.followers, bluesky.profile.followers)
                     metric("Following", bluesky.profile.following)
-                    metric("Total Posts", bluesky.profile.posts)
+                    metric("Total \(terms.posts)", bluesky.profile.posts)
                     if let activity = bluesky.activity {
                         Chart {
-                            BarMark(x: .value("Type", "Posts"), y: .value("Count", activity.posts))
+                            BarMark(x: .value("Type", terms.posts), y: .value("Count", activity.posts))
                             BarMark(x: .value("Type", "Replies"), y: .value("Count", activity.replies))
                         }
                         .frame(height: 160)
-                        LabeledContent("Posts Per Day", value: activity.postsPerDay.formatted(.number.precision(.fractionLength(1))))
+                        LabeledContent("\(terms.posts) Per Day", value: activity.postsPerDay.formatted(.number.precision(.fractionLength(1))))
                     }
                     if !bluesky.coverage.feedAvailable {
                         Text("Bluesky activity is currently unavailable.")
@@ -58,14 +59,14 @@ struct AnalyticsView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Section("Top Posts") {
+                Section("Top \(terms.posts)") {
                     if bluesky.topPosts.isEmpty {
-                        Text("No Posts in This Period").foregroundStyle(.secondary)
+                        Text("No \(terms.posts) in This Period").foregroundStyle(.secondary)
                     }
                     ForEach(bluesky.topPosts) { post in
                         VStack(alignment: .leading, spacing: 6) {
                             if let url = Self.safeURL(post.url) {
-                                Link(post.title.isEmpty ? "View Post" : post.title, destination: url)
+                                Link(post.title.isEmpty ? "View \(terms.post.rawValue)" : post.title, destination: url)
                             } else {
                                 Text(post.title)
                             }

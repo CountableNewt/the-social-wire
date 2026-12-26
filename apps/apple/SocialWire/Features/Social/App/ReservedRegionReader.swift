@@ -11,7 +11,7 @@ struct ReservedRegionReader: ViewModifier {
     }
 
     nonisolated private static func regions(in proxy: GeometryProxy) -> ReservedRegionLayout {
-        guard #available(iOS 27.1, *) else { return ReservedRegionLayout() }
+        guard #available(iOS 27.1, macOS 27.1, *) else { return ReservedRegionLayout() }
         return ReservedRegionLayout(
             division: proxy.reservedRegions(kind: .division).first(where: \.isActive)?.frame,
             occlusions: proxy.reservedRegions(kind: .occlusion).filter(\.isActive).map(\.frame)

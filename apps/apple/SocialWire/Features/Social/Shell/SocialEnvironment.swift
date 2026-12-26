@@ -12,7 +12,17 @@ import Observation
 @Observable
 final class SocialEnvironment {
     let viewerDID: String
+    let terminologyStore: SocialTerminologyStore
+    var savedFeedPosts: Bool {
+        get { terminologyStore.savedFeedPosts }
+        set { terminologyStore.savedFeedPosts = newValue }
+    }
+    var terminology: SocialTerminology {
+        get { terminologyStore.selection }
+        set { terminologyStore.selection = newValue }
+    }
     let services: AppServices
+    let marketCharts: MarketChartCache
     let router = SceneRouter()
     let feeds: HomeFeedsModel
     let pinnedFeeds: PinnedFeedsModel
@@ -40,22 +50,25 @@ final class SocialEnvironment {
             }
         }
     }
-    /// Synced per viewer with the web **Saved Feed Posts** setting.
-    var savedFeedPosts: Bool { SocialSettingsStore.store(for: viewerDID).settings.savedFeedPosts }
     /// Badge count the Notifications list was last refreshed for.
     @ObservationIgnored private var notificationsRefreshedForBadgeCount: Int?
+    @ObservationIgnored private let appViewService: String
     @ObservationIgnored private let articleEmbed: StandardSiteMetadataModel.ArticleLookup
     @ObservationIgnored private let linkPreview: @Sendable (URL) async -> ComposerLinkPreviewMetadata?
     @ObservationIgnored private var delegatedHomeContexts: [DelegatedAccountRecord: DelegatedHomeFeedContext] = [:]
 
     init(viewerDID: String, services: AppServices, gateway: SocialWireGatewayClient,
          xrpc: XRPCClient, auth: ATProtoOAuthService, delegatedAccounts: DelegatedAccountsModel,
+         appViewService: String = SocialServicesFactory.appViewService,
          articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup = { _ in nil },
          linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { _ in nil }) {
         self.viewerDID = viewerDID
+        self.terminologyStore = SocialTerminologyStore(viewer: viewerDID) { try await xrpc.personalSpaceClient() }
         self.services = services
+        self.marketCharts = MarketChartCache(gateway: gateway, viewerDID: viewerDID)
         self.delegatedAccounts = delegatedAccounts
         self.showsHomeAccountSwitcher = HomeAccountSwitcherPreference.isEnabled(for: viewerDID)
+        self.appViewService = appViewService
         self.articleEmbed = articleEmbed
         self.linkPreview = linkPreview
         let resolver = ATProtoResolver()
@@ -115,6 +128,7 @@ final class SocialEnvironment {
         }
         let context = DelegatedHomeFeedContext(
             account: account,
+            appViewService: appViewService,
             articleEmbed: articleEmbed,
             linkPreview: linkPreview
         )

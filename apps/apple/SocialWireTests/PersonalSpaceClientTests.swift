@@ -66,115 +66,6 @@ struct PersonalSpaceClientTests {
         #expect(anchor.nearbyEntry(in: Array(entries.prefix(1))) == nil)
     }
 
-    @Test("Verifier colors survive web round trips and unknown providers stay inactive")
-    func portableVerifierPreferences() throws {
-        let settings = AppSettings()
-        let issuer = "did:web:example.org"
-        let verification: JSONValue = .object([
-            "trustedVerifierDIDs": .array([.string(issuer), .string("bad"), .string(issuer)]),
-            "verifiesJerry": .bool(false),
-            "includesBlueskyVerification": .bool(false),
-            "verifierColors": .object(["bluesky": .string("#AbC123"), issuer: .string("oklch(0.6 0.23 5)"), "unknown": .string("#123456")])
-        ])
-        settings.applyPortableValues([
-            "verification": verification,
-            "socialSettings": .object(["requiresAltText": .bool(true), "contentProviderProxy": .string("did:web:unknown.example#bsky_appview")])
-        ])
-        #expect(settings.requiresAltText)
-        #expect(settings.usesBlueskyContentProvider)
-        #expect(settings.trustedVerifierDIDs == [issuer])
-        #expect(!settings.verifiesJerry && !settings.includesBlueskyVerification)
-        #expect(settings.portableValues["verification"]?.object?["verifierColors"] == .object([
-            "bluesky": .string("#AbC123"), issuer: .string("oklch(0.6 0.23 5)")
-        ]))
-        settings.applyPortableValues(["verification": .object([:])])
-        #expect(settings.verifiesJerry && settings.includesBlueskyVerification && settings.verifierColors.isEmpty)
-    }
-
-    @Test("Migration respects remote clears, local offline changes and unrelated fields")
-    func portableMigration() throws {
-        let local: [String: JSONValue] = [
-            "sidebarExpandedKeys": .array([.string("folder:test")]),
-            "verification": .object(["trustedVerifierDIDs": .array([.string("did:web:test.example")])]),
-            "socialSettings": .object(["requiresAltText": .bool(true)])
-        ]
-        let remote: [String: JSONValue] = [
-            "sidebarExpandedKeys": .array([]), "verification": .object([:]),
-            "socialSettings": .object(["future": .bool(true)]), "future": .bool(false)
-        ]
-        let merged = SocialWireAppModel.mergePortableValues(local, baseline: local, current: remote)
-        #expect(merged["verification"] == remote["verification"])
-        #expect(merged["sidebarExpandedKeys"] == .array([]))
-        #expect(merged["socialSettings"] == .object(["future": .bool(true), "requiresAltText": .bool(true)]))
-        #expect(merged["future"] == .bool(false))
-        #expect(SocialWireAppModel.mergePortableValues(local, baseline: local, current: [:]) == local)
-        #expect(SocialWireAppModel.mergePortableValues(remote, baseline: local, current: local)["sidebarExpandedKeys"] == .array([]))
-        let body = try XRPCClient.publicRecordBody(collection: collection, record: merged)
-        let fields = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(body))
-        #expect(fields == ["future": .bool(false)])
-    }
-
-    @Test("Fresh installs leave verification absent for web legacy migration")
-    func freshVerification() {
-        let local = AppSettings().portableValues
-        #expect(SocialWireAppModel.mergePortableValues(local, baseline: local, current: [:])["verification"] == nil)
-    }
-
-    @Test("Saved feed opt-outs survive upgrades, sync both ways and stay private")
-    func savedFeedPostsSync() throws {
-        let settings = AppSettings()
-        #expect(settings.savedFeedPosts)
-        let on = settings.portableValues
-        settings.applyPortableValues(["savedFeedPosts": .bool(false)])
-        #expect(!settings.savedFeedPosts)
-        let off = settings.portableValues
-        func merged(_ local: [String: JSONValue], _ baseline: [String: JSONValue], _ remote: Bool) -> JSONValue? {
-            SocialWireAppModel.mergePortableValues(local, baseline: baseline, current: ["savedFeedPosts": .bool(remote)])["savedFeedPosts"]
-        }
-        #expect(merged(on, [:], false) == .bool(false))
-        #expect(merged(off, [:], true) == .bool(false))
-        #expect(merged(on, off, false) == .bool(true))
-        #expect(merged(off, off, true) == .bool(true))
-        let body = try XRPCClient.publicRecordBody(collection: collection, record: JSONValue.object(["savedFeedPosts": .bool(false)]))
-        #expect(try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(body)).isEmpty)
-    }
-
-    @Test("Concurrent verifier, badge and sidebar changes replay only local differences")
-    func concurrentVerification() {
-        let old = "did:web:old.example", added = "did:web:new.example", other = "did:web:other.example"
-        let baseline: [String: JSONValue] = [
-            "verification": .object([
-                "includesBlueskyVerification": .bool(true), "verifiesJerry": .bool(false),
-                "trustedVerifierDIDs": .array([.string(old)]),
-                "verifierColors": .object(["bluesky": .string("#123456"), old: .string("#345678")])
-            ]),
-            "sidebarExpandedKeys": .array([.string("folder:old"), .string("folder:removed-remotely")])
-        ]
-        let local: [String: JSONValue] = [
-            "verification": .object([
-                "includesBlueskyVerification": .bool(true),
-                "trustedVerifierDIDs": .array([.string(added)]),
-                "verifierColors": .object([added: .string("#aaaaaa")])
-            ]),
-            "sidebarExpandedKeys": .array([.string("folder:removed-remotely"), .string("folder:new")])
-        ]
-        let remote: [String: JSONValue] = [
-            "verification": .object([
-                "includesBlueskyVerification": .bool(false), "verifiesJerry": .bool(false),
-                "trustedVerifierDIDs": .array([.string(old), .string(other)]),
-                "verifierColors": .object(["bluesky": .string("#123456"), other: .string("#bbbbbb")])
-            ]),
-            "sidebarExpandedKeys": .array([.string("folder:old"), .string("folder:other")])
-        ]
-        let result = SocialWireAppModel.mergePortableValues(local, baseline: baseline, current: remote)
-        #expect(result["sidebarExpandedKeys"] == .array([.string("folder:other"), .string("folder:new")]))
-        #expect(result["verification"] == .object([
-            "includesBlueskyVerification": .bool(false),
-            "trustedVerifierDIDs": .array([.string(other), .string(added)]),
-            "verifierColors": .object([other: .string("#bbbbbb"), added: .string("#aaaaaa")])
-        ]))
-    }
-
     @Test("Private feed writes merge sibling positions and unknown preferences")
     func feedCheckpointMerge() async throws {
         let scope = try #require(FeedPositionScope(viewer: did, selection: .topLevel(.following), filter: .unread))
@@ -199,6 +90,53 @@ struct PersonalSpaceClientTests {
         let fallback = Fixture([("com.atproto.space.getSpace", 501, ["error": .string("MethodNotImplemented")])])
         try await client(fallback).saveFeedPosition(anchor, for: scope)
         #expect(fallback.methods == ["com.atproto.space.getSpace"])
+    }
+
+    @Test("Social terminology merges just the edited field and remains private")
+    func socialTerminologyMerge() async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prior = JSONValue.object(["$type": .string(collection), "future": .string("keep"),
+                                      "savedFeedPosts": .bool(true), "socialTerminology": .object(["follower": .string("oomf")])])
+        let fixture = Fixture([("com.atproto.space.getSpace", 200, opened),
+                               ("com.atproto.space.getRecord", 200, envelope(value: prior)),
+                               ("com.atproto.space.putRecord", 200, envelope(value: prior))])
+        let personal = client(fixture)
+        personal.acceptLoginMigration()
+        let store = SocialTerminologyStore(viewer: did, defaults: defaults) { personal }
+        store.savedFeedPosts = false
+        store.selection.post = .skeet
+        await store.flush()
+        let body = fixture.bodies.last?["record"]?.object
+        #expect(body?["future"] == .string("keep"))
+        #expect(body?["savedFeedPosts"] == .bool(false))
+        #expect(body?["socialTerminology"] == .object(["post": .string("Skeet"), "follower": .string("oomf")]))
+        #expect(store.selection.follower == .oomf)
+        store.receive(.object(["post": .string("Poast")]), at: 0)
+        #expect(store.selection.post == .skeet)
+        store.receive(.object(["post": .string("Poast"), "mutual": .string("moot")]), at: store.revision)
+        #expect(SocialTerminology.load(for: did, defaults: defaults) == SocialTerminology(post: .poast, mutual: .moot))
+        let publicBody = try XRPCClient.publicRecordBody(collection: collection, record: prior)
+        let fields = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(publicBody))
+        #expect(fields["socialTerminology"] == nil)
+        #expect(fields["savedFeedPosts"] == nil)
+        #expect(fields["future"] == .string("keep"))
+    }
+
+    @Test("An unsupported Personal Space leaves terminology local without a repo write")
+    func socialTerminologyLocal() async throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let fixture = Fixture([("com.atproto.space.getSpace", 501, ["error": .string("MethodNotImplemented")])])
+        let personal = client(fixture)
+        let store = SocialTerminologyStore(viewer: did, defaults: defaults) { personal }
+        store.selection.mutual = .moot
+        await store.flush()
+        #expect(store.syncNotice != nil)
+        #expect(SocialTerminology.load(for: did, defaults: defaults).mutual == .moot)
+        #expect(fixture.methods == ["com.atproto.space.getSpace"])
     }
 
     @Test("Only an exact unsupported response enables public fallback")

@@ -7,12 +7,18 @@ import SwiftUI
 /// propagates when the tier actually changes. Holding the raw width in the shell's `@State`
 /// instead would re-evaluate the entire hierarchy on every pixel of a drag.
 struct LayoutTierReader: ViewModifier {
+#if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+#endif
     @State private var tier: LayoutTier = .compact
 
     func body(content: Content) -> some View {
         // Captured as a plain value so the transform doesn't reach back into the modifier.
+#if os(iOS)
         let isHorizontallyRegular = horizontalSizeClass == .regular
+#else
+        let isHorizontallyRegular = true
+#endif
 
         return content
             .environment(\.layoutTier, tier)

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Scheduled posts and articles by day.
 struct ContentCalendarView: View {
+    @Environment(\.socialTerms) private var terms
     @Environment(SchedulingModel.self) private var model
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var showsNewPost = false
@@ -37,7 +38,7 @@ struct ContentCalendarView: View {
         .navigationTitle("Content Calendar")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Schedule Post", systemImage: "plus") { showsNewPost = true }
+                Button("Schedule \(terms.post.rawValue)", systemImage: "plus") { showsNewPost = true }
                     .disabled(model.connection != .connected)
             }
         }

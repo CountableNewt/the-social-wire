@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Reschedule and cancel actions shared by Scheduled Posts and the Content Calendar.
 struct ScheduledItemActions: ViewModifier {
+    @Environment(\.socialTerms) private var terms
     let item: SkejScheduleSummary
     @Binding var rescheduling: SkejScheduleSummary?
     @Binding var canceling: SkejScheduleSummary?
@@ -15,7 +16,7 @@ struct ScheduledItemActions: ViewModifier {
                 }
                 .contextMenu {
                     Button("Reschedule", systemImage: "clock.arrow.circlepath") { rescheduling = item }
-                    Button("Cancel Scheduled Post", systemImage: "xmark.circle", role: .destructive) { canceling = item }
+                    Button("Cancel Scheduled \(terms.post.rawValue)", systemImage: "xmark.circle", role: .destructive) { canceling = item }
                 }
         } else {
             content
@@ -25,6 +26,7 @@ struct ScheduledItemActions: ViewModifier {
 
 /// Sheets and the destructive confirmation for `ScheduledItemActions`.
 struct ScheduledItemPresentations: ViewModifier {
+    @Environment(\.socialTerms) private var terms
     @Environment(SchedulingModel.self) private var model
     @Binding var rescheduling: SkejScheduleSummary?
     @Binding var canceling: SkejScheduleSummary?
@@ -33,12 +35,12 @@ struct ScheduledItemPresentations: ViewModifier {
         content
             .sheet(item: $rescheduling) { item in RescheduleView(item: item) }
             .confirmationDialog(
-                "Cancel Scheduled Post?",
+                "Cancel Scheduled \(terms.post.rawValue)?",
                 isPresented: Binding(get: { canceling != nil }, set: { if !$0 { canceling = nil } }),
                 titleVisibility: .visible,
                 presenting: canceling
             ) { item in
-                Button("Cancel Scheduled Post", role: .destructive) {
+                Button("Cancel Scheduled \(terms.post.rawValue)", role: .destructive) {
                     Task { _ = await model.cancel(item) }
                 }
                 Button("Keep Scheduled", role: .cancel) {}

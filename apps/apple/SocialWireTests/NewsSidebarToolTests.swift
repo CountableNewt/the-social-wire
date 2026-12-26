@@ -11,11 +11,21 @@ struct NewsSidebarToolTests {
         #expect(Set(NewsSidebarTool.allCases.map(\.id)).count == 6)
     }
 
+#if os(macOS) || DEBUG || SOCIALWIRE_TESTING_API
+    @Test("Development publishing and podcasts are available")
+    @MainActor func macTools() {
+        #expect(SchedulingModel.isEnabled)
+        #expect(LivePostModel.isEnabled)
+        #expect(SocialWireAPIEnvironment.podcastsEnabled)
+    }
+#else
     @Test("Unreleased tools are hidden from the native sidebar")
     func unreleasedToolsHidden() {
         #expect(!SocialWireAPIEnvironment.toolsFeaturesReleased)
         #expect(NewsSidebarTool.availableTools.isEmpty)
     }
+
+#endif
 
     @Test("Delegated Accounts requires both its feature flag and the tools release gate", arguments: [false, true])
     func brandAccountsRequiresBothGates(brandAccountsEnabled: Bool) {

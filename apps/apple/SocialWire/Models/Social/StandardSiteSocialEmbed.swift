@@ -10,6 +10,13 @@ struct StandardSiteSocialEmbed: Decodable, Equatable, Sendable {
     let title: String
     let description: String?
     let authorDid: String
+    let theme: Theme?
+    let contentLabels: [String]?
+
+    struct Theme: Decodable, Equatable, Sendable {
+        let background: String?
+        let foreground: String?
+    }
 
     var isValid: Bool {
         documentUri.hasPrefix("at://")

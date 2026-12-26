@@ -26,7 +26,7 @@ struct PodcastCatalogClient {
             let failure = try? JSONDecoder().decode(Failure.self, from: result.body)
             let message = failure?.message?.isEmpty == false ? failure!.message! : fallback
             if failure?.error == "PrivateFeed" { throw PodcastPrivateFeedError(message: message) }
-            throw SocialWireError.badResponse(message)
+            throw PodcastCatalogError(statusCode: result.statusCode, message: message)
         }
         return try JSONDecoder().decode(Value.self, from: result.body)
     }

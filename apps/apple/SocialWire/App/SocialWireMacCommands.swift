@@ -6,20 +6,26 @@ struct SocialWireMacCommands: Commands {
 #endif
     let appModel: SocialWireAppModel
 
+    private var postName: String {
+        appModel.currentSocialEnvironment()?.terminology.post.rawValue ?? "Post"
+    }
+
     var body: some Commands {
         CommandGroup(after: .newItem) {
-#if os(iOS)
-            Button("New Post") {
+            Button("New \(postName)") {
                 appModel.isGlobalPostComposerPresented = true
             }
+#if os(macOS)
+            .keyboardShortcut("n", modifiers: [.command, .option])
+#else
             .keyboardShortcut("n", modifiers: .command)
-            .disabled(!appModel.isSignedIn)
 #endif
+            .disabled(!appModel.isSignedIn)
 #if os(macOS)
             Button("Open RSS Story in New Window") {
                 if let entryID = appModel.selectedEntry?.entryId,
                    EntryOpenTargetResolver.isRSSEntry(entryID) {
-                    openWindow(value: entryID)
+                    openWindow(id: "rss-story", value: entryID)
                 }
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -50,7 +56,6 @@ struct SocialWireMacCommands: Commands {
             .keyboardShortcut("3", modifiers: .command)
             .disabled(!appModel.isSignedIn)
 
-#if os(iOS)
             Divider()
 
             Button("Social") {
@@ -64,8 +69,28 @@ struct SocialWireMacCommands: Commands {
             }
             .keyboardShortcut("5", modifiers: .command)
             .disabled(!appModel.isSignedIn)
+#if os(macOS)
+            if SocialWireAPIEnvironment.streamplaceEnabled {
+                Button("Streams") { appModel.requestKeyboardSection(.streams) }
+                    .keyboardShortcut("6", modifiers: .command)
+                    .disabled(!appModel.isSignedIn)
+            }
+            if appModel.feedPreferences.showPodcasts {
+                Button("Podcasts") { appModel.requestKeyboardSection(.podcasts) }
+                    .keyboardShortcut("7", modifiers: .command)
+                    .disabled(!appModel.isSignedIn)
+            }
 #endif
         }
+
+#if os(macOS)
+        CommandMenu("Publishing") {
+            ForEach(MacPublishingTool.allCases.filter(\.isAvailable), id: \.self) { tool in
+                Button(tool.rawValue) { openWindow(value: tool) }
+                    .disabled(!appModel.isSignedIn || appModel.loginMigration.status != .ready)
+            }
+        }
+#endif
 
         CommandMenu("Reader") {
             Button("Next Article") {

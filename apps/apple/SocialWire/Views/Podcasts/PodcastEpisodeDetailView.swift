@@ -102,7 +102,7 @@ struct PodcastEpisodeDetailView: View {
             }
         }
         .navigationTitle(episode.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         .sensoryFeedback(.success, trigger: queueFeedback)
         .task(id: episode.id) {
             chapters = episode.chapters ?? []

@@ -18,7 +18,7 @@ struct MessagesTabView: View {
                         .environment(\.routeNavigator, RouteNavigator(stack: stack, mode: .push))
                 }
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .socialLeading) {
                         Button {
                             isProfilePresented = true
                         } label: {

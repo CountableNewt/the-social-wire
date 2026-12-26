@@ -11,6 +11,13 @@ struct ProfileToolsSection: View {
     var body: some View {
         if let social, showsDelegatedAccounts || showsSchedulingTools {
             Section("Publishing") {
+#if os(iOS)
+                NavigationLink {
+                    PrivateArticleDraftsView()
+                } label: {
+                    Label("Articles", systemImage: "square.and.pencil")
+                }
+#endif
                 if showsDelegatedAccounts {
                     NavigationLink {
                         DelegatedAccountsView()
@@ -30,7 +37,7 @@ struct ProfileToolsSection: View {
                         ScheduledPostsView()
                             .socialEnvironment(social)
                     } label: {
-                        Label("Scheduled Posts", systemImage: "clock.arrow.circlepath")
+                        Label("Scheduled \(social.terminology.posts)", systemImage: "clock.arrow.circlepath")
                     }
                 }
             }

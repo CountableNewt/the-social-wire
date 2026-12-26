@@ -9,6 +9,7 @@ struct SocialEnvironmentModifier: ViewModifier {
             .environment(environment)
             // The post or profile that asked for a mute or block is often gone once it succeeds.
             .sensoryFeedback(.success, trigger: environment.services.relationships.confirmedActions)
+            .environment(\.socialTerms, environment.terminology)
             .environment(environment.services)
             .environment(environment.router)
             .environment(environment.feeds)
@@ -17,7 +18,7 @@ struct SocialEnvironmentModifier: ViewModifier {
             .environment(environment.delegatedAccounts)
             .environment(environment.scheduling)
             .environment(environment.livePosts)
-            .modelContainer(SocialSettingsStore.store(for: environment.viewerDID).container)
+            .modelContainer(SocialSettingsStore.container)
             .readsLayoutTier()
             .readsReservedRegions()
     }

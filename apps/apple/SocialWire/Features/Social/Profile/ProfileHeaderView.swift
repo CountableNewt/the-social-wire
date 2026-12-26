@@ -2,8 +2,10 @@ import Feeds
 import SwiftUI
 
 struct ProfileHeaderView: View {
+    @Environment(\.socialTerms) private var terms
     let profile: ProfileModel.Profile
     let links: [URL]
+    let pinnedLinks: [ProfileLinkLoader.Link]
     let germAvailability: ProfileModel.GermAvailability?
     let topSafeAreaInset: CGFloat
     let isCurrentProfile: Bool
@@ -38,6 +40,9 @@ struct ProfileHeaderView: View {
                 }
 
                 if !isCurrentProfile {
+                    if profile.viewer?.followedBy?.isEmpty == false {
+                        FollowBadge(isFollowing: isFollowing)
+                    }
                     ProfileFollowButton(
                         isFollowing: isFollowing,
                         isUpdating: isUpdatingFollow,
@@ -77,6 +82,9 @@ struct ProfileHeaderView: View {
                         }
                     }
                 }
+
+                ProfilePinnedLinksView(links: pinnedLinks)
+                ProfileTealListeningChip(did: profile.did)
 
                 if profile.websiteURL != nil || germAvailability != nil {
                     HStack(spacing: 8) {
@@ -134,7 +142,7 @@ struct ProfileHeaderView: View {
         .background(.background, in: shape)
         .overlay {
             shape.stroke(
-                Color(uiColor: .systemBackground),
+                Color(.systemBackground),
                 lineWidth: 4
             )
         }
@@ -147,8 +155,8 @@ struct ProfileHeaderView: View {
 
     private var profileCounts: some View {
         HStack(spacing: 24) {
-            count(profile.postsCount, label: "Posts")
-            count(profile.followersCount, label: "Followers")
+            count(profile.postsCount, label: "\(terms.posts)")
+            count(profile.followersCount, label: "\(terms.followers)")
             count(profile.followsCount, label: "Following")
         }
         .accessibilityElement(children: .combine)

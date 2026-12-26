@@ -45,11 +45,13 @@ struct FeedManagementSheet: View {
             }
             .disabled(model.isUpdating)
             .navigationTitle("Manage Feeds")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+    #if os(iOS)
+            ToolbarItem(placement: .socialLeading) {
                     EditButton()
                 }
+#endif
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }

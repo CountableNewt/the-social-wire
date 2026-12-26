@@ -12,10 +12,11 @@ struct SocialWireGatewayClientTests {
         ("https://tangled.org/strings/author.test/key", "tangled"),
         ("https://tangled.sh/strings/author.test/key", "tangled"),
         ("https://www.tangled.org/@author.test/strings/key", "tangled"),
+        ("https://atmo.rsvp/p/author/e/event", "event"),
+        ("https://host.example/animated.gif", "none"),
         ("https://tangled.org/author.test/repository", "none"),
         ("https://tangled.org/author.test/repository/issues/42", "none"),
-        ("https://atmo.rsvp/p/author/e/event", "event"),
-        ("https://host.example/animated.gif", "none")
+        ("https://youtu.be/abcdefghijk", "none")
     ])
     func visibleCardRouting(url: String, expected: String) async throws {
         let link = try #require(URL(string: url))
@@ -35,6 +36,36 @@ struct SocialWireGatewayClientTests {
         #expect(result == embed)
     }
 
+    @Test("Hides only the embedded link and preserves other facet byte offsets")
+    func embeddedLinkText() throws {
+        let text = "👋 https://example.com/story hello #swift"
+        let link = "https://example.com/story"
+        let linkStart = "👋 ".utf8.count
+        let tagStart = "👋 https://example.com/story hello ".utf8.count
+        let facets: [TimelineFacet] = [
+            .init(byteStart: linkStart, byteEnd: linkStart + link.utf8.count, features: [.link(uri: link)]),
+            .init(byteStart: tagStart, byteEnd: tagStart + "#swift".utf8.count, features: [.tag("swift")])
+        ]
+        let result = EmbeddedLinkText.removingLink(to: try #require(URL(string: link)), from: text, facets: facets)
+        #expect(result.text == "👋  hello #swift")
+        #expect(result.facets.count == 1)
+        #expect(result.facets[0].byteStart == "👋  hello ".utf8.count)
+        #expect(result.facets[0].features == [.tag("swift")])
+    }
+
+    @Test("Keeps unrelated links and removes trailing blank lines")
+    func embeddedLinkBoundaries() throws {
+        let link = "https://example.com/story"
+        let text = "Thoughts\n\n" + link
+        let facet = TimelineFacet(byteStart: "Thoughts\n\n".utf8.count, byteEnd: text.utf8.count, features: [.link(uri: link)])
+        let removed = EmbeddedLinkText.removingLink(to: try #require(URL(string: link)), from: text, facets: [facet])
+        #expect(removed.text == "Thoughts")
+        #expect(removed.facets.isEmpty)
+        let retained = EmbeddedLinkText.removingLink(to: try #require(URL(string: "https://other.example")), from: text, facets: [facet])
+        #expect(retained.text == text)
+        #expect(retained.facets == [facet])
+    }
+
     private actor EmbedProviderCalls {
         private(set) var providers: [String] = []
         func record(_ provider: String) { providers.append(provider) }
@@ -48,7 +79,8 @@ struct SocialWireGatewayClientTests {
              "publicationUri":"at://did:plc:author/site.standard.publication/blog",
              "publicationName":"Author's Blog","publicationUrl":"https://publisher.example",
              "publicationIconUrl":"https://publisher.example/icon.png","articleUrl":"https://publisher.example/story",
-             "title":"A Story","authorDid":"did:plc:author"}
+             "title":"A Story","authorDid":"did:plc:author",
+             "theme":{"background":"#123456","foreground":"#ffffff"}}
             """.utf8))
         let resolution = await StandardSiteMetadataModel.classify(articleURL: alias) { url in
             #expect(url == alias)
@@ -65,6 +97,8 @@ struct SocialWireGatewayClientTests {
         #expect(metadata.publicationURL == article.publicationUrl)
         #expect(metadata.logoURL == article.publicationIconUrl)
         #expect(metadata.authorName == "Author")
+        #expect(article.theme?.background == "#123456")
+        #expect(article.theme?.foreground == "#ffffff")
     }
 
     @Test("Timeline article verification preserves ordinary and transient responses")

@@ -42,7 +42,7 @@ struct ConversationView: View {
             }
         }
         .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .platformInlineNavigationTitle()
         .toolbar { conversationToolbar }
         .confirmationDialog(
             "Leave Conversation?",
@@ -303,7 +303,7 @@ struct ConversationView: View {
 
     @ToolbarContentBuilder
     private var conversationToolbar: some ToolbarContent {
-        ToolbarItem(placement: .title) {
+        ToolbarItem(placement: .principal) {
             conversationHeader
         }
 

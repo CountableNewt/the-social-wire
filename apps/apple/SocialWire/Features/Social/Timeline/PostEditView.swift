@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct PostEditView: View {
+    @Environment(\.socialTerms) private var terms
     let post: TimelinePost
     let viewerDID: String
     let accountCreatedAt: Date?
@@ -24,7 +25,7 @@ struct PostEditView: View {
         NavigationStack {
             Form {
                 Section {
-                    MentionComposerField(prompt: "Post Text", text: $text, resolvedMentions: mentions, focus: $focusedID, draftID: editorID) { handle, did in
+                    MentionComposerField(prompt: "\(terms.post.rawValue) Text", text: $text, resolvedMentions: mentions, focus: $focusedID, draftID: editorID) { handle, did in
                         mentions[handle] = did
                     }
                     Text("\(text.count)/300").font(.caption).foregroundStyle(.secondary)
@@ -42,8 +43,8 @@ struct PostEditView: View {
                     }
                 } }
             }
-            .navigationTitle("Edit Post")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Edit \(terms.post.rawValue)")
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(pending) }
                 ToolbarItem(placement: .confirmationAction) {
@@ -78,6 +79,7 @@ struct PostEditView: View {
             return SocialServicesFactory.make(
                 xrpc: account.xrpc,
                 viewerDID: account.did,
+                appViewService: appModel.socialProxy,
                 articleEmbed: { _ in nil },
                 linkPreview: { _ in nil }
             )

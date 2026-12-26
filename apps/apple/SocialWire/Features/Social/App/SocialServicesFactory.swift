@@ -23,7 +23,10 @@ enum SocialServicesFactory {
         guard embed.standardSite == nil, embed.tangledString == nil, embed.atmoRsvp == nil,
               embed.animatedGIFURL == nil, embed.uri.scheme?.lowercased() == "https" else { return embed }
         let url = embed.uri
-        if TangledRepositoryCache.reference(url) != nil || ForgeDetailCache.reference(url) != nil { return embed }
+        if TangledRepositoryCache.reference(url) != nil || ForgeDetailCache.reference(url) != nil ||
+            ExternalMediaURL.youtubePlayer(url) != nil || ExternalMediaURL.streamplacePlaylist(url) != nil {
+            return embed
+        }
         let path = url.pathComponents
         let host = url.host?.lowercased()
         if TangledStringMetadataCache.reference(url) != nil {
@@ -40,6 +43,7 @@ enum SocialServicesFactory {
     static func make(
         xrpc: XRPCClient,
         viewerDID: String,
+        appViewService: String = SocialServicesFactory.appViewService,
         articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup,
         linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?
     ) -> AppServices {
@@ -71,8 +75,9 @@ enum SocialServicesFactory {
                 try await xrpc.socialServicePostData(method: method, service: appViewService, body: body, expectedViewer: did)
             }
         }
+        let articleCache = StandardSiteArticleCache(lookup: articleEmbed)
         let standardSiteCache = StandardSiteMetadataCache(classify: { url in
-            await StandardSiteMetadataModel.classify(articleURL: url, article: articleEmbed) { actor in
+            await StandardSiteMetadataModel.classify(articleURL: url, article: { try await articleCache.article(for: $0) }) { actor in
                 try await appViewGet("app.bsky.actor.getProfile", ["actor": actor])
             }
         }) { collection, cursor in
@@ -199,7 +204,9 @@ enum SocialServicesFactory {
                 try await mapScopeErrors {
                     try await xrpc.socialServicePostData(method: method, service: moderationService, body: body, expectedViewer: did)
                 }
-            }
+            },
+            resolveStandardSiteArticle: { url in try? await articleCache.article(for: url) },
+            resolveAtmoRsvpDetails: { url in await atmoRsvpCache.enrichedMetadata(for: url) }
         )
     }
 

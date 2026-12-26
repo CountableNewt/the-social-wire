@@ -25,6 +25,28 @@ struct SocialModerationGate<Content: View>: View {
         )
     }
 
+    private var warningLabels: [SocialModerationSnapshot.Label] {
+        guard let snapshot = services.moderation.snapshot else { return [] }
+        let postLabels = services.postManagement.moderationLabels[uri] ?? labels
+        let authorLabels = services.postManagement.moderationLabels[author.did] ?? author.labels
+        return snapshot.warningLabels(policyLabels(postLabels), authorDID: author.did)
+            + snapshot.warningLabels(policyLabels(authorLabels), authorDID: author.did)
+    }
+
+    private var warningNames: [String] {
+        var seen = Set<String>()
+        return warningLabels.compactMap { label in
+            guard !label.value.hasPrefix("!") else { return nil }
+            let name = services.accountBadgeProfiles.displayName(for: label.value, from: label.source)
+            return seen.insert(name).inserted ? name : nil
+        }
+    }
+
+    private var warningSources: [String] {
+        guard decision == .warn else { return [] }
+        return Array(Set(warningLabels.filter { !$0.value.hasPrefix("!") }.map(\.source))).sorted()
+    }
+
     private var revealKey: String {
         let postLabels = services.postManagement.moderationLabels[uri] ?? labels
         let authorLabels = services.postManagement.moderationLabels[author.did] ?? author.labels
@@ -56,6 +78,11 @@ struct SocialModerationGate<Content: View>: View {
             }
         }
         .task { await services.moderation.load(services: services) }
+        .task(id: warningSources) {
+            for source in warningSources {
+                await services.accountBadgeProfiles.load(did: source)
+            }
+        }
         .onChange(of: uri) { _, _ in
             revealedKey = nil
             revealsMutedAuthor = false
@@ -70,7 +97,7 @@ struct SocialModerationGate<Content: View>: View {
             content()
         case .warn:
             VStack(alignment: .leading, spacing: 8) {
-                SocialContentWarningDisclosure(isRevealed: revealedKey == revealKey) {
+                SocialContentWarningDisclosure(isRevealed: revealedKey == revealKey, labelNames: warningNames) {
                     revealedKey = revealedKey == revealKey ? nil : revealKey
                 }
                 if revealedKey == revealKey {

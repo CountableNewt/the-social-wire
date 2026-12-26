@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 import WebKit
 
@@ -113,3 +114,4 @@ final class TradingViewWebCoordinator: NSObject, WKNavigationDelegate, WKUIDeleg
         }
     }
 }
+#endif
