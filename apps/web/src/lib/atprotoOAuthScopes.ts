@@ -75,42 +75,42 @@ export const BLUESKY_DRAFT_RPC_SCOPES = [
   "rpc:app.bsky.draft.deleteDraft?aud=did:web:api.bsky.app%23bsky_appview",
 ] as const;
 
-/** Authenticated Social reads are routed through the viewer PDS AppView proxy. */
+/** Authenticated Social reads are routed through the viewer PDS AppView proxy (supports swapping AppViews). */
 export const BLUESKY_SOCIAL_RPC_SCOPES = [
-  "rpc:app.bsky.actor.getProfile?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.bookmark.getBookmarks?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.bookmark.createBookmark?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.bookmark.deleteBookmark?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.searchPosts?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.actor.searchActors?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.actor.getSuggestions?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.notification.listNotifications?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.notification.getUnreadCount?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.notification.updateSeen?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getPosts?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.graph.getLists?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.actor.putPreferences?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getSuggestedFeeds?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.actor.getProfile?aud=*",
+  "rpc:app.bsky.bookmark.getBookmarks?aud=*",
+  "rpc:app.bsky.bookmark.createBookmark?aud=*",
+  "rpc:app.bsky.bookmark.deleteBookmark?aud=*",
+  "rpc:app.bsky.feed.searchPosts?aud=*",
+  "rpc:app.bsky.actor.searchActors?aud=*",
+  "rpc:app.bsky.actor.getSuggestions?aud=*",
+  "rpc:app.bsky.notification.listNotifications?aud=*",
+  "rpc:app.bsky.notification.getUnreadCount?aud=*",
+  "rpc:app.bsky.notification.updateSeen?aud=*",
+  "rpc:app.bsky.feed.getPosts?aud=*",
+  "rpc:app.bsky.graph.getLists?aud=*",
+  "rpc:app.bsky.actor.putPreferences?aud=*",
+  "rpc:app.bsky.feed.getSuggestedFeeds?aud=*",
+  "rpc:app.bsky.unspecced.getPopularFeedGenerators?aud=*",
 
-  "rpc:app.bsky.feed.getPostThread?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getQuotes?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getAuthorFeed?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getTimeline?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getFeed?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.feed.getPostThread?aud=*",
+  "rpc:app.bsky.feed.getQuotes?aud=*",
+  "rpc:app.bsky.feed.getAuthorFeed?aud=*",
+  "rpc:app.bsky.feed.getActorLikes?aud=*",
+  "rpc:app.bsky.feed.getTimeline?aud=*",
+  "rpc:app.bsky.feed.getFeed?aud=*",
   // PDS getFeed delegates to the generator and separately authorizes its skeleton RPC.
-  "rpc:app.bsky.feed.getFeedSkeleton?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.getListFeed?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.labeler.getServices?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.feed.getFeedSkeleton?aud=*",
+  "rpc:app.bsky.feed.getFeedGenerators?aud=*",
+  "rpc:app.bsky.feed.getListFeed?aud=*",
+  "rpc:app.bsky.labeler.getServices?aud=*",
   // Native Social (Quill views): pinned-feed metadata, feed search, follows for event
   // attendee context, profile starter packs, and Explore trends.
-  "rpc:app.bsky.feed.getFeedGenerator?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.feed.searchFeedGenerators?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.graph.getFollows?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.graph.getActorStarterPacks?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.unspecced.getTrends?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.feed.getFeedGenerator?aud=*",
+  "rpc:app.bsky.feed.searchFeedGenerators?aud=*",
+  "rpc:app.bsky.graph.getFollows?aud=*",
+  "rpc:app.bsky.graph.getActorStarterPacks?aud=*",
+  "rpc:app.bsky.unspecced.getTrends?aud=*",
 ] as const;
 
 export const BLUESKY_CHAT_RPC_SCOPES = [
@@ -130,14 +130,22 @@ export const BLUESKY_CHAT_RPC_SCOPES = [
   "rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler",
 ] as const;
 
-/** Viewer moderation reads used to apply Bluesky blocks, mutes and labels. */
+/** Viewer moderation reads used to apply Bluesky blocks, mutes and labels across AppViews. */
 export const BLUESKY_MODERATION_RPC_SCOPES = [
-  "rpc:app.bsky.actor.getPreferences?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.graph.getBlocks?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.graph.getMutes?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.graph.getListMutes?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.graph.getListBlocks?aud=did:web:api.bsky.app%23bsky_appview",
-  "rpc:app.bsky.graph.getList?aud=did:web:api.bsky.app%23bsky_appview",
+  "rpc:app.bsky.actor.getPreferences?aud=*",
+  "rpc:app.bsky.graph.getBlocks?aud=*",
+  "rpc:app.bsky.graph.getMutes?aud=*",
+  "rpc:app.bsky.graph.getListMutes?aud=*",
+  "rpc:app.bsky.graph.getListBlocks?aud=*",
+  "rpc:app.bsky.graph.getList?aud=*",
+] as const;
+
+/** Account and thread mutes are private AppView state; blocks are public repo records. */
+export const BLUESKY_MUTE_RPC_SCOPES = [
+  "rpc:app.bsky.graph.muteActor?aud=*",
+  "rpc:app.bsky.graph.unmuteActor?aud=*",
+  "rpc:app.bsky.graph.muteThread?aud=*",
+  "rpc:app.bsky.graph.unmuteThread?aud=*",
 ] as const;
 
 export const STANDARD_SITE_SOCIAL_PERMISSION_SCOPE =
@@ -194,6 +202,7 @@ export const AT_PROTO_OAUTH_SCOPES = [
   ...BLUESKY_DRAFT_RPC_SCOPES,
   ...BLUESKY_CHAT_RPC_SCOPES,
   ...BLUESKY_MODERATION_RPC_SCOPES,
+  ...BLUESKY_MUTE_RPC_SCOPES,
   ...BLUESKY_SOCIAL_REPO_SCOPES,
   ...CALENDAR_RSVP_REPO_SCOPES,
   ...LATR_REPO_OAUTH_SCOPES,
@@ -256,12 +265,19 @@ export const HISTORICAL_WEB_OAUTH_SCOPES = [
   "rpc:app.bsky.video.getUploadLimits?aud=did:web:video.bsky.app",
 ] as const;
 
+// Previously published Bluesky-AppView-bound RPC grants retained for existing-session upgrades.
+export const LEGACY_APPVIEW_BOUND_RPC_SCOPES = [
+  ...BLUESKY_SOCIAL_RPC_SCOPES,
+  ...BLUESKY_MODERATION_RPC_SCOPES,
+].map(scope => scope.replace("?aud=*", "?aud=did:web:api.bsky.app%23bsky_appview"));
+
 // Preserve scopes from the previous published Web request for existing sessions.
 // These are declarations only; initial sign-in and feature defaults omit them.
 export const LEGACY_WEB_OAUTH_SCOPES = [
   "repo:app.bsky.feed.post?action=create",
   ...LEGACY_READER_OAUTH_SCOPES,
   ...HISTORICAL_WEB_OAUTH_SCOPES,
+  ...LEGACY_APPVIEW_BOUND_RPC_SCOPES,
   "repo:app.bsky.graph.follow?action=create",
   "repo:network.cosmik.connection?action=create&action=update",
   "rpc:at.skej.actor.getSession?aud=did:web:api.skej.at%23skej_scheduler",
@@ -271,7 +287,14 @@ export const LEGACY_WEB_OAUTH_SCOPES = [
   "rpc:at.skej.schedule.cancel?aud=did:web:api.skej.at%23skej_scheduler",
 ].filter(scope => !AT_PROTO_OAUTH_SCOPES.split(" ").includes(scope));
 
+/** Optional public stars. Only a foreground star action requests its own forge. */
+export const FORGE_STAR_SCOPES = {
+  "org.tangled.feed.star": "repo:org.tangled.feed.star?action=create&action=delete",
+  "dev.knotless.star": "repo:dev.knotless.star?action=create&action=delete",
+} as const;
+
 export const AT_PROTO_OAUTH_METADATA_SCOPES = [
   AT_PROTO_OAUTH_SCOPES,
   ...LEGACY_WEB_OAUTH_SCOPES,
+  ...Object.values(FORGE_STAR_SCOPES),
 ].join(" ");

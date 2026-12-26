@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Video } from "lucide-react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -13,9 +14,11 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { SocialGifPicker } from "./SocialGifPicker";
 import { SocialComposerGifPreview } from "./SocialComposerGifPreview";
 import { SocialPhotoPreview } from "./SocialPhotoPreview";
+import { SocialComposerCharRing } from "./Composer/SocialComposerCharRing";
 
 type Update = (change: (previous?: ComposerMedia) => ComposerMedia | undefined) => void;
-export function SocialMediaControls({ media, update, session, disabled, hasLink, removeLink, photosOnly = false, registerIntake }: { media?: ComposerMedia; photosOnly?: boolean; update: Update; session?: OAuthSession | null; disabled: boolean; hasLink: boolean; removeLink: () => void; registerIntake?: React.RefObject<((files: File[]) => void) | undefined> }) {
+export function SocialMediaControls({ media, update, session, disabled, hasLink, removeLink, photosOnly = false, registerIntake, characterCount }: { characterCount?: number; media?: ComposerMedia; photosOnly?: boolean; update: Update; session?: OAuthSession | null; disabled: boolean; hasLink: boolean; removeLink: () => void; registerIntake?: React.RefObject<((files: File[]) => void) | undefined> }) {
+  const terms = useSocialTerminology();
   const files = useRef<HTMLInputElement>(null);
   const videos = useRef<HTMLInputElement>(null);
   const [picker, setPicker] = useState(false);
@@ -76,17 +79,17 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
   }
   function intake(selected: File[]) {
     if (disabled || !selected.length) return;
-    const videoFiles = selected.filter(file => file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(file.name));
+    const videoFiles = selected.filter(file => file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name));
     if (videoFiles.length) {
       if (photosOnly) return;
-      if (selected.length !== 1) { setError("Choose One Video Or Up To Four Photos Per Post"); return; }
+      if (selected.length !== 1) { setError(`Choose One Video Or Up To Four Photos Per ${terms.post}`); return; }
       intakeVideo(videoFiles[0]);
       return;
     }
     replacing(() => {
       setError(undefined);
       const available = 4 - (media?.kind === "photos" ? media.photos.length : 0);
-      if (selected.length > available) setError(`Only ${available} More Photos Can Be Added To This Post`);
+      if (selected.length > available) setError(`Only ${available} More Photos Can Be Added To This ${terms.post}`);
       const added = selected.slice(0, available).map(original => ({ id: crypto.randomUUID(), name: original.name, original, alt: "", status: "preparing" as const }));
       update(previous => ({ kind: "photos", photos: [...(previous?.kind === "photos" ? previous.photos : []), ...added].slice(0, 4) }));
       added.forEach(photo => void prepare(photo));
@@ -97,16 +100,30 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
     replacing(() => { update(() => ({ kind: "gif", asset, alt: "" })); setPicker(false); }, !!media && media.kind !== "gif");
   }
   function editAlt(id: string) { setAltID(id); setAlt(media?.kind === "photos" ? media.photos.find(photo => photo.id === id)?.alt ?? "" : media?.alt ?? ""); }
-  return <div className="flex min-w-0 flex-col gap-3">
-    <div className="flex flex-wrap items-center gap-1.5">
-      <button type="button" disabled={disabled || (media?.kind === "photos" && media.photos.length === 4)} onClick={() => files.current?.click()} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-45 ${media?.kind === "photos" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><ImagePlus aria-hidden="true" className="size-4" /><span>Add Photos{media?.kind === "photos" ? ` (${media.photos.length}/4)` : ""}</span></button>
+  const photoLabel = media?.kind === "photos" ? `Add Photos (${media.photos.length}/4)` : "Add Photos";
+  const control = "inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full px-1.5 text-xs font-medium transition-colors disabled:opacity-45";
+  const inactive = "text-muted-foreground hover:bg-muted hover:text-foreground";
+  const active = "bg-primary/10 text-primary";
+  return <div className="@container/media flex min-w-0 flex-col gap-3">
+    <div role="group" aria-label="Post Controls" className="flex items-center gap-0.5 whitespace-nowrap @min-[24rem]/media:gap-1">
+      <button type="button" aria-label={photoLabel} title={photoLabel} disabled={disabled || (media?.kind === "photos" && media.photos.length === 4)}
+        onClick={() => files.current?.click()} className={`${control} ${media?.kind === "photos" ? active : inactive}`}>
+        <ImagePlus aria-hidden="true" className="size-4" />
+        <span className="@max-[27rem]/media:hidden">{media?.kind === "photos" ? "Photos" : "Add Photos"}</span>
+        {media?.kind === "photos" && <span className="@max-[20rem]/media:hidden">({media.photos.length}/4)</span>}
+      </button>
       {!photosOnly && <>
-        <button type="button" disabled={disabled} onClick={() => videos.current?.click()} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-45 ${media?.kind === "video" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Video aria-hidden="true" className="size-4" /><span>Add Video</span></button>
-        <button type="button" disabled={disabled || !session} onClick={() => setPicker(true)} className={`inline-flex items-center rounded-full px-2.5 py-1.5 text-xs font-semibold tracking-wide transition-colors disabled:opacity-45 ${media?.kind === "gif" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>GIF</button>
+        <button type="button" aria-label="Add Video" title="Add Video" disabled={disabled} onClick={() => videos.current?.click()}
+          className={`${control} ${media?.kind === "video" ? active : inactive}`}>
+          <Video aria-hidden="true" className="size-4" /><span className="@max-[27rem]/media:hidden">Add Video</span>
+        </button>
+        <button type="button" disabled={disabled || !session} onClick={() => setPicker(true)}
+          className={`${control} tracking-wide ${media?.kind === "gif" ? active : inactive}`}>GIF</button>
       </>}
+      {characterCount !== undefined && <SocialComposerCharRing count={characterCount} className="ml-auto shrink-0" />}
     </div>
     <input ref={files} type="file" accept="image/jpeg,image/png" multiple hidden aria-label="Choose Photos" disabled={disabled} onChange={event => { intake(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-    {!photosOnly && <input ref={videos} type="file" accept="video/mp4,.mp4" hidden aria-label="Choose Video" disabled={disabled} onChange={event => { const file = event.target.files?.[0]; if (file && !disabled) intakeVideo(file); event.target.value = ""; }} />}
+    {!photosOnly && <input ref={videos} type="file" accept="video/mp4,video/quicktime,video/x-m4v,video/webm,video/x-matroska,.mp4,.mov,.m4v,.webm,.mkv" hidden aria-label="Choose Video" disabled={disabled} onChange={event => { const file = event.target.files?.[0]; if (file && !disabled) intakeVideo(file); event.target.value = ""; }} />}
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     {media?.kind === "photos" ? <div className="grid min-w-0 grid-cols-2 gap-2.5">{media.photos.map((photo, index) => <div key={photo.id} className="min-w-0 rounded-xl border border-border/75 bg-muted/30 p-2">
       <SocialPhotoPreview photo={photo} /><p className="mt-1 truncate text-xs text-muted-foreground">{photo.name}</p>
@@ -121,7 +138,7 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
     {media?.kind === "gif" ? <div className="flex flex-col gap-2 rounded-xl border p-3"><SocialComposerGifPreview media={media} /><p className="text-xs text-muted-foreground">{media.asset.attribution}</p><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => editAlt("gif")}>{media.alt ? "Edit Alt Text" : "Add Alt Text"}</Button><Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => setPicker(true)}>Replace GIF</Button><Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => update(() => undefined)}>Remove GIF</Button></div></div> : null}
     {media?.kind === "video" ? <div className="flex min-w-0 flex-col gap-2 rounded-xl border p-3">
       <SocialVideoPreview video={media} /><p className="truncate text-xs">{media.name}</p>
-      <p className="text-xs text-muted-foreground">MP4 · Up To 10 Minutes · Large Videos Compress On This Device</p>
+      <p className="text-xs text-muted-foreground">MP4, MOV, M4V, WebM or MKV · Up To 10 Minutes · Prepared On This Device</p>
       {media.error ? <p role="alert" className="text-sm text-destructive">{media.error}</p> : null}
       {media.status === "preparing" ? <div role="status" className="flex flex-col gap-1 text-sm">
         {compressionProgress === undefined ? "Preparing Video…" : `Compressing Video… ${compressionProgress}%`}
@@ -138,7 +155,7 @@ export function SocialMediaControls({ media, update, session, disabled, hasLink,
       </div>
     </div> : null}
     {picker && session ? <SocialGifPicker session={session} onClose={() => setPicker(false)} onSelect={selectGif} /> : null}
-    {replace ? <Dialog open onOpenChange={open => { if (!open) setReplace(undefined); }}><DialogContent onKeyDown={event => event.stopPropagation()}><DialogTitle>Replace Current Attachment?</DialogTitle><DialogDescription>Each Post Supports Photos, One Video, One GIF, Or A Link Preview. Your Text Will Be Kept.</DialogDescription><Button type="button" onClick={() => { removeLink(); replace(); setReplace(undefined); }}>Replace Attachment</Button><DialogClose>Keep Current Attachment</DialogClose></DialogContent></Dialog> : null}
+    {replace ? <Dialog open onOpenChange={open => { if (!open) setReplace(undefined); }}><DialogContent onKeyDown={event => event.stopPropagation()}><DialogTitle>Replace Current Attachment?</DialogTitle><DialogDescription>Each {terms.post} Supports Photos, One Video, One GIF, Or A Link Preview. Your Text Will Be Kept.</DialogDescription><Button type="button" onClick={() => { removeLink(); replace(); setReplace(undefined); }}>Replace Attachment</Button><DialogClose>Keep Current Attachment</DialogClose></DialogContent></Dialog> : null}
     {altID ? <Dialog open onOpenChange={open => { if (!open) setAltID(undefined); }}><DialogContent onKeyDown={event => event.stopPropagation()}><DialogTitle>Describe This {media?.kind === "gif" ? "GIF" : media?.kind === "video" ? "Video" : "Photo"}</DialogTitle><DialogDescription>Describe The Meaningful Content For People Who Cannot See It.</DialogDescription><label className="flex flex-col gap-2 text-sm">Alt Text<textarea autoFocus rows={5} maxLength={media?.kind === "video" ? 1000 : 2000} value={alt} onChange={event => setAlt(event.target.value)} className="rounded-xl border bg-background p-3" /></label><p className="text-xs">{alt.length}/{media?.kind === "video" ? 1000 : 2000}</p><Button type="button" onClick={() => { update(previous => previous && previous.kind !== "photos" ? { ...previous, alt } : previous?.kind === "photos" ? { ...previous, photos: previous.photos.map(photo => photo.id === altID ? { ...photo, alt } : photo) } : previous); setAltID(undefined); }}>Save Description</Button><DialogClose>Cancel</DialogClose></DialogContent></Dialog> : null}
   </div>;
 }

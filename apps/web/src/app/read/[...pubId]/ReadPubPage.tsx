@@ -15,7 +15,10 @@ import { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
 import { useAuth } from "@/hooks/useAuth";
 import { effectiveEntryReadState } from "@/lib/pendingReadStateOverlay";
 import { readEntryMutationRevision } from "@/lib/feedRefreshCoordinator";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+
+const OPEN_ARTICLE_TOAST = "open-article";
 
 export default function ReadPubPage({
   pubId,
@@ -32,9 +35,6 @@ export default function ReadPubPage({
     scope: string;
   } | null>(null);
   const [resolvingSelection, setResolvingSelection] = useState<{ entryId: string; viewerKey: string; scope: string } | null>(null);
-  const [openFailureMessage, setOpenFailureMessage] = useState<string | null>(
-    null,
-  );
   const publicationKind = pubId ? recordKindFromPubId(pubId) : null;
   const { preferences, automaticReadReady } = useFeedDisplayPreferences();
   const automaticReadEnabled = useRef(preferences.automaticallyMarkAsRead !== false && automaticReadReady !== false);
@@ -106,7 +106,7 @@ export default function ReadPubPage({
       }
 
       const tab = pendingTab === undefined ? window.open("", "_blank") : pendingTab;
-      if (!tab || tab.closed) { setOpenFailureMessage("Allow Pop-Ups to Open This Article."); return; }
+      if (!tab || tab.closed) { toast.error("Allow Pop-Ups to Open This Article", { id: OPEN_ARTICLE_TOAST }); return; }
       tab.opener = null;
       tab.location.href = target.url;
       markAutomaticRead();
@@ -132,7 +132,7 @@ export default function ReadPubPage({
         }
       };
       setResolvingEntryId(null);
-      setOpenFailureMessage(null);
+      toast.close(OPEN_ARTICLE_TOAST);
       const target = entryOpenTarget(entry, preferences.rssArticleOpenMode);
       if (target) {
         openEntryTarget(entryId, entry, target, markAutomaticRead);
@@ -168,7 +168,7 @@ export default function ReadPubPage({
           : null;
         if (!resolvedTarget) {
           pendingTab?.close();
-          setOpenFailureMessage("Couldn't Find A Link For This Article.");
+          toast.error("Couldn't Find a Link for This Article", { id: OPEN_ARTICLE_TOAST });
           return;
         }
         openEntryTarget(entryId, entry, resolvedTarget, markAutomaticRead, pendingTab);
@@ -198,24 +198,6 @@ export default function ReadPubPage({
         {publicationKind ? (
           <div className="shrink-0 px-3 pt-2">
             <DevRecordKindBadge info={publicationKind} />
-          </div>
-        ) : null}
-        {openFailureMessage ? (
-          <div className="shrink-0 px-3 pt-2">
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/35 px-4 py-3 text-sm text-muted-foreground"
-            >
-              <span>{openFailureMessage}</span>
-              <button
-                type="button"
-                className="shrink-0 text-primary underline-offset-4 hover:underline"
-                onClick={() => setOpenFailureMessage(null)}
-              >
-                Dismiss
-              </button>
-            </div>
           </div>
         ) : null}
         <div

@@ -23,3 +23,7 @@ describe("decodeHtmlEntities", () => {
     expect(decodeHtmlEntities("Already clean")).toBe("Already clean");
   });
 });
+
+it("preserves out-of-range numeric entities in external headlines without throwing", () => {
+  expect(decodeHtmlEntities("News &#1114112; &#x110000; &#x1F4F0;")).toBe("News &#1114112; &#x110000; 📰");
+});

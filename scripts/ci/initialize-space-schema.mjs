@@ -1,9 +1,11 @@
+import { verifyRun } from './github-runs.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertCurrentBranch, command, deploymentArguments, deploymentContext, prepareSourceArchive, waitForVerification, verifyPreviewDomainStaging } from './tangled-deploy.mjs';
+import { acceptedRuntimeLayout } from './schema-runtime.mjs';
 import { verifyCheckout } from './tangled-verify.mjs';
 
 export const schema = 'appview-spaces-v2-article-fence';
@@ -12,7 +14,7 @@ export const marketWorkflow = 'initialize-market-schema.yml';
 const marketSchema = 'market-data-cache-v1';
 export const team = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 export const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
-export const repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+export const repo = 'did:plc:k5ntnrs3u7ttf2zzdod4bdln';
 // Bind the complete Go implementation/dependency tree and every transitive CI helper.
 export const sourceFiles = ['services/appview', 'scripts/ci'];
 const sha = /^[a-f0-9]{40}$/;
@@ -111,14 +113,17 @@ export function verifyWorkflow(pipeline, context, status, branch = context.branc
 export function verifyDevelopmentReceipt(pipeline, context, readGit) {
   if (pipeline?.id !== context.developmentPipeline || !sha.test(pipeline?.commit ?? '')) throw new Error('Invalid Development revision.');
   verifyWorkflow(pipeline, context, 'success', 'dev', pipeline.commit);
+  return verifyDevelopmentFiles(pipeline, context, readGit);
+}
+function verifyDevelopmentFiles(pipeline, context, readGit) {
   try { readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]); }
   catch {
     const remote = readGit(['remote', 'get-url', 'origin']).trim();
-    if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`].includes(remote)) throw new Error('Development proof fetch requires canonical Tangled origin.');
+    if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Development proof fetch requires canonical Tangled origin.');
     readGit(['fetch', '--no-tags', 'origin', pipeline.commit]);
     readGit(['cat-file', '-e', `${pipeline.commit}^{commit}`]);
   }
-  for (const path of [...sourceFiles, `.tangled/workflows/${context.workflow}`]) {
+  for (const path of [...sourceFiles, `${context.github ? '.github' : '.tangled'}/workflows/${context.workflow}`]) {
     const development = readGit(['rev-parse', '--verify', `${pipeline.commit}:${path}`]).trim();
     const production = readGit(['rev-parse', '--verify', `${context.sha}:${path}`]).trim();
     if (!sha.test(development) || !sha.test(production) || development !== production) throw new Error('Production schema implementation differs from the successful Development task.');
@@ -155,12 +160,19 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
   const clean = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'SSH_AUTH_SOCK'].filter(key => environment[key]).map(key => [key, environment[key]]));
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   verifyCheckout(context.sha, { cwd, readGit });
-  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`].includes(readGit(['remote', 'get-url', 'origin']).trim())) throw new Error('Canonical Tangled remote required.');
+  if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire', `https://knot1.tangled.sh/${repo}`, `ssh://git@knot1.tangled.sh/${repo}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(readGit(['remote', 'get-url', 'origin']).trim())) throw new Error('Canonical Tangled remote required.');
   assertCurrentBranch(context, readGit);
   const pipeline = async id => { const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle); url.searchParams.set('repo', repo); url.searchParams.set('pipeline', id); const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) }); if (!response.ok) throw new Error('Cannot verify schema pipeline.'); const text = await response.text(); if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('Pipeline response too large.'); const value = parse(text); if (value.id !== id) throw new Error('Pipeline substitution.'); return value; };
-  await waitForVerification(context, { request, attempts: 1, intervalMS: 0 }); verifyWorkflow(await pipeline(context.pipeline), context, 'running');
+  await waitForVerification(context, { request, attempts: 1, intervalMS: 0 });
+  if (context.github) await verifyRun(context.pipeline, context.workflow, context.branch, context.sha, { running: true, request });
+  else verifyWorkflow(await pipeline(context.pipeline), context, 'running');
   let developmentRevision = '';
-  if (context.branch === 'main') { readGit(['fetch', '--no-tags', 'origin', '+refs/heads/dev:refs/remotes/origin/dev']); developmentRevision = verifyDevelopmentReceipt(await pipeline(environment.TANGLED_INPUT_DEVELOPMENT_SCHEMA_PIPELINE_ID), context, readGit); }
+  if (context.branch === 'main') { readGit(['fetch', '--no-tags', 'origin', '+refs/heads/dev:refs/remotes/origin/dev' ]);
+    if (context.github) {
+      const commit = await verifyRun(context.developmentPipeline, context.workflow, 'dev', undefined, { request });
+      developmentRevision = verifyDevelopmentFiles({ commit }, context, readGit);
+    } else developmentRevision = verifyDevelopmentReceipt(await pipeline(context.developmentPipeline), context, readGit);
+  }
   let candidate;
   const directory = mkdtempSync(join(tmpdir(), 'social-wire-space-schema-')), control = join(directory, 'control'), archive = join(directory, 'source');
   try {
@@ -180,8 +192,18 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
   const bindings = aliases(); if (bindings[0].deploymentId !== bindings[1].deploymentId) throw new Error('Stable domains do not share one accepted runtime.');
   recovery.phase = 'accepted-runtime-identity';
   const accepted = api(`/v13/deployments/${bindings[0].deploymentId}`);
-  const verifyRuntime = (value, commit) => { if (!/^dpl_[A-Za-z0-9]+$/.test(value?.id ?? '') || value.projectId !== project || (value.teamId ?? value.ownerId) !== team || value.readyState !== 'READY' || (value.gitMetadata?.commitRef ?? value.meta?.gitCommitRef) !== context.branch || (value.gitMetadata?.commitSha ?? value.meta?.gitCommitSha) !== commit || context.branch === 'main' && value.target !== 'production' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.creator?.uid ?? '') || !Array.isArray(value.services) || value.services.length !== 7 || value.services.filter(service => service.name === 'web').length !== 1 || ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'].some(name => value.services.filter(service => service.name === name && service.root === 'services/appview' && Object.values(service.functions ?? {}).length === 1 && Object.values(service.functions)[0].maxDuration === 300).length !== 1)) throw new Error('Accepted runtime/source/duration verification failed.'); };
-  const acceptedCommit = accepted.gitMetadata?.commitSha ?? accepted.meta?.gitCommitSha; if (!sha.test(acceptedCommit ?? '')) throw new Error('Invalid accepted runtime revision.'); verifyRuntime(accepted, acceptedCommit);
+  const verifyRuntime = (value, commit) => {
+    if (!/^dpl_[A-Za-z0-9]+$/.test(value?.id ?? '') || value.projectId !== project ||
+      (value.teamId ?? value.ownerId) !== team || value.readyState !== 'READY' ||
+      (value.gitMetadata?.commitRef ?? value.meta?.gitCommitRef) !== context.branch ||
+      (value.gitMetadata?.commitSha ?? value.meta?.gitCommitSha) !== commit ||
+      (context.branch === 'main' ? value.target !== 'production' : value.target != null && value.target !== 'preview') ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(value.creator?.uid ?? '')) throw new Error('Accepted runtime/source verification failed.');
+    return acceptedRuntimeLayout(value.services);
+  };
+  const acceptedCommit = accepted.gitMetadata?.commitSha ?? accepted.meta?.gitCommitSha;
+  if (!sha.test(acceptedCommit ?? '')) throw new Error('Invalid accepted runtime revision.');
+  const acceptedLayout = verifyRuntime(accepted, acceptedCommit);
   const guardAliases = () => { guardProject(); guardDomains(); if (aliases().some(alias => alias.deploymentId !== accepted.id)) { recovery.concurrentRelease = true; throw new Error('Stable release changed during schema task.'); } };
   const schedules = args => requestSchemaSchedule(args[0], context, accepted.creator.uid, { token: environment.VERCEL_WEB_TOKEN, request });
   const list = async () => { const page = await schedules(['list']); if (!Array.isArray(page.data) || page.cursor != null || page.pagination?.next != null || page.data.some(item => item.name !== 'maintenance') || page.data.length > 1) throw new Error('Ambiguous maintenance schedule catalog.'); return page.data; };
@@ -211,7 +233,7 @@ export async function initializeSpaceSchema({ cwd = process.cwd(), environment =
           if (!['QUEUED', 'INITIALIZING', 'BUILDING'].includes(restored.readyState) || now() >= deadline) throw new Error('Retained runtime did not become ready within its bound.');
           await sleep(Math.min(15_000, deadline - now()));
         }
-        verifyRuntime(restored, acceptedCommit);
+        if (verifyRuntime(restored, acceptedCommit) !== acceptedLayout) throw new Error('Restored runtime layout changed.');
         deploymentURL(`https://${restored.url}`);
         const restoredAliases = api(`/v2/deployments/${created.id}/aliases`);
         if (!Array.isArray(restoredAliases?.aliases) || restoredAliases.aliases.length) throw new Error('Retained recovery runtime unexpectedly acquired aliases.');

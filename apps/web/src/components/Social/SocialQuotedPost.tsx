@@ -1,5 +1,8 @@
 "use client";
 
+import { bridgedPostRecord } from "./bridgedPostRecord";
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
+import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { AppBskyEmbedRecord, type AppBskyFeedDefs, type ModerationOpts, moderateProfile } from "@atproto/api";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
@@ -21,8 +24,9 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
   depth: number;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
 }) {
+  const terms = useSocialTerminology();
   const post = useManagedSocialPost({ uri: quote.uri, cid: quote.cid, author: quote.author, record: quote.value, labels: quote.labels, indexedAt: quote.indexedAt, embed: quote.embeds?.[0] }, moderation.userDid);
-  if (!post) return <p className="rounded-xl border p-3 text-sm text-muted-foreground">Quoted Post Deleted</p>;
+  if (!post) return <p className="rounded-xl border p-3 text-sm text-muted-foreground">Quoted {terms.post} Deleted</p>;
   const record = validateSocialPostRecord(post.record);
   if (!record.success)
     return (
@@ -30,6 +34,7 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
         Quoted content unavailable.
       </p>
     );
+  const displayRecord = bridgedPostRecord(record.value);
   const decision = moderateSocialPost(post, moderation);
   const content = decision.ui("contentList");
   if (content.filter)
@@ -69,13 +74,16 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
             <SocialProfileLink actor={quote.author.did} className="block max-w-full truncate text-sm font-medium hover:underline">
               <ProfileDisplayName name={quote.author.displayName || quote.author.handle} pronouns={quote.author.pronouns} subject={quote.author} />
             </SocialProfileLink>
-            <SocialProfileLink actor={quote.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
-              @{quote.author.handle}
-            </SocialProfileLink>
+            <div className="flex max-w-full items-center gap-1.5">
+              <SocialProfileLink actor={quote.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
+                @{quote.author.handle}
+              </SocialProfileLink>
+              <SocialRelationshipBadge actor={quote.author} viewerDid={moderation.userDid} />
+            </div>
           </div>
         </div>
       )}
-      <SocialRichText record={record.value} />
+      <SocialRichText record={displayRecord} markdown={displayRecord === record.value} />
       <SocialPostEditHistory record={post.record} />
       {quote.embeds?.length ? <SocialContentWarning decision={media} label="Media">
         {quote.embeds.map((child, index) => (
@@ -100,7 +108,7 @@ export function SocialQuotedPost({ quote, moderation, depth, onOpenPost }: {
           onClick={onOpenPost ? event => { event.preventDefault(); event.stopPropagation(); onOpenPost(post); } : undefined}
           className="sr-only focus:not-sr-only focus:text-primary"
         >
-          Open Quoted Post
+          Open Quoted {terms.post}
         </a>
       ) : null}
     </blockquote>

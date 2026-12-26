@@ -174,7 +174,7 @@ func openSpecializedServices(ctx context.Context, surface Surface, core config.C
 		services.readerOptions = reader.Options{DurableRecovery: true, Bootstrap: bootstrapDiscovery(ctx, discovery, logger), VerifyEntry: ingest.NewEntryVerifier(services.db, core.PLCURL, retention).Verify, PrepareRefresh: ingestion.PrepareRSSRefresh, RefreshScope: refreshScope(ingestion, discovery)}
 	}
 	if surface == Reader || surface == Maintenance {
-		services.podcasts = podcastService(ctx, env, services.db, services.repo, logger)
+		services.podcasts = podcastService(ctx, services.db, services.repo, logger)
 	}
 	if surface == Analytics || surface == Maintenance {
 		services.analytics = analytics.NewStore(services.db, core.GatewayAppViewInternalSecret)

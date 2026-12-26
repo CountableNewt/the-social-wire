@@ -18,7 +18,8 @@ struct AccountLabelsView: View {
     private var badges: [AccountBadgeItem] {
         var seen = Set<String>()
         return (author.labels + moderationLabels).compactMap {
-            guard $0.value != "bot" else { return nil }
+            guard $0.value != "bot", !$0.isNegation,
+                  services.moderation.snapshot?.showsBadge(source: $0.source, value: $0.value) != false else { return nil }
             guard seen.insert($0.id).inserted else { return nil }
             return AccountBadgeItem(
                 id: "label:\($0.id)",

@@ -1,6 +1,5 @@
 "use client";
 
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useId } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
@@ -10,11 +9,7 @@ import { Avatar } from "@/components/shared/Avatar";
 
 type AccountPickerProps = { label?: string; ownerDid: string; accounts: string[]; actorDid: string; disabled: boolean; onChange: (did: string) => void };
 
-export function SocialComposeAccountPicker(props: AccountPickerProps) {
-  return brandAccountsEnabled() ? <EnabledAccountPicker {...props} /> : null;
-}
-
-function EnabledAccountPicker({ ownerDid, accounts, actorDid, disabled, onChange, label = "Post As" }: AccountPickerProps) {
+export function SocialComposeAccountPicker({ ownerDid, accounts, actorDid, disabled, onChange, label = "Post As" }: AccountPickerProps) {
   const fieldId = useId();
   const appView = getAtprotoNetwork().publicAppView;
   const dids = [ownerDid, ...accounts.filter(did => did !== ownerDid)];

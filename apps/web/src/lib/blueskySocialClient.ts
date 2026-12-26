@@ -1,6 +1,7 @@
 import { Agent, AppBskyFeedDefs, AppBskyLabelerDefs, interpretLabelValueDefinitions, moderateFeedGenerator, moderateProfile, moderateUserList, type ModerationDecision, type AppBskyActorDefs, type ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
+import { getAtprotoNetwork, isIsolatedAtprotoNetwork } from "@/lib/atprotoNetwork";
+import { BLUESKY_APPVIEW } from "@/lib/appViewSelection";
 import { LocalAppViewAgent } from "@/lib/localAppViewAgent";
 import { isMissingOAuthScope, SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 import type { SocialModerationOpts } from "@/lib/socialModerationTypes";
@@ -32,10 +33,13 @@ export type BlueskySocialPage = {
 };
 
 /** OAuth stays bound to the viewer PDS; its AppView proxy supplies viewer state. */
-export function createAuthenticatedAppViewAgent(session: OAuthSession): Agent {
+export function createAuthenticatedAppViewAgent(session: OAuthSession, options?: { defaultOnly?: boolean }): Agent {
   const network = getAtprotoNetwork();
   const agent = network.appLabelers === undefined ? new Agent(session) : new LocalAppViewAgent(session, network.appLabelers);
-  const proxied = agent.withProxy("bsky_appview", network.appViewDid);
+  const appViewDid = options?.defaultOnly && !isIsolatedAtprotoNetwork(network)
+    ? BLUESKY_APPVIEW.appViewDid
+    : network.appViewDid;
+  const proxied = agent.withProxy("bsky_appview", appViewDid);
   configureSocialVideoViewValidation(proxied);
   return proxied;
 }
@@ -212,13 +216,14 @@ export async function getBlueskySocialPage(args: {
   cursor?: string;
   signal?: AbortSignal;
   deferReplyHydration?: boolean;
+  limit?: number;
 }): Promise<BlueskySocialPage> {
   if (args.moderation.userDid !== args.session.did) throw new Error("Your account changed. Please reload this feed.");
   if (args.feed.kind !== "following" && !validFeedUri(args.feed.uri, args.feed.kind)) throw new Error("This social feed link is invalid.");
   const agent = createAuthenticatedAppViewAgent(args.session);
   agent.configureLabelers(args.moderation.prefs.labelers.map(labeler => labeler.did));
   // Keep the first response small enough to paint promptly. Scrolling uses larger pages.
-  const params = { cursor: args.cursor, limit: args.cursor === undefined ? 12 : 30 };
+  const params = { cursor: args.cursor, limit: args.limit ?? (args.cursor === undefined ? 12 : 30) };
   const options = { signal: args.signal };
   const response = args.feed.kind === "following"
     ? await agent.getTimeline(params, options)

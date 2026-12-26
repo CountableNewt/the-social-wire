@@ -244,6 +244,222 @@ func TestActivePDSFallbackRequiresAuthorityAndServerConfirmation(t *testing.T) {
 	}
 }
 
+func TestActivePDSMigrationRefreshesStalePDSCache(t *testing.T) {
+	const (
+		did    = "did:plc:migrated-viewer"
+		oldPDS = "https://old-pds.socialwire.dev"
+		newPDS = "https://new-pds.socialwire.dev"
+	)
+	t.Run("different issuer PDS migration recovers immediately", func(t *testing.T) {
+		currentPDS := oldPDS
+		plcCalls := 0
+		cache := atproto.NewPDSResolutionCache()
+		resolver := atproto.NewResolver(testHTTPDoer(func(r *http.Request) (*http.Response, error) {
+			plcCalls++
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{
+				"service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"` + currentPDS + `"}]
+			}`))}, nil
+		}), "https://plc.directory").WithCache(cache)
+
+		// Warm the 30-minute PDS cache with the old PDS.
+		if got, err := resolver.ResolvePDSBaseStrict(context.Background(), did, atproto.EndpointPublicHTTPS); err != nil || got != oldPDS {
+			t.Fatalf("seed cache: got=%q err=%v", got, err)
+		}
+		// Account migrates to newPDS.
+		currentPDS = newPDS
+
+		verifier, err := New(config.Core{AttestationReceiptSecret: strings.Repeat("x", 32)}, resolver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verifier.pdsRefreshCooldown = 0
+		verifier.authorityRefreshCooldown = 0
+		probes := 0
+		verifier.fetch = func(ctx context.Context, target string, headers http.Header, out any) (int, http.Header, error) {
+			switch target {
+			case oldPDS + "/.well-known/oauth-protected-resource":
+				return 200, nil, json.Unmarshal([]byte(`{"authorization_servers":["`+oldPDS+`"]}`), out)
+			case newPDS + "/.well-known/oauth-protected-resource":
+				return 200, nil, json.Unmarshal([]byte(`{"authorization_servers":["`+newPDS+`"]}`), out)
+			case newPDS + "/.well-known/oauth-authorization-server":
+				return 200, nil, json.Unmarshal([]byte(`{"issuer":"`+newPDS+`","jwks_uri":"/oauth/jwks"}`), out)
+			case newPDS + "/oauth/jwks":
+				return 200, nil, json.Unmarshal([]byte(`{"keys":[]}`), out)
+			case newPDS + "/xrpc/com.atproto.server.getSession":
+				probes++
+				return 200, nil, json.Unmarshal([]byte(`{"did":"`+did+`","active":true}`), out)
+			default:
+				t.Errorf("unexpected lookup: %s", target)
+				return 404, nil, nil
+			}
+		}
+
+		signer, _, _ := key(t)
+		private, public, thumbprint := key(t)
+		now := time.Now().Unix()
+		token := signed(t, signer, map[string]string{"alg": "ES256"}, map[string]any{
+			"sub": did, "iss": newPDS, "exp": now + 300, "cnf": map[string]string{"jkt": thumbprint},
+		})
+		header := map[string]any{"typ": "dpop+jwt", "alg": "ES256", "jwk": public}
+		makeProof := func(id, target string) string {
+			return signed(t, private, header, proofClaims{ID: id, IssuedAt: now, Method: http.MethodGet,
+				URL: target, TokenHash: digestString(token)})
+		}
+		router := httpx.NewRouter()
+		router.Group(verifier.Middleware).Get("/v1/auth/session", func(w http.ResponseWriter, r *http.Request) error {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		})
+		req := httptest.NewRequest(http.MethodGet, "https://gateway.social/v1/auth/session", nil)
+		req.Header.Set("Authorization", "DPoP "+token)
+		req.Header.Set("DPoP", makeProof("gw-1", "https://gateway.social/v1/auth/session"))
+		req.Header.Set(SessionProofHeader, makeProof("pds-1", newPDS+"/xrpc/com.atproto.server.getSession"))
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, req)
+		if reply.Code != http.StatusNoContent || plcCalls != 2 || probes != 1 {
+			t.Fatalf("migrated auth: status=%d plcCalls=%d probes=%d body=%s", reply.Code, plcCalls, probes, reply.Body.String())
+		}
+		if cached, err := resolver.ResolvePDSBaseStrict(context.Background(), did, atproto.EndpointPublicHTTPS); err != nil || cached != newPDS {
+			t.Fatalf("expected shared PDS cache updated to %q, got %q (%v)", newPDS, cached, err)
+		}
+	})
+
+	t.Run("same issuer PDS migration refreshes authority and retries attestation", func(t *testing.T) {
+		const sharedIssuer = "https://entryway.socialwire.dev"
+		currentPDS := oldPDS
+		plcCalls := 0
+		cache := atproto.NewPDSResolutionCache()
+		resolver := atproto.NewResolver(testHTTPDoer(func(r *http.Request) (*http.Response, error) {
+			plcCalls++
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{
+				"service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"` + currentPDS + `"}]
+			}`))}, nil
+		}), "https://plc.directory").WithCache(cache)
+
+		if got, err := resolver.ResolvePDSBaseStrict(context.Background(), did, atproto.EndpointPublicHTTPS); err != nil || got != oldPDS {
+			t.Fatalf("seed cache: got=%q err=%v", got, err)
+		}
+		currentPDS = newPDS
+
+		verifier, err := New(config.Core{AttestationReceiptSecret: strings.Repeat("x", 32)}, resolver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verifier.pdsRefreshCooldown = 0
+		verifier.authorityRefreshCooldown = 0
+		probes := 0
+		verifier.fetch = func(ctx context.Context, target string, headers http.Header, out any) (int, http.Header, error) {
+			switch target {
+			case oldPDS + "/.well-known/oauth-protected-resource", newPDS + "/.well-known/oauth-protected-resource":
+				return 200, nil, json.Unmarshal([]byte(`{"authorization_servers":["`+sharedIssuer+`"]}`), out)
+			case sharedIssuer + "/.well-known/oauth-authorization-server":
+				return 200, nil, json.Unmarshal([]byte(`{"issuer":"`+sharedIssuer+`","jwks_uri":"/oauth/jwks"}`), out)
+			case sharedIssuer + "/oauth/jwks":
+				return 200, nil, json.Unmarshal([]byte(`{"keys":[]}`), out)
+			case newPDS + "/xrpc/com.atproto.server.getSession":
+				probes++
+				return 200, nil, json.Unmarshal([]byte(`{"did":"`+did+`","active":true}`), out)
+			default:
+				t.Errorf("unexpected lookup: %s", target)
+				return 404, nil, nil
+			}
+		}
+
+		signer, _, _ := key(t)
+		private, public, thumbprint := key(t)
+		now := time.Now().Unix()
+		token := signed(t, signer, map[string]string{"alg": "ES256"}, map[string]any{
+			"sub": did, "iss": sharedIssuer, "exp": now + 300, "cnf": map[string]string{"jkt": thumbprint},
+		})
+		header := map[string]any{"typ": "dpop+jwt", "alg": "ES256", "jwk": public}
+		makeProof := func(id, target string) string {
+			return signed(t, private, header, proofClaims{ID: id, IssuedAt: now, Method: http.MethodGet,
+				URL: target, TokenHash: digestString(token)})
+		}
+		router := httpx.NewRouter()
+		router.Group(verifier.Middleware).Get("/v1/auth/session", func(w http.ResponseWriter, r *http.Request) error {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		})
+		req := httptest.NewRequest(http.MethodGet, "https://gateway.social/v1/auth/session", nil)
+		req.Header.Set("Authorization", "DPoP "+token)
+		req.Header.Set("DPoP", makeProof("gw-same-1", "https://gateway.social/v1/auth/session"))
+		req.Header.Set(SessionProofHeader, makeProof("pds-same-1", newPDS+"/xrpc/com.atproto.server.getSession"))
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, req)
+		if reply.Code != http.StatusNoContent || plcCalls != 2 || probes != 1 {
+			t.Fatalf("same-issuer migrated auth: status=%d plcCalls=%d probes=%d body=%s", reply.Code, plcCalls, probes, reply.Body.String())
+		}
+	})
+
+	t.Run("decommissioned old PDS refreshes PLC and recovers", func(t *testing.T) {
+		currentPDS := oldPDS
+		plcCalls := 0
+		cache := atproto.NewPDSResolutionCache()
+		resolver := atproto.NewResolver(testHTTPDoer(func(r *http.Request) (*http.Response, error) {
+			plcCalls++
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{
+				"service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"` + currentPDS + `"}]
+			}`))}, nil
+		}), "https://plc.directory").WithCache(cache)
+
+		if got, err := resolver.ResolvePDSBaseStrict(context.Background(), did, atproto.EndpointPublicHTTPS); err != nil || got != oldPDS {
+			t.Fatalf("seed cache: got=%q err=%v", got, err)
+		}
+		currentPDS = newPDS
+
+		verifier, err := New(config.Core{AttestationReceiptSecret: strings.Repeat("x", 32)}, resolver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verifier.pdsRefreshCooldown = 0
+		verifier.authorityRefreshCooldown = 0
+		verifier.fetch = func(ctx context.Context, target string, headers http.Header, out any) (int, http.Header, error) {
+			switch target {
+			case oldPDS + "/.well-known/oauth-protected-resource":
+				return 0, nil, &dependencyFailure{reason: "transport"}
+			case newPDS + "/.well-known/oauth-protected-resource":
+				return 200, nil, json.Unmarshal([]byte(`{"authorization_servers":["`+newPDS+`"]}`), out)
+			case newPDS + "/.well-known/oauth-authorization-server":
+				return 200, nil, json.Unmarshal([]byte(`{"issuer":"`+newPDS+`","jwks_uri":"/oauth/jwks"}`), out)
+			case newPDS + "/oauth/jwks":
+				return 200, nil, json.Unmarshal([]byte(`{"keys":[]}`), out)
+			case newPDS + "/xrpc/com.atproto.server.getSession":
+				return 200, nil, json.Unmarshal([]byte(`{"did":"`+did+`","active":true}`), out)
+			default:
+				t.Errorf("unexpected lookup: %s", target)
+				return 404, nil, nil
+			}
+		}
+
+		signer, _, _ := key(t)
+		private, public, thumbprint := key(t)
+		now := time.Now().Unix()
+		token := signed(t, signer, map[string]string{"alg": "ES256"}, map[string]any{
+			"sub": did, "iss": newPDS, "exp": now + 300, "cnf": map[string]string{"jkt": thumbprint},
+		})
+		header := map[string]any{"typ": "dpop+jwt", "alg": "ES256", "jwk": public}
+		makeProof := func(id, target string) string {
+			return signed(t, private, header, proofClaims{ID: id, IssuedAt: now, Method: http.MethodGet,
+				URL: target, TokenHash: digestString(token)})
+		}
+		router := httpx.NewRouter()
+		router.Group(verifier.Middleware).Get("/v1/auth/session", func(w http.ResponseWriter, r *http.Request) error {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		})
+		req := httptest.NewRequest(http.MethodGet, "https://gateway.social/v1/auth/session", nil)
+		req.Header.Set("Authorization", "DPoP "+token)
+		req.Header.Set("DPoP", makeProof("gw-dead-1", "https://gateway.social/v1/auth/session"))
+		req.Header.Set(SessionProofHeader, makeProof("pds-dead-1", newPDS+"/xrpc/com.atproto.server.getSession"))
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, req)
+		if reply.Code != http.StatusNoContent || plcCalls != 2 {
+			t.Fatalf("dead old PDS migration auth: status=%d plcCalls=%d body=%s", reply.Code, plcCalls, reply.Body.String())
+		}
+	})
+}
+
 type testHTTPDoer func(*http.Request) (*http.Response, error)
 
 func (do testHTTPDoer) Do(r *http.Request) (*http.Response, error) { return do(r) }

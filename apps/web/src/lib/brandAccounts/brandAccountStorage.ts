@@ -1,8 +1,10 @@
 const REGISTRY_PREFIX = "the-social-wire.brand-accounts.v1:";
 const LINK_KEY = "the-social-wire.brand-link.v1";
+const LINK_ERROR_KEY = "the-social-wire.brand-link-error.v1";
 export const BRAND_LINK_STATE_PREFIX = "the-social-wire.brand-link:";
 export const BRAND_ACCOUNTS_PATH = "/brand-accounts";
 const LINK_TTL = 15 * 60 * 1000;
+const LINK_ERROR_TTL = 2 * 60 * 1000;
 const listeners = new Set<() => void>();
 export interface BrandLinkIntent { ownerDid: string; nonce: string; expiresAt: number; clientId: string; targetDid?: string; requiresPersonalSpace?: boolean }
 const validDid = (value: unknown): value is string => typeof value === "string" && /^did:[a-z]+:[^\s/?#]+$/.test(value);
@@ -67,4 +69,23 @@ export function completeBrandLinkIntent(appState: string | null, brandDid: strin
   const intent = validateBrandLinkIntent(appState, primaryDid);
   if (brandDid === intent.ownerDid) { cancelBrandLinkIntent(); throw new Error("Link A Different Account From Your Personal Account."); }
   addBrandAccount(intent.ownerDid, brandDid); cancelBrandLinkIntent(); return true;
+}
+export function saveBrandLinkCallbackError(message: string): void {
+  try {
+    const trimmed = message.replace(/\s+/g, " ").trim().slice(0, 240);
+    if (!trimmed) return;
+    window.sessionStorage.setItem(LINK_ERROR_KEY, JSON.stringify({ message: trimmed, expiresAt: Date.now() + LINK_ERROR_TTL }));
+  } catch { /* Ignore unavailable sessionStorage. */ }
+}
+export function consumeBrandLinkCallbackError(): string | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(LINK_ERROR_KEY);
+    if (!raw) return undefined;
+    window.sessionStorage.removeItem(LINK_ERROR_KEY);
+    const parsed = JSON.parse(raw) as { message?: unknown; expiresAt?: unknown };
+    if (typeof parsed?.message === "string" && typeof parsed?.expiresAt === "number" && parsed.expiresAt > Date.now()) {
+      return parsed.message.trim() || undefined;
+    }
+  } catch { /* Ignore malformed or unavailable sessionStorage. */ }
+  return undefined;
 }

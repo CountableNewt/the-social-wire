@@ -200,3 +200,14 @@ test('detectChangedSections reads real git diffs and fails closed on missing or 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('test-only pushes verify both clients and backend without creating duplicate deployments', () => {
+  const tests = ['apps/web/src/__tests__/reader.test.tsx', 'services/appview/internal/reader/routes_test.go'];
+  const { sections } = classifyChangedPaths(tests);
+  assert.ok(sections.web && sections.go);
+  assert.equal(sections.deployable, false);
+  for (const runtime of ['apps/web/src/lib/reader.ts', 'services/appview/internal/reader/routes.go']) {
+    assert.equal(classifyChangedPaths([...tests, runtime]).sections.deployable, true);
+  }
+  assert.equal(classifyChangedPaths(tests, { matchAll: true }).sections.deployable, true);
+});

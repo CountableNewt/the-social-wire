@@ -1,3 +1,4 @@
+import { livePostErrorMessage } from "@/lib/livePosts/livePostErrorMessage";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -13,6 +14,7 @@ import LivePostPage from "@/app/live-post/page";
 import { LivePostNewEventDialog } from "@/components/LivePosts/LivePostNewEventDialog";
 import { localLiveTimeZone } from "@/lib/livePosts/livePostTimestamp";
 import type { LiveEvent } from "@/lib/livePosts/livePostTypes";
+import { Toaster } from "@/components/shared/Toaster";
 
 const event: LiveEvent = { $type: "app.thesocialwire.liveEvent", uri: "at://did:plc:alice/app.thesocialwire.liveEvent/event", cid: "cid", title: "Launch", tags: ["Launch"], destination: "both", createdAt: "2026-10-11T12:00:00Z", updatedAt: "2026-10-11T12:00:00Z", articleUrl: "https://blog.test/live", entries: [{ id: "u", text: "Published Earlier", createdAt: "2026-10-11T12:00:00Z", articleRef: { uri: "at://did:plc:alice/site.standard.document/article", cid: "article" }, postRef: { uri: "at://did:plc:alice/app.bsky.feed.post/post", cid: "post" } }] };
 const restores: (() => void)[] = [];
@@ -29,12 +31,12 @@ beforeEach(() => {
   }
   const auth = spyOn(Auth, "useAuth").mockReturnValue({ session: { did: "did:plc:alice" } } as ReturnType<typeof Auth.useAuth>);
   restores.push(() => auth.mockRestore());
-  state = { events: [event], rsvpEvents: [], rsvpLoading: false, rsvpError: null, loading: false, error: null, pending: false, publications: [], publicationsLoading: false, publicationsError: null, refresh: mock(async () => {}), createEvent: mock(async () => event), publishUpdate: mock(async () => event), updateTimestampSettings: mock(async () => event), endEvent: mock(async () => ({ ...event, endedAt: new Date().toISOString() })) };
+  state = { events: [event], rsvpEvents: [], rsvpLoading: false, rsvpError: null, loading: false, error: null, eventsError: null, pending: false, publications: [], publicationsLoading: false, publicationsError: null, refresh: mock(async () => {}), createEvent: mock(async () => event), publishUpdate: mock(async () => event), updateTimestampSettings: mock(async () => event), endEvent: mock(async () => ({ ...event, endedAt: new Date().toISOString() })) };
   const live = spyOn(Live, "useLivePosts").mockImplementation(() => state);
   restores.push(() => live.mockRestore());
 });
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
-async function mount() { await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><LivePostPage /></SidebarProvider></QueryClientProvider>); }); }
+async function mount() { await act(async () => { render(<QueryClientProvider client={client}><Toaster /><SidebarProvider><LivePostPage /></SidebarProvider></QueryClientProvider>); }); }
 function selectEvent(title = "Launch") { fireEvent.click(within(screen.getByRole("complementary", { name: "Live Events" })).getByRole("button", { name: new RegExp(title) })); }
 
 test("renders an empty schedule with a create action when there are no events", async () => {
@@ -135,6 +137,8 @@ test("publishes explicitly, retains failed update for retry, and clears only aft
   expect(publish).toHaveBeenCalledTimes(0);
   fireEvent.click(screen.getByRole("button", { name: "Publish Update" }));
   await screen.findByRole("button", { name: "Retry Publish" });
+  expect(within(screen.getByRole("form", { name: "Live Update Composer" })).getByRole("alert").textContent).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry Loading" })).toBeNull();
   expect((input as HTMLTextAreaElement).value).toBe("New Update");
   expect(publish).toHaveBeenCalledWith(event.uri, "New Update", undefined);
   state.publishUpdate = mock(async () => event);
@@ -197,6 +201,7 @@ test("keeps the expanded live event form in a viewport-bounded scroll container"
   const dialog = screen.getByRole("dialog", { name: "New Live Event" });
   expect(dialog.classList.contains("max-h-[calc(100dvh-2rem)]")).toBe(true);
   expect(dialog.classList.contains("overflow-y-auto")).toBe(true);
+  expect(within(dialog).getByText("Changes apply only to future article updates.")).toBeTruthy();
   expect(dialog.contains(screen.getByRole("combobox", { name: "Timestamp Format" }))).toBe(true);
   expect(dialog.contains(screen.getByRole("button", { name: "Create Event" }))).toBe(true);
 });
@@ -284,16 +289,18 @@ test("bounds long event navigation and event history in separate desktop scroll 
   await mount();
   const sidebar = screen.getByRole("complementary", { name: "Live Events" });
   const workspace = screen.getByRole("region", { name: "Live Event Workspace" });
-  expect(sidebar.classList.contains("lg:overflow-y-auto")).toBe(true);
-  expect(workspace.classList.contains("lg:overflow-y-auto")).toBe(true);
+  expect(sidebar.classList.contains("@[40rem]:overflow-y-auto")).toBe(true);
+  expect(workspace.classList.contains("@[40rem]:overflow-y-auto")).toBe(true);
   const header = screen.getByRole("heading", { name: "Live Post", level: 1 }).closest("header")!;
   const shell = header.parentElement!;
-  expect(shell.classList.contains("lg:grid-cols-[minmax(0,1fr)_18rem]")).toBe(true);
-  expect(shell.classList.contains("lg:grid-rows-[auto_minmax(0,1fr)]")).toBe(true);
-  expect(header.classList.contains("lg:col-start-1")).toBe(true);
-  expect(workspace.classList.contains("lg:col-start-1")).toBe(true);
-  expect(workspace.classList.contains("lg:row-start-2")).toBe(true);
-  expect(sidebar.classList.contains("lg:row-span-2")).toBe(true);
+  expect(shell.classList.contains("@container")).toBe(true);
+  expect(shell.classList.contains("@[40rem]:grid-cols-[minmax(0,1fr)_16rem]")).toBe(true);
+  expect(shell.classList.contains("@[56rem]:grid-cols-[minmax(0,1fr)_18rem]")).toBe(true);
+  expect(shell.classList.contains("@[40rem]:grid-rows-[auto_minmax(0,1fr)]")).toBe(true);
+  expect(header.classList.contains("@[40rem]:col-start-1")).toBe(true);
+  expect(workspace.classList.contains("@[40rem]:col-start-1")).toBe(true);
+  expect(workspace.classList.contains("@[40rem]:row-start-2")).toBe(true);
+  expect(sidebar.classList.contains("@[40rem]:row-span-2")).toBe(true);
   // One shared header keeps the same adjacent mobile scroll pane and overlay.
   expect(header.nextElementSibling?.contains(sidebar)).toBe(true);
   expect(header.nextElementSibling?.contains(workspace)).toBe(true);
@@ -312,6 +319,7 @@ test("existing events expose editable format/timezone with preview and explicit 
   expect(state.updateTimestampSettings).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save Timestamp Settings", hidden: true }));
   await waitFor(() => expect(state.updateTimestampSettings).toHaveBeenCalledWith(event, { timestampFormat: "time-12", timeZone: "America/Chicago" }));
+  await screen.findByText("Timestamp Settings Saved");
   expect(state.publishUpdate).not.toHaveBeenCalled();
 });
 
@@ -436,4 +444,9 @@ test("retains existing pckt event history and end action without an editable dra
   expect(screen.getByText("Published Earlier")).toBeTruthy();
   expect(screen.getByRole("button", { name: "End Live Post" })).toBeTruthy();
   expect(state.publishUpdate).not.toHaveBeenCalled();
+});
+
+test("keeps live post errors specific without generic retry instructions", () => {
+  expect(livePostErrorMessage(null)).toBe("The Live Post Could Not Be Saved.");
+  expect(livePostErrorMessage(new Error("Upload failed"))).toBe("Upload failed");
 });

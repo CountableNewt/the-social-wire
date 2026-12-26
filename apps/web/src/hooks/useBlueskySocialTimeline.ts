@@ -3,21 +3,33 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModerationOpts } from "@atproto/api";
+import type { SocialActorScope } from "@/contexts/SocialHomeAccountContext";
 import { useAuth } from "@/hooks/useAuth";
 import { getBlueskySocialPage, hydrateBlueskySocialPage, nextSocialCursor, type SocialFeed, type BlueskySocialPage } from "@/lib/blueskySocialClient";
 import { coalesceFeedFirstPage } from "@/lib/feedRefreshCoordinator";
-import { socialModerationScope, socialTimelineKey } from "@/lib/socialQueryScope";
+import { socialLabelerDids, socialModerationScope, socialTimelineKey } from "@/lib/socialQueryScope";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 
-export function useBlueskySocialTimeline(feed: SocialFeed, moderation: ModerationOpts | undefined) {
+export function useBlueskySocialTimeline(feed: SocialFeed, moderation: ModerationOpts | undefined, actor?: SocialActorScope) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const client = useQueryClient();
+  const delegated = !!actor?.isDelegated && !!actor.ownerDid && !!actor.actorDid;
+  const targetDid = delegated ? actor.actorDid : (session?.did ?? "");
+  const resolveOAuth = delegated ? actor.getOAuthSession : getOAuthSession;
+  const sessionSeq = delegated ? actor.sessionGeneration : oauthSessionReloadSeq;
+  const hasSession = delegated ? !!session && !!actor.getOAuthSession() : !!session;
+  const catalogKey = delegated
+    ? ["brandAccounts", actor.ownerDid, actor.actorDid, actor.sessionGeneration, "homeCatalog"]
+    : ["blueskySocial", targetDid, "catalog", "cache-v1"];
   const timelineKey = (did: string, options: ModerationOpts | undefined) => {
+    if (delegated) {
+      return ["brandAccounts", actor.ownerDid, did, actor.sessionGeneration, "homeTimeline", feed.kind, feed.uri, socialLabelerDids(options)];
+    }
     return socialTimelineKey(did, feed, options);
   };
-  const key = timelineKey(session?.did ?? "", moderation);
+  const key = timelineKey(targetDid, moderation);
   const moderationScope = socialModerationScope(moderation);
-  const routeScope = JSON.stringify([session?.did, feed.kind, feed.uri, oauthSessionReloadSeq]);
+  const routeScope = JSON.stringify([targetDid, feed.kind, feed.uri, sessionSeq, delegated]);
   // Occurrence identity also retires work across A -> B -> A navigation.
   const route = useMemo(() => ({ scope: routeScope }), [routeScope]);
   const [safety, setSafety] = useState({ scope: moderationScope, generation: 0 });
@@ -36,6 +48,7 @@ export function useBlueskySocialTimeline(feed: SocialFeed, moderation: Moderatio
   const query = useInfiniteQuery({
     queryKey: key,
     initialData: () => {
+      if (delegated) return undefined;
       const legacy = client.getQueryCache().findAll({ queryKey: key.slice(0, 6) }).find(candidate => {
         const labelers = candidate.queryKey[6];
         return !!candidate.state.data && candidate.queryKey.length === key.length && Array.isArray(labelers) && labelers.every(did => typeof did === "string")
@@ -44,14 +57,16 @@ export function useBlueskySocialTimeline(feed: SocialFeed, moderation: Moderatio
       return legacy?.state.data as InfiniteData<BlueskySocialPage, string | undefined> | undefined;
     },
     initialDataUpdatedAt: 1,
-    enabled: !!session && moderation?.userDid === session.did,
+    enabled: hasSession && moderation?.userDid === targetDid,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
-      const oauth = getOAuthSession();
+      actor?.assertCurrentActor?.();
+      const oauth = resolveOAuth();
       if (!oauth) throw new Error(SCOPE_RECOVERY_MESSAGE);
-      if (oauth.did !== session?.did || !moderation) throw new Error("Your account changed. Please reload this feed.");
+      if (oauth.did !== targetDid || !moderation) throw new Error("Your account changed. Please reload this feed.");
       const fetchPage = async () => {
         const page = await getBlueskySocialPage({ session: oauth, feed, moderation, cursor: pageParam, signal, deferReplyHydration: true });
+        actor?.assertCurrentActor?.();
         return page;
       };
       return pageParam === undefined ? coalesceFeedFirstPage(client, requestOwner(route, oauth), [...key, moderationScope, safety.generation], fetchPage, signal) : fetchPage();
@@ -59,7 +74,7 @@ export function useBlueskySocialTimeline(feed: SocialFeed, moderation: Moderatio
     getNextPageParam: (lastPage, _pages, _lastParam, pageParams) => nextSocialCursor(lastPage, pageParams),
     retry: false,
     staleTime: 30_000,
-    gcTime: 7 * 24 * 60 * 60 * 1000,
+    gcTime: delegated ? 5 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000,
     // Returning to a post must restore the same loaded feed, even when stale.
     // New feed membership is loaded through refreshFirstPage / Home refresh.
     refetchOnMount: false,
@@ -68,7 +83,7 @@ export function useBlueskySocialTimeline(feed: SocialFeed, moderation: Moderatio
   });
   const pages = query.data?.pages;
   useEffect(() => {
-    const oauth = getOAuthSession();
+    const oauth = resolveOAuth();
     if (!oauth || !moderation || moderation.userDid !== oauth.did || !pages?.length || pages.every(page => decoratedPages.has(page))) return;
     const controller = new AbortController();
     // Yield to the first content frame before optional upstream decoration.
@@ -84,7 +99,7 @@ export function useBlueskySocialTimeline(feed: SocialFeed, moderation: Moderatio
         }
         return hydratedPages;
       })().then(hydrated => {
-        if (controller.signal.aborted || getOAuthSession() !== oauth) return;
+        if (controller.signal.aborted || resolveOAuth() !== oauth) return;
         client.setQueryData<InfiniteData<BlueskySocialPage>>(key, current =>
           current?.pages === pages ? { ...current, pages: hydrated } : current);
       }).catch(() => { /* Keep moderated posts when optional reply context is unavailable. */ });
@@ -92,9 +107,9 @@ export function useBlueskySocialTimeline(feed: SocialFeed, moderation: Moderatio
     return () => { window.clearTimeout(timer); controller.abort(); };
     // The key follows the same pages; decoration must not restart on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pages, client, getOAuthSession, moderation]);
+  }, [pages, client, resolveOAuth, moderation]);
   const refreshFirstPage = async (loadModeration: ModerationOpts | (() => Promise<ModerationOpts>) | undefined = moderation) => {
-    const oauth = getOAuthSession();
+    const oauth = resolveOAuth();
     const owner: RefreshOwner = { route, generation: current.current.generation, source: moderationScope };
     if (current.current.route !== route) return;
     setRefreshState({ owner, pending: true });
@@ -102,23 +117,25 @@ export function useBlueskySocialTimeline(feed: SocialFeed, moderation: Moderatio
       const freshModeration = typeof loadModeration === "function" ? await loadModeration() : loadModeration;
       if (!oauth || !freshModeration || freshModeration.userDid !== oauth.did) throw new Error(SCOPE_RECOVERY_MESSAGE);
       owner.target = socialModerationScope(freshModeration);
-      if (getOAuthSession() !== oauth || !ownsRefresh(owner)) return;
+      if (resolveOAuth() !== oauth || !ownsRefresh(owner)) return;
       const freshKey = timelineKey(oauth.did, freshModeration);
       const page = await coalesceFeedFirstPage(client, requestOwner(route, oauth), [...freshKey, owner.target, owner.generation + (owner.target === owner.source ? 0 : 1)], async () => {
         await client.cancelQueries({ queryKey: freshKey, exact: true });
-        if (getOAuthSession() !== oauth || !ownsRefresh(owner)) throw new Error(SCOPE_RECOVERY_MESSAGE);
+        if (resolveOAuth() !== oauth || !ownsRefresh(owner)) throw new Error(SCOPE_RECOVERY_MESSAGE);
+        actor?.assertCurrentActor?.();
         const fresh = await getBlueskySocialPage({ session: oauth, feed, moderation: freshModeration, deferReplyHydration: true });
+        actor?.assertCurrentActor?.();
         return fresh;
       });
       // Allow the verified catalog target, but retire further settings changes.
-      const catalogScope = socialModerationScope(client.getQueryData<{ moderation: ModerationOpts }>(["blueskySocial", oauth.did, "catalog", "cache-v1"])?.moderation);
+      const catalogScope = socialModerationScope(client.getQueryData<{ moderation: ModerationOpts }>(catalogKey)?.moderation);
       const targetIsCurrent = current.current.safety.scope === owner.target
         || (typeof loadModeration === "function" && current.current.safety.scope === owner.source && catalogScope === owner.target);
-      if (getOAuthSession() !== oauth || !ownsRefresh(owner) || !targetIsCurrent) return;
+      if (resolveOAuth() !== oauth || !ownsRefresh(owner) || !targetIsCurrent) return;
       client.setQueryData<InfiniteData<BlueskySocialPage>>(freshKey, { pages: [page], pageParams: [undefined] });
       setRefreshState({ owner, pending: false });
     } catch (error) {
-      if (getOAuthSession() === oauth && ownsRefresh(owner)) setRefreshState({ owner, pending: false, error });
+      if (resolveOAuth() === oauth && ownsRefresh(owner)) setRefreshState({ owner, pending: false, error });
     }
   };
   const renderedGeneration = safety.generation;

@@ -42,6 +42,6 @@ export default async function PodcastClipPage({ params }: Props) {
       <h2 id="clip-transcript" className="text-sm font-semibold">Transcript</h2>
       <p className="whitespace-pre-wrap text-sm text-muted-foreground">{clip.transcript.join("\n")}</p>
     </section> : null}
-    <footer className="text-xs text-muted-foreground">Shared with The Social Wire. The clip is stored in its author&apos;s account.</footer>
+    <footer className="text-xs text-muted-foreground">Shared with The Social Wire.</footer>
   </main>;
 }

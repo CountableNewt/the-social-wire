@@ -3,10 +3,8 @@
 import { Agent, type AppBskyActorDefs } from "@atproto/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "./useAuth";
-import {
-  BSKY_APPVIEW_PUBLIC,
-  createOAuthAgent,
-} from "@/lib/atprotoClient";
+import { createOAuthAgent } from "@/lib/atprotoClient";
+import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
 
 export const VIEWER_PROFILE_QUERY_KEY = (did: string) =>
   ["viewerProfile", did] as const;
@@ -45,7 +43,7 @@ export function useViewerProfile() {
     queryFn: async ({ signal }): Promise<ViewerProfileSlice | null> => {
       if (!did) return null;
 
-      const appViewAgent = new Agent(BSKY_APPVIEW_PUBLIC);
+      const appViewAgent = new Agent(getAtprotoNetwork().publicAppView);
       try {
         const res = await appViewAgent.api.app.bsky.actor.getProfile({
           actor: did,

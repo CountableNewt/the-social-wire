@@ -24,7 +24,7 @@ export type SidebarPublicationsSectionProps = {
   prefsMap: Map<string, RepoRecord<PublicationPrefsRecord>>;
   sidebarTab: PublicationSidebarTab;
   listLoading: boolean;
-  readBulkMarkAllReadConfirmation: React.ReactNode;
+  readBulkScopeName: string;
   gatewayMarkAllReadScopes?: GatewayMarkAllReadScope[];
 };
 
@@ -37,7 +37,7 @@ function SidebarPublicationsSectionInner({
   prefsMap,
   sidebarTab,
   listLoading,
-  readBulkMarkAllReadConfirmation,
+  readBulkScopeName,
   gatewayMarkAllReadScopes,
 }: SidebarPublicationsSectionProps) {
   const subAriaLabel =
@@ -51,7 +51,7 @@ function SidebarPublicationsSectionInner({
       unreadCount={0}
       subAriaLabel={subAriaLabel}
       readBulkPublications={publications}
-      readBulkMarkAllReadConfirmation={readBulkMarkAllReadConfirmation}
+      readBulkScopeName={readBulkScopeName}
       gatewayMarkAllReadScopes={gatewayMarkAllReadScopes}
     >
       <PublicationMenuSubEntries

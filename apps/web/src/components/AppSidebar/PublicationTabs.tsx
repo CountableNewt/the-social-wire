@@ -1,5 +1,6 @@
 "use client";
 
+import { articleTopics, type TopicNavigation } from "@/lib/articleTopics";
 import { Newspaper, Users } from "lucide-react";
 
 import {
@@ -12,10 +13,12 @@ import {
 import type { DiscoveredPublication } from "@/lib/atprotoClient";
 import type { ReaderNavigationFeed } from "@/lib/feedPreferences";
 import type { PublicationTab } from "./appSidebarConstants";
-import { SidebarSectionUnreadBadge } from "./SidebarSectionUnreadBadge";
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import { SidebarReadBulkMenuWrap } from "./SidebarReadBulkMenuWrap";
+import { useMultiColumnLayoutOptional } from "@/contexts/MultiColumnLayoutContext";
 
 export function PublicationTabs({
+  topics,
   visibleFeeds,
   activeTab,
   onTabChange,
@@ -26,6 +29,7 @@ export function PublicationTabs({
   subscribedPublications = [],
   followingPublications = [],
 }: {
+  topics?: TopicNavigation;
   visibleFeeds?: ReadonlySet<ReaderNavigationFeed>;
   activeTab: PublicationTab | null;
   onTabChange: (tab: PublicationTab) => void;
@@ -36,8 +40,9 @@ export function PublicationTabs({
   subscribedPublications?: DiscoveredPublication[];
   followingPublications?: DiscoveredPublication[];
 }) {
+  const multiColumn = useMultiColumnLayoutOptional();
   if (
-    visibleFeeds &&
+    !topics && visibleFeeds &&
     !(["subscribed", "following"] as const).some((feed) => visibleFeeds.has(feed))
   )
     return null;
@@ -47,28 +52,34 @@ export function PublicationTabs({
       <SidebarMenu
         className="gap-0.5"
         role="tablist"
-        aria-label="Publication Source"
+        aria-label="News"
       >
         {visibleFeeds?.has("subscribed") !== false ? (
           <SidebarMenuItem>
             <SidebarReadBulkMenuWrap
               publications={subscribedPublications}
               gatewayScopes={[{ kind: "subscribed" }]}
-              markAllReadConfirmation="This marks every unread article in Subscribed as read."
-              showMarkAllUnread={false}
+              scopeName="Subscribed"
             >
               <SidebarMenuButton
                 type="button"
                 role="tab"
-                aria-selected={activeTab === "subscribed"}
-                isActive={activeTab === "subscribed"}
-                onClick={() => onTabChange("subscribed")}
+                aria-selected={!multiColumn?.isMultiColumnActive && activeTab === "subscribed"}
+                isActive={!multiColumn?.isMultiColumnActive && activeTab === "subscribed"}
+                onPointerDown={(event) => {
+                  multiColumn?.startSectionDrag(event, "reader:subscribed", "Subscribed");
+                }}
+                onClick={() => {
+                  if (multiColumn?.wasJustDragging()) return;
+                  multiColumn?.exitMultiColumn();
+                  onTabChange("subscribed");
+                }}
                 title={showSubscribedUnreadCount && subscribedUnread == null ? "Unread Count Not Yet Available" : undefined}
               >
                 <Newspaper />
                 <span>Subscribed</span>
                 {showSubscribedUnreadCount && subscribedUnread != null && subscribedUnread > 0 ? (
-                  <SidebarSectionUnreadBadge count={subscribedUnread} />
+                  <SidebarCountBadge placement="section" count={subscribedUnread} />
                 ) : null}
               </SidebarMenuButton>
             </SidebarReadBulkMenuWrap>
@@ -79,26 +90,47 @@ export function PublicationTabs({
             <SidebarReadBulkMenuWrap
               publications={followingPublications}
               gatewayScopes={[{ kind: "following" }]}
-              markAllReadConfirmation="This marks every unread article in Following as read."
-              showMarkAllUnread={false}
+              scopeName="Following"
             >
               <SidebarMenuButton
                 type="button"
                 role="tab"
-                aria-selected={activeTab === "following"}
-                isActive={activeTab === "following"}
-                onClick={() => onTabChange("following")}
+                aria-selected={!multiColumn?.isMultiColumnActive && activeTab === "following"}
+                isActive={!multiColumn?.isMultiColumnActive && activeTab === "following"}
+                onPointerDown={(event) => {
+                  multiColumn?.startSectionDrag(event, "reader:following", "Following");
+                }}
+                onClick={() => {
+                  if (multiColumn?.wasJustDragging()) return;
+                  multiColumn?.exitMultiColumn();
+                  onTabChange("following");
+                }}
                 title={showFollowingUnreadCount && followingUnread == null ? "Unread Count Not Yet Available" : undefined}
               >
                 <Users />
                 <span>Following</span>
                 {showFollowingUnreadCount && followingUnread != null && followingUnread > 0 ? (
-                  <SidebarSectionUnreadBadge count={followingUnread} />
+                  <SidebarCountBadge placement="section" count={followingUnread} />
                 ) : null}
               </SidebarMenuButton>
             </SidebarReadBulkMenuWrap>
           </SidebarMenuItem>
         ) : null}
+        {topics && (topics.items ?? articleTopics).map(({ id, label, icon: Icon }) => (
+          <SidebarMenuItem key={id}>
+            <SidebarMenuButton
+              type="button"
+              role="tab"
+              tooltip={label}
+              aria-selected={topics.active === id}
+              isActive={topics.active === id}
+              onClick={() => topics.open(id)}
+            >
+              <Icon aria-hidden="true" />
+              <span>{label}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
       </SidebarMenu>
     </SidebarGroup>
   );

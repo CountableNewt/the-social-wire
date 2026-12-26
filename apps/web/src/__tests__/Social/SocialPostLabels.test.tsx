@@ -46,7 +46,7 @@ const did = "did:plc:trustedlabeler";
 const description = `<script>alert('fixture')</script>\n<img src=x onerror=alert(1)>\n${"Complete author-safe description 🌿 ".repeat(100)}`;
 const definitions = ["verified", "illustration", "community", "context"].map((identifier, index) =>
   interpretLabelValueDefinition({
-    identifier, severity: "inform", blurs: "none", defaultSetting: "ignore",
+    identifier, severity: "inform", blurs: "none", defaultSetting: "warn",
     locales: [
       { lang: "en", name: `Label ${index + 1}`, description: index === 0 ? description : `Description ${index + 1}` },
       { lang: "fr", name: `Étiquette ${index + 1}`, description: `Description française ${index + 1}` },

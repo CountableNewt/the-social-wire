@@ -42,6 +42,59 @@ struct SocialModerationTests {
         #expect(try snapshot([preference("hide")]).decision(labels: [label], authorDID: author) == .hide)
     }
 
+    @MainActor
+    @Test("Label search preserves selections and indexed preference precedence")
+    func labelSearch() throws {
+        let model = LabelerModerationModel()
+        model.labels = [
+            .init(id: "badge", name: "Café", description: "A coffee shop", defaultVisibility: "warn", style: .badge),
+            .init(id: "spoiler", name: "Plot", description: nil, defaultVisibility: "ignore", style: .warning),
+        ]
+        let items = [
+            preference("ignore", label: "badge", source: labeler),
+            preference("hide", label: "badge", source: labeler),
+            preference("warn", label: "badge"),
+            preference("warn", source: author),
+        ]
+        try model.parsePreferences(data: JSONSerialization.data(withJSONObject: ["preferences": items]), labelerDID: labeler)
+        for query in [" CAFE ", "BADGE", "coffee"] {
+            #expect(model.filteredLabels(query).map(\.id) == ["badge"])
+        }
+        #expect(model.filteredLabels("  ") == model.labels)
+        #expect(model.filteredLabels("missing").isEmpty)
+        #expect(model.visibility == ["badge": "hide", "spoiler": "ignore"])
+    }
+
+    @MainActor
+    @Test("Only associated labelers expose labeler settings")
+    func labelerProfile() throws {
+        let actor = #"{"did":"did:plc:test","handle":"test.example","associated":{"labeler":true}}"#
+        let ordinary = #"{"did":"did:plc:test","handle":"test.example"}"#
+        #expect(try JSONDecoder().decode(ProfileModel.Profile.self, from: Data(actor.utf8)).isLabeler)
+        #expect(try !JSONDecoder().decode(ProfileModel.Profile.self, from: Data(ordinary.utf8)).isLabeler)
+    }
+
+    @Test("Label choices follow blur and severity while keeping wire values")
+    func labelChoices() {
+        typealias Style = SocialModerationSnapshot.LabelStyle
+        let silent = Style(identifier: "silent", definition: ["blurs": "none", "severity": "none"])
+        #expect(silent.warnTitle == nil)
+        #expect(silent.selection(for: "warn") == "ignore")
+        #expect(silent.selection(for: "hide") == "hide")
+        #expect(Style(identifier: "badge", definition: ["blurs": "none", "severity": "inform"]).warnTitle == "Show Badge")
+        #expect(Style(identifier: "alert", definition: ["blurs": "none", "severity": "alert"]).warnTitle == "Warn")
+        #expect(Style(identifier: "blur", definition: ["blurs": "media", "severity": "inform"]).warnTitle == "Warn")
+        #expect(Style(identifier: "porn", definition: [:]).offTitle == "Show")
+        #expect(silent.offTitle == "Off")
+    }
+
+    @Test("Scoped Off suppresses the badge without hiding the post")
+    func badgeVisibility() throws {
+        #expect(try snapshot().showsBadge(source: labeler, value: "badge"))
+        let policy = try snapshot([preference("ignore", label: "badge", source: labeler)])
+        #expect(!policy.showsBadge(source: labeler, value: "badge"))
+    }
+
     @Test("Badge labels never create warnings, while explicit hide still hides")
     func badgeLabels() throws {
         let label = SocialModerationSnapshot.Label(source: labeler, value: "badge")

@@ -11,6 +11,7 @@ final class ConversationModel {
     private(set) var isLoading = false
     private(set) var isSending = false
     private(set) var didFail = false
+    var muteDidFail = false
     private var cursor: String?
 
     init(conversationID: String) {
@@ -117,7 +118,20 @@ final class ConversationModel {
             let body = try JSONSerialization.data(withJSONObject: ["convoId": conversationID])
             let data = try await services.chatProcedure(endpoint, body)
             self.conversation = try ChatModels.decoder.decode(ConversationResponse.self, from: data).convo
-        } catch { return }
+        } catch { muteDidFail = true }
+    }
+
+    /// The only other member of a direct conversation; groups have no single account to block.
+    var directMember: ChatModels.Profile? {
+        guard let conversation, conversation.kind?.memberCount == nil else { return nil }
+        let others = conversation.members.filter { $0.did != currentDID }
+        return others.count == 1 ? others.first : nil
+    }
+
+    /// Chat responses carry no complete viewer state, so read it from the AppView profile.
+    func loadRelationship(services: AppServices) async {
+        guard let did = directMember?.did else { return }
+        _ = try? await services.appViewRequest("app.bsky.actor.getProfile", ["actor": did])
     }
 
     func accept(services: AppServices) async {

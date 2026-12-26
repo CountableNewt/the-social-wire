@@ -65,10 +65,6 @@ func (e Env) Optional(key string) (string, bool) {
 	return value, value != ""
 }
 
-// True reports whether key is exactly "true", case-insensitively, the check
-// Swift used for most feature flags.
-func (e Env) True(key string) bool { return strings.ToLower(e.String(key)) == "true" }
-
 // Truthy accepts 1/true/yes/on, OAuthGatewayPolicyParser.truthy.
 func (e Env) Truthy(key string) bool {
 	switch strings.ToLower(e.String(key)) {

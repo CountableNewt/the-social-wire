@@ -1,0 +1,11 @@
+meta {
+  name: rss-feed
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/api/rss-feed?url=https%3A%2F%2Fnews.ycombinator.com%2Frss&brandingOnly=1
+  body: none
+  auth: none
+}

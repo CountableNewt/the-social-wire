@@ -1,7 +1,18 @@
 import { decodeHtmlEntities } from "@/lib/decodeHtmlEntities";
+import { sanitizeHTMLWithLinks } from "@/lib/sanitize";
+
+// Text-only feeds can carry HTML entities through multiple XML escapes.
+// Decode spaces alone before the article sanitizer escapes plain text.
+function normalizeNoteSpaces(value: string): string {
+  return value.replace(/\u00a0|&(?:amp;)*(?:nbsp|#0*160|#x0*a0);/gi, " ");
+}
+
+export function formatPodcastNotes(description: string, duration?: number): string {
+  return linkPodcastTimecodes(sanitizeHTMLWithLinks(normalizeNoteSpaces(description)), duration);
+}
 
 export function podcastNotesExcerpt(description: string): string {
-  const text = description.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+  const text = normalizeNoteSpaces(description).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
     .replace(/<[^>]*>/g, " ");
   try { return decodeHtmlEntities(text).replace(/\s+/g, " ").trim(); }
   catch { return text.replace(/\s+/g, " ").trim(); }
@@ -33,6 +44,42 @@ function anchorTimecode(anchor: HTMLAnchorElement, duration?: number): number | 
   } catch { return null; }
 }
 
+/** Keep a single timecode inline. Group consecutive timestamp lines without
+ * flattening links, emphasis, or the other paragraphs around the list. */
+function groupTimestampLines(paragraph: HTMLParagraphElement) {
+  if (!paragraph.querySelector("br") || !paragraph.querySelector("button[data-podcast-timecode]")) return;
+  const lines: ChildNode[][] = [[]];
+  for (const node of paragraph.childNodes) {
+    if (node.nodeName === "BR") lines.push([]);
+    else lines[lines.length - 1].push(node);
+  }
+  const starts = lines.map(line => line.find(node => node.textContent?.trim()));
+  const timed = starts.map(node => node?.nodeName === "BUTTON");
+  if (!timed.some((value, index) => value && timed[index + 1])) return;
+
+  const output = document.createDocumentFragment();
+  let block: HTMLElement | undefined;
+  lines.forEach((line, index) => {
+    const grouped = timed[index] && (timed[index - 1] || timed[index + 1]);
+    const tag = grouped ? "ol" : "p";
+    if (block?.localName !== tag) {
+      block = document.createElement(tag);
+      if (grouped) block.dataset.podcastTimestamps = "";
+      output.append(block);
+    } else if (!grouped) block.append(document.createElement("br"));
+
+    if (grouped) {
+      const row = document.createElement("li");
+      const button = starts[index]!;
+      const label = document.createElement("span");
+      label.append(...line.slice(line.indexOf(button) + 1));
+      row.append(button, label);
+      block.append(row);
+    } else block.append(...line);
+  });
+  paragraph.replaceWith(output);
+}
+
 /** Transforms already-sanitized notes. Only text nodes and recognized time links are replaced. */
 export function linkPodcastTimecodes(safeHTML: string, duration?: number): string {
   if (typeof document === "undefined") return safeHTML;
@@ -44,7 +91,7 @@ export function linkPodcastTimecodes(safeHTML: string, duration?: number): strin
     button.textContent = label;
     button.dataset.podcastTimecode = String(time);
     button.setAttribute("aria-label", `Seek to ${label}`);
-    button.className = "rounded px-0.5 font-medium underline underline-offset-4 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring";
+    button.className = "cursor-pointer rounded-md bg-primary/10 px-1.5 font-medium text-primary tabular-nums hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-ring";
     return button;
   };
   container.querySelectorAll("a").forEach(anchor => {
@@ -69,5 +116,6 @@ export function linkPodcastTimecodes(safeHTML: string, duration?: number): strin
     }
     if (offset) { fragment.append(document.createTextNode(node.data.slice(offset))); node.replaceWith(fragment); }
   }
+  container.querySelectorAll("p").forEach(groupTimestampLines);
   return container.innerHTML;
 }

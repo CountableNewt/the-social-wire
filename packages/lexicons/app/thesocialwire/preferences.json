@@ -186,6 +186,64 @@
               }
             }
           },
+          "verification": {
+            "type": "object",
+            "description": "Private Personal Space only. Badge colors are keyed by issuer DID or bluesky.",
+            "required": ["includesBlueskyVerification", "trustedVerifierDIDs"],
+            "properties": {
+              "includesBlueskyVerification": { "type": "boolean" },
+              "verifiesJerry": { "type": "boolean" },
+              "trustedVerifierDIDs": { "type": "array", "items": { "type": "string", "format": "did" } },
+              "verifierColors": { "type": "unknown" }
+            }
+          },
+          "sidebarExpandedKeys": {
+            "type": "array",
+            "description": "Expanded sections and folders in the Personal Space. An empty array collapses all.",
+            "items": { "type": "string" }
+          },
+          "socialSettings": {
+            "type": "object",
+            "description": "Private Social preferences in the Personal Space only.",
+            "properties": {
+              "includeBrandNotifications": { "type": "boolean" },
+              "videoPlaybackPolicy": { "type": "string" },
+              "stockChartStyle": { "type": "string" },
+              "themeColor": { "type": "string" },
+              "requiresAltText": { "type": "boolean" },
+              "allowsComposerAltTextGeneration": { "type": "boolean" },
+              "allowsViewerAltTextGeneration": { "type": "boolean" },
+              "contentProviderProxy": { "type": "string" },
+              "customAppView": { "type": "unknown" },
+              "includesBlueskyModeration": { "type": "boolean" },
+              "additionalLabelerDIDs": { "type": "array", "items": { "type": "string", "format": "did" } }
+            }
+          },
+          "savedFeedPosts": {
+            "type": "boolean",
+            "description": "Mix saved feed posts into Social Following. Defaults to true when absent. Personal Space only."
+          },
+          "socialTerminology": {
+            "type": "object",
+            "description": "Singular display names shared by Social clients through the account’s Personal Space only. Clients use Post, Follower and Mutual for missing choices.",
+            "properties": {
+              "post": {
+                "type": "string",
+                "enum": ["Post", "Poast", "Skeet"],
+                "maxLength": 5
+              },
+              "follower": {
+                "type": "string",
+                "enum": ["Follower", "oomf"],
+                "maxLength": 8
+              },
+              "mutual": {
+                "type": "string",
+                "enum": ["Mutual", "moot"],
+                "maxLength": 6
+              }
+            }
+          },
           "webAppearance": {
             "type": "object",
             "properties": {
@@ -196,7 +254,7 @@
                   "light",
                   "dark"
                 ],
-                "maxLength": 6
+                "maxLength": 8
               },
               "font": {
                 "type": "string",
@@ -207,12 +265,29 @@
                 ],
                 "maxLength": 7
               },
+              "lightSepia": {
+                "type": "boolean",
+                "default": false
+              },
+              "darkCharcoal": {
+                "type": "boolean",
+                "default": false
+              },
+              "lowercaseUi": {
+                "type": "boolean"
+              },
               "boldText": {
                 "type": "boolean"
               },
               "fontFamily": {
                 "type": "string",
                 "maxLength": 16
+              },
+              "glowIntensity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "default": 50
               },
               "accentColor": {
                 "type": "string",
@@ -228,9 +303,11 @@
                 "enum": [
                   "system",
                   "light",
-                  "dark"
+                  "dark",
+                  "sepia",
+                  "charcoal"
                 ],
-                "maxLength": 6
+                "maxLength": 8
               },
               "font": {
                 "type": "string",
@@ -244,6 +321,7 @@
               "boldText": {
                 "type": "boolean"
               },
+              "glowEnabled": { "type": "boolean" },
               "accentColor": {
                 "type": "string",
                 "maxLength": 16

@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -268,15 +269,28 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 	}
 	boundaries := projectionBatch{tx: tx, insert: `INSERT OR REPLACE INTO appview_pds_read_state_boundaries
 		(viewer_did,sequence,rule_key,is_read,acted_at,author_did,scope_keys,boundary_at,boundary_uri,boundary_at_us)`}
-	hasBoundaries := false
-	for _, op := range projection.Operations {
+	// Visit newest first so a repeated mark-all does not join the same
+	// publication history once per action. Keep older wider ranges.
+	operations := slices.Clone(projection.Operations)
+	slices.SortFunc(operations, func(a, b readstate.Operation) int { return cmp.Compare(b.Sequence, a.Sequence) })
+	type scopeKey struct{ author, sites string }
+	type cutoff struct {
+		micros int64
+		uri    *string
+	}
+	widest := map[scopeKey]cutoff{}
+	seen := map[string]bool{}
+	for _, op := range operations {
 		for _, id := range op.SubjectURIs {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
 			if err := exact.add(ctx, viewer, id, op.Sequence, op.State == readstate.StateRead, op.ActedAt); err != nil {
 				return err
 			}
 		}
 		for _, boundary := range op.Boundaries {
-			hasBoundaries = true
 			key, err := json.Marshal(boundary)
 			if err != nil {
 				return err
@@ -293,6 +307,11 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 			if err != nil {
 				return err
 			}
+			scope := scopeKey{boundary.Scope.AuthorDID, string(keys)}
+			if newer, ok := widest[scope]; ok && (newer.micros > boundaryMicros || newer.micros == boundaryMicros && (newer.uri == nil || boundary.EntryID != nil && *newer.uri >= *boundary.EntryID)) {
+				continue
+			}
+			widest[scope] = cutoff{boundaryMicros, boundary.EntryID}
 			if err := boundaries.add(ctx, viewer, op.Sequence, string(key), op.State == readstate.StateRead,
 				op.ActedAt, boundary.Scope.AuthorDID, string(keys), boundary.CreatedAt, boundary.EntryID, boundaryMicros); err != nil {
 				return err
@@ -305,9 +324,13 @@ func installProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid st
 	if err := boundaries.flush(ctx); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, projectionMarkInsert(hasBoundaries), viewer); err != nil {
+	if _, err := tx.ExecContext(ctx, projectionMarkInsert(len(widest) > 0), viewer); err != nil {
 		return err
 	}
+	return finishProjection(ctx, tx, viewer, manifest, cid)
+}
+
+func finishProjection(ctx context.Context, tx *sql.Tx, viewer, manifest, cid string) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO appview_pds_read_state_authority(viewer_did,manifest,manifest_cid,projection_ready,last_accessed_at)
 		VALUES(?,?,?,1,?) ON CONFLICT(viewer_did) DO UPDATE SET manifest=excluded.manifest,
 			manifest_cid=excluded.manifest_cid,projection_ready=1,last_accessed_at=excluded.last_accessed_at`,

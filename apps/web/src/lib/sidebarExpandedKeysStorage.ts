@@ -1,3 +1,4 @@
+import { isOptimisticFolderRkey } from "@/lib/optimisticSidebarFolder";
 import {
   SIDEBAR_SEC_FOLDERS,
   SIDEBAR_SEC_PUBLICATIONS,
@@ -6,8 +7,7 @@ import {
 export const SIDEBAR_EXPANDED_KEYS_STORAGE_KEY =
   "the-social-wire.sidebar-expanded-keys.v1";
 
-export const SIDEBAR_FOLDER_EXPAND_MIGRATE_EVENT =
-  "the-social-wire:sidebar-folder-expand-migrate";
+export const SIDEBAR_KEYS_CHANGED = "the-social-wire:sidebar-keys-changed";
 
 const FOLDER_EXPAND_PREFIX = "folder:";
 
@@ -28,13 +28,20 @@ export function defaultSidebarExpandedKeys(): Set<string> {
 }
 
 type ExpandedKeysStore = Record<string, string[]>;
+const volatileStores = new WeakMap<object, ExpandedKeysStore>();
+
+export function isTemporarySidebarKey(key: string) {
+  return isOptimisticFolderRkey(rkeyFromFolderExpandKey(key) ?? "");
+}
 
 function readStore(storage: Pick<Storage, "getItem">): ExpandedKeysStore {
   try {
+    const fallback = volatileStores.get(storage);
+    if (fallback) return { ...fallback };
     const raw = storage.getItem(SIDEBAR_EXPANDED_KEYS_STORAGE_KEY);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") return {};
     return parsed as ExpandedKeysStore;
   } catch {
     return {};
@@ -47,9 +54,11 @@ function writeStore(
 ): void {
   try {
     storage.setItem(SIDEBAR_EXPANDED_KEYS_STORAGE_KEY, JSON.stringify(store));
+    volatileStores.delete(storage);
   } catch {
-    /* quota / private mode */
+    volatileStores.set(storage, store);
   }
+  if (typeof window !== "undefined") window.dispatchEvent(new window.Event(SIDEBAR_KEYS_CHANGED));
 }
 
 export function loadSidebarExpandedKeys(
@@ -58,7 +67,7 @@ export function loadSidebarExpandedKeys(
 ): Set<string> {
   if (!did) return defaultSidebarExpandedKeys();
   const keys = readStore(storage)[did];
-  if (!keys?.length) return defaultSidebarExpandedKeys();
+  if (!Array.isArray(keys) || !keys.every(key => typeof key === "string")) return defaultSidebarExpandedKeys();
   return new Set(keys);
 }
 
@@ -88,19 +97,43 @@ export function migrateStoredSidebarFolderExpandKey(
   const next = new Set(current);
   next.delete(oldKey);
   next.add(folderExpandKey(newRkey));
-  saveSidebarExpandedKeys(storage, did, next);
+  editSidebarExpandedKeys(storage, did, next, [folderExpandKey(newRkey), oldKey]);
+}
 
-  if (typeof window !== "undefined") {
-    try {
-      window.dispatchEvent(
-        new CustomEvent(SIDEBAR_FOLDER_EXPAND_MIGRATE_EVENT, {
-          detail: { did, oldRkey, newRkey },
-        })
-      );
-    } catch {
-      /* jsdom and other minimal runtimes may lack CustomEvent */
-    }
+// Store dirty keys alongside the snapshot so a reload cannot separate an edit
+// from its retry marker. Their membership in the snapshot determines add/remove.
+export function editSidebarExpandedKeys(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  did: string,
+  keys: Set<string>,
+  changed: string[]
+) {
+  const store = readStore(storage);
+  const saved = store[`pending:${did}`];
+  const pending = new Set(Array.isArray(saved) ? saved : []);
+  for (const key of changed) {
+    if (!isTemporarySidebarKey(key)) pending.add(key);
   }
+  store[did] = [...keys];
+  store[`pending:${did}`] = [...pending];
+  writeStore(storage, store);
+}
+
+export function acceptSidebarExpandedKeys(did: string, keys: string[]) {
+  const store = readStore(window.localStorage);
+  const temporary = [...loadSidebarExpandedKeys(window.localStorage, did)].filter(isTemporarySidebarKey);
+  store[did] = [...new Set([...keys, ...temporary])];
+  delete store[`pending:${did}`];
+  writeStore(window.localStorage, store);
+}
+
+export function sidebarKeysSnapshot(did: string) {
+  const store = readStore(window.localStorage);
+  const pending = store[`pending:${did}`];
+  return JSON.stringify({
+    keys: store[did],
+    pending: Array.isArray(pending) ? pending.filter(key => typeof key === "string") : [],
+  });
 }
 
 /** Legacy expand keys used folder AT-URIs before rkey-based keys. */

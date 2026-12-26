@@ -1,15 +1,17 @@
+import { verifyRun } from './github-runs.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deploymentContext, deploymentTargets, assertCurrentBranch, prepareSourceArchive, verifyPreviewDomainStaging, deploymentArguments, waitForVerification, command } from './tangled-deploy.mjs';
+import { acceptedRuntimeLayout } from './schema-runtime.mjs';
 import { verifyCheckout } from './tangled-verify.mjs';
 import { DEVELOPMENT_TEAM_ID, DEVELOPMENT_PROJECT_ID, DevelopmentScheduleError, requestDevelopmentSchedule } from './development-schedules.mjs';
 
 export const team = DEVELOPMENT_TEAM_ID;
 export const projectID = DEVELOPMENT_PROJECT_ID;
-export const repository = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+export const repository = 'did:plc:k5ntnrs3u7ttf2zzdod4bdln';
 export const workflow = 'initialize-development-schema.yml';
 export const schema = 'scheduling-turso-v2-calendar-mirrors';
 const task = 'development-schema-initialization';
@@ -53,7 +55,7 @@ export function schemaTaskConfiguration(context, challengeHash, expiresAt) {
     env: { APP_ENV: 'dev', RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external',
       DEPLOY_SCHEMA_INITIALIZATION: 'false', DEVELOPMENT_SCHEMA_TASK: 'true', SCHEMA_TASK_CHALLENGE_HASH: challengeHash,
       SCHEMA_TASK_REVISION: context.sha, SCHEMA_TASK_EXPIRES_AT: expiresAt, SCHEDULING_PUBLIC_ORIGIN: 'https://api.testing.thesocialwire.app',
-      SOCIAL_DRAFTS_ENABLED: 'true', SOCIAL_DRAFT_STORAGE_BACKEND: 'vercel-blob' },
+      SOCIAL_DRAFT_STORAGE_BACKEND: 'vercel-blob' },
     services: { 'schema-initializer': { root: 'services/appview', framework: 'go', entrypoint: 'cmd/schema-initialize/main.go',
       buildCommand: 'go build -trimpath -ldflags="-s -w" -o "$VERCEL_OUTPUT_FILE" ./cmd/schema-initialize',
       functions: { 'cmd/schema-initialize/main.go': { maxDuration: 300, regions: ['sfo1'] } } } },
@@ -95,6 +97,7 @@ export function verifyTaskResponse(body, action, context) {
 }
 
 export async function verifyInitializationWorkflow(context, request = fetch) {
+  if (context.github) return verifyRun(context.pipeline, workflow, context.branch, context.sha, { running: true, request });
   const url = new URL('/xrpc/org.tangled.ci.getPipeline', context.spindle);
   url.searchParams.set('repo', context.repo); url.searchParams.set('pipeline', context.pipeline);
   const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
@@ -136,13 +139,7 @@ export function verifyOldDevelopmentRuntime(deployment) {
     (deployment.teamId ?? deployment.ownerId) !== team || deployment.readyState !== 'READY' ||
     (deployment.target != null && deployment.target !== 'preview') || branch !== 'dev' || !/^[a-f0-9]{40}$/.test(commit ?? '') ||
     !/^[A-Za-z0-9_-]{1,128}$/.test(deployment.creator?.uid ?? '') || !Array.isArray(deployment.services)) throw new Error('Old Development runtime identity is not verified.');
-  const services = deployment.services.filter(service => service.name !== 'web');
-  const names = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
-  if (services.length !== names.length || names.some(name => services.filter(service => service.name === name).length !== 1) ||
-    services.some(service => service.root !== 'services/appview' || !service.entrypoint ||
-      !service.functions || Object.keys(service.functions).length !== 1 || service.functions[service.entrypoint]?.maxDuration !== 300) ||
-    services.filter(service => service.name === 'maintenance' || service.name === 'scheduling').some(service =>
-      service.framework !== 'go' || service.entrypoint !== `cmd/${service.name}/main.go`)) throw new Error('Old Development function duration limits must all be exactly 300 seconds.');
+  acceptedRuntimeLayout(deployment.services);
   return { deploymentID: deployment.id, creatorUID: deployment.creator.uid };
 }
 
@@ -224,8 +221,8 @@ export async function initializeDevelopmentSchema({ cwd = process.cwd(), environ
   const verifySource = checkout ?? (sha => verifyCheckout(sha, { cwd, readGit }));
   const before = verifySource(context.sha);
   const remote = readGit(['remote', 'get-url', 'origin']).trim();
-  if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-    `https://knot1.tangled.sh/${repository}`].includes(remote)) throw new Error('Canonical Tangled source is required.');
+  if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
+    `https://knot1.tangled.sh/${repository}`, `ssh://git@knot1.tangled.sh/${repository}`, 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Canonical Tangled source is required.');
   assertCurrentBranch(context, readGit);
   await wait(context, { attempts: 1, intervalMS: 0 });
   await verifyWorkflow(context, request);

@@ -56,7 +56,7 @@ export async function refreshReaderFeeds({
   signal?: AbortSignal;
   onNewArticleIds?: (ids: readonly string[]) => void;
   isCurrentSession?: () => boolean;
-}): Promise<{ newArticleCount: number }> {
+}): Promise<{ newArticleCount: number; privateRSSPartial?: boolean }> {
   const signal = AbortSignal.any([...(callerSignal ? [callerSignal] : []), AbortSignal.timeout(30_000)]);
   signal.throwIfAborted();
   if (!viewerDid) return { newArticleCount: 0 };
@@ -89,6 +89,7 @@ export async function refreshReaderFeeds({
   ));
   const addedIds = new Set<string>();
   const failures: unknown[] = [];
+  let privateRSSPartial = false;
   let nextIndex = 0;
   const refreshNext = async () => {
     while (nextIndex < activeQueries.length) {
@@ -122,6 +123,7 @@ export async function refreshReaderFeeds({
         queryClient.setQueryData<InfiniteData<EntriesPage>>(query.queryKey, current =>
           mergeFeedRefreshForFilter(current, freshPage, scope.filter)
         );
+        privateRSSPartial ||= !!freshPage.privateRSSPartial;
         for (const entry of freshPage.entries) {
           if (!previousIds.has(entry.entryId)) addedIds.add(entry.entryId);
         }
@@ -144,5 +146,5 @@ export async function refreshReaderFeeds({
   assertSession();
   onNewArticleIds?.([...addedIds]);
   if (failures.length) throw failures[0];
-  return { newArticleCount: addedIds.size };
+  return { newArticleCount: addedIds.size, ...(privateRSSPartial ? { privateRSSPartial } : {}) };
 }

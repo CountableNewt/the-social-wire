@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { fetchForgeEmbed, forgeEmbedReference } from "@/lib/forgeEmbed/forgeEmbedClient";
+import { fetchForgeEmbed, fetchTangledRepoLanguages, forgeEmbedReference } from "@/lib/forgeEmbed/forgeEmbedClient";
 
 const OWNER_DID = "did:plc:qy5pluw2bsuq2x6albsgkvx3";
 const REPO_DID = "did:plc:akmh2xiv3o33rhjl6v3iyn6n";
@@ -200,16 +200,21 @@ test("fetches Tangled repo metadata without credentials via Bobbin XRPC", async 
     knot: "knot1.tangled.sh",
     spindle: "spindle.tangled.network",
     topics: ["atprotocol", "bluesky"],
-    languages: [
-      { name: "TypeScript", percentage: 59.1 },
-      { name: "Swift", percentage: 21.3 },
-      { name: "Go", percentage: 19.1 },
-      { name: "CSS", percentage: 0.5 },
-    ],
+    repoDid: REPO_DID,
+    languages: [],
     stars: 18,
     openIssues: 14,
     openPulls: 3,
   });
+  expect(paths.some(path => path.endsWith("org.tangled.git.listLanguages"))).toBe(false);
+
+  if (embed?.kind !== "repo") throw new Error("Expected a repo embed.");
+  expect(await fetchTangledRepoLanguages(embed)).toEqual([
+    { name: "TypeScript", percentage: 59.1 },
+    { name: "Swift", percentage: 21.3 },
+    { name: "Go", percentage: 19.1 },
+    { name: "CSS", percentage: 0.5 },
+  ]);
 });
 
 test("fetches Tangled pull request ticket and patch rounds", async () => {
@@ -331,6 +336,7 @@ test("fetches Knotless repo and commit metadata via knotless.dev XRPC", async ()
       if (url.pathname.endsWith("dev.knotless.getRepo")) {
         return Response.json({
           uri: `at://${KNOTLESS_DID}/dev.knotless.repo/webauthn-pds`,
+          key: "3n44sv7nyggjk",
           owner: { did: KNOTLESS_DID, handle: "johnandersen777.bsky.social" },
           name: "webauthn-pds",
           description: "Browser-hosted atproto PDS secured by WebAuthn passkeys",
@@ -393,6 +399,7 @@ test("fetches Knotless repo and commit metadata via knotless.dev XRPC", async ()
     provider: "knotless",
     kind: "repo",
     ownerHandle: "johnandersen777.bsky.social",
+    repoKey: "3n44sv7nyggjk",
     name: "webauthn-pds",
     stars: 12,
     forks: 3,
@@ -422,4 +429,12 @@ test("fetches Knotless repo and commit metadata via knotless.dev XRPC", async ()
     filesChanged: 1,
     diffFile: "app/deno.json",
   });
+});
+
+test("never exposes a public star target for a private Knotless repository", async () => {
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(mockFetch(async () => Response.json({
+    uri: `at://${KNOTLESS_DID}/dev.knotless.repo/hidden`, name: "hidden", key: "3n44sv7nyggjk", private: true,
+  })));
+  restores.push(() => fetchSpy.mockRestore());
+  await expect(fetchForgeEmbed({ href: `https://knotless.dev/${KNOTLESS_DID}/hidden` })).rejects.toThrow("Public Knotless repository not found");
 });

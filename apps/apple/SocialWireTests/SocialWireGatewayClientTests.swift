@@ -9,8 +9,11 @@ struct SocialWireGatewayClientTests {
     @Test("Visible link cards request only their matching rich embed", arguments: [
         ("https://host.example/b/publisher/story", "article"),
         ("https://host.example/strings/actor/key", "article"),
-        ("https://tangled.org/strings/author/key", "tangled"),
-        ("https://tangled.sh/strings/author/key", "tangled"),
+        ("https://tangled.org/strings/author.test/key", "tangled"),
+        ("https://tangled.sh/strings/author.test/key", "tangled"),
+        ("https://www.tangled.org/@author.test/strings/key", "tangled"),
+        ("https://tangled.org/author.test/repository", "none"),
+        ("https://tangled.org/author.test/repository/issues/42", "none"),
         ("https://atmo.rsvp/p/author/e/event", "event"),
         ("https://host.example/animated.gif", "none")
     ])

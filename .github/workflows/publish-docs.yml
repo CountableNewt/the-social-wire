@@ -1,0 +1,38 @@
+name: Publish docs
+on:
+  push:
+    branches: [main]
+    paths: ['docs/wiki/**', 'docs/user-guide/**', 'docs/lichen-*.json', 'scripts/ci/publish-docs*', '.github/workflows/publish-docs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: publish-docs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.repository == 'CountableNewt/the-social-wire' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: node scripts/ci/publish-docs.mjs
+        env:
+          LICHEN_GIT_SSH_KEY: ${{ secrets.LICHEN_GIT_SSH_KEY }}
+          LICHEN_STATE_KEY: ${{ secrets.LICHEN_STATE_KEY }}
+          TANGLED_PIPELINE_KIND: ${{ github.event_name == 'push' && 'push' || 'manual' }}
+          TANGLED_REF: ${{ github.ref }}
+          TANGLED_REF_NAME: main
+          TANGLED_SHA: ${{ github.sha }}
+          TANGLED_REPO_REPO_DID: did:plc:k5ntnrs3u7ttf2zzdod4bdln
+          TANGLED_PIPELINE_ID: ${{ github.run_id }}

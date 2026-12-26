@@ -12,12 +12,15 @@ import type {
 } from "@/lib/publicationProjectionClient";
 import { normalizeHttpUrlToHttps } from "@/lib/publicResourceUrl";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
+import { FEED_PAGE_SIZE } from "@/lib/feedPageSize";
 import { socialWireXrpc } from "@/lib/socialWireXrpc";
 import { sourceRefreshErrorFromResponse } from "@/lib/publicationSourceRefreshError";
 import { isRssPublicationId } from "@/lib/rssFeedCore";
 import { requestUnreadCountChunk } from "@/lib/appViewUnreadCountRequests";
 
 export type AppViewEntriesPage = {
+  privateRSSPartial?: boolean;
+  privateRSSMore?: boolean;
   entries: EntryListItem[];
   cursor?: string;
 };
@@ -179,18 +182,41 @@ export async function listEntriesFromAppView(args: {
   };
 }
 
-export async function listAggregateFeedFromAppView(args: {
+type AggregateFeedRequest = {
   feed: AggregateAppViewFeed;
   cursor?: string;
   limit?: number;
   filter?: ArticleListFilter;
   oauthSession: OAuthSession;
   signal?: AbortSignal;
-}): Promise<AppViewEntriesPage> {
+};
+
+export async function listAggregateFeedFromAppView(args: AggregateFeedRequest): Promise<AppViewEntriesPage> {
+  // An empty private window can precede a healthy publisher. Follow only
+  // explicit continuations and keep the original request's cancellation scope.
+  const seen = new Set<string>();
+  let cursor = args.cursor;
+  let partial = false;
+  for (;;) {
+    args.signal?.throwIfAborted();
+    if (cursor) {
+      if (seen.has(cursor)) throw new Error("Private feed pagination repeated a cursor");
+      seen.add(cursor);
+    }
+    const page = await fetchAggregateFeedPage({ ...args, cursor });
+    partial ||= !!page.privateRSSPartial;
+    if (page.entries.length || !page.privateRSSMore || !page.cursor) {
+      return partial ? { ...page, privateRSSPartial: true } : page;
+    }
+    cursor = page.cursor;
+  }
+}
+
+async function fetchAggregateFeedPage(args: AggregateFeedRequest): Promise<AppViewEntriesPage> {
   const {
     feed,
     cursor,
-    limit = 50,
+    limit = FEED_PAGE_SIZE,
     filter = "all",
     oauthSession,
     signal,
@@ -226,6 +252,8 @@ export async function listAggregateFeedFromAppView(args: {
     cursor?: string;
   };
   return {
+    ...(res.headers.get("X-AppView-Private-RSS-Partial") === "true" ? { privateRSSPartial: true } : {}),
+    ...(res.headers.get("X-AppView-Private-RSS-More") === "true" ? { privateRSSMore: true } : {}),
     entries: (json.entries ?? []).map((row) => {
       const normalizedOriginal = row.originalUrl?.trim()
         ? normalizeHttpUrlToHttps(row.originalUrl)

@@ -1,17 +1,20 @@
 import { grantedOAuthSessionFixture } from "./oauthSessionFixture";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ModerationOpts } from "@atproto/api";
 import * as Moderation from "@atproto/api";
 import * as Navigation from "next/navigation";
+import * as Settings from "@/hooks/useSocialModerationSettings";
 import * as Auth from "@/hooks/useAuth";
 import * as Catalog from "@/hooks/useBlueskySocialCatalog";
 import * as Profile from "@/hooks/useBlueskyProfile";
 import * as Timeline from "@/hooks/useBlueskyProfileTimeline";
 import * as Bio from "@/lib/profileBioFacets";
 import * as ProfileLinkClient from "@/lib/profileLinks";
+import * as TealClient from "@/lib/tealListeningStatus";
 import * as Atproto from "@/lib/atprotoClient";
+import { Toaster } from "@/components/shared/Toaster";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import ProfilePage from "@/app/social/profile/page";
 import { socialProfilePageHref } from "@/lib/socialProfileNavigation";
@@ -52,6 +55,8 @@ beforeEach(() => {
   restores.push(() => bio.mockRestore());
   const links = spyOn(ProfileLinkClient, "loadProfileLinks").mockImplementation(async actor => [{ uri: `at://${actor}/app.bsky.actor.link/site`, url: `https://${actor === did ? "viewer" : "other"}.example/`, title: actor === did ? "My Website" : "Other Website", domain: actor === did ? "viewer.example" : "other.example" }]);
   restores.push(() => links.mockRestore());
+  const teal = spyOn(TealClient, "loadTealListeningStatus").mockResolvedValue(null);
+  restores.push(() => teal.mockRestore());
   const profile = spyOn(Profile, "useBlueskyProfile").mockImplementation(() => ({ data: profileValue, isError: false, isPending: false, refetch: mock(async () => undefined) } as unknown as ReturnType<typeof Profile.useBlueskyProfile>));
   const timeline = spyOn(Timeline, "useBlueskyProfileTimeline").mockReturnValue({ data: { pages: [{ feed: [] }] }, isError: false, isPending: false, hasNextPage: false } as unknown as ReturnType<typeof Timeline.useBlueskyProfileTimeline>);
   restores.push(() => profile.mockRestore(), () => timeline.mockRestore());
@@ -61,6 +66,51 @@ afterEach(() => { cleanup(); cache.clear(); restores.splice(0).reverse().forEach
 function show() { return render(<QueryClientProvider client={cache}><SidebarProvider><ProfilePage /></SidebarProvider></QueryClientProvider>); }
 
 describe("other-user profile page", () => {
+  for (const membership of ["preview", "active", "required"] as const) {
+    it(`opens a rounded-square labeler profile with ${membership} controls`, () => {
+      Object.assign(profileValue, { associated: { labeler: true } });
+      const service = {
+        did: profileValue.did, profile: profileValue, mandatory: membership === "required",
+        definitions: [Moderation.interpretLabelValueDefinition({
+          identifier: "trusted", severity: "inform", blurs: "none", defaultSetting: "warn",
+          locales: [{ lang: "en", name: "Trusted", description: "Trusted source" }],
+        }, profileValue.did)],
+      };
+      const mutate = mock((value: unknown, options?: { onError?: (error: Error) => void }) => { void value; void options; });
+      const hook = spyOn(Settings, "useSocialModerationSettings").mockReturnValue({
+        settings: { data: { moderation, labelers: membership === "preview" ? [] : [service] } },
+        lookup: { data: service }, change: { mutate },
+      } as unknown as ReturnType<typeof Settings.useSocialModerationSettings>);
+      restores.push(() => hook.mockRestore());
+      show();
+      const button = (name: string) => screen.getByRole("button", { name });
+      expect(button("Labels").getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByLabelText("Other Person").className).toContain("rounded-[20%]");
+      expect(button("Show Badge")).toBeTruthy();
+      if (membership === "preview") {
+        expect(button("Show Badge").hasAttribute("disabled")).toBe(true);
+        fireEvent.click(button("Subscribe"));
+        expect(mutate).toHaveBeenCalledWith({ type: "subscribe", did: profileValue.did }, expect.anything());
+      } else if (membership === "active") {
+        fireEvent.click(button("Unsubscribe"));
+        fireEvent.click(button("Cancel"));
+        expect(mutate).not.toHaveBeenCalled();
+        fireEvent.click(button("Unsubscribe"));
+        fireEvent.click(button("Confirm Removal"));
+        expect(mutate).toHaveBeenCalledWith({ type: "unsubscribe", did: profileValue.did }, expect.anything());
+      } else {
+        expect(screen.queryByRole("button", { name: "Unsubscribe" })).toBeNull();
+        fireEvent.click(button("Off"));
+        expect(mutate).toHaveBeenCalledWith({ type: "label", did: profileValue.did, label: "trusted", visibility: "ignore" }, expect.anything());
+        render(<Toaster />);
+        act(() => mutate.mock.calls[0]?.[1]?.onError?.(new Error("offline")));
+        expect(screen.getByRole("alert").textContent).toContain("Could Not Update Labeler Settings");
+      }
+      fireEvent.click(button("Posts"));
+      expect(screen.queryByText("Labeler Settings")).toBeNull();
+    });
+  }
+
   it("reuses profile identity and content tabs while keeping private likes and own controls separate", async () => {
     show();
     expect(screen.getByRole("heading", { name: "Other Person he/they" })).toBeTruthy();
@@ -116,9 +166,17 @@ describe("other-user profile page", () => {
     const follow = mock(async () => ({ uri: `at://${did}/app.bsky.graph.follow/one`, cid: "cid" }));
     const agent = spyOn(Atproto, "createOAuthAgent").mockReturnValue({ follow } as unknown as ReturnType<typeof Atproto.createOAuthAgent>);
     restores.push(() => agent.mockRestore());
+    profileValue.viewer = { followedBy: "at://did:plc:other/app.bsky.graph.follow/incoming" };
     show();
+    const chip = screen.getByText("Follows You");
+    for (const token of ["rounded-full", "border-(--purple-border)", "bg-(--purple-surface)", "text-(--purple-foreground)"]) {
+      expect(chip.classList.contains(token)).toBe(true);
+    }
+    const relationshipStyle = chip.className;
     fireEvent.click(screen.getByRole("button", { name: "Follow @other.test" }));
     await screen.findByRole("button", { name: "Following @other.test" });
+    expect(screen.getByText("Mutuals").className).toBe(relationshipStyle);
+    expect(screen.queryByText("Follows You")).toBeNull();
     expect(follow).toHaveBeenCalledTimes(1);
     expect(follow).toHaveBeenCalledWith(post.author.did);
     expect(cache.getQueryData<string>(["blueskySocial", did, "following", 0, post.author.did])).toBe(`at://${did}/app.bsky.graph.follow/one`);
@@ -145,6 +203,55 @@ describe("other-user profile page", () => {
     expect(screen.queryByText("he/they")).toBeNull();
     expect(Bio.resolveProfileBioFacets).not.toHaveBeenCalled();
   });
+  it("renders profile labels and teal.fm listening status when available and withholds them when blocked", async () => {
+    const labelerDid = "did:plc:profilelabeler0000000000";
+    const def = Moderation.interpretLabelValueDefinition({
+      identifier: "journalist",
+      severity: "inform",
+      blurs: "none",
+      defaultSetting: "warn",
+      locales: [{ lang: "en", name: "Journalist", description: "Verified journalist." }],
+    }, labelerDid);
+    const catalog = spyOn(Catalog, "useBlueskySocialCatalog").mockReturnValue({
+      data: {
+        feeds: [],
+        moderation: {
+          ...moderation,
+          prefs: { ...moderation.prefs, labelers: [{ did: labelerDid, labels: {} }] },
+          labelDefs: { [labelerDid]: [def] },
+        },
+      },
+      isError: false,
+      error: undefined,
+      refetch: mock(async () => undefined),
+    } as unknown as ReturnType<typeof Catalog.useBlueskySocialCatalog>);
+    restores.push(() => catalog.mockRestore());
+    const now = Date.now();
+    const teal = spyOn(TealClient, "loadTealListeningStatus").mockResolvedValue({
+      trackName: "Starlight",
+      artists: ["Muse"],
+      startedAt: now - 30_000,
+      expiresAt: now + 300_000,
+    });
+    restores.push(() => teal.mockRestore());
+    (profileValue as Record<string, unknown>).labels = [{
+      src: labelerDid,
+      uri: post.author.did,
+      val: "journalist",
+      cts: "2026-10-10T00:00:00Z",
+    }];
+
+    const view = show();
+    expect(screen.getByRole("button", { name: "Journalist" })).toBeTruthy();
+    expect(await screen.findByRole("status", { name: "Listening to Starlight by Muse on teal.fm" })).toBeTruthy();
+
+    view.unmount();
+    profileValue.viewer = { blocking: "at://did:plc:viewer/app.bsky.graph.block/one" };
+    show();
+    expect(screen.queryByRole("button", { name: "Journalist" })).toBeNull();
+    expect(screen.queryByRole("status", { name: /teal\.fm/ })).toBeNull();
+  });
+
   it("validates internal profile destinations and rejects external Back destinations", () => {
     expect(socialProfilePageHref("did:plc:other", "/social/explore?q=trees&type=people")).toContain("returnTo=%2Fsocial%2Fexplore%3Fq%3Dtrees%26type%3Dpeople");
     expect(() => socialProfilePageHref("javascript:alert(1)")).toThrow("invalid");

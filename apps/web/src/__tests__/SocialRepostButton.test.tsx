@@ -98,7 +98,8 @@ it("previews the selected target and publishes only on explicit submission with 
   expect(screen.getByRole("button", { name: "Post Quote" }).hasAttribute("disabled")).toBe(true);
   fireEvent.change(field, { target: { value: "My Quote Comment" } });
   fireEvent.click(screen.getByRole("button", { name: "Post Quote" }));
-  await screen.findByText("Quote Post Published");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText("Quote Post Published")).toBeNull();
   expect(publish).toHaveBeenCalledTimes(1);
   expect(publish.mock.calls[0]![0]).toMatchObject({ session: oauth, text: "My Quote Comment", quoteTo: post });
   expect(publish.mock.calls[0]![0].replyTo).toBeUndefined();
@@ -149,7 +150,8 @@ it("preserves failed quotes and retries with the same target and draft", async (
   await screen.findByRole("alert");
   expect(field.value).toBe("Preserve My Quote");
   fireEvent.click(screen.getByRole("button", { name: "Post Quote" }));
-  await screen.findByText("Quote Post Published");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText("Quote Post Published")).toBeNull();
   expect(publish).toHaveBeenCalledTimes(2);
   expect(publish.mock.calls[1]![0]).toMatchObject({ text: "Preserve My Quote", quoteTo: post });
 });

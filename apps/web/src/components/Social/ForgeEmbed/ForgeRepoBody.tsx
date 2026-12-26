@@ -1,9 +1,10 @@
 "use client";
 
-import { CircleDot, GitBranch, GitCommitHorizontal, GitFork, GitPullRequest, Star } from "lucide-react";
+import { CircleDot, GitBranch, GitCommitHorizontal, GitFork, GitPullRequest } from "lucide-react";
 import type { ForgeRepoEmbed } from "@/lib/forgeEmbed/forgeEmbedTypes";
 import { ForgeFolioShell } from "./ForgeFolioShell";
 import { ForgeCopyButton, ForgeProviderMark, formatRelativeDate, providerDisplayName } from "./ForgeIcons";
+import { ForgeStarButton } from "./ForgeStarButton";
 import { ForgeLanguageBar } from "./ForgeLanguageBar";
 
 export function ForgeRepoBody({ data }: { data: ForgeRepoEmbed }) {
@@ -24,15 +25,10 @@ export function ForgeRepoBody({ data }: { data: ForgeRepoEmbed }) {
       headerSubtitle={subtitle}
       headerHref={data.href}
       headerRight={
-        <div className="flex items-center gap-1.5">
-          {data.stars !== undefined ? (
-            <span className="inline-flex min-h-7 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-xs font-semibold tabular-nums text-foreground">
-              <Star aria-hidden="true" className="size-3.5 text-amber-500" />
-              {data.stars}
-            </span>
-          ) : null}
-          {data.cloneUrl ? <ForgeCopyButton value={data.cloneUrl} label="Clone" compact /> : null}
-        </div>
+        <ForgeStarButton
+          data={data}
+          trailing={data.cloneUrl ? <ForgeCopyButton value={data.cloneUrl} label="Clone" compact /> : null}
+        />
       }
       dockLeft={
         data.latestCommit ? (

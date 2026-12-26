@@ -28,6 +28,7 @@ import {
   listAggregateFeedFromAppView,
   shouldRetryAppViewRequest,
   type AggregateAppViewFeed,
+  type AppViewEntriesPage,
 } from "@/lib/thinAppViewClient";
 import { recordClientPerformance } from "@/lib/clientPerformanceTelemetry";
 import { useAuth } from "./useAuth";
@@ -48,7 +49,7 @@ export const AGGREGATE_ENTRIES_QUERY_KEY = (
 export const ENTRY_DETAIL_QUERY_KEY = (entryId: string) =>
   ["entry", entryId] as const;
 
-export type EntriesPage = { entries: EntryListItem[]; cursor?: string };
+export type EntriesPage = AppViewEntriesPage;
 
 /** Matches {@link useEntries} `staleTime` / `prefetchInfiniteQuery` for entry lists. */
 export const ENTRIES_QUERY_STALE_MS = 30_000;

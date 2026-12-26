@@ -157,11 +157,13 @@ targets:
         excludes:
           - BookmarksTimelineSourceTests.swift
           - DelegatedAccountsTests.swift
+          - ForgeDetailRouteTests.swift
           - LiveArticleTests.swift
           - LivePostTests.swift
           - ProfileAndAnalyticsTests.swift
           - ProfilePronounsTests.swift
           - SkejSchedulingTests.swift
+          - TangledRepositoryCacheTests.swift
     dependencies:
       - target: SocialWireMac
     settings:

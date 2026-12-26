@@ -1,6 +1,6 @@
 # Monorepo Layout
 
-The canonical source is [samclemente.me/the-social-wire](https://tangled.org/samclemente.me/the-social-wire).
+The canonical source is [CountableNewt/the-social-wire](https://github.com/CountableNewt/the-social-wire).
 
 ```text
 the-social-wire/
@@ -21,10 +21,8 @@ the-social-wire/
     user-guide/   # Public non-technical user guide Markdown
     historical/   # Retired references, excluded from publishing
   scripts/        # CI, maintenance and verification tools
-  .tangled/workflows/
-                    # Canonical Web/Go checks and controlled deployments
   .github/workflows/
-                    # Historical integration retained during acceptance
+                    # Canonical Web/Go checks and controlled deployments
   vercel.ts         # Root Vercel Services configuration
 ```
 

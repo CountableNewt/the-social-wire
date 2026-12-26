@@ -258,3 +258,32 @@ it("isolates credential lookups by OAuth session and retries after a failure", a
   expect((await gatewayFetch(first, firstPath)).ok).toBe(true);
   expect(completed).toEqual(["second", "first"]);
 });
+
+it("allows another podcast to load while the first episode page is pending", async () => {
+  const { oauth } = session();
+  const held = deferred<Response>();
+  let preflights = 0;
+  let started = false;
+  const episodes = "/xrpc/app.thesocialwire.podcast.getEpisodes?showId=";
+  globalThis.fetch = mock(async (input, init) => {
+    if (String(input).endsWith("/v1/auth/session")) {
+      preflights++;
+      return ok("receipt");
+    }
+    expect(new Headers(init?.headers).get(RECEIPT)).toBe("receipt");
+    if (String(input).endsWith("slow")) {
+      started = true;
+      return held.promise;
+    }
+    return ok();
+  }) as unknown as typeof fetch;
+  const slow = gatewayFetch(oauth, episodes + "slow");
+  try {
+    await until(() => started);
+    expect((await gatewayFetch(oauth, episodes + "fast")).status).toBe(200);
+    expect(preflights).toBe(1);
+  } finally {
+    held.resolve(ok());
+    await slow;
+  }
+});

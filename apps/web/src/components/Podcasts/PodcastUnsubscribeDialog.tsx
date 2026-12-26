@@ -11,7 +11,7 @@ export function PodcastUnsubscribeDialog({ item, onRemoved }: { item: LibrarySho
   const [open, setOpen] = useState(false);
   const title = item.show?.title ?? item.subscription.title;
   return <Dialog open={open} onOpenChange={next => { if (next) unsubscribe.reset(); setOpen(next); }}>
-    <DialogTrigger render={<Button variant="ghost" size="sm" />}>Unsubscribe</DialogTrigger>
+    <DialogTrigger render={<Button variant="outline" size="sm" />}>Unsubscribe</DialogTrigger>
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Unsubscribe From {title}?</DialogTitle>

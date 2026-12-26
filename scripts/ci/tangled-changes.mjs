@@ -21,6 +21,7 @@ const webMatchers = [
   /^scripts\/check-bun-coverage-inventory\.ts$/,
   /^scripts\/generate-native-oauth-metadata\.ts$/,
   /^scripts\/ci\/verify-runtime-images/,
+  /^scripts\/ci\/run-web-coverage-batched\.mjs$/,
   /^scripts\/ci\/emit-log\.py$/,
   /^package\.json$/,
   /^bun\.lock$/,
@@ -121,6 +122,11 @@ export function classifyChangedPaths(rawPaths, { matchAll = false } = {}) {
   if (!forceAll) {
     for (const file of files) {
       for (const [section, patterns] of Object.entries(sectionMatchers)) {
+        // Still run verification for tests, but don't publish identical functions.
+        if (section === 'deployable' && (
+          /^services\/appview\/(cmd|internal)\/.*_test\.go$/.test(file) ||
+          /^apps\/web\/src\/__tests__\/.*\.test\.tsx?$/.test(file)
+        )) continue;
         if (!sections[section] && matchesAny(file, patterns)) sections[section] = true;
       }
     }

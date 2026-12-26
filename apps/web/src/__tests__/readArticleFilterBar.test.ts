@@ -1,3 +1,4 @@
+import { ReaderRefreshWarning } from "@/lib/readerRefreshWarning";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { createElement } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -63,13 +64,31 @@ describe("read feed header", () => {
   it.each(["pending", "progress", "failure"])("prioritizes %s manual refresh feedback over an earlier projection failure", state => {
     feed = "subscribed";
     projectionError = new Error("Earlier projection failure");
-    refreshPending = state === "pending";
+    refreshPending = state !== "failure";
     refreshMessage = state === "progress" ? "Refreshing Articles…" : undefined;
     refreshError = state === "failure" ? new Error("Manual refresh failed") : null;
     render(createElement(SidebarProvider, null, createElement(ReadArticleFilterBar)));
     expect(screen.queryByRole("alert")).toBeNull();
     const expected = state === "pending" ? "Refreshing Publications…" : state === "progress" ? "Refreshing Articles…" : "Refresh Incomplete — Try Again";
     expect(screen.getAllByRole("status").some(status => status.textContent === expected)).toBe(true);
+  });
+
+  it("leaves a finished refresh to its toast instead of keeping a status row in the header", () => {
+    feed = "subscribed";
+    refreshMessage = "Refresh Complete";
+    render(createElement(SidebarProvider, null, createElement(ReadArticleFilterBar)));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText("Refresh Complete")).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh Publications" }).title).toBe("Refresh Complete");
+  });
+
+  it("shows a count warning on both layouts without claiming the article refresh failed", () => {
+    feed = "subscribed";
+    refreshError = new ReaderRefreshWarning("Articles Updated — Unread Counts Unavailable", "Try Refresh again.");
+    render(createElement(SidebarProvider, null, createElement(ReadArticleFilterBar)));
+    expect(screen.getAllByText(/Articles Updated — Unread Counts Unavailable/)).toHaveLength(2);
+    expect(screen.queryByText(/Refresh Incomplete/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry Refresh Publications" }).title).toBe("Try Refresh again.");
   });
 
   it("shows visible progress before publication refresh progress arrives", () => {

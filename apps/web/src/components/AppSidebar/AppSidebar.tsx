@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { LogOut, Bookmark, Archive, TvMinimalPlay } from "lucide-react";
+import { LogOut, Bookmark, Archive } from "lucide-react";
+import { sidebarNavigation } from "@/lib/sidebarNavigation";
+import { selectedTopic, type TopicNavigation } from "@/lib/articleTopics";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sidebar,
@@ -47,9 +49,8 @@ import { completeUnreadTotalForPublications, unreadCountedAtLookup } from "@/lib
 import { PublicationTabs } from "./PublicationTabs";
 import { SidebarSocialSection } from "./SidebarSocialSection";
 import { SidebarToolsSection } from "./SidebarToolsSection";
-import { SidebarPodcastsSection } from "./SidebarPodcastsSection";
-import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
-import { ReadLaterSidebarBadge } from "./ReadLaterSidebarBadge";
+import { SidebarMediaSection } from "./SidebarMediaSection";
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
 import { defaultSidebarExpandedKeys } from "@/lib/sidebarExpandedKeysStorage";
 import {
@@ -78,10 +79,13 @@ import {
 } from "./appSidebarFeedSelection";
 import { MobileFeedNavigation } from "./MobileFeedNavigation";
 import { FeedbackDialog } from "./FeedbackDialog";
+import { SidebarSettingsLink } from "./SidebarSettingsLink";
 import { SidebarListsSection } from "./SidebarListsSection";
 import { useStandardReaderList, useStandardReaderLists } from "@/hooks/useStandardReaderLists";
 import type { StandardReaderList } from "@/lib/standardReaderListsClient";
 import { AppSidebarBrandHeader } from "./AppSidebarBrandHeader";
+import { SidebarLayoutsTab } from "@/components/MultiColumn/SidebarLayoutsTab";
+import { useMultiColumnLayoutOptional } from "@/contexts/MultiColumnLayoutContext";
 import { saveReaderFeedSelection } from "@/lib/readerFeedSelectionStorage";
 import { readLaterSidebarButtonClassName } from "./readLaterSidebarButtonStyles";
 import { navigateReaderFeed } from "@/lib/readerFeedNavigation";
@@ -107,6 +111,8 @@ export function AppSidebar({
   const { session, signOut } = useAuth();
   const socialUnread = useSocialUnreadCounts();
   const { setOpenMobile } = useSidebar();
+  const multiColumn = useMultiColumnLayoutOptional();
+
   const readerLists = useStandardReaderLists();
   const viewerDidRef = useRef(session?.did);
   const creatorSearchEpoch = useRef(0);
@@ -431,14 +437,15 @@ export function AppSidebar({
       : readLaterUnread
     : 0;
   const displayedArchiveUnread = showFeedCount("archive") ? archiveUnread : 0;
-  const visible = new Set<ReaderNavigationFeed>(
-    (clientHydrated
-      ? feedPreferences.visibleFeeds
-      : DEFAULT_FEED_DISPLAY_PREFERENCES.visibleFeeds).filter(feed => !isRetiredReaderFeed(feed)),
-  );
   const displayPreferences = clientHydrated ? feedPreferences : DEFAULT_FEED_DISPLAY_PREFERENCES;
-
-  if (displayPreferences.showSocial) visible.add("social");
+  const navigation = sidebarNavigation(displayPreferences);
+  const visible = new Set<ReaderNavigationFeed>(navigation.feeds.filter(feed => !isRetiredReaderFeed(feed)));
+  if (navigation.social.length) visible.add("social");
+  const topics: TopicNavigation | undefined = navigation.topics.length ? {
+    items: navigation.topics,
+    active: pathname === "/topics" ? navigation.topics.find(topic => topic.id === selectedTopic(searchParams.get("topic")).id)?.id ?? null : null,
+    open: id => { setOpenMobile(false); router.push(`/topics?topic=${id}`); },
+  } : undefined;
 
   const openSocialHome = () => {
     if (pathname !== "/social") startSocialNavigationTiming();
@@ -447,7 +454,12 @@ export function AppSidebar({
   };
 
   const selectTopLevelFeed = (feed: ReaderNavigationFeed) => {
-    if (feed === "social") { openSocialHome(); return; }
+    if (feed === "social") {
+      const first = navigation.social[0];
+      if (first?.section === "home") openSocialHome();
+      else if (first) { setOpenMobile(false); router.push(first.href); }
+      return;
+    }
     setSelectedFolderUri(null);
     if (feed === "readLater") {
       router.push("/saved");
@@ -469,7 +481,7 @@ export function AppSidebar({
     }
   }, [currentFeed, setPublicationTab]);
 
-  const publicationsRail = showPublicationsRail && (selectedListUri || (
+  const publicationsRail = !multiColumn?.isMultiColumnActive && showPublicationsRail && (selectedListUri || (
         currentFeed !== "social")) ? (
         <FloatingChromeSurface className={`${floatingSidebarLayoutClassName} mx-2 flex flex-col self-stretch lg:self-start gap-0 group-data-[collapsible=icon]:overflow-hidden lg:fixed lg:mx-0 lg:bottom-4 lg:right-4 lg:top-[calc(var(--environment-banner-height,0px)+1rem)] lg:z-30 lg:w-60 lg:h-auto lg:max-h-[calc(100svh-var(--environment-banner-height,0px)-2rem)] lg:overflow-y-auto lg:overscroll-contain`}>
           {!selectedListUri && pathname.startsWith("/saved") ? (
@@ -556,13 +568,7 @@ export function AppSidebar({
                     prefsMap={prefsMap}
                     sidebarTab="subscribed"
                     listLoading={subscribedPublicationsLoading}
-                    readBulkMarkAllReadConfirmation={
-                      <>
-                        This marks every cached article in Publications (sources not in a
-                        folder) as read. Entries that have not been loaded yet stay unchanged
-                        until you open them.
-                      </>
-                    }
+                    readBulkScopeName="Publications outside folders"
                   />
                 </>
               ) : (
@@ -575,13 +581,7 @@ export function AppSidebar({
                   prefsMap={prefsMap}
                   sidebarTab="following"
                   listLoading={followingPublicationsLoading}
-                  readBulkMarkAllReadConfirmation={
-                    <>
-                      This marks every cached article from publications you follow as read.
-                      Entries that have not been loaded yet stay unchanged until you open
-                      them.
-                    </>
-                  }
+                  readBulkScopeName="Following"
                   gatewayMarkAllReadScopes={[{ kind: "following" }]}
                 />
               )}
@@ -600,6 +600,7 @@ export function AppSidebar({
 
       <SidebarContent className="overflow-y-auto overflow-x-hidden">
         <div className="shrink-0">
+          <SidebarLayoutsTab />
           {visible.has("readLater") || visible.has("archive") ? (
           <SidebarGroup className="pb-1">
             <SidebarGroupLabel>
@@ -616,8 +617,21 @@ export function AppSidebar({
                       ? configuredReadLater.sembleConnection?.collectionName || "Semble Collection"
                       : "Read Later Links"
                   }
-                  isActive={currentFeed === "readLater"}
-                  onClick={() => selectTopLevelFeed("readLater")}
+                  isActive={!multiColumn?.isMultiColumnActive && currentFeed === "readLater"}
+                  onPointerDown={(event) => {
+                    multiColumn?.startSectionDrag(
+                      event,
+                      "saved",
+                      usingSemble
+                        ? configuredReadLater.sembleConnection?.collectionName || "Saved"
+                        : "Saved",
+                    );
+                  }}
+                  onClick={() => {
+                    if (multiColumn?.wasJustDragging()) return;
+                    multiColumn?.exitMultiColumn();
+                    selectTopLevelFeed("readLater");
+                  }}
                   className={readLaterSidebarButtonClassName({
                     usingSemble,
                     count: displayedReadLaterUnread,
@@ -629,7 +643,7 @@ export function AppSidebar({
                       ? configuredReadLater.sembleConnection?.collectionName || "Saved"
                       : "Saved"}
                   </span>
-                  <ReadLaterSidebarBadge
+                  <SidebarCountBadge kind="saved"
                     count={displayedReadLaterUnread}
                   />
                 </SidebarMenuButton>
@@ -638,13 +652,20 @@ export function AppSidebar({
                 <SidebarMenuButton
                   type="button"
                   tooltip="Archived Read Later Links"
-                  isActive={currentFeed === "archive"}
-                  onClick={() => selectTopLevelFeed("archive")}
+                  isActive={!multiColumn?.isMultiColumnActive && currentFeed === "archive"}
+                  onPointerDown={(event) => {
+                    multiColumn?.startSectionDrag(event, "archive", "Archive");
+                  }}
+                  onClick={() => {
+                    if (multiColumn?.wasJustDragging()) return;
+                    multiColumn?.exitMultiColumn();
+                    selectTopLevelFeed("archive");
+                  }}
                   className={displayedArchiveUnread > 0 ? "relative pr-8" : undefined}
                 >
                   <Archive />
                   <span>Archive</span>
-                  <ReadLaterSidebarBadge
+                  <SidebarCountBadge kind="saved"
                     count={displayedArchiveUnread}
                   />
                 </SidebarMenuButton>
@@ -653,20 +674,17 @@ export function AppSidebar({
           </SidebarGroup>
           ) : null}
           {visible.has("social") ? <SidebarSocialSection
-            notificationCount={socialUnread.notificationCount}
-            messageCount={socialUnread.messageCount}
+            destinations={navigation.social}
+            notificationCount={navigation.notificationsCount ? socialUnread.notificationCount : 0}
+            messageCount={navigation.messagesCount ? socialUnread.messageCount : 0}
             active={currentFeed === "social"}
             activeSection={pathname.split("/")[2] || "home"}
             onNavigate={href => { setOpenMobile(false); router.push(href); }}
             onHome={openSocialHome}
             onHomeIntent={() => { if (pathname !== "/social") router.prefetch("/social"); }}
           /> : null}
-          <SidebarPodcastsSection
-            visible={displayPreferences.showPodcasts}
-            active={pathname === "/podcasts" || pathname.startsWith("/podcasts/")}
-            onNavigate={() => { setOpenMobile(false); router.push("/podcasts"); }}
-          />
           <PublicationTabs
+            topics={topics}
             visibleFeeds={visible}
             activeTab={
               currentFeed === "subscribed" || currentFeed === "following"
@@ -681,18 +699,14 @@ export function AppSidebar({
             subscribedPublications={subscribedPublications}
             followingPublications={followingTabPublications}
           />
-          <SidebarGroup className="pb-1 pt-1">
-            <SidebarGroupLabel>Media</SidebarGroupLabel>
-            <SidebarMenu aria-label="Media">
-              <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Streams" isActive={pathname === "/media/streams"} aria-current={pathname === "/media/streams" ? "page" : undefined} onClick={() => { setOpenMobile(false); router.push("/media/streams"); }}>
-                  <TvMinimalPlay aria-hidden="true" /><span>Streams</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroup>
+          <SidebarMediaSection
+            showStreams={navigation.streams}
+            showPodcasts={navigation.podcasts}
+            pathname={pathname}
+            onNavigate={href => { setOpenMobile(false); router.push(href); }}
+          />
           <SidebarToolsSection preferences={displayPreferences} pathname={pathname} onNavigate={href => { setOpenMobile(false); router.push(href); }} />
-          <SidebarListsSection
+          {navigation.lists && <SidebarListsSection
             key={session?.did || "signed-out"}
             lists={readerLists.lists}
             skyreaderList={skyreaderList}
@@ -724,7 +738,7 @@ export function AppSidebar({
             onResolveCreator={readerLists.resolveCreator}
             publications={listCreationPublications}
             onRefresh={readerLists.refresh}
-          />
+          />}
         </div>
         {!desktopPublicationRail ? publicationsRail : null}
       </SidebarContent>
@@ -745,7 +759,7 @@ export function AppSidebar({
             <SidebarMenuItem>
               <SidebarMenuButton
                 tooltip={session ? undefined : "Your Profile"}
-                isActive={pathname.startsWith("/me")}
+                isActive={(pathname === "/me" || pathname.startsWith("/me/")) && pathname !== "/me/settings"}
                 render={session ? <SocialProfileLink actor={session.did} href="/me#profile" onClick={() => setOpenMobile(false)} /> : <a href="/me#profile" onClick={() => setOpenMobile(false)} />}
                 className="h-auto min-h-0 items-start gap-2 overflow-visible py-1.5 pl-1 whitespace-normal"
               >
@@ -769,6 +783,7 @@ export function AppSidebar({
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
+          <SidebarSettingsLink pathname={pathname} />
           <SidebarMenuItem>
             <FeedbackDialog />
           </SidebarMenuItem>
@@ -791,11 +806,12 @@ export function AppSidebar({
     <MobileFeedNavigation
       currentFeed={currentFeed}
       listsActive={!!selectedListUri}
-      onOpenStreams={() => router.push("/media/streams")}
+      topics={topics}
+      onOpenStreams={navigation.streams ? () => router.push("/media/streams") : undefined}
       streamsActive={pathname === "/media/streams"}
-      onOpenPodcasts={podcastsEnabled() && displayPreferences.showPodcasts ? () => router.push("/podcasts") : undefined}
+      onOpenPodcasts={navigation.podcasts ? () => router.push("/podcasts") : undefined}
       podcastsActive={pathname === "/podcasts" || pathname.startsWith("/podcasts/")}
-      onOpenLists={() => setOpenMobile(true)}
+      onOpenLists={navigation.lists ? () => setOpenMobile(true) : undefined}
       visibleFeeds={visible}
       onSelect={selectTopLevelFeed}
       readLaterLabel={

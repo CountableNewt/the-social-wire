@@ -321,26 +321,22 @@ export function getCachedEntriesForPublication(
 export function distinctCachedEntryIdsForPublications(
   queryClient: QueryClient,
   viewerDid: string,
-  publications: Array<{ publicationId: string }>,
-  prioritizeActive = false,
+  publications: Array<{ publicationId: string }>
 ): string[] {
   const publicationIds = new Set(publications.map(pub => normalizeAtRepoParam(pub.publicationId)));
   const seen = new Set<string>();
   // Scan aggregate pages once. Calling getCachedEntriesForPublication for every
   // subscription scans the entire aggregate feed once per publication.
-  // The gateway validates only the first 1,000 IDs. An open feed should not lose
-  // its preview to background publication pages that populated the cache earlier.
-  const active = new Set<readonly unknown[]>();
-  const queries = queryClient.getQueriesData<InfiniteData<EntriesPage>>({
-    predicate: query => {
-      const key = query.queryKey;
-      if (key[1] !== viewerDid || (key[0] !== "entries" && key[0] !== "aggregateEntries")) return false;
-      if (prioritizeActive && query.isActive()) active.add(key);
-      return true;
-    },
+  // Give active feeds first access to the gateway's bounded preview.
+  const queries = queryClient.getQueryCache().findAll({
+    predicate: ({ queryKey }) => queryKey[1] === viewerDid &&
+      (queryKey[0] === "entries" || queryKey[0] === "aggregateEntries"),
   });
-  if (active.size) queries.sort(([a], [b]) => Number(active.has(b)) - Number(active.has(a)));
-  for (const [key, data] of queries) {
+  const active = queries.filter(query => query.isActive());
+  const inactive = queries.filter(query => !query.isActive());
+  for (const query of [...active, ...inactive]) {
+    const key = query.queryKey;
+    const data = query.state.data as InfiniteData<EntriesPage> | undefined;
     const publicationQuery = key[0] === "entries" && typeof key[2] === "string"
       && publicationIds.has(normalizeAtRepoParam(key[2]));
     if (key[0] === "entries" && !publicationQuery) continue;

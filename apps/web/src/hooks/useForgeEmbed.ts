@@ -1,7 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { fetchForgeEmbed, forgeEmbedReference } from "@/lib/forgeEmbed/forgeEmbedClient";
+import {
+  fetchForgeEmbed,
+  fetchTangledRepoLanguages,
+  forgeEmbedReference,
+} from "@/lib/forgeEmbed/forgeEmbedClient";
 
 /** Fetches rich Tangled or Knotless forge embed metadata for a feed link. */
 export function useForgeEmbed(
@@ -25,5 +29,24 @@ export function useForgeEmbed(
     retry: 1,
     refetchOnWindowFocus: false,
   });
-  return { ...query, reference };
+
+  // Languages come from the repo's own knot, which can be far slower than the rest of the card.
+  const tangledRepo =
+    query.data?.kind === "repo" && query.data.provider === "tangled" ? query.data : undefined;
+  const { data: languages } = useQuery({
+    queryKey: [
+      "socialForgeLanguages",
+      tangledRepo?.knot,
+      tangledRepo?.repoDid,
+      tangledRepo?.defaultBranch,
+    ],
+    queryFn: ({ signal }) => fetchTangledRepoLanguages(tangledRepo!, signal),
+    enabled: enabled && Boolean(tangledRepo?.knot && tangledRepo.repoDid),
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const data = tangledRepo && languages?.length ? { ...tangledRepo, languages } : query.data;
+  return { ...query, data, reference };
 }

@@ -18,7 +18,6 @@ import {
 import { cn } from "@/lib/utils";
 
 interface OpmlImportPanelProps {
-  successDescription?: string;
   onPendingChange?: (pending: boolean) => void;
   existingFeedUrls: readonly string[];
   existingSubscriptionsLoading: boolean;
@@ -36,7 +35,6 @@ function importedSummary(result: OpmlImportBatchResult): string {
 }
 
 export function OpmlImportPanel({
-  successDescription = "Your subscriptions are saved on your PDS and will appear in the sidebar.",
   onPendingChange,
   existingFeedUrls,
   existingSubscriptionsLoading,
@@ -146,9 +144,6 @@ export function OpmlImportPanel({
           <h3 className="text-base font-semibold text-foreground">
             {importedSummary(result)}
           </h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {successDescription}
-          </p>
           {result.skippedExisting.length > 0 ? (
             <p className="mt-1 text-xs text-muted-foreground">
               {result.skippedExisting.length} became already subscribed before import and were skipped.

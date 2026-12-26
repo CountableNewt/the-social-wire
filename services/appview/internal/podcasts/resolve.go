@@ -60,7 +60,9 @@ func (s *Service) resolveRoute(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var input struct {
-		URL string `json:"url"`
+		URL     string `json:"url"`
+		Preview bool   `json:"preview,omitempty"`
+		Cursor  string `json:"cursor,omitempty"`
 	}
 	if err := httpx.DecodeJSON(r, &input, 8<<10); err != nil {
 		return err
@@ -69,7 +71,10 @@ func (s *Service) resolveRoute(w http.ResponseWriter, r *http.Request) error {
 	if raw == "" || len(raw) > 4096 {
 		return httpx.Errorf(http.StatusBadRequest, "Enter A Podcast Feed URL")
 	}
-	resolved, err := s.resolve(r.Context(), raw)
+	if input.Preview && !strings.HasPrefix(strings.ToLower(raw), "https://") || input.Cursor != "" && !input.Preview {
+		return httpx.Errorf(http.StatusBadRequest, "Preview Requires An HTTPS Feed")
+	}
+	resolved, err := s.resolveSource(r.Context(), raw, input.Preview, input.Cursor)
 	if err != nil {
 		return err
 	}
@@ -78,6 +83,10 @@ func (s *Service) resolveRoute(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) resolve(ctx context.Context, raw string) (resolveResult, error) {
+	return s.resolveSource(ctx, raw, false, "")
+}
+
+func (s *Service) resolveSource(ctx context.Context, raw string, preview bool, cursor string) (resolveResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var result resolveResult
@@ -98,6 +107,17 @@ func (s *Service) resolve(ctx context.Context, raw string) (resolveResult, error
 		if !ok {
 			return result, httpx.Errorf(http.StatusBadRequest, "Only HTTPS Podcast Feeds Are Supported")
 		}
+		// A Space subscription needs a validated feed, not a completed catalog import.
+		if preview {
+			page, err := s.fetchRSS(ctx, target, publicRSSAllowed)
+			if err != nil {
+				return page, err
+			}
+			return previewPage(page, cursor)
+		}
+		if page, found, err := s.freshRSSPage(ctx, target); err != nil || found {
+			return page, err
+		}
 		result, err = s.fetchRSS(ctx, target, publicRSSAllowed)
 	}
 	if err != nil {
@@ -106,12 +126,37 @@ func (s *Service) resolve(ctx context.Context, raw string) (resolveResult, error
 	if err := s.savePublicCatalog(ctx, &result); err != nil {
 		return result, err
 	}
-	sortEpisodes(result.Episodes)
-	if len(result.Episodes) > firstPageSize {
-		last := result.Episodes[firstPageSize-1].ID
-		result.Episodes, result.Cursor = result.Episodes[:firstPageSize], &last
+	return firstCatalogPage(ctx, s.Database.Writer(), result)
+}
+
+// Use episode IDs so new releases between requests do not shift page boundaries.
+func previewPage(page resolveResult, cursor string) (resolveResult, error) {
+	sortEpisodes(page.Episodes)
+	seen := make(map[string]bool)
+	items := page.Episodes[:0]
+	for _, episode := range page.Episodes {
+		if seen[episode.ID] {
+			continue
+		}
+		seen[episode.ID] = true
+		if cursor != "" {
+			if cursor == "rss:"+episode.ID {
+				cursor = ""
+			}
+			continue
+		}
+		if len(items) == firstPageSize {
+			next := "rss:" + items[len(items)-1].ID
+			page.Cursor = &next
+			break
+		}
+		items = append(items, episode)
 	}
-	return result, nil
+	if cursor != "" {
+		return resolveResult{}, httpx.Errorf(http.StatusBadRequest, "Invalid Cursor")
+	}
+	page.Episodes = items
+	return page, nil
 }
 
 func sortEpisodes(episodes []Episode) {
@@ -244,7 +289,8 @@ func (s *Service) savePublicCatalog(ctx context.Context, result *resolveResult) 
 			OR id=(SELECT canonical_id FROM podcast_catalog_aliases WHERE alias=? AND entity_kind='show')
 			ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END,id LIMIT 1`,
 			show.ID, feed, feed, source, source, "guid:"+guid, show.ID).Scan(&raw)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		newShow := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !newShow {
 			return err
 		}
 		if err == nil {
@@ -279,62 +325,26 @@ func (s *Service) savePublicCatalog(ctx context.Context, result *resolveResult) 
 			show.ID, nullable(show.FeedURL), show.SourceKind, nullable(show.SourceURI), string(body), now, now); err != nil {
 			return err
 		}
-		for index := range result.Episodes {
-			item := &result.Episodes[index]
-			item.ShowID = show.ID
-			if err := savePublicEpisode(ctx, tx, item, now); err != nil {
-				return err
-			}
+		if err := savePublicEpisodes(ctx, tx, show.ID, result.Episodes, now, newShow); err != nil {
+			return err
 		}
 		aliases := []string{feed, source}
 		if show.Guid != nil {
 			aliases = append(aliases, "guid:"+*show.Guid)
 		}
+		var bindings []any
 		for _, alias := range aliases {
 			if alias != "" {
-				if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO podcast_catalog_aliases VALUES(?,?,'show')`, alias, show.ID); err != nil {
-					return err
-				}
+				bindings = append(bindings, alias, show.ID)
 			}
+		}
+		if len(bindings) > 0 {
+			_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO podcast_catalog_aliases(alias,canonical_id,entity_kind) VALUES "+
+				strings.TrimSuffix(strings.Repeat("(?,?,'show'),", len(bindings)/2), ","), bindings...)
+			return err
 		}
 		return nil
 	})
-}
-
-func savePublicEpisode(ctx context.Context, tx *sql.Tx, item *Episode, now float64) error {
-	if item.Guid != nil {
-		var priorID, raw string
-		err := tx.QueryRowContext(ctx, `SELECT id,episode_json FROM podcast_catalog_episodes WHERE show_id=? AND guid=?`, item.ShowID, *item.Guid).Scan(&priorID, &raw)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if err == nil {
-			var prior Episode
-			if err := json.Unmarshal([]byte(raw), &prior); err != nil {
-				return err
-			}
-			if item.SourceURI == nil {
-				item.SourceURI = prior.SourceURI
-			}
-			if len(item.Chapters) == 0 && stringPtr(item.ChapterSourceURL) == stringPtr(prior.ChapterSourceURL) {
-				item.Chapters = prior.Chapters
-			}
-			if priorID != item.ID {
-				if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO podcast_catalog_aliases VALUES(?,?,'episode')`, item.ID, priorID); err != nil {
-					return err
-				}
-				item.ID = priorID
-			}
-		}
-	}
-	data, err := json.Marshal(item)
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO podcast_catalog_episodes(id,show_id,guid,episode_json,published_at,updated_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET episode_json=excluded.episode_json,published_at=excluded.published_at,updated_at=excluded.updated_at`,
-		item.ID, item.ShowID, nullable(item.Guid), string(data), episodeTime(item.PublishedAt), now)
-	return err
 }
 
 func stringPtr(value *string) string {

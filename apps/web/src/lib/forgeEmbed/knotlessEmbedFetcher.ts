@@ -41,6 +41,8 @@ function knotlessRepoUrl(actor: string, repo: string): string {
 }
 
 type KnotlessRepoResponse = {
+  key?: unknown;
+  private?: unknown;
   uri?: unknown;
   owner?: { did?: unknown; handle?: unknown; avatar?: unknown };
   name?: unknown;
@@ -77,7 +79,7 @@ async function fetchKnotlessRepo(
   ]);
 
   const name = safeString(repo.name);
-  if (!name) throw new Error("Knotless repository not found.");
+  if (!name || (repo.private !== undefined && repo.private !== false)) throw new Error("Public Knotless repository not found.");
   const ownerHandle =
     safeString(repo.owner?.handle) ?? (!isDid(ref.actor) ? ref.actor : ownerDid);
   const topCommit = Array.isArray(commitsRes?.commits) ? commitsRes.commits[0] : undefined;
@@ -102,6 +104,7 @@ async function fetchKnotlessRepo(
     kind: "repo",
     href,
     repoUri: safeString(repo.uri) ?? repoUri,
+    repoKey: safeString(repo.key),
     ownerHandle,
     ownerDid: safeString(repo.owner?.did) ?? ownerDid,
     ownerAvatarUrl: safeHttpsUrl(repo.owner?.avatar),

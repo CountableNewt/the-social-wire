@@ -15,7 +15,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { invalidateConfirmedReadStateQueries, pendingReadStateOverlay } from "@/lib/pendingReadStateOverlay";
+import { invalidateConfirmedReadStateQueries, pendingReadStateOverlay, isViewerReadFeed, patchReadFeedRows } from "@/lib/pendingReadStateOverlay";
 import { usePendingPDSReadStateDetails } from "@/hooks/usePendingPDSReadState";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -43,7 +43,9 @@ import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNot
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { cancelViewerFeedRefreshes, invalidateReadFeedRefreshes, preparingReadPublications, recordReadEntryMutations, subscribeBulkReadPending } from "@/lib/feedRefreshCoordinator";
 import type { EntriesPage } from "@/hooks/useEntries";
-import { isViewerReadFeed, patchReadFeedRows } from "@/lib/readFeedRows";
+import { toast } from "@/lib/toast";
+
+const READ_STATE_ERROR_TOAST = "read-state-error";
 
 type LocalReadAction = {
   publicationId?: string;
@@ -62,7 +64,7 @@ export type MarkEntryReadOptions = {
 
 export type MarkEntriesReadOptions = {
   publications?: DiscoveredPublication[];
-  /** When false, skip per-entry AppView writes; bulk mark-all-read uses the scoped AppView endpoint instead. */
+  /** Scoped actions already queued by the gateway set this to false to avoid duplicate writes. */
   syncToAppView?: boolean;
 };
 
@@ -91,7 +93,6 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
   const actions = useRef(new Map<string, LocalReadAction>());
   const writes = useRef(new WeakMap<OAuthSession, Map<string, Promise<void>>>());
   const acceptedStates = useRef(new Map<string, { read: boolean; readAt?: string }>());
-  const [mutationError, setMutationError] = useState<{ viewer: string; message: string }>();
 
   const bumpReadEpoch = useCallback(() => {
     setReadEpoch((e) => e + 1);
@@ -109,6 +110,9 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
   const pendingReadPublications = useMemo(() => preparing
     ? new Set([...queuedPublications, ...preparing])
     : queuedPublications, [preparing, queuedPublications]);
+
+  // An unconfirmed gesture belongs to one account; drop its notice on account handoff.
+  useEffect(() => () => toast.close(READ_STATE_ERROR_TOAST), [viewerDid]);
   const pendingEntryReadState = useCallback((entryId: string) => {
     void readEpoch;
     return actions.current.get(`${viewerDid}:${entryId}`)?.read ?? pendingReadStates.get(entryId);
@@ -169,7 +173,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
         saveReadState(window.localStorage, next, storageKey);
         return next;
       });
-      setMutationError({ viewer, message: "Could not confirm this read-state change. Please try again." });
+      toast.error("Could Not Confirm This Read-State Change", { id: READ_STATE_ERROR_TOAST, description: "Please try again.", timeout: 0 });
     }
     for (const [entryId] of remaining) {
       actions.current.delete(`${viewer}:${entryId}`);
@@ -221,7 +225,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
       const pending = queue.get(entryId);
       if (pending) prior.push(pending.catch(() => {}));
     }
-    setMutationError(undefined);
+    toast.close(READ_STATE_ERROR_TOAST);
     bumpReadEpoch();
     recordReadEntryMutations(queryClient, oauth, [...targets]);
     // The pending overlay paints immediately. Keep the cached server flags intact
@@ -422,20 +426,24 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
   );
 
   const markEntriesUnread = useCallback(
-    (entryIds: string[]) => {
-      if (!entryIds.length) return;
+    (entryIds: string[], options?: MarkEntriesReadOptions) => {
+      if (entryIds.length === 0) return;
       if (viewerDid) void cancelViewerFeedRefreshes(queryClient, viewerDid);
       const unique = [...new Set(entryIds)];
-      synchronizeEntryStates(unique, false);
+      if (options?.syncToAppView !== false) synchronizeEntryStates(unique, false);
+      else if (viewerDid) {
+        patchReadFeedRows(queryClient, viewerDid, new Map(unique.map(id => [id, false])));
+        bumpReadEpoch();
+      }
       setReadMap(prev => {
         if (!unique.some(id => prev[id])) return prev;
         const next = { ...prev };
         for (const id of unique) delete next[id];
-        saveReadState(window.localStorage, next, storageKey);
+        if (typeof window !== "undefined") saveReadState(window.localStorage, next, storageKey);
         return next;
       });
     },
-    [queryClient, setReadMap, storageKey, synchronizeEntryStates, viewerDid]
+    [bumpReadEpoch, queryClient, setReadMap, storageKey, synchronizeEntryStates, viewerDid]
   );
 
   const isEntryRead = useCallback(
@@ -474,15 +482,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
     <PDSReadStateStatusProvider>
       <ReadStateContext.Provider value={value}>
         {children}
-        <div className="fixed bottom-4 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2 [body:has([data-social-compose-trigger])_&]:bottom-auto [body:has([data-social-compose-trigger])_&]:top-[calc(var(--environment-banner-height,0px)+1rem)]">
-          {mutationError && mutationError.viewer === viewerDid ? (
-            <aside role="alert" className="rounded-xl border bg-background p-3 text-sm shadow-md">
-              <p>{mutationError.message}</p>
-              <button type="button" className="mt-1 underline" onClick={() => setMutationError(undefined)}>Dismiss</button>
-            </aside>
-          ) : null}
-          <PDSReadStateSyncNotice />
-        </div>
+        <PDSReadStateSyncNotice />
       </ReadStateContext.Provider>
     </PDSReadStateStatusProvider>
   );

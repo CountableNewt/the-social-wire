@@ -10,6 +10,7 @@ import * as Catalog from "@/lib/blueskySocialClient";
 import * as Lists from "@/lib/socialListsClient";
 import * as Feeds from "@/lib/socialFeedDirectoryClient";
 import * as ImageCache from "@/hooks/useCachedImageUrl";
+import { Toaster } from "@/components/shared/Toaster";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { SocialLists } from "@/components/Social/SocialLists";
 import { SocialFeedDirectory } from "@/components/Social/SocialFeedDirectory";
@@ -28,7 +29,7 @@ const feed: AppBskyFeedDefs.GeneratorView = { uri: "at://did:plc:author/app.bsky
 let queryClient: QueryClient;
 const restores: (() => void)[] = [];
 function restore<T extends { mockRestore(): void }>(spy: T): T { restores.push(() => spy.mockRestore()); return spy; }
-function Wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={queryClient}><SidebarProvider>{children}</SidebarProvider></QueryClientProvider>; }
+function Wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={queryClient}><SidebarProvider><Toaster />{children}</SidebarProvider></QueryClientProvider>; }
 beforeEach(() => {
   restore(spyOn(Suggestions, "useLoginHandleSuggestions").mockReturnValue({ data: [], isFetching: false } as unknown as ReturnType<typeof Suggestions.useLoginHandleSuggestions>));
   const media = Object.getOwnPropertyDescriptor(window, "matchMedia");
@@ -140,4 +141,29 @@ it("adds the selected suggested handle to a social list only on submit", async (
   expect(add).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Add Member" }));
   await waitFor(() => expect(add).toHaveBeenCalledWith(expect.objectContaining({ did }), list.uri, "member.example"));
+});
+
+it("reports failed feed and member changes without replacing loaded content", async () => {
+  restore(spyOn(Feeds, "getSocialFeedDirectory").mockResolvedValue({ feeds: [feed] }));
+  restore(spyOn(Feeds, "getSocialSavedGenerators").mockResolvedValue([]));
+  restore(spyOn(Feeds, "changeSocialSavedFeed").mockRejectedValue(new Error("offline")));
+  const directory = render(<SocialFeedDirectory />, { wrapper: Wrapper });
+  fireEvent.click(await screen.findByRole("button", { name: "Pin Feed" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Could Not Pin Feed");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.getByText("Science Feed")).toBeTruthy();
+  directory.unmount();
+  restore(spyOn(Lists, "getSocialLists").mockResolvedValue({ lists: [list] }));
+  restore(spyOn(Lists, "getSocialList").mockResolvedValue({ list, items: [] }));
+  restore(spyOn(Lists, "addSocialListMember").mockRejectedValue(new Error("offline")));
+  render(<SocialLists />, { wrapper: Wrapper });
+  fireEvent.click(await screen.findByRole("button", { name: "Friends" }));
+  const member = await screen.findByRole("combobox", { name: "Member Handle Or DID" }) as HTMLInputElement;
+  fireEvent.change(member, { target: { value: "member.example" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Member" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Could Not Add Member");
+  expect(member.value).toBe("member.example");
+  fireEvent.click(screen.getByRole("button", { name: "Delete List" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector('[role="alert"]')).toBeNull();
 });

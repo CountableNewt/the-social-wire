@@ -10,7 +10,7 @@ import { parseAtUri, type DiscoveredPublication } from "@/lib/atprotoClient";
 import { performStandardSiteArticleAction } from "@/lib/standardSiteEmbedActions";
 import type { StandardSiteEmbed } from "@/lib/standardSiteEmbedClient";
 
-export function useStandardSiteArticleActions(metadata: StandardSiteEmbed) {
+export function useStandardSiteArticleActions(metadata: StandardSiteEmbed, onActionError: (error: Error) => void) {
   const { session, oauthSessionReloadSeq, getOAuthSession } = useAuth();
   const oauth = getOAuthSession();
   const client = usePDSClient();
@@ -101,10 +101,9 @@ export function useStandardSiteArticleActions(metadata: StandardSiteEmbed) {
     isRecommended: recommendations.length > 0,
     disabled,
     recommendDisabled: disabled || !canRecommend,
-    actionError: action.isError ? (action.error instanceof Error ? action.error.message : "Unable to update article.") : undefined,
     viewerError: viewer.isError,
     retryViewer: () => { void viewer.refetch(); },
-    toggleSubscription: () => action.mutate("subscription"),
-    toggleRecommendation: () => action.mutate("recommendation"),
+    toggleSubscription: () => action.mutate("subscription", { onError: onActionError }),
+    toggleRecommendation: () => action.mutate("recommendation", { onError: onActionError }),
   };
 }

@@ -8,6 +8,8 @@ struct TimelinePostCardView: View {
     var onOpenThread: (() -> Void)? = nil
     var showsReplyAttribution = true
     var isModeratedByParent = false
+    var sourceFeed: PinnedFeed?
+    var reposters: [TimelineAuthor]?
     @ScaledMetric(relativeTo: .body) private var avatarSize = 44.0
 
     var body: some View {
@@ -22,7 +24,26 @@ struct TimelinePostCardView: View {
 
     private var postContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let repostedBy = post.repostedBy {
+            if let sourceFeed {
+                RouteLink(route: .feed(sourceFeed.uri)) {
+                    HStack(spacing: 6) {
+                        ReplyingToAvatarView(avatarURL: sourceFeed.avatarURL)
+                        Text(verbatim: sourceFeed.name)
+                            .lineLimit(1)
+                    }
+                    .font(.caption.bold())
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.yellow.opacity(0.26), in: .capsule)
+                    .overlay { Capsule().stroke(Color.yellow.opacity(0.65), lineWidth: 1) }
+                }
+                .padding(.leading, 52)
+                .accessibilityLabel("From saved feed \(sourceFeed.name)")
+                .accessibilityHint("Opens the feed")
+            }
+
+            ForEach(reposters ?? [post.repostedBy].compactMap { $0 }) { repostedBy in
                 ProfileAttributionChip(
                     title: "Reposted by",
                     avatarURL: repostedBy.avatarURL,
@@ -74,7 +95,13 @@ struct TimelinePostCardView: View {
                             moderationLabels: post.labels
                         )
 
-                        RichPostTextView(text: services.postManagement.edits[post.uri]?.text ?? post.text, facets: services.postManagement.edits[post.uri]?.facets ?? post.facets)
+                        let edit = services.postManagement.edits[post.uri]
+                        let bridged = edit == nil ? services.postManagement.bridgedBodies[post.uri] : nil
+                        RichPostTextView(
+                            text: edit?.text ?? bridged?.text ?? post.text,
+                            facets: edit?.facets ?? bridged?.facets ?? post.facets,
+                            markdown: bridged == nil
+                        )
                             // Reserve the badge width before its asynchronous metadata arrives.
                             .padding(.trailing, post.replyCount > 0 || post.replyRootURI != nil || threadPosition != nil ? 58 : 0)
                             .overlay(alignment: .bottomTrailing) {
@@ -96,7 +123,12 @@ struct TimelinePostCardView: View {
                 PostEditHistoryButton(edit: edit)
             }
 
-            CashtagCardsView(text: post.text, facets: post.facets)
+            let cardEdit = services.postManagement.edits[post.uri]
+            let cardBridged = cardEdit == nil ? services.postManagement.bridgedBodies[post.uri] : nil
+            CashtagCardsView(
+                text: cardEdit?.text ?? cardBridged?.text ?? post.text,
+                facets: cardEdit?.facets ?? cardBridged?.facets ?? post.facets
+            )
 
             if !post.images.isEmpty || post.video != nil || post.externalEmbed != nil || post.quote != nil {
                 VStack(alignment: .leading, spacing: 6) {

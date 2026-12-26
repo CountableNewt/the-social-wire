@@ -1,7 +1,9 @@
 import { SpacePermission } from "@atproto/oauth-scopes";
+import { LATR_MIGRATION_CLEANUP_REPO_OAUTH_SCOPES } from "latr-packages/gateway-client";
 import personalSpaceSchema from "../../../../packages/lexicons/app/thesocialwire/personal.json";
 import { SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
+import { getSelectedAppView } from "@/lib/appViewSelection";
 
 export type AtprotoNetwork = {
   publicAppView: string;
@@ -59,7 +61,7 @@ export function resolveAtprotoNetwork(appEnv: string, local: LocalNetworkOverrid
 }
 
 export function getAtprotoNetwork(): AtprotoNetwork {
-  return resolveAtprotoNetwork(readAppEnvRaw(), {
+  const base = resolveAtprotoNetwork(readAppEnvRaw(), {
     publicAppView: process.env.NEXT_PUBLIC_LOCAL_ATPROTO_APPVIEW_URL,
     plcDirectory: process.env.NEXT_PUBLIC_LOCAL_ATPROTO_PLC_URL,
     handleResolver: process.env.NEXT_PUBLIC_LOCAL_ATPROTO_HANDLE_RESOLVER_URL,
@@ -67,10 +69,32 @@ export function getAtprotoNetwork(): AtprotoNetwork {
     appViewDid: process.env.NEXT_PUBLIC_LOCAL_ATPROTO_APPVIEW_DID,
     appLabelers: process.env.NEXT_PUBLIC_LOCAL_ATPROTO_APP_LABELERS,
   });
+  // Explicit local sandbox overrides take precedence over browser AppView selection.
+  const isLocalSandbox = base.plcDirectory !== PLC_DIRECTORY || base.publicAppView !== PUBLIC_APPVIEW || base.appViewDid !== APPVIEW_DID;
+  if (isLocalSandbox) return base;
+  const selected = getSelectedAppView();
+  if (selected.appViewDid === APPVIEW_DID && selected.publicAppView === PUBLIC_APPVIEW) return base;
+  return {
+    ...base,
+    publicAppView: selected.publicAppView,
+    appViewDid: selected.appViewDid,
+  };
 }
 
 export function isIsolatedAtprotoNetwork(network = getAtprotoNetwork()): boolean {
-  return network.plcDirectory !== PLC_DIRECTORY || network.publicAppView !== PUBLIC_APPVIEW || network.appViewDid !== APPVIEW_DID;
+  if (network.plcDirectory !== PLC_DIRECTORY) return true;
+  if (network.publicAppView === PUBLIC_APPVIEW && network.appViewDid === APPVIEW_DID) return false;
+  const selected = getSelectedAppView();
+  if (network.publicAppView === selected.publicAppView && network.appViewDid === selected.appViewDid) return false;
+  return true;
+}
+
+/** Rewrites Bluesky AppView RPC audiences only when targeting an isolated local sandbox. */
+function bindAppViewScopes(scopes: string, network: AtprotoNetwork, isolated: boolean): string {
+  if (!isolated) return scopes;
+  return scopes
+    .replaceAll(`${APPVIEW_DID}%23bsky_appview`, `${network.appViewDid}%23bsky_appview`)
+    .replace(/\brpc:(app\.bsky\.(?!video\.)[^\s?]+)\?aud=\*/g, `rpc:$1?aud=${network.appViewDid}%23bsky_appview`);
 }
 
 /** Keep the proxy DID and consent audiences aligned without altering production metadata. */
@@ -78,7 +102,9 @@ export function atprotoScopesForNetwork(scopes: string, network = getAtprotoNetw
   // The isolated sandbox has no video service. Preserve the publisher's
   // network boundary before applying the independent chat-reporting boundary.
   const isolated = isIsolatedAtprotoNetwork(network);
-  const supported = isolated ? scopes.split(" ").filter(scope => !["blob:video/mp4", "rpc:com.atproto.repo.uploadBlob?aud=*", "rpc:app.bsky.video.getUploadLimits?aud=*"].includes(scope)).join(" ") : scopes;
+  // It also starts without pre-migration L@tr records, so their delete-only
+  // cleanup grants would only spend the 4 KiB authorization URL budget.
+  const supported = isolated ? scopes.split(" ").filter(scope => !["blob:video/mp4", "rpc:com.atproto.repo.uploadBlob?aud=*", "rpc:app.bsky.video.getUploadLimits?aud=*"].includes(scope) && !(LATR_MIGRATION_CLEANUP_REPO_OAUTH_SCOPES as readonly string[]).includes(scope)).join(" ") : scopes;
   const reporting = network.chatServiceDid === CHAT_SERVICE_DID && network.appLabelers === undefined
     ? supported
     : supported.split(" ").filter(scope => scope !== "rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler").join(" ");
@@ -100,9 +126,9 @@ export function atprotoScopesForNetwork(scopes: string, network = getAtprotoNetw
     }
     const bundled = grants.filter(scope => !migration.has(scope));
     bundled.push("include:app.thesocialwire.authMigrate");
-    return bundled.join(" ").replaceAll(`${APPVIEW_DID}%23bsky_appview`, `${network.appViewDid}%23bsky_appview`);
+    return bindAppViewScopes(bundled.join(" "), network, isolated);
   }
-  return scoped.replaceAll(`${APPVIEW_DID}%23bsky_appview`, `${network.appViewDid}%23bsky_appview`);
+  return bindAppViewScopes(scoped, network, isolated);
 }
 
 /** Compact local loopback scopes; the PDS requires identical strings in its metadata and PAR. */

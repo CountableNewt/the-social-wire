@@ -15,7 +15,7 @@ import (
 func TestMigrationMaintenanceAllSurfacesBypassInvalidDependencies(t *testing.T) {
 	for _, surface := range []Surface{All, Reader, Publishing, Scheduling, Analytics, Integrations, Maintenance} {
 		t.Run(string(surface), func(t *testing.T) {
-			env := config.Env{"MIGRATION_MAINTENANCE_MODE": "true", "RUNTIME_MODE": "serverless", "DATABASE_BACKEND": "invalid", "TURSO_DATABASE_URL": "invalid", "SOCIAL_DRAFT_STORAGE_KEY": "invalid", "SOCIAL_DRAFTS_ENABLED": "true", "SCHEDULING_STORAGE_KEY": "invalid", "PORT": "invalid"}
+			env := config.Env{"MIGRATION_MAINTENANCE_MODE": "true", "RUNTIME_MODE": "serverless", "DATABASE_BACKEND": "invalid", "TURSO_DATABASE_URL": "invalid", "SOCIAL_DRAFT_STORAGE_KEY": "invalid", "SCHEDULING_STORAGE_KEY": "invalid", "PORT": "invalid"}
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 			// CLI listen overrides work without parsing or opening any normal dependency.

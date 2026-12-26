@@ -26,7 +26,7 @@ export function registeredGoRoutes(includeSource: (path: string) => boolean = ()
       return resolved;
     }).join("");
     const handled = new Set<number>();
-    const add = (method: string, path: string) => routes.add(`${method.toUpperCase()} ${path}`);
+    const add = (method: string, path: string) => routes.add(`${method.toUpperCase()} ${path.replace("{path...}", "{path}")}`);
     // Loop variables may be a literal route, metadata constant, or suffix.
     for (const loop of source.matchAll(/for _, (\w+) := range \[\]string\{([^}]+)\}\s*\{\s*(?:\w+\s*:=\s*[^\n]+\n\s*)?(?:group|router|protected|g)\.(Get|Post|Put|Patch|Delete)\(([^,\n]+),/g)) {
       const [whole, variable, values, method, expression] = loop;

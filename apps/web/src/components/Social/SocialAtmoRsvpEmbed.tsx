@@ -7,7 +7,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAtmoRsvpEmbed } from "@/hooks/useAtmoRsvpEmbed";
 import type { AtmoRsvpEmbedMetadata, AtmoRsvpStatus } from "@/lib/atmoRsvpEmbedClient";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
+import { toast } from "@/lib/toast";
 import { liveEventPhase } from "@/lib/livePosts/atmoEventClient";
+import { socialActionError } from "./socialActionError";
 import { socialHttpsUrl } from "./socialUrls";
 import { SocialFeedViewportContext } from "./SocialFeedViewportContext";
 import { SocialFeedViewportBoundary } from "./SocialFeedViewportBoundary";
@@ -61,65 +63,67 @@ function AtmoRsvpTicket({ data, href, thumb, rsvp, viewerReady }: {
   const followed = data.followedAttendees;
   const time = timeLabel(phase, start, end, now);
   const pill = "flex min-h-8 items-center justify-center gap-1.5 rounded-full px-2 text-[12.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60";
+  function updateRsvp(target: AtmoRsvpStatus) {
+    const id = `rsvp-${data.eventUri}`;
+    toast.close(id);
+    rsvp.mutate(target, { onError: error => { toast.error("Unable to Update Your RSVP", { id, description: socialActionError(socialErrorMessage(error)) }); } });
+  }
   const rsvpButton = (target: AtmoRsvpStatus, iconOnly = false) => {
     const active = status === target, label = target === "going" ? "Going" : "Interested", Icon = target === "going" ? Check : Star;
     const tone = active ? "bg-black/25 text-white ring-2 ring-inset ring-white" : target === "going" ? "bg-white hover:bg-white/90" : "bg-white/20 text-white ring-1 ring-inset ring-white/45 hover:bg-white/30";
     return <button key={target} type="button" aria-pressed={active} aria-label={iconOnly ? label : undefined} disabled={!session || !viewerReady || rsvp.isPending}
-      onClick={() => rsvp.mutate(target)} className={`${pill} ${tone} ${iconOnly ? "w-9 flex-none" : "flex-1"}`}
+      onClick={() => updateRsvp(target)} className={`${pill} ${tone} ${iconOnly ? "w-9 flex-none" : "flex-1"}`}
       style={!active && target === "going" ? { color: theme.from } : undefined}>
       <Icon aria-hidden className={`size-3.5 ${active && target === "interested" ? "fill-current" : ""}`} strokeWidth={target === "going" ? 2.75 : 2} />
       {iconOnly ? null : label}
     </button>;
   };
-  return <div className="flex flex-col gap-2">
-    <div className={`overflow-hidden rounded-t-2xl ${ended ? "opacity-85 saturate-[.2]" : ""}`} style={ended ? undefined : { filter: `drop-shadow(0 8px 12px color-mix(in oklab, ${theme.from} 35%, transparent))` }}>
-      {thumb ? <a href={href} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden data-social-feed-section={JSON.stringify([href, "preview-image"])}
-        className="relative block aspect-[1.91/1] w-full bg-muted" style={masked(heroMask)}>
-        <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
-      </a> : null}
-      <div data-social-feed-section={JSON.stringify([href, "preview-body"])} className="relative flex text-white"
-        style={{ ...masked(ticketMask), backgroundImage: `linear-gradient(120deg, ${theme.from} 0%, ${theme.via} 55%, ${theme.to} 100%)` }}>
-        <div className="flex flex-none flex-col items-center justify-center gap-1.5 bg-black/15 py-3" style={{ width: STUB_WIDTH }}>
-          {start ? <div className="w-[58px] overflow-hidden rounded-[11px] bg-white text-center text-zinc-900 shadow-[0_4px_12px_-4px_rgba(0,0,0,.35)]">
-            <div className="py-[3px] text-[10.5px] font-extrabold uppercase tracking-[.14em] text-white" style={{ backgroundImage: `linear-gradient(90deg, ${theme.deep}, ${theme.from})` }}>{monthFormat.format(start)}</div>
-            <div className="pt-0.5 text-2xl font-extrabold leading-tight">{dayFormat.format(start)}</div>
-            <div className="pb-1 text-[9.5px] font-bold uppercase tracking-[.08em] text-zinc-500">{weekdayFormat.format(start)}</div>
-          </div> : null}
-          {live
-            ? <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-red-600"><LiveDot />LIVE</span>
-            : start && !ended ? <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold">{hourLabel(start)}</span> : null}
-        </div>
-        <div aria-hidden className="w-0 self-stretch border-l-2 border-dashed border-white/50" />
-        <div className={`flex min-w-0 flex-1 flex-col gap-1.5 px-3 pt-2.5 ${live ? "pb-4" : "pb-3"}`}>
-          <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.08em]">
-            <span className={`inline-flex flex-none items-center gap-1 rounded-full px-[7px] py-0.5 ${ended ? "bg-white/20" : "bg-white"} ${live ? "text-red-600" : ""}`} style={!live && !ended ? { color: theme.from } : undefined}>
-              {live ? <LiveDot /> : null}{badgeLabel(phase, start, now)}
-            </span>
-            <span className="truncate opacity-95">{placeLabel(data, watchUrl)}</span>
-          </div>
-          <a href={href} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[15px] font-bold leading-[1.22] hover:underline">{data.name}</a>
-          <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs opacity-95">
-            {time ? <span>{time}</span> : null}
-            {time && followed.length ? <span aria-hidden className="opacity-60">•</span> : null}
-            {followed.length ? <>
-              <span className="flex flex-none">{followed.slice(0, MAX_AVATARS).map((person, index) => <Avatar key={person.did} person={person} first={index === 0} ring={theme.via} />)}</span>
-              <span className="truncate">{ended ? `${followed.length} you follow went` : `${followed.length} you follow`}</span>
-            </> : null}
-          </div>
-          {ended ? null : <div className="mt-0.5 flex gap-1.5" role="group" aria-label="RSVP">
-            {watchUrl ? <>
-              <a href={watchUrl} target="_blank" rel="noopener noreferrer" className={`${pill} flex-[1.5] bg-white text-red-600 hover:bg-white/90`}><Play aria-hidden className="size-3.5 fill-current" />Watch Live</a>
-              {rsvpButton(status ?? "going", true)}
-            </> : <>{rsvpButton("going")}{rsvpButton("interested")}</>}
-          </div>}
-        </div>
-        {live && start && end ? <div aria-hidden className="absolute bottom-[5px] h-[3px] overflow-hidden rounded-full bg-white/25"
-          style={{ left: STUB_WIDTH + 14, right: `calc(${CORNER_CUT} + 4px)` }}>
-          <span className="block h-full rounded-full bg-white shadow-[0_0_8px_#fff]" style={{ width: `${progress(start, end, now) * 100}%` }} />
+  return <div className={`overflow-hidden rounded-t-2xl ${ended ? "opacity-85 saturate-[.2]" : ""}`} style={ended ? undefined : { filter: `drop-shadow(0 8px 12px color-mix(in oklab, ${theme.from} 35%, transparent))` }}>
+    {thumb ? <a href={href} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden data-social-feed-section={JSON.stringify([href, "preview-image"])}
+      className="relative block aspect-[1.91/1] w-full bg-muted" style={masked(heroMask)}>
+      <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
+    </a> : null}
+    <div data-social-feed-section={JSON.stringify([href, "preview-body"])} className="relative flex text-white"
+      style={{ ...masked(ticketMask), backgroundImage: `linear-gradient(120deg, ${theme.from} 0%, ${theme.via} 55%, ${theme.to} 100%)` }}>
+      <div className="flex flex-none flex-col items-center justify-center gap-1.5 bg-black/15 py-3" style={{ width: STUB_WIDTH }}>
+        {start ? <div className="w-[58px] overflow-hidden rounded-[11px] bg-white text-center text-zinc-900 shadow-[0_4px_12px_-4px_rgba(0,0,0,.35)]">
+          <div className="py-[3px] text-[10.5px] font-extrabold uppercase tracking-[.14em] text-white" style={{ backgroundImage: `linear-gradient(90deg, ${theme.deep}, ${theme.from})` }}>{monthFormat.format(start)}</div>
+          <div className="pt-0.5 text-2xl font-extrabold leading-tight">{dayFormat.format(start)}</div>
+          <div className="pb-1 text-[9.5px] font-bold uppercase tracking-[.08em] text-zinc-500">{weekdayFormat.format(start)}</div>
         </div> : null}
+        {live
+          ? <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-red-600"><LiveDot />LIVE</span>
+          : start && !ended ? <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold">{hourLabel(start)}</span> : null}
       </div>
+      <div aria-hidden className="w-0 self-stretch border-l-2 border-dashed border-white/50" />
+      <div className={`flex min-w-0 flex-1 flex-col gap-1.5 px-3 pt-2.5 ${live ? "pb-4" : "pb-3"}`}>
+        <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.08em]">
+          <span className={`inline-flex flex-none items-center gap-1 rounded-full px-[7px] py-0.5 ${ended ? "bg-white/20" : "bg-white"} ${live ? "text-red-600" : ""}`} style={!live && !ended ? { color: theme.from } : undefined}>
+            {live ? <LiveDot /> : null}{badgeLabel(phase, start, now)}
+          </span>
+          <span className="truncate opacity-95">{placeLabel(data, watchUrl)}</span>
+        </div>
+        <a href={href} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[15px] font-bold leading-[1.22] hover:underline">{data.name}</a>
+        <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs opacity-95">
+          {time ? <span>{time}</span> : null}
+          {time && followed.length ? <span aria-hidden className="opacity-60">•</span> : null}
+          {followed.length ? <>
+            <span className="flex flex-none">{followed.slice(0, MAX_AVATARS).map((person, index) => <Avatar key={person.did} person={person} first={index === 0} ring={theme.via} />)}</span>
+            <span className="truncate">{ended ? `${followed.length} you follow went` : `${followed.length} you follow`}</span>
+          </> : null}
+        </div>
+        {ended ? null : <div className="mt-0.5 flex gap-1.5" role="group" aria-label="RSVP">
+          {watchUrl ? <>
+            <a href={watchUrl} target="_blank" rel="noopener noreferrer" className={`${pill} flex-[1.5] bg-white text-red-600 hover:bg-white/90`}><Play aria-hidden className="size-3.5 fill-current" />Watch Live</a>
+            {rsvpButton(status ?? "going", true)}
+          </> : <>{rsvpButton("going")}{rsvpButton("interested")}</>}
+        </div>}
+      </div>
+      {live && start && end ? <div aria-hidden className="absolute bottom-[5px] h-[3px] overflow-hidden rounded-full bg-white/25"
+        style={{ left: STUB_WIDTH + 14, right: `calc(${CORNER_CUT} + 4px)` }}>
+        <span className="block h-full rounded-full bg-white shadow-[0_0_8px_#fff]" style={{ width: `${progress(start, end, now) * 100}%` }} />
+      </div> : null}
     </div>
-    {rsvp.isError ? <p role="alert" className="text-xs text-destructive">{rsvpErrorMessage(rsvp.error)}</p> : null}
   </div>;
 }
 
@@ -185,9 +189,4 @@ function placeLabel(data: AtmoRsvpEmbedMetadata, watchUrl: string | undefined): 
 function progress(start: Date, end: Date, now: number): number {
   const total = end.getTime() - start.getTime();
   return total > 0 ? Math.min(1, Math.max(0, (now - start.getTime()) / total)) : 0;
-}
-
-function rsvpErrorMessage(error: unknown): string {
-  const message = socialErrorMessage(error);
-  return message === "This social feed could not be loaded. Please retry." ? "Unable to update your RSVP. Please retry." : message;
 }

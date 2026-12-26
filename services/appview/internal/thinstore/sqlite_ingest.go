@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
@@ -74,10 +75,29 @@ func contentItemValues(item IndexedContentItem) ([]any, error) {
 		indexedAt, createdMicros, indexedMicros, item.PublicationSite, item.Render.EncodedJSON(), isoString(item.ExpiresAt)}, nil
 }
 
-func (s SQLiteIngestStore) HasContentItem(ctx context.Context, uri string) (bool, error) {
-	var exists bool
-	err := s.DB.Reader().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM content_items WHERE uri=?)`, uri).Scan(&exists)
-	return exists, err
+// KnownContentItems looks up the bounded URI set from one discovery page.
+func (s SQLiteIngestStore) KnownContentItems(ctx context.Context, uris []string) (map[string]bool, error) {
+	known := make(map[string]bool, len(uris))
+	if len(uris) == 0 {
+		return known, nil
+	}
+	args := make([]any, len(uris))
+	for i, uri := range uris {
+		args[i] = uri
+	}
+	rows, err := s.DB.Reader().QueryContext(ctx, "SELECT uri FROM content_items WHERE uri IN (?"+strings.Repeat(",?", len(uris)-1)+")", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var uri string
+		if err := rows.Scan(&uri); err != nil {
+			return nil, err
+		}
+		known[uri] = true
+	}
+	return known, rows.Err()
 }
 
 func (s SQLiteIngestStore) FetchRssFeedMetadata(ctx context.Context, feed string) (*RssFeedFetchMetadata, error) {

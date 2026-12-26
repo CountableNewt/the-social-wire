@@ -20,6 +20,21 @@ Social Wire also keeps copies of article information and reading state to load f
 
 For developers who need storage and protocol details, see the [technical wiki](../wiki/Home.md).
 
+## Mute, Block, and Report
+
+Open the **More** menu on a post, or on an account's profile, to choose:
+
+- **Mute Thread** stops notifications from that conversation.
+- **Mute Account** hides that account's posts from your feeds. Mutes are private.
+- **Block Account** stops both of you from seeing or interacting with each other. Blocks are public.
+- **Report Post** or **Report Account** sends a report to Bluesky Moderation.
+
+These choices use your Bluesky account, so they also apply in other Bluesky apps. In a direct message, open the conversation's menu to mute, report, or leave it.
+
+To reverse a mute or block, open the account's profile, or find **Muted Accounts** and **Blocked Accounts** in your moderation settings.
+
+If muting says your sign-in does not include the permission, log in again to approve it.
+
 ## Feedback
 
 Use **Feedback** in the web sidebar to report a problem or suggest an improvement. Submissions appear on the public [The Social Wire feedback board](https://userinput.app/s/did:plc:qy5pluw2bsuq2x6albsgkvx3/3mrzw42so4j2h?lang=en).

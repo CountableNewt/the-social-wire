@@ -1,12 +1,14 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Preserve publisher image formats. */
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { BookMarked, MapPin, UserRound } from "lucide-react";
 import type { ForgeUserEmbed } from "@/lib/forgeEmbed/forgeEmbedTypes";
 import { ForgeFolioShell } from "./ForgeFolioShell";
 import { ForgeProviderMark, providerDisplayName } from "./ForgeIcons";
 
 export function ForgeUserBody({ data }: { data: ForgeUserEmbed }) {
+  const terms = useSocialTerminology();
   const providerName = providerDisplayName(data.provider);
   const subtitle =
     data.provider === "tangled"
@@ -40,7 +42,7 @@ export function ForgeUserBody({ data }: { data: ForgeUserEmbed }) {
           {data.followersCount !== undefined ? (
             <span>
               <strong className="font-semibold text-foreground">{data.followersCount}</strong>{" "}
-              followers
+              {data.followersCount === 1 ? terms.follower : terms.followers}
             </span>
           ) : null}
         </span>

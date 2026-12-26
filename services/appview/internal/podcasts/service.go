@@ -2,6 +2,7 @@ package podcasts
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -39,16 +40,28 @@ func New(db *sqlitedb.DB, repo PublicRecords) *Service {
 
 // Register mounts authenticated catalog routes and the public clip reader.
 func (s *Service) Register(protected *httpx.Group, router *httpx.Router) {
-	protected.Post(rpcPrefix+"resolveShow", s.resolveRoute)
+	protected.Post(rpcPrefix+"resolveShow", catalogHandler(s.resolveRoute))
 	protected.Post(rpcPrefix+"resolvePrivateShow", s.resolvePrivateRoute)
-	protected.Post(rpcPrefix+"putSubscriptions", s.putSubscriptions)
+	protected.Post(rpcPrefix+"putSubscriptions", catalogHandler(s.putSubscriptions))
 	protected.Post(rpcPrefix+"findPodcasts", s.findPodcasts)
-	protected.Get(rpcPrefix+"getEpisodes", s.episodes)
+	protected.Get(rpcPrefix+"getEpisodes", catalogHandler(s.episodes))
 	protected.Get(rpcPrefix+"getChapters", s.chapters)
 	protected.Get(rpcPrefix+"getTranscript", s.transcript)
 	protected.Get(rpcPrefix+"getClipSource", s.clipSource)
 	group := router.Group(httpx.XRPCErrors())
 	group.Get(rpcPrefix+"getPublicClip", s.publicClip)
+}
+
+// Keep database deadlines distinguishable from application failures. Never
+// retry an uncertain catalog write or expose a database error to the client.
+func catalogHandler(next httpx.Handler) httpx.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		err := next(w, r)
+		if errors.Is(err, context.DeadlineExceeded) && httpx.StatusOf(err) == http.StatusInternalServerError {
+			return &httpx.Error{Status: http.StatusGatewayTimeout, Err: err}
+		}
+		return err
+	}
 }
 
 func (s *Service) now() time.Time {

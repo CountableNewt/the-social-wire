@@ -72,7 +72,7 @@ test('runtime smoke isolates fixture resources and probes packaged services', as
   const launch = fake.calls.find(args => args[0] === 'run');
   assert.equal(launch[launch.indexOf('--network') + 1], 'none');
   assert.ok(!launch.includes('--publish') && !launch.includes('-p'));
-  for (const fixture of ['SOCIAL_DRAFTS_ENABLED=true', 'SCHEDULING_PUBLIC_ORIGIN=https://smoke.invalid']) assert.ok(launch.includes(fixture));
+  for (const fixture of ['SOCIAL_DRAFT_S3_BUCKET=fixture', 'SCHEDULING_PUBLIC_ORIGIN=https://smoke.invalid']) assert.ok(launch.includes(fixture));
   assert.ok(!launch.some(value => value.startsWith('ENABLE_THIN_APPVIEW=') || value.startsWith('BIND_HOST=')), 'Smoke must exercise image defaults.');
   assert.ok(!launch.some(value => /^(GITHUB_TOKEN|GH_TOKEN|RAILWAY_TOKEN|RAILWAY_API_TOKEN)=/.test(value)));
   assert.equal(pauses, 1);

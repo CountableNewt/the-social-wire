@@ -9,7 +9,7 @@ import { SocialFeeds } from "./SocialFeeds";
 export function SocialFeedsSheet() {
   const [open, setOpen] = useState(false);
   return <Sheet open={open} onOpenChange={setOpen}>
-    <SheetTrigger render={<Button variant="ghost" size="sm" className="min-h-11 lg:hidden sm:min-h-0" aria-label="Choose Social Feed" />}>
+    <SheetTrigger render={<Button variant="ghost" size="sm" className="h-9 shrink-0 lg:hidden" aria-label="Choose Social Feed" />}>
       <Rss aria-hidden="true" />Feeds
     </SheetTrigger>
     <SheetContent side="right" className="overflow-y-auto">

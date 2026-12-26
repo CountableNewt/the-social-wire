@@ -1,3 +1,4 @@
+import { actionsContext, verifyRun } from './github-runs.mjs';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,7 +23,7 @@ const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const failureStates = new Set(['failed', 'timeout', 'cancelled', 'blocked']);
 const pushType = 'org.tangled.event.push';
 const manualType = 'org.tangled.ci.trigger.manual';
-const canonicalRepo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const canonicalRepo = 'did:plc:k5ntnrs3u7ttf2zzdod4bdln';
 const developmentAliasBranch = 'chore/remove-editorial-feeds';
 
 function httpsOrigin(raw) {
@@ -32,6 +33,7 @@ function httpsOrigin(raw) {
 }
 
 export function deploymentContext(environment, { allowPush = false, allowSelfManual = false } = {}) {
+  if (environment.GITHUB_ACTIONS === 'true') return { ...actionsContext(environment, allowPush), repo: canonicalRepo };
   const branch = environment.TANGLED_REF_NAME;
   if (!['main', 'dev'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}`) throw new Error('Deployments require an explicit main or dev branch.');
   const kind = environment.TANGLED_PIPELINE_KIND;
@@ -139,7 +141,45 @@ export async function fetchPipeline(context, { request = fetch, sleep = delay, r
   return JSON.parse(body);
 }
 
+/**
+ * Finds the push verification pipeline for a manual protected release.
+ * Single-slot Spindle cannot run the release beside its own push shards, so a
+ * later manual release verifies the newest push of this exact branch revision.
+ */
+export async function findPushVerificationPipeline(environment, { request = fetch, pages = 5 } = {}) {
+  const branch = environment.TANGLED_REF_NAME, sha = environment.TANGLED_SHA, repo = environment.TANGLED_REPO_REPO_DID;
+  if (!['main', 'dev'].includes(branch) || environment.TANGLED_REF !== `refs/heads/${branch}`) throw new Error('Deployments require an explicit main or dev branch.');
+  if (!shaPattern.test(sha ?? '')) throw new Error('A full immutable deployment commit is required.');
+  const spindle = httpsOrigin(environment.TANGLED_SPINDLE_URL);
+  if (repo !== canonicalRepo || spindle !== 'https://spindle.tangled.network') throw new Error('Manual releases require the canonical repository and spindle.');
+  let cursor;
+  for (let page = 0; page < pages; page++) {
+    const url = new URL('/xrpc/org.tangled.ci.queryPipelines', spindle);
+    url.searchParams.set('repo', repo); url.searchParams.set('limit', '50');
+    if (cursor) url.searchParams.set('cursor', cursor);
+    const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15_000), headers: { Accept: 'application/json', Connection: 'close' } });
+    if (!response.ok) throw new Error(`Spindle pipeline query failed (${response.status}).`);
+    const body = await response.text();
+    if (Buffer.byteLength(body) > 4 * 1024 * 1024) throw new Error('Spindle pipeline response is too large.');
+    const { pipelines, cursor: next } = JSON.parse(body);
+    if (!Array.isArray(pipelines)) throw new Error('Invalid Spindle pipeline response.');
+    const match = pipelines.find(pipeline => pipeline?.repo === repo && pipeline.commit === sha &&
+      pipeline.trigger?.$type === pushType && pipeline.trigger.ref === `refs/heads/${branch}` && pipeline.trigger.newSha === sha);
+    if (match) {
+      if (!/^[A-Za-z0-9._~-]{1,128}$/.test(match.id ?? '')) throw new Error('Invalid verification pipeline ID.');
+      return match.id;
+    }
+    if (typeof next !== 'string' || !next || next === cursor) break;
+    cursor = next;
+  }
+  throw new Error('No push verification pipeline exists for this protected revision.');
+}
+
 async function verificationStatus(context, { request = fetch, sleep = delay } = {}) {
+  if (context.github) {
+    await verifyRun(context.verificationPipeline, 'ci.yml', context.branch, context.sha, { request });
+    return { complete: true, trigger: { $type: manualType } };
+  }
   const pipeline = await fetchPipeline(context, { request, sleep });
   return { complete: pipelineVerified(pipeline, context), trigger: pipeline.trigger };
 }
@@ -313,13 +353,22 @@ export function verifyContainerRoutes(candidate, execute = command) {
   }
 }
 
+// Vercel reports provider-specific metadata for a GitHub checkout.
+function deploymentRevision({ gitMetadata, meta = {} }) {
+  const branch = gitMetadata?.commitRef ?? meta.gitCommitRef;
+  const commit = gitMetadata?.commitSha ?? meta.gitCommitSha;
+  if (branch == null && commit == null && meta.githubCommitOrg === 'CountableNewt' && meta.githubCommitRepo === 'the-social-wire') {
+    return { branch: meta.githubCommitRef, commit: meta.githubCommitSha };
+  }
+  return { branch, commit };
+}
+
 export function verifyDevelopmentArtifact(manifest, environment, execute = command, cwd = process.cwd()) {
   validateContainerArtifact(manifest);
   const team = 'team_bkhdFggoSZpUiLHe0aLuShOR', project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
   if (environment.VERCEL_ORG_ID !== team || environment.VERCEL_PROJECT_ID !== project) throw new Error('Artifact acceptance requires the existing Development project.');
   const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${manifest.development.deploymentId}?teamId=${team}`, '--method', 'GET'], { cwd, environment, capture: true }));
-  const branch = deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef;
-  const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
+  const { branch, commit } = deploymentRevision(deployment);
   if (deployment.id !== manifest.development.deploymentId || deployment.projectId !== project || deployment.readyState !== 'READY' ||
     branch !== 'dev' || commit !== manifest.source.commit || deployment.url !== new URL(manifest.development.url).hostname ||
     (deployment.target != null && deployment.target !== 'preview') || deployment.meta?.appviewImageSourceCommit !== manifest.source.commit ||
@@ -332,10 +381,9 @@ export function verifyCandidate(candidate, context, execute = command) {
   if (!/^team_[A-Za-z0-9]+$/.test(team ?? '') || !/^prj_[A-Za-z0-9]+$/.test(candidate.project ?? '')) throw new Error('Candidate team or project identity is invalid.');
   const options = { cwd: candidate.archive, environment: candidate.environment, capture: true };
   const deployment = JSON.parse(execute('vercel', ['api', `/v13/deployments/${new URL(candidate.url).hostname}?teamId=${team}`, '--method', 'GET'], options));
-  const branch = deployment.gitMetadata?.commitRef ?? deployment.meta?.gitCommitRef;
-  const commit = deployment.gitMetadata?.commitSha ?? deployment.meta?.gitCommitSha;
+  const { branch, commit } = deploymentRevision(deployment);
   if (!/^dpl_[A-Za-z0-9]+$/.test(deployment.id ?? '') || deployment.projectId !== candidate.project || deployment.readyState !== 'READY' || branch !== context.branch || commit !== context.sha ||
-    (context.target === 'production' ? deployment.target !== 'production' : deployment.target != null && deployment.target !== 'preview')) throw new Error('Candidate readiness, deployment identity, target or generic Git branch metadata is invalid.');
+    (context.target === 'production' ? deployment.target !== 'production' : deployment.target != null && deployment.target !== 'preview')) throw new Error('Candidate readiness, deployment identity, target or Git revision metadata is invalid.');
   if (candidate.name !== 'web') {
     // READY confirms the build, not that branch-scoped runtime configuration was
     // attached. Vercel returns only variable names here; never pull their values.
@@ -343,6 +391,12 @@ export function verifyCandidate(candidate, context, execute = command) {
       'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET',
       'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
     const attached = new Set(Array.isArray(deployment.env) ? deployment.env.filter(key => typeof key === 'string') : []);
+    // The browser gateway moved to AppView. Native proxy credentials do not
+    // authorize Web requests, even when both clients share a deployment.
+    if (candidate.name === 'consolidated' && !attached.has('LATR_GATEWAY_CLIENT_CREDENTIAL') &&
+      !attached.has('LATR_GATEWAY_OFFICIAL_CLIENT_CREDENTIALS')) {
+      required.push('LATR_GATEWAY_CLIENT_ID', 'LATR_GATEWAY_API_KEY');
+    }
     const missing = required.filter(key => !attached.has(key));
     if (missing.length) throw new Error(`Candidate runtime configuration is missing required environment variable names: ${missing.join(', ')}.`);
   }
@@ -443,10 +497,12 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
   const clean = verificationEnvironment(environment);
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   assertCurrentBranch(context, readGit);
-  // Every Go service runs the accepted container. Development waits for the
-  // pilot to pin a new image; Production never releases without a current pin.
-  const artifact = context.topology === 'consolidated' ? readContainerArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT) : null;
-  if (context.topology === 'consolidated') {
+  // Every Go service runs the accepted container when Docker is available.
+  // Development waits for the pilot to pin a new image; Production never releases without a current pin.
+  // When TANGLED_DOCKER_AVAILABLE=false (Nixery without Docker), consolidated releases deploy native Vercel Go services.
+  const dockerOk = environment.TANGLED_DOCKER_AVAILABLE !== 'false';
+  const artifact = context.topology === 'consolidated' && dockerOk ? readContainerArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT) : null;
+  if (context.topology === 'consolidated' && dockerOk) {
     if (artifact) {
       try { readGit(['rev-parse', '--verify', `${artifact.source.commit}^{commit}`]); }
       catch { execute('git', ['fetch', '--no-tags', 'origin', artifact.source.commit], { cwd, environment: clean }); }
@@ -474,15 +530,16 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
       parityOptions.requireDevelopmentAncestry = true;
     } else throw new Error('Production release requires verified protected pipeline evidence.');
   }
-  verifyProductionParity(environment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }), parityOptions);
+  const parityEnvironment = context.github ? { ...environment, TANGLED_REF_NAME: context.branch, TANGLED_SHA: context.sha, TANGLED_PIPELINE_KIND: context.kind } : environment;
+  verifyProductionParity(parityEnvironment, cwd, (tool, args) => execute(tool, args, { cwd, environment: clean }), parityOptions);
   assertCurrentBranch(context, readGit);
   let artifactSource;
   if (artifact) {
     if (context.repo !== artifact.repository || environment.VERCEL_ORG_ID !== 'team_bkhdFggoSZpUiLHe0aLuShOR' ||
       environment.VERCEL_WEB_PROJECT_ID !== artifact.development.projectId) throw new Error('Container artifact requires the canonical consolidated project.');
     const remote = readGit(['remote', 'get-url', 'origin']).trim();
-    if (!['git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
-      'https://knot1.tangled.sh/did:plc:akmh2xiv3o33rhjl6v3iyn6n'].includes(remote)) throw new Error('Container artifact requires canonical Tangled origin.');
+    if (!['https://github.com/CountableNewt/the-social-wire', 'https://github.com/CountableNewt/the-social-wire.git', 'git@tangled.org:samclemente.me/the-social-wire', 'https://tangled.org/samclemente.me/the-social-wire',
+      'https://knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'ssh://git@knot1.tangled.sh/did:plc:k5ntnrs3u7ttf2zzdod4bdln', 'https://knot1.tangled.sh/samclemente.me/the-social-wire', 'https://knot1.tangled.sh/repo/rkbun7berbohe6huwmh2hxurqe'].includes(remote)) throw new Error('Container artifact requires canonical Tangled origin.');
     artifactSource = verifyContainerArtifactSource(artifact, { cwd, readGit });
     if (artifactSource.releaseCommit !== context.sha) throw new Error('Artifact release checkout differs from the verified revision.');
     verifyDevelopmentArtifact(artifact, { ...clean, VERCEL_TOKEN: environment.VERCEL_WEB_TOKEN, VERCEL_ORG_ID: environment.VERCEL_ORG_ID,
@@ -568,6 +625,10 @@ export async function deploy({ cwd = process.cwd(), environment = process.env, e
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  deploy().then(receipt => console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`))
+  // The reusable workflow is invoked only by the same-revision CI required gate.
+  const push = process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_EVENT_NAME === 'push';
+  if (push && process.env.GITHUB_WORKFLOW_REF !== 'CountableNewt/the-social-wire/.github/workflows/ci.yml@' + process.env.GITHUB_REF)
+    throw new Error('Unexpected caller for protected deployment.');
+  deploy({ verifiedLocally: push, verifiedTrigger: { $type: pushType, oldSha: process.env.PUSH_BASE } }).then(receipt => console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`))
     .catch(error => { console.error(`Deployment failed: ${error.message}`); process.exitCode = 1; });
 }

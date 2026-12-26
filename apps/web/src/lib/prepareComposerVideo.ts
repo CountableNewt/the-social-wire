@@ -40,33 +40,36 @@ export async function readComposerVideoMetadata(blob: Blob, signal?: AbortSignal
 
 export async function prepareComposerVideo(video: ComposerVideo, options: { signal?: AbortSignal; onProgress?: (progress: number) => void } = {}): Promise<ComposerVideo> {
   options.signal?.throwIfAborted();
-  if (video.original.type && video.original.type !== "video/mp4") throw new Error("Choose An MP4 Video Of At Most 10 Minutes.");
-  // Browsers sometimes omit MIME types for files dropped from disk. The MP4
-  // validator checks bytes and duration before any preview or network request.
-  let blob = video.original.type === "video/mp4" ? video.original : video.original.slice(0, video.original.size, "video/mp4");
-  const sourceByteLength = blob.size;
-  let compressed = false;
-  // Inspect duration in small slices before attempting compression. The upload
-  // validator continues to use its strict 300 MB default everywhere else.
-  await validateBlueskyVideo(blob, Number.MAX_SAFE_INTEGER);
-  options.signal?.throwIfAborted();
-  let metadata = await readComposerVideoMetadata(blob, options.signal);
-  if (sourceByteLength > PRIVATE_DRAFT_FILE_LIMIT) {
+  const sourceByteLength = video.original.size;
+  const brand = new TextDecoder().decode(await video.original.slice(4, 12).arrayBuffer());
+  const convert = !brand.startsWith("ftyp") || brand === "ftypqt  " ||
+    /\.(mov|m4v|webm|mkv)$/i.test(video.name) || video.original.type === "video/quicktime";
+  let blob = video.original;
+  let metadata: ComposerVideoMetadata;
+  if (convert) {
+    const { inspectComposerVideo } = await import("./compressComposerVideo");
+    metadata = await inspectComposerVideo(blob, options.signal);
+  } else {
+    if (blob.type !== "video/mp4") blob = blob.slice(0, blob.size, "video/mp4");
+    await validateBlueskyVideo(blob, Number.MAX_SAFE_INTEGER);
+    metadata = await readComposerVideoMetadata(blob, options.signal);
+  }
+  const prepared = convert || sourceByteLength > PRIVATE_DRAFT_FILE_LIMIT;
+  if (prepared) {
     options.onProgress?.(0);
     const { compressComposerVideo } = await import("./compressComposerVideo");
     options.signal?.throwIfAborted();
-    const output = await compressComposerVideo(blob, metadata, options);
+    const output = await compressComposerVideo(blob, metadata, { ...options, allowRemux: convert });
     options.signal?.throwIfAborted();
-    if (output.size > 100_000_000 || output.size >= sourceByteLength) throw new Error("Video Could Not Be Compressed Below The Limit. Choose A Smaller Video.");
+    if (output.size > 100_000_000 || (!convert && output.size >= sourceByteLength)) throw new Error("Video Could Not Be Compressed Below The Limit. Choose A Smaller Video.");
     await validateBlueskyVideo(output);
     const outputMetadata = await readComposerVideoMetadata(output, options.signal);
     if (Math.abs(outputMetadata.duration - metadata.duration) > 0.5 || Math.abs(outputMetadata.width / outputMetadata.height / (metadata.width / metadata.height) - 1) > 0.02) throw new Error("Video Compression Could Not Preserve Its Duration And Orientation. Choose Another Video.");
     blob = output;
     metadata = outputMetadata;
-    compressed = true;
   }
   options.signal?.throwIfAborted();
   // Once output is validated, keep one prepared file in IndexedDB rather than
   // duplicating a potentially multi-gigabyte original. Failures never replace it.
-  return { ...video, id: compressed ? crypto.randomUUID() : video.id, privateAttachment: compressed ? undefined : video.privateAttachment, original: blob, blob, ...metadata, sourceByteLength: video.sourceByteLength ?? sourceByteLength, status: "ready", error: undefined };
+  return { ...video, name: convert ? video.name.replace(/(\.[^.]*)?$/, ".mp4") : video.name, id: prepared ? crypto.randomUUID() : video.id, privateAttachment: prepared ? undefined : video.privateAttachment, original: blob, blob, ...metadata, sourceByteLength: video.sourceByteLength ?? sourceByteLength, status: "ready", error: undefined };
 }

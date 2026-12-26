@@ -1,10 +1,17 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { gatewayFetch } from "@/lib/socialWireGatewayClient";
 import type {
-  PodcastChapter, PodcastDirectoryCandidate, PodcastEpisode, PodcastPage, PodcastShow, PodcastTranscriptCue,
+  PodcastChapter, PodcastDirectoryCandidate, PodcastEpisode, PodcastPage, PodcastPerson, PodcastShow, PodcastTranscriptCue,
 } from "./types";
 
 const XRPC = "/xrpc/app.thesocialwire.podcast.";
+
+export class PodcastCatalogError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "PodcastCatalogError";
+  }
+}
 
 /** The feed may carry a credential; resolve it as a private show instead. */
 export class PrivatePodcastFeedError extends Error {
@@ -22,7 +29,7 @@ async function failure(response: Response, fallback: string): Promise<Error> {
   const body = await response.json().catch(() => null) as XrpcFailure | null;
   const message = typeof body?.message === "string" && body.message ? body.message : fallback;
   if (body?.error === "PrivateFeed") return new PrivatePodcastFeedError(message);
-  return new Error(message);
+  return new PodcastCatalogError(response.status, message);
 }
 
 async function call<T>(session: OAuthSession, path: string, init: RequestInit | undefined, fallback: string): Promise<T> {
@@ -37,6 +44,26 @@ function post(body: unknown, signal?: AbortSignal): RequestInit {
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const text = (value: unknown): value is string => typeof value === "string";
+
+function isMetadataUrl(value: unknown): value is string {
+  if (!text(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch { return false; }
+}
+
+function parsePerson(value: unknown): PodcastPerson | null {
+  if (!value || typeof value !== "object") return null;
+  const person = value as Record<string, unknown>;
+  if (!text(person.name) || !person.name.trim()) return null;
+  return {
+    name: person.name.trim(),
+    ...(text(person.role) && person.role.trim() ? { role: person.role.trim() } : {}),
+    ...(isMetadataUrl(person.imageUrl) ? { imageUrl: person.imageUrl } : {}),
+    ...(isMetadataUrl(person.url) ? { url: person.url } : {}),
+  };
+}
 
 /** Drop malformed rows so a single bad feed item cannot break a page. */
 export function parseEpisode(value: unknown): PodcastEpisode | null {
@@ -60,7 +87,7 @@ export function parseEpisode(value: unknown): PodcastEpisode | null {
     ...(text(row.showArtworkUrl) ? { showArtworkUrl: row.showArtworkUrl } : {}),
     ...(text(row.guid) ? { guid: row.guid } : {}),
     ...(row.visibility === "private" ? { visibility: "private" as const } : {}),
-    ...(text(row.chapterSourceUrl) ? { chapterSourceUrl: row.chapterSourceUrl } : {}),
+    ...(isMetadataUrl(row.chapterSourceUrl) ? { chapterSourceUrl: row.chapterSourceUrl } : {}),
   };
 }
 
@@ -70,7 +97,8 @@ export function parseChapter(value: unknown): PodcastChapter | null {
   if (!finite(row.startSeconds) || row.startSeconds < 0 || !text(row.title)) return null;
   return {
     startSeconds: row.startSeconds, title: row.title,
-    ...(text(row.artworkUrl) ? { artworkUrl: row.artworkUrl } : {}), ...(text(row.url) ? { url: row.url } : {}),
+    ...(isMetadataUrl(row.artworkUrl) ? { artworkUrl: row.artworkUrl } : {}),
+    ...(isMetadataUrl(row.url) ? { url: row.url } : {}),
   };
 }
 
@@ -79,7 +107,7 @@ export function parseShow(value: unknown): PodcastShow | null {
   const row = value as Record<string, unknown>;
   if (!text(row.id) || !text(row.title) || !["rss", "atproto", "private-rss"].includes(String(row.sourceKind))) return null;
   const hosts = Array.isArray(row.hosts)
-    ? row.hosts.filter((host): host is PodcastShow["hosts"][number] => !!host && typeof host === "object" && text((host as Record<string, unknown>).name))
+    ? row.hosts.map(parsePerson).filter((host): host is PodcastPerson => !!host)
     : [];
   return {
     id: row.id, title: row.title, sourceKind: row.sourceKind as PodcastShow["sourceKind"], hosts,
@@ -100,8 +128,9 @@ function parsePage(body: Record<string, unknown>): PodcastPage {
 }
 
 /** Resolve a public feed, ATProto show or handle into the shared catalog. */
-export async function resolvePodcast(session: OAuthSession, url: string, signal?: AbortSignal): Promise<PodcastPage> {
-  return parsePage(await call(session, "resolveShow", post({ url }, signal), "This Podcast Could Not Be Added."));
+export async function resolvePodcast(session: OAuthSession, url: string, signal?: AbortSignal, preview?: { cursor?: string }): Promise<PodcastPage> {
+  const input = preview ? { url, preview: true, cursor: preview.cursor } : { url };
+  return parsePage(await call(session, "resolveShow", post(input, signal), "This Podcast Could Not Be Added."));
 }
 
 /** Read a private (tokenized) feed for this request only; the AppView stores nothing. */

@@ -3,8 +3,8 @@
 Architecture, protocols, clients, testing, and operations for The Social Wire. For everyday reading tasks, use the separate [User Guide](../user-guide/Home.md).
 
 - **Web app:** [thesocialwire.app](https://thesocialwire.app)
-- **Source:** [samclemente.me/the-social-wire on Tangled](https://tangled.org/samclemente.me/the-social-wire)
-- **License:** [MIT](https://tangled.org/samclemente.me/the-social-wire/blob/main/LICENSE)
+- **Source:** [CountableNewt/the-social-wire on GitHub](https://github.com/CountableNewt/the-social-wire)
+- **License:** [MIT](https://github.com/CountableNewt/the-social-wire/blob/main/LICENSE)
 
 ## Architecture and Protocols
 

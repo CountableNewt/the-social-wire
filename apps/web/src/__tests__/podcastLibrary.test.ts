@@ -1,25 +1,9 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { parseChapter, parseEpisode, parseShow } from "@/lib/podcasts/catalogClient";
 import { validateClipRange } from "@/lib/podcasts/clipRender";
-import { podcastsEnabled } from "@/lib/podcasts/podcastsEnabled";
 import { SilenceDetector, silenceAt } from "@/lib/podcasts/silence";
 import { normalizeSettings, podcastRecordKey, subscriptionKeySource } from "@/lib/podcasts/spaceState";
 import { formatPodcastTime, parsePodcastTime } from "@/lib/podcasts/time";
-
-const configured = process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
-afterEach(() => {
-  if (configured === undefined) delete process.env.NEXT_PUBLIC_PODCASTS_ENABLED;
-  else process.env.NEXT_PUBLIC_PODCASTS_ENABLED = configured;
-});
-
-describe("podcast feature flag", () => {
-  it("honors an explicit setting", () => {
-    process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "false";
-    expect(podcastsEnabled()).toBe(false);
-    process.env.NEXT_PUBLIC_PODCASTS_ENABLED = "true";
-    expect(podcastsEnabled()).toBe(true);
-  });
-});
 
 describe("podcast record keys", () => {
   it("are lowercase unpadded base32 SHA-256 digests shared with iOS", async () => {

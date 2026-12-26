@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { Bookmark } from "lucide-react";
 
-import { ReadLaterSidebarBadge } from "@/components/AppSidebar/ReadLaterSidebarBadge";
+import { SidebarCountBadge } from "@/components/AppSidebar/SidebarCountBadge";
 import { readLaterSidebarButtonClassName } from "@/components/AppSidebar/readLaterSidebarButtonStyles";
 import {
   SidebarMenuButton,
@@ -36,7 +36,7 @@ describe("readLaterSidebarButtonClassName", () => {
         >
           <Bookmark />
           <span>{collectionName}</span>
-          <ReadLaterSidebarBadge count={71} />
+          <SidebarCountBadge kind="saved" count={71} />
         </SidebarMenuButton>
       </SidebarProvider>,
     );

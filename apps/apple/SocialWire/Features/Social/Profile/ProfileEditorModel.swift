@@ -4,6 +4,36 @@ import Observation
 @MainActor
 @Observable
 final class ProfileEditorModel {
+    @MainActor
+    struct Target {
+        let did: String
+        let xrpc: XRPCClient
+        let loginIdentity: () -> UUID
+        let isCurrent: () -> Bool
+
+        static func personal(appModel: SocialWireAppModel, did: String) -> Target {
+            Target(
+                did: did,
+                xrpc: appModel.xrpc,
+                loginIdentity: { appModel.authService.loginIdentity },
+                isCurrent: { appModel.viewerDID == did }
+            )
+        }
+
+        static func delegated(account: DelegatedAccount, model: DelegatedAccountsModel) -> Target {
+            Target(
+                did: account.did,
+                xrpc: account.xrpc,
+                loginIdentity: { account.auth.loginIdentity },
+                isCurrent: {
+                    DelegatedAccountsModel.isEnabled
+                        && model.isCurrent(account)
+                        && account.isSignedIn
+                }
+            )
+        }
+    }
+
     var displayName = ""
     var bio = ""
     var pronouns = ""
@@ -18,14 +48,23 @@ final class ProfileEditorModel {
     private var identity: UUID?
 
     func load(appModel: SocialWireAppModel, did: String) async {
-        let identity = appModel.authService.loginIdentity
+        await load(target: .personal(appModel: appModel, did: did))
+    }
+
+    func load(target: Target) async {
+        let identity = target.loginIdentity()
         self.identity = identity
         isLoading = true
+        isLoaded = false
+        errorMessage = nil
         defer { isLoading = false }
         do {
-            let record: RepoRecord<[String: JSONValue]>? = try await appModel.xrpc.authorizedRepoGetRecord(
-                collection: "app.bsky.actor.profile", rkey: "self", expectedViewer: did)
-            guard appModel.authService.loginIdentity == identity, appModel.viewerDID == did, !Task.isCancelled else { return }
+            guard target.isCurrent() else {
+                throw SocialWireError.badResponse("Your Account Changed. Reopen The Profile Editor.")
+            }
+            let record: RepoRecord<[String: JSONValue]>? = try await target.xrpc.authorizedRepoGetRecord(
+                collection: "app.bsky.actor.profile", rkey: "self", expectedViewer: target.did)
+            guard target.loginIdentity() == identity, target.isCurrent(), !Task.isCancelled else { return }
             original = record?.value ?? ["$type": .string("app.bsky.actor.profile")]
             cid = record?.cid
             displayName = original["displayName"]?.string ?? ""
@@ -34,7 +73,7 @@ final class ProfileEditorModel {
             website = original["website"]?.string ?? ""
             isLoaded = true
         } catch {
-            errorMessage = error.localizedDescription
+            if !Task.isCancelled { errorMessage = error.localizedDescription }
         }
     }
 
@@ -60,13 +99,17 @@ final class ProfileEditorModel {
     }
 
     func save(appModel: SocialWireAppModel, did: String, images: [String: Data], removedImages: Set<String>) async -> Bool {
+        await save(target: .personal(appModel: appModel, did: did), images: images, removedImages: removedImages)
+    }
+
+    func save(target: Target, images: [String: Data], removedImages: Set<String>) async -> Bool {
         guard isLoaded, !isSaving else { return false }
         isSaving = true
         errorMessage = nil
         defer { isSaving = false }
         do {
             func checkOwner() throws {
-                guard appModel.viewerDID == did, appModel.authService.loginIdentity == identity else {
+                guard target.isCurrent(), target.loginIdentity() == identity else {
                     throw SocialWireError.badResponse("Your Account Changed. Reopen The Profile Editor.")
                 }
                 try Task.checkCancellation()
@@ -81,7 +124,7 @@ final class ProfileEditorModel {
                 else if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { mimeType = "image/png" }
                 else { throw SocialWireError.badResponse("Choose A JPEG Or PNG Image.") }
                 guard data.count <= 1_000_000 else { throw SocialWireError.badResponse("Profile Images Must Be Smaller Than 1 MB.") }
-                let blob = try await appModel.xrpc.socialUploadBlobData(data: data, mimeType: mimeType, expectedViewer: did)
+                let blob = try await target.xrpc.socialUploadBlobData(data: data, mimeType: mimeType, expectedViewer: target.did)
                 try checkOwner()
                 let response = try JSONDecoder().decode([String: JSONValue].self, from: blob)
                 guard let value = response["blob"] else { throw SocialWireError.badResponse("Image Upload Failed.") }
@@ -90,11 +133,11 @@ final class ProfileEditorModel {
             try checkOwner()
             // Compare-and-swap preserves edits made on another client while this form was open.
             let body: [String: JSONValue] = [
-                "repo": .string(did), "collection": .string("app.bsky.actor.profile"), "rkey": .string("self"),
+                "repo": .string(target.did), "collection": .string("app.bsky.actor.profile"), "rkey": .string("self"),
                 "record": .object(record), "swapRecord": cid.map(JSONValue.string) ?? .null
             ]
-            _ = try await appModel.xrpc.socialPDSPostData(method: "com.atproto.repo.putRecord",
-                body: JSONEncoder().encode(body), expectedViewer: did)
+            _ = try await target.xrpc.socialPDSPostData(method: "com.atproto.repo.putRecord",
+                body: JSONEncoder().encode(body), expectedViewer: target.did)
             try checkOwner()
             savedRecord = record
             return true

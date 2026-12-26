@@ -40,6 +40,7 @@ import { rkeyFromURI } from "@/lib/pdsClient";
 import { standardSiteSubscriptionTargetFromDiscovery } from "@/lib/publicationSubscriptionMatch";
 import { subscriptionRecordOptions } from "@/lib/skyreaderSubscriptionScope";
 import { isRssPublicationId } from "@/lib/rssFeedCore";
+import { BulkReadDialog } from "./BulkReadDialog";
 import { ControlledCreateFolderDialog } from "./NewFolderDialog";
 import { FolderIconGlyph } from "./FolderIcon";
 import type { PublicationSubItemProps } from "./PublicationSubItem";
@@ -79,10 +80,10 @@ export function PublicationSubItemActions({
   const refreshSkyreaderIcon = useRefreshSkyreaderSubscriptionIcon();
   const [newFolderDialogOpen, setNewFolderDialogOpen] = useState(false);
   const [unsubscribeDialogOpen, setUnsubscribeDialogOpen] = useState(false);
-  const [markAllReadDialogOpen, setMarkAllReadDialogOpen] = useState(false);
+  const [bulkAction, setBulkAction] = useState<"read" | "unread" | null>(null);
 
   const bulkPublicationList = useMemo(() => [publication], [publication]);
-  const { bulkDisabled, applyMarkAllRead, applyMarkAllUnread } =
+  const actions =
     useCachedBulkReadActions(bulkPublicationList, {
       gatewayScopes: [
         { kind: "publication", publicationId: publication.publicationId },
@@ -229,19 +230,16 @@ export function PublicationSubItemActions({
         </ContextMenuSub>
         <ContextMenuSeparator />
         <ContextMenuItem
-          disabled={busy || bulkDisabled}
+          disabled={busy || actions.bulkDisabled}
           className="gap-2"
-          onClick={() => setMarkAllReadDialogOpen(true)}
+          onClick={() => setBulkAction("read")}
         >
           Mark All As Read
         </ContextMenuItem>
         <ContextMenuItem
-          disabled={busy || bulkDisabled}
+          disabled={busy || actions.bulkDisabled}
           className="gap-2"
-          onClick={() => {
-            applyMarkAllUnread();
-            onHapticSuccess();
-          }}
+          onClick={() => setBulkAction("unread")}
         >
           Mark All As Unread
         </ContextMenuItem>
@@ -340,42 +338,16 @@ export function PublicationSubItemActions({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog
-        open={markAllReadDialogOpen}
-        onOpenChange={setMarkAllReadDialogOpen}
-      >
-        <DialogContent showCloseButton>
-          <DialogHeader>
-            <DialogTitle>Mark All As Read?</DialogTitle>
-            <DialogDescription>
-              This marks every cached article in &quot;{publication.title}&quot;
-              as read. Entries that have not been loaded yet stay unchanged
-              until you open them.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => setMarkAllReadDialogOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={busy || bulkDisabled}
-              onClick={() => {
-                applyMarkAllRead();
-                setMarkAllReadDialogOpen(false);
-                onHapticSuccess();
-              }}
-            >
-              Mark All As Read
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {bulkAction && (
+        <BulkReadDialog
+          action={bulkAction}
+          scopeName={`“${publication.title}”`}
+          actions={actions}
+          disabled={busy}
+          onClose={() => setBulkAction(null)}
+          onSuccess={onHapticSuccess}
+        />
+      )}
     </>
   );
 }

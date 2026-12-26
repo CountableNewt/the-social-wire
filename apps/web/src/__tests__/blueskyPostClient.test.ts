@@ -20,6 +20,28 @@ describe("post actions transport", () => {
     } } as unknown as OAuthSession;
     expect((await getBlueskyPostThread({ session, uri, moderation, signal })).thread).toMatchObject({ notFound: true });
   });
+  it("recovers omitted ancestry and replies with bounded directional reads", async () => {
+    const parent = uri + "parent";
+    const createdAt = "2026-10-11T00:00:00Z";
+    const node = (target: string) => ({ $type: "app.bsky.feed.defs#threadViewPost", post: {
+      uri: target, cid, author: { did: "did:plc:bob", handle: "bob.test" }, indexedAt: createdAt,
+      record: { $type: "app.bsky.feed.post", text: "test", createdAt },
+    } });
+    const calls: string[] = [];
+    const session = { did, fetchHandler: async (path: string) => {
+      const params = new URL(path, "https://pds.test").searchParams;
+      calls.push([params.get("depth"), params.get("parentHeight")].join("/"));
+      const thread = node(uri);
+      if (params.get("uri") === parent) return Response.json({ thread: node(parent) });
+      if (params.get("parentHeight") === "0") return Response.json({ thread: { ...thread, replies: [node(uri + "child")] } });
+      const ref = { uri: parent, cid };
+      return Response.json({ thread: { ...thread, post: { ...thread.post, replyCount: 1,
+        record: { ...thread.post.record, reply: { parent: ref, root: ref } } } } });
+    } } as unknown as OAuthSession;
+    const result = await getBlueskyPostThread({ session, uri, moderation });
+    expect(result.thread).toMatchObject({ parent: { post: { uri: parent } }, replies: [{ post: { uri: uri + "child" } }] });
+    expect(calls.sort()).toEqual(["0/79", "6/0", "6/80"]);
+  });
   it("loads a quote page through the viewer PDS with the configured labelers and cursor", async () => {
     const signal = new AbortController().signal;
     const session = { did, fetchHandler: async (path: string, init?: RequestInit) => {

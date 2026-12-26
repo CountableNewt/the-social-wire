@@ -184,7 +184,7 @@ func (s *Service) Load(ctx context.Context, auth *reqctx.Auth, refresh bool) (*S
 			return cached, nil
 		}
 	}
-	live, err := s.discover(ctx, auth)
+	live, err := s.discover(ctx, auth, cached)
 	if err != nil {
 		if cached != nil && !refresh && ctx.Err() == nil {
 			return cached, nil
@@ -199,7 +199,7 @@ func (s *Service) Load(ctx context.Context, auth *reqctx.Auth, refresh bool) (*S
 	return withSkyreader(ctx, live)
 }
 
-func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, error) {
+func (s *Service) discover(ctx context.Context, auth *reqctx.Auth, cached *Sidebar) (*Sidebar, error) {
 	sidebar := newSidebar(auth.DID)
 	if personalspace.FromContext(ctx, auth.DID) != nil {
 		sidebar.Storage = "space"
@@ -253,8 +253,8 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 	group, groupCtx = errgroup.WithContext(ctx)
 	group.SetLimit(25)
 	type found struct {
-		author  string
-		records []atproto.RepoRecord
+		author string
+		rows   []Row
 	}
 	foundRows := make([]found, len(authors))
 	index := 0
@@ -265,8 +265,16 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 			foundRows[slot].author = did
 			for _, collection := range []string{"site.standard.publication", "com.standard.publication"} {
 				records, err := s.repo.ListAllRecords(groupCtx, nil, did, collection, 100, 3)
+				if err != nil && collection == "site.standard.publication" && groupCtx.Err() == nil {
+					records, err = s.repo.ListAllRecords(groupCtx, nil, did, collection, 100, 3)
+				}
 				if err == nil {
-					foundRows[slot].records = append(foundRows[slot].records, records...)
+					for _, record := range records {
+						if _, ok := atproto.ParseRecordURI(record.URI); ok {
+							row := resolvedStandardRow(groupCtx, record, sidebar.RefreshedAt, s.repo.Resolver().ResolvePDSBase)
+							foundRows[slot].rows = append(foundRows[slot].rows, row)
+						}
+					}
 				}
 			}
 			return groupCtx.Err()
@@ -276,7 +284,7 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 		return nil, err
 	}
 	for _, result := range foundRows {
-		if len(result.records) == 0 && result.author != auth.DID {
+		if len(result.rows) == 0 && result.author != auth.DID {
 			var indexed bool
 			err := s.db.Reader().QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM content_items WHERE author_did=? AND expires_at > ?)",
 				result.author, sidebar.RefreshedAt).Scan(&indexed)
@@ -289,15 +297,30 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth) (*Sidebar, er
 					Scope: Scope{result.author, nil, []string{}, []string{}}}
 			}
 		}
-		for _, record := range result.records {
-			if _, ok := atproto.ParseRecordURI(record.URI); ok {
-				rows[record.URI] = standardRow(record, sidebar.RefreshedAt)
-			}
+		for _, row := range result.rows {
+			rows[row.PublicationID] = row
 		}
 	}
+	restorePublicationTitles(rows, cached)
 	assembleSidebar(sidebar, rows, subscriptionIDs, folders, prefs)
 	sidebar.buildSkyreaderLists(false)
 	return sidebar, nil
+}
+
+// Keep discovery authoritative for membership and scope, even when metadata is unavailable.
+func restorePublicationTitles(rows map[string]Row, cached *Sidebar) {
+	if cached == nil {
+		return
+	}
+	for _, previous := range cached.AllRows {
+		row, ok := rows[previous.PublicationID]
+		if !ok || row.AuthorDID != previous.AuthorDID || row.Title != row.AuthorDID ||
+			strings.TrimSpace(previous.Title) == "" || strings.HasPrefix(previous.Title, "did:") {
+			continue
+		}
+		row.Title = previous.Title
+		rows[row.PublicationID] = row
+	}
 }
 
 func assembleSidebar(sidebar *Sidebar, rows map[string]Row, subscriptions map[string]bool, folders, prefs []atproto.RepoRecord) {
@@ -373,6 +396,10 @@ func str(values map[string]any, key string) string {
 }
 
 func standardRow(record atproto.RepoRecord, now string) Row {
+	return resolvedStandardRow(context.Background(), record, now, nil)
+}
+
+func resolvedStandardRow(ctx context.Context, record atproto.RepoRecord, now string, pds func(context.Context, string) (string, error)) Row {
 	at, _ := atproto.ParseRecordURI(record.URI)
 	title := str(record.Value, "title")
 	if title == "" {
@@ -394,8 +421,8 @@ func standardRow(record atproto.RepoRecord, now string) Row {
 	slices.Sort(atURIs)
 	icon := ""
 	for _, field := range []string{"icon", "iconUrl", "iconImage", "iconImageUrl", "avatar", "avatarUrl", "logo", "logoUrl", "favicon"} {
-		if value, err := url.Parse(str(record.Value, field)); err == nil && value.Scheme == "https" && value.Hostname() != "" {
-			icon = value.String()
+		icon = atproto.PublicationIconURL(ctx, at.Repo, record.Value[field], pds)
+		if icon != "" {
 			break
 		}
 	}

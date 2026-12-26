@@ -1,13 +1,16 @@
+import { SocialTerminologySettings } from "@/components/Account/SocialTerminologySettings";
+import { SocialTerminologyProvider } from "@/hooks/useSocialTerminology";
 import { AT_PROTO_OAUTH_SCOPES } from "@/lib/atprotoOAuthScopes";
 import type { AppBskyDraftDefs } from "@atproto/api";
 import * as cloudDrafts from "@/lib/blueskyDraftClient";
+import * as deletions from "@/lib/socialDraftDeletionStorage";
 import * as draftStorage from "@/lib/composerDraftStorage";
 import * as attachments from "@/lib/socialDraftAttachmentClient";
 import * as photos from "@/lib/prepareComposerPhoto";
 import * as gifs from "@/lib/klipyClient";
 import type { GifAsset } from "@/lib/composerMedia";
 import { afterEach, beforeEach, expect, it, mock, spyOn } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as auth from "@/hooks/useAuth";
@@ -25,6 +28,7 @@ import * as linkPreviewClient from "@/lib/composeLinkPreviewClient";
 
 const card = (title: string, description = "") => async (_session: unknown, uri: string) => ({ uri, title, description });
 import { SocialComposeButton } from "@/components/Social/SocialComposeButton";
+import { Toaster } from "@/components/shared/Toaster";
 
 const restores: (() => void)[] = [];
 let cache: QueryClient;
@@ -99,36 +103,29 @@ beforeEach(() => {
   }
 });
 afterEach(async () => { await act(async () => { cleanup(); await new Promise(resolve => setTimeout(resolve, 0)); }); cache.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
+for (const post of ["Post", "Poast", "Skeet"]) {
+  it(`uses ${post} for both immediate publishing controls`, async () => {
+    const key = `the-social-wire.social-terminology.v1:${oauth.did}`;
+    restores.push(() => window.localStorage.removeItem(key));
+    render(<QueryClientProvider client={cache}><Toaster /><SocialTerminologyProvider><SocialTerminologySettings /><SocialComposeButton /></SocialTerminologyProvider></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("radio", { name: `${post}s` }));
+    fireEvent.click(screen.getByRole("button", { name: `Compose ${post}` }));
+    await screen.findByRole("textbox", { name: `${post} Text` });
+    expect(screen.getByRole("button", { name: `${post} Now` })).toBeTruthy();
+    expect(screen.getByRole("button", { name: post })).toBeTruthy();
+  });
+}
+
 async function open() {
-  render(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
+  render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton /></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
   return await loadedField();
 }
-it.each([false, true])("keeps personal posting available with Delegated Accounts and scheduling disabled (paid: %s)", async paid => {
-  const previousBrands = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-  process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "false";
-  process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "false";
-  linkedAvailable = paid;
-  const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/released", cid: "cid" }); restores.push(() => publish.mockRestore());
-  try {
-    fireEvent.change(await open(), { target: { value: "Ordinary Production Post" } });
-    expect(screen.queryByRole("combobox", { name: "Post As" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
-    expect(screen.queryByText(/Multi-account support/)).toBeNull();
-    expect(profiles.getBrandAccountPublicProfile).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Post" }));
-    await waitForDialogClosed();
-    expect(publish).toHaveBeenCalledTimes(1);
-    expect(profiles.getBrandAccountPublicProfile).not.toHaveBeenCalled();
-  } finally {
-    if (previousBrands === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-    else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrands;
-  }
-});
-it("keeps immediate posting available without scheduling controls when the flag is off", async () => {
-  delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING;
-  fireEvent.change(await open(), { target: { value: "Publish Now" } });
-  expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
+it("keeps immediate posting available alongside scheduling", async () => {
+  const field = await open();
+  expect(screen.queryByText(/Autosave Privately|Draft Saved Locally/i)).toBeNull();
+  fireEvent.change(field, { target: { value: "Publish Now" } });
+  expect(screen.getByRole("button", { name: "Schedule" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Connect Scheduling" })).toBeNull();
   expect(screen.getByRole("button", { name: "Post" }).hasAttribute("disabled")).toBe(false);
 });
@@ -155,7 +152,7 @@ async function resumeSavedDraft() {
   const saved = Array.from(remoteDrafts.values())[0];
   expect(saved).toBeDefined();
   await act(async () => { cleanup(); });
-  render(<QueryClientProvider client={cache}><SocialComposeButton initialDraft={clone(saved)} autoOpen hideTrigger /></QueryClientProvider>);
+  render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton initialDraft={clone(saved)} autoOpen hideTrigger /></QueryClientProvider>);
   return await loadedField();
 }
 
@@ -199,16 +196,6 @@ it("opens from the floating button and publishes only on explicit submission", a
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: `at://${oauth.did}/app.bsky.feed.post/new`, cid: "cid" });
   const invalidate = spyOn(cache, "invalidateQueries");
   restores.push(() => publish.mockRestore(), () => invalidate.mockRestore());
-  let dismissToast: (() => void) | undefined;
-  const originalTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = ((callback: TimerHandler, delay?: number, ...args: unknown[]) => {
-    if (delay === 3300 && typeof callback === "function") {
-      dismissToast = callback as () => void;
-      return originalTimeout(() => {}, 0);
-    }
-    return originalTimeout(callback, delay, ...args);
-  }) as typeof setTimeout;
-  restores.push(() => { globalThis.setTimeout = originalTimeout; });
   const field = await open();
   expect(publish).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Post" }).hasAttribute("disabled")).toBe(true);
@@ -220,10 +207,9 @@ it("opens from the floating button and publishes only on explicit submission", a
   expect(publish.mock.calls[0][0].session).toBe(oauth);
   expect(invalidate).toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByRole("status").className).toContain("[animation-delay:3s]");
-  expect(dismissToast).toBeDefined();
-  await act(async () => dismissToast!());
-  expect(screen.queryByText("Post Published")).toBeNull();
+  // Composing again retires the previous outcome.
+  fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
+  await waitFor(() => expect(screen.queryByText("Post Published") === null).toBe(true));
 });
 
 it.each(["metaKey", "ctrlKey"] as const)("publishes with the %s Enter composer shortcut while respecting invalid drafts and plain Enter", async modifier => {
@@ -331,8 +317,7 @@ it("prevents duplicate submission and closing while a post is pending", async ()
   await act(async () => resolve({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" }));
 });
 
-it.each(["true", "false"])("publishes and resolves mentions as the selected brand without replacing personal auth (scheduling: %s)", async flag => {
-  process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = flag;
+it("publishes, schedules and resolves mentions as the selected brand without replacing personal auth", async () => {
   const brand = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:brand" } as unknown as OAuthSession;
   const linked = spyOn(brands, "useBrandAccounts").mockReturnValue([brand.did]); restores.push(() => linked.mockRestore());
   let allowed = true;
@@ -348,7 +333,6 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
   expect((picker as HTMLSelectElement).value).toBe(oauth.did);
   fireEvent.change(picker, { target: { value: brand.did } });
   const field = await screen.findByRole("textbox", { name: "Delegated Post Text" });
-  if (flag === "false") expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
   fireEvent.focus(field);
   fireEvent.change(field, { target: { value: "Hi @person", selectionStart: 10 } });
   fireEvent.click(await screen.findByRole("option", { name: /@person\.test$/ }));
@@ -368,13 +352,9 @@ it.each(["true", "false"])("publishes and resolves mentions as the selected bran
   const schedule = mockSchedule("pending");
   fireEvent.change(await screen.findByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   fireEvent.change(await screen.findByRole("textbox", { name: "Delegated Post Text" }), { target: { value: "Brand Scheduled" } });
-  if (flag === "false") {
-    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
-    expect(schedule).not.toHaveBeenCalled();
-    expect(post).toHaveBeenCalledTimes(1);
-    return;
-  }
-  fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
+  const actions = within(screen.getByRole("button", { name: "Add Post" }).parentElement!);
+  expect(actions.getByRole("button", { name: "Post Now" })).toBeTruthy();
+  fireEvent.click(actions.getByRole("button", { name: "Schedule" }));
   const value = localDateTimeValue(new Date(Math.ceil((Date.now() + 3_600_000) / 900_000) * 900_000));
   fireEvent.change(screen.getByLabelText("Publish At"), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "Schedule Post" }));
@@ -390,14 +370,14 @@ it("isolates personal drafts and pending guards when the owner changes", async (
   let captured: Parameters<typeof compose.createBlueskyPost>[0] | undefined;
   let finish!: (result: { uri: string; cid: string }) => void;
   const publish = spyOn(compose, "createBlueskyPost").mockImplementation(args => { captured = args; return new Promise(resolve => { finish = resolve; }); }); restores.push(() => publish.mockRestore());
-  const view = render(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
+  const view = render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton /></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
   fireEvent.change(await loadedField(), { target: { value: "Private Old Draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
   await waitFor(() => expect(captured).toBeDefined());
   const next = { getTokenInfo: async () => ({ scope: AT_PROTO_OAUTH_SCOPES }), did: "did:plc:next" } as unknown as OAuthSession;
   spyOn(auth, "useAuth").mockReturnValue({ session: { did: next.did }, getOAuthSession: () => next } as ReturnType<typeof auth.useAuth>);
-  view.rerender(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
+  view.rerender(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton /></QueryClientProvider>);
   expect(() => captured!.assertCurrentAccount!()).toThrow("account changed");
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
@@ -435,7 +415,7 @@ it("preserves account drafts across switches and drops an unlinked actor without
   const agent = spyOn(social, "createAuthenticatedAppViewAgent").mockReturnValue({ app: { bsky: { actor: { getProfile: async () => ({ data: { did: brand.did, handle: "brand.test", displayName: "Brand" } }) } } } } as ReturnType<typeof social.createAuthenticatedAppViewAgent>); restores.push(() => agent.mockRestore());
   const brandPublish = spyOn(publishing, "publishBrandPost"); restores.push(() => brandPublish.mockRestore());
   const personalPublish = spyOn(compose, "createBlueskyPost"); restores.push(() => personalPublish.mockRestore());
-  const view = render(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
+  const view = render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton /></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
   fireEvent.change(await screen.findByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   fireEvent.change(await screen.findByRole("textbox", { name: "Delegated Post Text" }), { target: { value: "Private Brand Draft" } });
@@ -449,7 +429,7 @@ it("preserves account drafts across switches and drops an unlinked actor without
   fireEvent.change(await loadedField(), { target: { value: "" } });
   fireEvent.change(screen.getByRole("combobox", { name: "Post As" }), { target: { value: brand.did } });
   linkedAvailable = false;
-  view.rerender(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
+  view.rerender(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton /></QueryClientProvider>);
   expect(screen.queryByRole("textbox", { name: "Delegated Post Text" })).toBeNull();
   expect(((await screen.findByRole("combobox", { name: "Post As" })) as HTMLSelectElement).value).toBe(oauth.did);
   expect((screen.getByRole("textbox", { name: "Post Text" }) as HTMLTextAreaElement).value).toBe("");
@@ -527,7 +507,6 @@ it("waits for the pasted link's metadata when Post is clicked before the preview
   expect(publish.mock.calls[0][0].linkPreview).toMatchObject({ uri: "https://example.com/quick", title: "Quick Story" });
 });
 
-
 it("adds, edits, reorders and deletes thread segments with per-post limits", async () => {
   const field = await open();
   fireEvent.change(field, { target: { value: "First Segment" } });
@@ -564,7 +543,7 @@ it("preserves a thread on dismissal and retries its original publication after p
   expect((screen.getByRole("textbox", { name: "Post 2 Text" }) as HTMLTextAreaElement).value).toBe("Thread Reply");
   fireEvent.click(screen.getByRole("button", { name: "Post Thread" }));
   await screen.findByRole("alert");
-  expect(screen.getByText("1 of 2 Posts Published. Retry Continues This Thread.")).toBeTruthy();
+  expect(screen.getByText("1 of 2 Posts Published")).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Post Text" }).hasAttribute("disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Add Post" }).hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Retry Remaining Posts" }));
@@ -573,7 +552,6 @@ it("preserves a thread on dismissal and retries its original publication after p
   expect(calls[0].publication).toBe(calls[1].publication);
   expect(calls[0].publication.segments.map(segment => segment.draft.text)).toEqual(["Thread Root", "Thread Reply"]);
 });
-
 
 it("preserves removed segment cards across dismissal and unlocks a thread that failed before any write", async () => {
   const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockImplementation(card("Dismissed Card", "Summary"));
@@ -598,13 +576,13 @@ it("resumes a cloud draft, autosaves edits on close, and starts a separate blank
   const initial = cloudView("resume", { posts: [{ text: "Saved cloud text" }] });
   remoteDrafts.set(initial.id, initial);
   const changed = mock(() => {});
-  const view = render(<QueryClientProvider client={cache}><SocialComposeButton initialDraft={initial} autoOpen hideTrigger onDraftChanged={changed} /></QueryClientProvider>);
+  const view = render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton initialDraft={initial} autoOpen hideTrigger onDraftChanged={changed} /></QueryClientProvider>);
   fireEvent.change(await loadedField(), { target: { value: "Edited saved cloud text" } });
   await dismissComposer();
   expect(remoteDrafts.get(initial.id)?.draft.posts[0].text).toBe("Edited saved cloud text");
   expect(remoteDrafts.size).toBe(1);
   expect(changed).toHaveBeenCalled();
-  view.rerender(<QueryClientProvider client={cache}><SocialComposeButton /></QueryClientProvider>);
+  view.rerender(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton /></QueryClientProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
   expect((await loadedField()).value).toBe("");
 });
@@ -614,7 +592,7 @@ it("blocks unavailable media from publishing until the user explicitly removes i
   remoteDrafts.set(initial.id, initial);
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/media", cid: "cid" });
   restores.push(() => publish.mockRestore());
-  render(<QueryClientProvider client={cache}><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
+  render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
   await loadedField();
   expect(screen.getByRole("button", { name: "Post" }).hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
@@ -641,7 +619,7 @@ it.each(unsupportedSettings)("preserves unsupported foreign draft settings and p
   remoteDrafts.set(initial.id, initial);
   const publish = spyOn(compose, "createBlueskyPost");
   restores.push(() => publish.mockRestore());
-  render(<QueryClientProvider client={cache}><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
+  render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
   const field = await loadedField();
   expect(screen.getByText("This Draft Has Quote, Language, Content Label, or Audience Settings That This Composer Cannot Publish Yet. Continue in the Original App to Keep Those Settings.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Post" }).hasAttribute("disabled")).toBe(true);
@@ -664,7 +642,7 @@ it("retries failed draft cleanup without publishing the successful post again", 
     return item.result;
   });
   restores.push(() => remove.mockRestore(), () => publish.mockRestore());
-  render(<QueryClientProvider client={cache}><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
+  render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
   await loadedField();
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
   await screen.findByText("Post Published");
@@ -697,7 +675,7 @@ it("publishes an imported external embed even when its URI is absent from the dr
   const metadata = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockResolvedValue(null);
   const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/external", cid: "cid" });
   restores.push(() => metadata.mockRestore(), () => publish.mockRestore());
-  render(<QueryClientProvider client={cache}><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
+  render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
   expect((await loadedField()).value).toBe("Read this");
   expect(publish).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
@@ -719,7 +697,7 @@ it("does not restore the imported external fallback after its visible preview is
     return { uri: "at://did:plc:viewer/app.bsky.feed.post/no-external", cid: "cid" };
   });
   restores.push(() => metadata.mockRestore(), () => publish.mockRestore());
-  render(<QueryClientProvider client={cache}><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
+  render(<QueryClientProvider client={cache}><Toaster /><SocialComposeButton initialDraft={initial} autoOpen hideTrigger /></QueryClientProvider>);
   expect((await loadedField()).value).toBe("Read this");
   expect(screen.getByRole("region", { name: "Link Preview" })).toBeTruthy();
   expect(screen.getByRole("link", { name: uri }).getAttribute("href")).toBe(uri);
@@ -755,25 +733,12 @@ it("publishes when draft sync is down using the durable local publication journa
   expect((await loadedField()).value).toBe("");
 });
 
-let previousSchedulingFlag: string | undefined;
-beforeEach(() => { previousSchedulingFlag = process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = "true"; });
-afterEach(() => { if (previousSchedulingFlag === undefined) delete process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING; else process.env.NEXT_PUBLIC_ENABLE_POST_SCHEDULING = previousSchedulingFlag; });
-
-
-let previousBrandAccountsFlag: string | undefined;
-beforeEach(() => { previousBrandAccountsFlag = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true"; });
-afterEach(() => { if (previousBrandAccountsFlag === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrandAccountsFlag; });
-
-it("keeps posting personal and hides brand controls when the flag is disabled", async () => {
-  delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
+it("keeps posting personal by default with linked accounts", async () => {
+  const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" });
+  restores.push(() => publish.mockRestore());
   const linked = spyOn(brands, "useBrandAccounts").mockReturnValue(["did:plc:brand"]); restores.push(() => linked.mockRestore());
-  const connection = spyOn(brands, "useBrandAccountSession"); restores.push(() => connection.mockRestore());
-  const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "cid" }); restores.push(() => publish.mockRestore());
   fireEvent.change(await open(), { target: { value: "Personal Post" } });
-  expect(screen.queryByRole("combobox", { name: "Post As" })).toBeNull();
-  expect(screen.queryByText(/Multi-account support/)).toBeNull();
-  expect(connection).not.toHaveBeenCalled();
-  expect(profiles.getBrandAccountPublicProfile).not.toHaveBeenCalled();
+  expect((screen.getByRole("combobox", { name: "Post As" }) as HTMLSelectElement).value).toBe(oauth.did);
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
   await waitForDialogClosed();
   expect(publish).toHaveBeenCalledTimes(1);
@@ -851,4 +816,54 @@ it("starts a thread from a delegated composition and inherits its author for the
   for (const name of ["Post 1 As", "Post 2 As"]) {
     expect((screen.getByRole("combobox", { name }) as HTMLSelectElement).value).toBe(brand.did);
   }
+});
+
+it("opens a saved draft in the composer only after saving the current edits", async () => {
+  const recovery = spyOn(deletions, "pendingDraftDeletions").mockResolvedValue([]);
+  restores.push(() => recovery.mockRestore());
+  remoteDrafts.set("resume", cloudView("resume", { posts: [{ text: "Saved cloud text" }] }));
+  const field = await open();
+  expect(cloudDrafts.listSocialDrafts).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "Unfinished post" } });
+  fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+  const choice = await screen.findByRole("button", { name: "Open Draft: Saved cloud text" });
+  expect(screen.queryByText("Delete Draft")).toBeNull();
+  fireEvent.click(choice);
+  await screen.findByText("Edit Post Draft");
+  expect((await loadedField()).value).toBe("Saved cloud text");
+  expect(remoteDrafts.get("draft-1")?.draft.posts[0].text).toBe("Unfinished post");
+  fireEvent.change(await loadedField(), { target: { value: "Updated existing draft" } });
+  await dismissComposer();
+  expect(remoteDrafts.get("resume")?.draft.posts[0].text).toBe("Updated existing draft");
+  expect(remoteDrafts.size).toBe(2);
+  fireEvent.click(screen.getByRole("button", { name: "Compose Post" }));
+  expect((await loadedField()).value).toBe("");
+});
+
+it("keeps current edits when saving before a draft switch fails", async () => {
+  const recovery = spyOn(deletions, "pendingDraftDeletions").mockResolvedValue([]);
+  const create = spyOn(cloudDrafts, "createSocialDraft").mockRejectedValue(new Error("Offline"));
+  restores.push(() => recovery.mockRestore(), () => create.mockRestore());
+  remoteDrafts.set("other", cloudView("other", { posts: [{ text: "Other draft" }] }));
+  const field = await open();
+  fireEvent.change(field, { target: { value: "Keep editing this" } });
+  fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open Draft: Other draft" }));
+  await screen.findByText(/Couldn’t save your current draft/);
+  expect(field.value).toBe("Keep editing this");
+  expect(remoteDrafts.get("other")?.draft.posts[0].text).toBe("Other draft");
+  expect(cloudDrafts.updateSocialDraft).not.toHaveBeenCalled();
+});
+
+it("keeps Drafts beside the editor tabs and each character count in its media row", async () => {
+  fireEvent.change(await open(), { target: { value: "Hi 👋" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add Post" }));
+  const rows = screen.getAllByRole("group", { name: "Post Controls" });
+  expect(rows).toHaveLength(2);
+  for (const [index, row] of rows.entries()) {
+    for (const name of ["Add Photos", "Add Video", "GIF"]) expect(within(row).getByRole("button", { name })).toBeTruthy();
+    expect(within(row).getByText(index === 0 ? "4/300" : "0/300")).toBeTruthy();
+  }
+  const tabs = screen.getAllByRole("button", { name: "Markdown" })[0].parentElement!;
+  expect(screen.getByRole("button", { name: "Drafts" }).parentElement).toBe(tabs.parentElement);
 });

@@ -1,7 +1,6 @@
 "use client";
 
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useCallback, useState } from "react";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
 import { includeBrandNotifications, setIncludeBrandNotifications } from "@/lib/brandAccounts/brandNotificationPreferences";
@@ -14,6 +13,7 @@ import { usePageReadDelay } from "@/hooks/usePageReadDelay";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useSocialNotifications, useSocialNotificationUnread, useMarkSocialNotificationsSeen } from "@/hooks/useSocialDiscovery";
 import { notificationIdentity, notificationPostUri, notificationReadBoundary, socialDiscoveryErrorMessage } from "@/lib/blueskySocialDiscoveryClient";
+import { toast } from "@/lib/toast";
 import { SocialPostLink } from "./SocialPostLink";
 import { InteractiveSocialPost } from "./InteractiveSocialPost";
 import { SocialTimelineSkeleton } from "./SocialTimelineSkeleton";
@@ -22,18 +22,21 @@ import { SocialNotificationGroupHeader } from "./SocialNotificationGroupHeader";
 import { moderateSocialNotification } from "@/lib/socialNotificationModeration";
 import { socialModerationScope } from "@/lib/socialQueryScope";
 import { SocialContentWarning } from "./SocialContentWarning";
+import { socialActionError } from "./socialActionError";
+import type { PaneAccountScope } from "@/lib/multiColumn/types";
 
-export function SocialNotifications() {
+const MARK_SEEN_TOAST = "notifications-mark-seen";
+
+export function SocialNotifications({ accountScope }: { accountScope?: PaneAccountScope } = {}) {
   const { session } = useAuth();
-  return <SocialNotificationsViewer key={session?.did ?? "signed-out"} />;
+  return <SocialNotificationsViewer key={`${session?.did ?? "signed-out"}:${accountScope ?? "default"}`} accountScope={accountScope} />;
 }
 
-function SocialNotificationsViewer() {
+function SocialNotificationsViewer({ accountScope }: { accountScope?: PaneAccountScope }) {
   const { session } = useAuth();
   const linkedAccounts = useBrandAccounts(session?.did ?? "");
-  const brandsAvailable = brandAccountsEnabled();
-  const brandAccounts = brandsAvailable ? linkedAccounts : [];
-  const [includeBrands, setIncludeBrands] = useState(() => brandsAvailable && includeBrandNotifications(session?.did ?? ""));
+  const brandAccounts = linkedAccounts;
+  const [includeBrands, setIncludeBrands] = useState(() => includeBrandNotifications(session?.did ?? ""));
   const [delegatedSources, setDelegatedSources] = useState<Record<string, DelegatedNotificationSource>>({});
   const reportNotifications = useCallback<ReportDelegatedNotifications>((did, source) => {
     setDelegatedSources(previous => {
@@ -44,7 +47,6 @@ function SocialNotificationsViewer() {
     });
   }, []);
   function changeIncludeBrands(value: boolean) {
-    if (!brandAccountsEnabled()) return;
     setIncludeBrands(value);
     if (session) setIncludeBrandNotifications(session.did, value);
   }
@@ -60,7 +62,17 @@ function SocialNotificationsViewer() {
   const readBoundary = notificationReadBoundary(pages.flatMap(page => page.notifications));
   usePageReadDelay(session && readBoundary ? `${session.did}:${readBoundary}` : undefined,
     !!moderation && !!notifications.data && !error && !markSeen.isPending && !markSeen.isError,
-    () => { if (readBoundary) markSeen.mutate(readBoundary); });
+    () => { if (readBoundary) markPersonalSeen(readBoundary); });
+  function markPersonalSeen(seenAt: string) {
+    toast.close(MARK_SEEN_TOAST);
+    markSeen.mutate(seenAt, { onError: error => {
+      toast.error("Could Not Mark Notifications As Read", {
+        id: MARK_SEEN_TOAST,
+        description: socialActionError(socialDiscoveryErrorMessage(error, "Notifications")),
+        action: { label: "Retry", onClick: () => markPersonalSeen(new Date().toISOString()) },
+      });
+    } });
+  }
   const posts = new Map(pages.flatMap(page => page.posts).map(post => [post.uri, post]));
   const unavailablePosts = new Set(pages.flatMap(page => page.unavailablePostUris ?? []));
   const seen = new Set<string>();
@@ -78,10 +90,20 @@ function SocialNotificationsViewer() {
     ]);
   }
 
-  const activeBrands = includeBrands ? brandAccounts : [];
+  const scopedToSpecificBrand = !!accountScope && accountScope !== "personal" && accountScope !== "all" && accountScope !== session?.did && brandAccounts.includes(accountScope);
+  const includePersonal = !scopedToSpecificBrand;
+  const activeBrands = scopedToSpecificBrand
+    ? [accountScope]
+    : accountScope === "all"
+      ? brandAccounts
+      : accountScope === "personal" || (accountScope && accountScope === session?.did)
+        ? []
+        : includeBrands
+          ? brandAccounts
+          : [];
   const sources = activeBrands.flatMap(did => delegatedSources[did] ? [delegatedSources[did]] : []);
-  const showRecipients = activeBrands.length > 0;
-  const personalRows = moderation ? groups.map(group => {
+  const showRecipients = includePersonal && activeBrands.length > 0;
+  const personalRows = includePersonal && moderation ? groups.map(group => {
     const uri = notificationPostUri(group.latest);
     const { item, warning } = moderateSocialNotification(group.latest, posts, unavailablePosts, moderation);
     const body = item ? <InteractiveSocialPost item={item} moderation={moderation} showReplyParentActions /> : uri ? <SocialPostLink uri={uri} moderation={moderation} /> : null;
@@ -96,12 +118,12 @@ function SocialNotificationsViewer() {
     };
   }) : [];
   const combinedRows = [
-    ...(error ? [] : personalRows),
+    ...(includePersonal && !error ? personalRows : []),
     ...activeBrands.flatMap(did => {
       const source = delegatedSources[did];
       return (source?.rows ?? []).map(row => ({
         ...row,
-        recipient: source.recipient,
+        recipient: showRecipients ? source.recipient : undefined,
         key: `${did}:${row.group.key}`,
       }));
     }),
@@ -112,22 +134,22 @@ function SocialNotificationsViewer() {
     return bTime - aTime;
   });
 
-  const allUnreadKnown = !unread.isError && unread.data !== undefined &&
+  const allUnreadKnown = (!includePersonal || (!unread.isError && unread.data !== undefined)) &&
     activeBrands.every(did => delegatedSources[did]?.unread !== undefined);
   const unreadSubtitle = allUnreadKnown
-    ? `${unread.data! + sources.reduce((sum, source) => sum + (source.unread ?? 0), 0)} Unread`
-    : unread.isError ? "Unread Counts Unavailable"
-    : unread.data === undefined ? "Social"
-    : `${unread.data} Personal Unread · Delegated Counts Unavailable`;
-  const personalLoading = !error && (!moderation || notifications.isPending);
+    ? `${(includePersonal ? unread.data! : 0) + sources.reduce((sum, source) => sum + (source.unread ?? 0), 0)} Unread`
+    : includePersonal && unread.isError ? "Unread Counts Unavailable"
+    : includePersonal && unread.data === undefined ? "Social"
+    : `${includePersonal ? `${unread.data} Personal Unread · ` : ""}Delegated Counts Unavailable`;
+  const personalLoading = includePersonal && !error && (!moderation || notifications.isPending);
   const loading = personalLoading || sources.length < activeBrands.length || sources.some(source => source.loading);
-  const paging = notifications.isFetchingNextPage || sources.some(source => source.paging);
-  const hasNextPage = (!error && notifications.hasNextPage) || sources.some(source => source.loadMore);
-  const canMarkPersonal = !!moderation && !markSeen.isPending && !notifications.isPending && !error;
+  const paging = (includePersonal && notifications.isFetchingNextPage) || sources.some(source => source.paging);
+  const hasNextPage = (includePersonal && !error && notifications.hasNextPage) || sources.some(source => source.loadMore);
+  const canMarkPersonal = includePersonal && !!moderation && !markSeen.isPending && !notifications.isPending && !error;
 
   function markAllSeen() {
     const seenAt = new Date().toISOString();
-    if (canMarkPersonal) markSeen.mutate(seenAt);
+    if (canMarkPersonal) markPersonalSeen(seenAt);
     for (const source of sources) source.markSeen?.(seenAt);
   }
 
@@ -149,13 +171,13 @@ function SocialNotificationsViewer() {
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" key={session?.did}>
       <div className="mx-auto flex max-w-2xl flex-col gap-4 p-3 sm:p-4">
         {error?.includes("moderation settings") ? <section aria-label="Moderation Recovery" className="flex flex-col items-start gap-3 py-4"><SocialModerationRecovery error={error} /></section> : null}
-        {session && brandAccounts.length ? <label className="flex cursor-pointer items-center gap-2 text-sm">
+        {!accountScope && session && brandAccounts.length ? <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" checked={includeBrands} onChange={event => changeIncludeBrands(event.target.checked)} />
           Include Delegated Accounts
         </label> : null}
         {session ? activeBrands.map(did => <BrandAccountViewer key={did} ownerDid={session.did} brandDid={did} reportNotifications={reportNotifications} />) : null}
         {activeBrands.map(did => <div key={did} className="contents">{delegatedSources[did]?.status}</div>)}
-        {markSeen.isError || unread.isError ? <section role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-destructive">{socialDiscoveryErrorMessage(markSeen.error ?? unread.error, "Notifications")}</p><Button variant="outline" size="sm" onClick={() => { if (markSeen.isError) markSeen.mutate(new Date().toISOString()); else void unread.refetch(); }}>Retry Unread Status</Button></section> : null}
+        {unread.isError ? <section role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-destructive">{socialDiscoveryErrorMessage(unread.error, "Notifications")}</p><Button variant="outline" size="sm" onClick={() => { void unread.refetch(); }}>Retry Unread Status</Button></section> : null}
         {error ? <section role="alert" className="flex flex-col items-start gap-3 py-4">
           <h2 className="text-lg font-semibold">Notifications Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
           <Button variant="outline" onClick={() => { void refresh(); }}>Retry</Button>

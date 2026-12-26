@@ -12,21 +12,21 @@ function fixture() {
     calls.push(args);
     if (args[0] === 'run') {
       const id = `container-${containers.size}`;
-      containers.set(id, surfaceOf(args));
+      containers.set(id, args.includes('--tmpfs') ? 'sqlite' : surfaceOf(args));
       return id;
     }
     const surface = containers.get(args.at(-1));
     if (args[0] === 'inspect' && args[2].includes('Ports')) return JSON.stringify({ '8081/tcp': [{ HostIp: '127.0.0.1', HostPort: '12345' }] });
     if (args[0] === 'inspect') return JSON.stringify({ OOMKilled: false, ExitCode: 0 });
-    if (args[0] === 'wait') return surface === 'integrations' ? '0' : '1';
+    if (args[0] === 'wait') return surface === 'sqlite' ? '0' : '1';
     if (args[0] === 'logs') {
-      if (surface === undefined || surface === 'all') return JSON.stringify({ level: 'ERROR', msg: 'AppView stopped', error: 'APPVIEW_SURFACE must name one deployed AppView surface' });
-      const stage = surface === 'scheduling' ? 'scheduling-open' : 'appview-open';
+      if (surface === undefined || surface === 'reader') return JSON.stringify({ level: 'ERROR', msg: 'AppView stopped', error: 'APPVIEW_SURFACE must name one deployed AppView surface' });
+      const stage = 'appview-open';
       return `${JSON.stringify({ level: 'ERROR', msg: 'AppView startup stage', surface, stage })}\n${JSON.stringify({ level: 'ERROR', msg: 'AppView stopped' })}`;
     }
     return '';
   };
-  const request = async url => new Response('', { status: url.endsWith('/health') || url.endsWith('/readyz') ? 200 : url.includes('/semble/') || url.includes('/xrpc/') ? 401 : 404 });
+  const request = async url => new Response('', { status: url.endsWith('/health') || url.endsWith('/readyz') ? 200 : 401 });
   return { calls, containers, run, request, pause: async () => {} };
 }
 
@@ -39,29 +39,30 @@ test('rejects mutable image references before starting a container', async () =>
 test('starts every surface from the same immutable image with isolated fixtures', async () => {
   const options = fixture();
   const result = await verifyContainerImage(image, options);
-  assert.deepEqual(result.surfaces, ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance']);
+  assert.deepEqual(result.surfaces, ['appview']);
   const starts = options.calls.filter(args => args[0] === 'run');
-  assert.deepEqual(starts.map(surfaceOf), [undefined, 'all', 'integrations', 'reader', 'publishing', 'scheduling', 'analytics', 'maintenance']);
+  assert.deepEqual(starts.map(surfaceOf), [undefined, 'reader', 'appview', 'appview']);
   for (const args of starts) {
     assert.equal(args.at(-1), image);
     assert.ok(args.includes('--read-only'));
     assert.ok(args.includes('--cap-drop=ALL'));
-    assert.ok(args.includes('RUNTIME_MODE=serverless'));
-    assert.ok(args.includes('DATABASE_BACKEND=turso'));
+    const local = args.includes('--tmpfs');
+    assert.ok(args.includes(local ? 'RUNTIME_MODE=server' : 'RUNTIME_MODE=serverless'));
+    assert.ok(args.includes(local ? 'DATABASE_BACKEND=sqlite' : 'DATABASE_BACKEND=turso'));
   }
-  assert.ok(starts.find(args => surfaceOf(args) === 'integrations').includes('127.0.0.1::8081'));
-  assert.ok(!starts.filter(args => surfaceOf(args) !== 'integrations').some(args => args.includes('--publish')));
+  assert.ok(starts.find(args => args.includes('--tmpfs')).includes('127.0.0.1::8081'));
+  assert.ok(!starts.filter(args => !args.includes('--tmpfs')).some(args => args.includes('--publish')));
   assert.equal(smokeEnvironment.JOBS_RUNNER_MODE, 'external');
   assert.ok(options.calls.some(args => args[0] === 'kill' && args[1] === '--signal=TERM'));
   const removed = options.calls.filter(args => args[0] === 'rm').map(args => args.at(-1));
   assert.deepEqual(removed.sort(), [...options.containers.keys()].sort());
 });
 
-test('fails when the image serves without a surface or with the combined surface', async () => {
+test('fails when the image serves without a surface or with the retired surface', async () => {
   const options = fixture();
   const original = options.run;
   options.run = args => args[0] === 'wait' && options.containers.get(args.at(-1)) === undefined ? '0' : original(args);
-  await assert.rejects(verifyContainerImage(image, options), /unset or combined surface/);
+  await assert.rejects(verifyContainerImage(image, options), /unset or retired surface/);
   assert.deepEqual(options.calls.at(-1), ['rm', '--force', 'container-0']);
 });
 
@@ -69,22 +70,22 @@ test('fails when a store-backed surface starts as another surface', async () => 
   const options = fixture();
   const original = options.run;
   options.run = args => {
-    if (args[0] === 'logs' && options.containers.get(args.at(-1)) === 'analytics') return JSON.stringify({ level: 'ERROR', msg: 'AppView startup stage', surface: 'reader', stage: 'appview-open' });
+    if (args[0] === 'logs' && options.containers.get(args.at(-1)) === 'appview') return JSON.stringify({ level: 'ERROR', msg: 'AppView startup stage', surface: 'reader', stage: 'appview-open' });
     return original(args);
   };
-  await assert.rejects(verifyContainerImage(image, options), /analytics did not reach its store startup stage/);
+  await assert.rejects(verifyContainerImage(image, options), /appview did not reach its store startup stage/);
 });
 
-test('cleans up when a route leaks into the integrations surface', async () => {
+test('cleans up when a protected route is missing', async () => {
   const options = fixture();
-  options.request = async url => new Response('', { status: url.endsWith('/readyz') || url.endsWith('/health') ? 200 : 401 });
+  options.request = async url => new Response('', { status: url.endsWith('/readyz') || url.endsWith('/health') ? 200 : url.endsWith('/bootstrap-stream') ? 404 : 401 });
   await assert.rejects(verifyContainerImage(image, options), /bootstrap-stream/);
   assert.equal(options.calls.at(-1)[0], 'rm');
 });
 
-test('requires a clean integrations exit after SIGTERM', async () => {
+test('requires a clean AppView exit after SIGTERM', async () => {
   const options = fixture();
   const original = options.run;
-  options.run = args => args[0] === 'wait' && options.containers.get(args.at(-1)) === 'integrations' ? '137' : original(args);
+  options.run = args => args[0] === 'wait' && options.containers.get(args.at(-1)) === 'sqlite' ? '137' : original(args);
   await assert.rejects(verifyContainerImage(image, options), /SIGTERM/);
 });

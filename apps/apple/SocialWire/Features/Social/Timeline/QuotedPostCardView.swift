@@ -7,7 +7,7 @@ struct QuotedPostCardView: View {
     var onOpenThread: (() -> Void)? = nil
 
     var body: some View {
-        SocialModerationGate(uri: quote.uri, author: quote.author) {
+        SocialModerationGate(uri: quote.uri, author: quote.author, explainsWithheldAuthor: true) {
         if services.postManagement.deleted.contains(quote.uri) {
             Label("Post Deleted", systemImage: "trash").foregroundStyle(.secondary)
         } else if let edit = services.postManagement.edits[quote.uri], let cid = edit.cid, cid != quote.cid {
@@ -40,10 +40,19 @@ struct QuotedPostCardView: View {
 
                 AccountLabelsView(author: quote.author)
 
-                RichPostTextView(text: quote.text, facets: quote.facets)
+                let bridged = services.postManagement.bridgedBodies[quote.uri]
+                RichPostTextView(
+                    text: bridged?.text ?? quote.text,
+                    facets: bridged?.facets ?? quote.facets,
+                    markdown: bridged == nil
+                )
             }
 
-            CashtagCardsView(text: quote.text, facets: quote.facets)
+            let quotedBridged = services.postManagement.bridgedBodies[quote.uri]
+            CashtagCardsView(
+                text: quotedBridged?.text ?? quote.text,
+                facets: quotedBridged?.facets ?? quote.facets
+            )
 
             if !quote.images.isEmpty {
                 PostImagesView(images: quote.images)

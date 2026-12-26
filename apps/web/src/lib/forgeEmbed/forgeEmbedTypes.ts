@@ -52,6 +52,10 @@ export type ForgeRepoEmbed = {
   kind: "repo";
   href: string;
   repoUri?: string;
+  /** Tangled repository DID, used to load languages from the knot separately. */
+  repoDid?: string;
+  /** Stable key returned only for public Knotless repositories. */
+  repoKey?: string;
   ownerHandle: string;
   ownerDid: string;
   ownerAvatarUrl?: string;

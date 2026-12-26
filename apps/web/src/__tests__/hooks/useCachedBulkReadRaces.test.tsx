@@ -232,3 +232,36 @@ it("retains only server-validated bulk rows when the durable overlay clears", as
   const rows = env.client.getQueryData<InfiniteData<EntriesPage>>(env.key)?.pages[0].entries;
   expect(rows?.map(row => row.isRead)).toEqual([true, false]);
 });
+
+it("shares the unread submission lock and applies only the validated preview without per-entry writes", async () => {
+  const env = fixture(true);
+  const gateway = spyOn(Projection, "markAllUnreadOnGateway").mockReturnValue(env.bulk.promise);
+  restores.push(() => gateway.mockRestore());
+  const hook = env.mount();
+  await act(async () => {});
+  act(() => { void hook.result.current.bulk.applyMarkAllUnread(); });
+  expect(hook.result.current.otherBulk.bulkDisabled).toBe(true);
+  expect(hook.result.current.state.pendingReadPublications?.size).toBe(0);
+  await act(async () => { expect(await hook.result.current.otherBulk.applyMarkAllUnread()).toBe(false); });
+  expect(gateway).toHaveBeenCalledTimes(1);
+  expect(gateway).toHaveBeenCalledWith(alice, { kind: "publication", publicationId: publication.publicationId }, [entryId]);
+  expect(hook.result.current.state.isEntryRead(entryId)).toBe(true);
+  await act(async () => env.bulk.resolve({ ...env.confirmation, pendingSync: true, validatedEntryIds: [entryId] }));
+  expect(env.client.getQueryData<typeof env.page>(env.key)?.pages[0].entries[0].isRead).toBe(false);
+  expect(hook.result.current.state.isEntryRead(entryId)).toBe(false);
+  expect(env.unread).not.toHaveBeenCalled();
+  expect(hook.result.current.otherBulk.bulkDisabled).toBe(false);
+});
+
+for (const [status, message] of [[413, "smaller folder"], [429, "Wait before trying again"], [503, "unread"]] as const) {
+  it(`preserves read articles and explains unread preparation failure ${status}`, async () => {
+    const env = fixture(true);
+    const gateway = spyOn(Projection, "markAllUnreadOnGateway").mockRejectedValue(Object.assign(new Error(), { status }));
+    restores.push(() => gateway.mockRestore());
+    const hook = env.mount();
+    await act(async () => { expect(await hook.result.current.bulk.applyMarkAllUnread()).toBe(false); });
+    expect(hook.result.current.bulk.error).toContain(message);
+    expect(env.client.getQueryData<typeof env.page>(env.key)).toEqual(env.page);
+    expect(env.unread).not.toHaveBeenCalled();
+  });
+}

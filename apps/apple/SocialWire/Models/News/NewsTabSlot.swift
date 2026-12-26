@@ -3,6 +3,7 @@ import Foundation
 enum NewsTabSlot: Hashable {
     case subscribed
     case following
+    case topic(ArticleTopic)
     case standardList(String)
     case readLater
     case archive
@@ -18,7 +19,7 @@ enum NewsTabSlot: Hashable {
         switch self {
         case .subscribed: .subscribed
         case .following: .following
-        case .standardList, .readLater, .archive: nil
+        case .topic, .standardList, .readLater, .archive: nil
         }
     }
 
@@ -26,7 +27,7 @@ enum NewsTabSlot: Hashable {
         switch self {
         case .readLater: .readLater
         case .archive: .archive
-        case .subscribed, .following, .standardList: nil
+        case .subscribed, .following, .standardList, .topic: nil
         }
     }
 }

@@ -29,15 +29,41 @@ type metadataDocument struct {
 
 // RegisterMetadata publishes the app's web and iOS OAuth metadata.
 func RegisterMetadata(router *httpx.Router, core config.Core) {
-	for _, path := range []string{webPath, "/oauth/client-metadata.json", nativePath} {
+	for _, path := range []string{webPath, "/oauth/client-metadata.json", "/client-metadata.json", "/api/oauth/web-client-metadata", nativePath} {
 		router.Get(path, func(w http.ResponseWriter, r *http.Request) error {
 			scheme, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
 			scheme = strings.TrimSpace(scheme)
 			if scheme == "" {
 				scheme = "https"
 			}
-			origin := scheme + "://" + r.Host
-			doc, err := metadata(path, origin, core)
+			host := r.Host
+			settings := core
+			if path != nativePath && path != "/oauth/client-metadata.json" {
+				w.Header().Add("Vary", "X-Forwarded-Host")
+				w.Header().Add("Vary", "X-Forwarded-Proto")
+				forwarded, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Host"), ",")
+				if strings.TrimSpace(forwarded) != "" {
+					host = strings.TrimSpace(forwarded)
+				}
+				// Next rewrites can omit the protocol on local HTTP requests.
+				if core.AppEnv != config.Prod && r.TLS == nil && r.Header.Get("X-Forwarded-Proto") == "" {
+					switch (&url.URL{Host: host}).Hostname() {
+					case "localhost", "127.0.0.1", "::1":
+						scheme = "http"
+					}
+				}
+				// A hosted SPA must redirect to its own callback, even on a preview alias.
+				// Requests on the standalone API host still redirect to the configured Web origin.
+				apiOrigin := scheme + "://" + host
+				webHost := host == "thesocialwire.app" || host == "testing.thesocialwire.app" || host == "www.thesocialwire.app" || strings.HasSuffix(host, ".vercel.app")
+				apiHost := host == "api.thesocialwire.app" || host == "api.testing.thesocialwire.app" || apiOrigin == strings.TrimSuffix(core.OAuthIOSMetadataOrigin, "/")
+				if path != webPath || (!apiHost && (webHost || forwarded != "" || core.AppEnv == config.Local)) {
+					settings.OAuthPublicOrigin = ""
+				}
+				w.Header().Set("Cache-Control", "public, max-age=300")
+			}
+			origin := scheme + "://" + host
+			doc, err := metadata(path, origin, settings)
 			if err != nil {
 				return err
 			}

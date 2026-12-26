@@ -6,6 +6,7 @@ import * as Verification from "@/lib/socialVerification";
 import * as Suggestions from "@/hooks/useLoginHandleSuggestions";
 import * as CachedImage from "@/hooks/useCachedImageUrl";
 import { SocialVerificationProvider } from "@/contexts/SocialVerificationContext";
+import { Toaster } from "@/components/shared/Toaster";
 import { TrustedVerifiersSettingsSection } from "@/components/Account/TrustedVerifiersSettingsSection";
 import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
 const viewer = "did:plc:abcdefghijklmnopqrstuvwx", other = "did:plc:bcdefghijklmnopqrstuvwxy", issuer = "did:plc:cdefghijklmnopqrstuvwxyz";
@@ -67,7 +68,7 @@ it("toggles official badges and adds/removes a custom verifier with immediate ba
   fireEvent.change(screen.getByLabelText("Verifier Handle or DID"), { target: { value: "@verifier.test" } });
   fireEvent.click(screen.getByRole("button", { name: "Add Verifier" }));
   expect(await screen.findByRole("img", { name: "Verified by a Custom Trusted Verifier" })).toBeTruthy();
-  expect(JSON.parse(window.localStorage.getItem(Verification.VERIFICATION_STORAGE_PREFIX + viewer)!)).toEqual({ includesBlueskyVerification: false, trustedVerifierDIDs: [issuer] });
+  expect(JSON.parse(window.localStorage.getItem(Verification.VERIFICATION_STORAGE_PREFIX + viewer)!)).toMatchObject({ includesBlueskyVerification: false, trustedVerifierDIDs: [issuer] });
   fireEvent.click(screen.getByRole("button", { name: "Remove Verifier: @verifier.test" }));
   expect(await screen.findByRole("dialog")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Remove Verifier" }));
@@ -159,4 +160,73 @@ it("ignores late saved-profile responses after switching accounts", async () => 
   expect(screen.queryByText("Old Verifier")).toBeNull();
   expect(screen.getByRole("button", { name: "Remove Verifier: @next.test" })).toBeTruthy();
   expect(profile.mock.calls.find(([actor]) => actor === issuer)?.[1]?.aborted).toBe(true);
+});
+
+it("sets and resets the badge color for an account verified by a trusted issuer", async () => {
+  const key = Verification.VERIFICATION_STORAGE_PREFIX + viewer;
+  window.localStorage.setItem(key, JSON.stringify({ trustedVerifierDIDs: [issuer], includesBlueskyVerification: false }));
+  render(<App />);
+  const badge = await screen.findByRole("img", { name: "Verified by a Custom Trusted Verifier" });
+  fireEvent.change(screen.getByLabelText(/^Badge Color: (?!Bluesky)/), { target: { value: "#123456" } });
+  expect(badge.style.color).toBe("rgb(18, 52, 86)");
+  expect(Verification.parseVerificationPreferences(window.localStorage.getItem(key)).verifierColors?.[issuer]).toBe("#123456");
+  fireEvent.click(screen.getByRole("button", { name: /^Reset Badge Color:/ }));
+  expect(badge.style.color).toBe("");
+});
+
+it("persists a Bluesky theme swatch and lets the wheel override and reset it", () => {
+  const view = render(<App />);
+  const mint = "Mint Badge Color: Bluesky";
+  fireEvent.click(screen.getByRole("button", { name: mint }));
+  view.unmount();
+  render(<App />);
+  expect(screen.getByRole("button", { name: mint }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(screen.getByLabelText("Badge Color: Bluesky"), { target: { value: "#123456" } });
+  const badge = screen.getByRole("img", { name: "Verified on Bluesky" });
+  expect(badge.querySelector("svg")?.style.color).toBe("rgb(18, 52, 86)");
+  fireEvent.click(screen.getByRole("button", { name: "Reset Badge Color: Bluesky" }));
+  expect(badge.style.color).toBe("");
+});
+
+it("remembers Jerry’s badge setting by DID without hiding another account using his handle", () => {
+  const jerry = { ...subject, did: "did:plc:vc7f4oafdgxsihk4cry2xpze", handle: "renamed.test" };
+  const tree = <QueryClientProvider client={client}><SocialVerificationProvider>
+    <TrustedVerifiersSettingsSection />
+    <ProfileDisplayName name="Jerry" subject={jerry} />
+    <ProfileDisplayName name="Other" subject={{ ...subject, handle: "jcsalterego.bsky.social" }} />
+  </SocialVerificationProvider></QueryClientProvider>;
+  const first = render(tree);
+  const toggle = () => fireEvent.click(screen.getByRole("switch", { name: "Verify Jerry" }));
+  const badges = () => screen.getAllByRole("img", { name: "Verified on Bluesky" });
+  expect(badges()).toHaveLength(2);
+  toggle();
+  expect(badges()).toHaveLength(1);
+  expect(badges()[0].parentElement?.textContent).toContain("Other");
+  first.unmount();
+  render(tree);
+  expect(badges()).toHaveLength(1);
+  toggle();
+  expect(badges()).toHaveLength(2);
+});
+
+it("keeps the selected badge swatch unobscured and clears selection on reset", () => {
+  render(<App />);
+  const blue = screen.getByLabelText("Blue Badge Color: Bluesky");
+  fireEvent.click(blue);
+  expect(blue.getAttribute("aria-pressed")).toBe("true");
+  expect(blue.childElementCount).toBe(0);
+  expect(blue.style.color).toBe(blue.style.backgroundColor);
+  expect(blue.classList.contains("aria-pressed:ring-current")).toBe(true);
+  fireEvent.click(screen.getByLabelText("Reset Badge Color: Bluesky"));
+  expect(blue.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("reports a preference that cannot be saved without adding a message to the page", async () => {
+  const view = render(<><Toaster /><App /></>);
+  const write = spyOn(window.Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage is full."); });
+  restores.push(() => write.mockRestore());
+  fireEvent.click(screen.getByRole("switch", { name: "Bluesky Verification" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Storage is full.");
+  expect(view.container.contains(alert)).toBe(false);
 });

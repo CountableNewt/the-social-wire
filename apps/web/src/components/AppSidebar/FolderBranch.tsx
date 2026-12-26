@@ -1,10 +1,10 @@
 "use client";
 
+import { SidebarCountBadge } from "./SidebarCountBadge";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { SidebarReadBulkMenuWrap } from "./SidebarReadBulkMenuWrap";
 import {
-  SidebarMenuBadge,
   SidebarMenuItem,
   SidebarMenuSub,
   SidebarMenuSubItem,
@@ -89,12 +89,7 @@ export function FolderBranch({
           gatewayScopes={
             folderRkey ? [{ kind: "folder", folderRkey }] : undefined
           }
-          markAllReadConfirmation={
-            <>
-              This marks every cached article in the folder &quot;{folder.name}&quot; as read.
-              Entries that have not been loaded yet stay unchanged until you open them.
-            </>
-          }
+          scopeName={`the folder “${folder.name}”`}
           menuActions={[
             {
               label: "Edit Folder",
@@ -157,9 +152,7 @@ export function FolderBranch({
               </span>
             ) : null}
             {folderUnread != null && folderUnread > 0 ? (
-              <SidebarMenuBadge aria-label={`${folderUnread} unread`}>
-                {folderUnread}
-              </SidebarMenuBadge>
+              <SidebarCountBadge count={folderUnread} />
             ) : null}
             </button>
           </div>

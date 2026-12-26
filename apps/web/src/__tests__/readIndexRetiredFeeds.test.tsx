@@ -7,7 +7,7 @@ import * as ReadPubPage from "@/app/read/[...pubId]/ReadPubPage";
 const restores: (() => void)[] = [];
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 
-it.each(["wire", "circle", "finance", "sports"])("redirects a stale %s URL to Subscribed", async feed => {
+it.each(["wire", "circle", "finance", "sports"])("opens the client topic for legacy %s links", async feed => {
   const params = spyOn(Navigation, "useSearchParams").mockReturnValue(new URLSearchParams(`feed=${feed}`) as ReturnType<typeof Navigation.useSearchParams>);
   const redirects: string[] = [];
   const router = spyOn(Navigation, "useRouter").mockReturnValue({ replace: (path: string) => redirects.push(path) } as unknown as ReturnType<typeof Navigation.useRouter>);
@@ -15,9 +15,8 @@ it.each(["wire", "circle", "finance", "sports"])("redirects a stale %s URL to Su
   const reader = spyOn(ReadPubPage, "default").mockImplementation(({ aggregateFeed }) => { mounted.push(aggregateFeed); return <div>Subscribed Reader</div>; });
   restores.push(...[params, router, reader].map(spy => () => spy.mockRestore()));
   await act(async () => { render(<ReadIndexPage />); });
-  await waitFor(() => expect(redirects).toContain("/read?feed=subscribed"));
-  expect(mounted.length).toBeGreaterThan(0);
-  expect(mounted.every(value => JSON.stringify(value) === JSON.stringify({ kind: "subscribed" }))).toBe(true);
+  await waitFor(() => expect(redirects).toContain(`/topics?topic=${feed}`));
+  expect(mounted).toHaveLength(0);
 });
 
 it("shows an unavailable state for unknown feeds", async () => {

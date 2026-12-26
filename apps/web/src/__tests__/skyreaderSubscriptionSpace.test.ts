@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { TID } from "@atproto/common-web";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { HISTORICAL_SUBSCRIPTION_SPACE, SkyreaderSubscriptionSpace, skyreaderSubscriptionDelegation } from "@/lib/skyreaderSubscriptionSpace";
@@ -40,6 +40,43 @@ describe("Skyreader subscriptions", () => {
     });
     expect((await space.list()).map(row => row.uri)).toEqual([uri("old-key"), uri(key)]);
     expect(calls).toEqual(["getSpace", "listRecords", "getRecord", "listRecords"]);
+  });
+
+  it("coalesces optional probes and backs off missing feed lists without sharing delegation tokens", async () => {
+    let now = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      let exists = false;
+      let token = 0;
+      const {session, space, calls} = setup(method => {
+        if (method === "getSpace") return exists ? Response.json({space: ref, policy}) : fail("SpaceNotFound");
+        expect(method).toBe("getDelegationToken");
+        return Response.json({token: String(++token)});
+      });
+      const delegate = () => skyreaderSubscriptionDelegation(session);
+      expect(await Promise.all([space.list(), delegate(), delegate()])).toEqual([[], undefined, undefined]);
+      now += 60_000;
+      expect(await delegate()).toBeUndefined();
+      expect(calls).toEqual(["getSpace"]);
+      exists = true;
+      now += 240_000;
+      expect((await Promise.all([delegate(), delegate()])).sort()).toEqual(["1", "2"]);
+      expect(calls).toEqual(["getSpace", "getSpace", "getDelegationToken", "getDelegationToken"]);
+    } finally { clock.mockRestore(); }
+  });
+
+  it("allows an explicit list refresh during delegation backoff and never caches outages", async () => {
+    let status = 503;
+    const {space, calls} = setup(() => fail("SpaceNotFound", status));
+    await expect(space.delegation()).rejects.toThrow("503");
+    status = 400;
+    expect(await space.delegation()).toBeUndefined();
+    const clock = spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
+    try {
+      expect(await space.delegation()).toBeUndefined();
+      expect(await space.list()).toEqual([]);
+      expect(calls).toEqual(["getSpace", "getSpace", "getSpace"]);
+    } finally { clock.mockRestore(); }
   });
 
   it("only provisions on a deliberate private create and verifies the policy after creation", async () => {

@@ -11,6 +11,10 @@ import {
   type PublicationSidebarProjection,
   type SidebarPublicationRow,
 } from "@/lib/publicationProjectionClient";
+import {
+  countUnreadCachedEntries,
+  getCachedEntriesForPublication,
+} from "@/lib/unreadCounts";
 
 function clampUnreadCount(count: number): number {
   return Math.max(0, count);
@@ -24,6 +28,18 @@ function optimisticUnreadCountsGeneration(
   projection: PublicationSidebarProjection
 ): number {
   return Math.max(Date.now(), (projection.unreadCountsGeneration ?? 0) + 1);
+}
+
+export function countCachedUnreadForPublication(
+  queryClient: QueryClient,
+  viewerDid: string,
+  publicationId: string,
+  isEntryRead: (entryId: string) => boolean
+): number {
+  return countUnreadCachedEntries(
+    getCachedEntriesForPublication(queryClient, viewerDid, publicationId),
+    isEntryRead
+  );
 }
 
 function publicationIdsMatch(a: string, b: string): boolean {
@@ -186,4 +202,25 @@ export function clearPublicationUnreadCounts(
       );
     }
   }
+}
+
+export function bulkReadDeltasForPublications(
+  queryClient: QueryClient,
+  viewerDid: string,
+  publications: DiscoveredPublication[],
+  isEntryRead: (entryId: string) => boolean
+): Map<string, number> {
+  const deltas = new Map<string, number>();
+  for (const pub of publications) {
+    const unread = countCachedUnreadForPublication(
+      queryClient,
+      viewerDid,
+      pub.publicationId,
+      isEntryRead
+    );
+    if (unread > 0) {
+      deltas.set(pub.publicationId, -unread);
+    }
+  }
+  return deltas;
 }

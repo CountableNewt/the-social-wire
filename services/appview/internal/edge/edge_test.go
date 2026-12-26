@@ -37,6 +37,8 @@ func TestMetadataAndCORS(t *testing.T) {
 	router.ServeHTTP(reply, req)
 	if reply.Code != http.StatusNoContent || reply.Header().Get("Access-Control-Allow-Origin") != "https://web.social" ||
 		!strings.Contains(reply.Header().Get("Access-Control-Expose-Headers"), auth.SessionNonceHeader) ||
+		!strings.Contains(reply.Header().Get("Access-Control-Expose-Headers"), "X-AppView-Private-RSS-Partial") ||
+		!strings.Contains(reply.Header().Get("Access-Control-Expose-Headers"), "X-AppView-Private-RSS-More") ||
 		!strings.Contains(reply.Header().Get("Access-Control-Allow-Headers"), auth.PreparedHeader) {
 		t.Errorf("wrong OAuth preflight: %d %+v", reply.Code, reply.Header())
 	}

@@ -1,0 +1,18 @@
+meta {
+  name: Post Web L@tr gateway
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{baseUrl}}/api/latr-gateway/{{latrGatewayPath}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: DPoP {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+  X-Latr-Gateway-DPoP: {{latrGatewayDpopProof}}
+  X-ATProto-Upstream-DPoP: {{upstreamDpopProof}}
+}

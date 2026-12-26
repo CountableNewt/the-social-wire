@@ -21,6 +21,7 @@ import {
   SidebarListsSection,
   type SidebarListsSectionProps,
 } from "@/components/AppSidebar/SidebarListsSection";
+import { Toaster } from "@/components/shared/Toaster";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as Suggestions from "@/hooks/useLoginHandleSuggestions";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -108,7 +109,7 @@ const base: SidebarListsSectionProps = {
 };
 function mount(props: Partial<SidebarListsSectionProps> = {}) {
   return render(
-    <QueryClientProvider client={client}><SidebarProvider>
+    <QueryClientProvider client={client}><Toaster /><SidebarProvider>
       <SidebarListsSection {...base} {...props} />
     </SidebarProvider></QueryClientProvider>,
   );
@@ -399,9 +400,9 @@ describe("Standard Reader Lists Sidebar", () => {
       await screen.findByRole("menuitem", { name: "Remove List" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Remove List" }));
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain("Removal Failed"),
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't Remove List");
+    expect(alert.textContent).toContain("Removal Failed");
     expect(
       await screen.findByRole("group", { name: "Confirm List Removal" }),
     ).toBeDefined();
@@ -739,11 +740,7 @@ describe("Standard Reader Lists Sidebar", () => {
       fireEvent.click(
         await screen.findByRole("menuitem", { name: "Copy Link" }),
       );
-      await waitFor(() =>
-        expect(screen.getByRole("status").textContent).toBe(
-          "List Link Copied.",
-        ),
-      );
+      expect(await screen.findByText("List Link Copied")).toBeDefined();
       expect(writeText).toHaveBeenCalledWith(
         "https://standard-reader.app/l/did%3Aplc%3Aalice/example",
       );

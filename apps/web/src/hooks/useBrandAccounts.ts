@@ -1,21 +1,20 @@
 "use client";
 
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { listBrandAccounts, onBrandAccountsChanged, restoreBrandAccount } from "@/lib/brandAccounts/brandAccountSessions";
 import { getStoredOAuthDid, onOAuthSessionUpdated } from "@/lib/auth";
 
 export function useBrandAccounts(ownerDid: string, active = true) {
-  const enabled = active && brandAccountsEnabled() && !!ownerDid;
+  const enabled = active && !!ownerDid;
   const [accounts, setAccounts] = useState(() => ({ ownerDid, dids: enabled ? listBrandAccounts(ownerDid) : [] }));
-  useEffect(() => { if (!enabled) return; const update = () => setAccounts({ ownerDid, dids: brandAccountsEnabled() ? listBrandAccounts(ownerDid) : [] }); update(); return onBrandAccountsChanged(update); }, [ownerDid, enabled]);
+  useEffect(() => { if (!enabled) return; const update = () => setAccounts({ ownerDid, dids: listBrandAccounts(ownerDid) }); update(); return onBrandAccountsChanged(update); }, [ownerDid, enabled]);
   return enabled && accounts.ownerDid === ownerDid ? accounts.dids : [];
 }
 
 /** OAuth objects remain in memory, outside the persisted React Query cache. */
 export function useBrandAccountSession(ownerDid: string, brandDid: string, active = true) {
-  const enabled = active && brandAccountsEnabled() && !!ownerDid;
+  const enabled = active && !!ownerDid;
   const access = useRef(enabled);
   useLayoutEffect(() => { access.current = enabled; }, [enabled]);
   const epoch = useRef({ value: 0 });
@@ -46,7 +45,7 @@ export function useBrandAccountSession(ownerDid: string, brandDid: string, activ
   }, [enabled, brandDid]);
   const session = enabled && connection.scope === scope ? connection.session : undefined;
   function assertCurrentActor() {
-    if (!brandAccountsEnabled() || !access.current || !session || getStoredOAuthDid() !== ownerDid || current.current.ownerDid !== ownerDid || current.current.brandDid !== brandDid || !listBrandAccounts(ownerDid).includes(brandDid)) throw new Error("The Acting Account Changed. Reopen Delegated Accounts.");
+    if (!access.current || !session || getStoredOAuthDid() !== ownerDid || current.current.ownerDid !== ownerDid || current.current.brandDid !== brandDid || !listBrandAccounts(ownerDid).includes(brandDid)) throw new Error("The Acting Account Changed. Reopen Delegated Accounts.");
     if (session.did !== brandDid || connection.scope !== scope) throw new Error("The Acting Account Changed. Reopen Delegated Accounts.");
   }
   const generation = epoch.current.value;

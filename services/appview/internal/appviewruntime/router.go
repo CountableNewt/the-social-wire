@@ -25,6 +25,8 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/semble"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/syncapi"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/webbridge"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/webmedia"
 )
 
 type runtimeServices struct {
@@ -63,6 +65,8 @@ func buildRouter(core config.Core, env config.Env, services runtimeServices) (ht
 	registerHealth(router, core, services.db, services.logger, checks)
 	if services.surface.includes(Reader) {
 		edge.RegisterMetadata(router, core)
+		webmedia.Register(router)
+		webbridge.Register(router, env, services.repo.HTTPClient())
 		registerReaderMetadata(router)
 	}
 	if services.surface.includes(Maintenance) {
@@ -78,7 +82,7 @@ func buildRouter(core config.Core, env config.Env, services runtimeServices) (ht
 	if services.surface.includes(Publishing) {
 		edge.RegisterGIF(protected, core, admission)
 		services.drafts.Register(protected)
-		articles.Register(protected, services.repo)
+		articles.Register(protected, services.repo, services.logger)
 	}
 	if services.surface.includes(Reader) {
 		syncapi.Register(protected, services.db, services.repo)

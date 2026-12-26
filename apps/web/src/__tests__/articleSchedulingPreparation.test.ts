@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { POST } from "@/app/xrpc/at.anypub.prepare/route";
 import { prepareScheduledArticle } from "../lib/articles/articleSchedulingPreparation";
 import type { ArticlePublishInput } from "../lib/articles/articlePublishingTypes";
 
@@ -8,15 +7,10 @@ function input(host: ArticlePublishInput["publication"]["host"] = "markpub"): Ar
   return { publication: { uri: "at://did:plc:author/site.standard.publication/publication", cid: "publication-cid", name: "Publication", url: "https://example.com", host, record: {} }, title: "Scheduled Article", path: "/my-article", tags: ["test", "test"], markdown: "# A Heading\n\nA paragraph.", recordKey: "3m234567abcde" };
 }
 
-describe("scheduled article preparation through Social Wire’s Web route", () => {
+describe("scheduled article preparation on device", () => {
   let fetcher: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
   beforeEach(() => {
-    const routeFetch = (target: Parameters<typeof fetch>[0], init: Parameters<typeof fetch>[1]) => {
-      expect(target).toBe("/xrpc/at.anypub.prepare");
-      expect(init).toMatchObject({ credentials: "omit", redirect: "error", cache: "no-store" });
-      return POST(new Request(`https://testing.thesocialwire.app${target}`, init));
-    };
-    fetcher = spyOn(globalThis, "fetch").mockImplementation(Object.assign(routeFetch, { preconnect: fetch.preconnect }));
+    fetcher = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected Request"));
   });
   afterEach(() => fetcher.mockRestore());
 
@@ -33,16 +27,16 @@ describe("scheduled article preparation through Social Wire’s Web route", () =
     } else {
       expect(prepared.record.content).toEqual({ $type: "at.markpub.markdown", flavor: "gfm", text: { $type: "at.markpub.text", markdown: input().markdown } });
     }
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   test("rejects offloaded text without uploading or writing a record", async () => {
     await expect(prepareScheduledArticle({ ...input(), markdown: "a".repeat(103_000) }, scheduledAt)).rejects.toThrow("Deferred Asset Uploads");
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
 
-test("rejects unsupported inputs before contacting the preparation route", async () => {
+test("rejects unsupported inputs without network requests", async () => {
   const fetcher = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected Request"));
   try {
     for (const candidate of [input("offprint"), input("pckt"), { ...input(), markdown: "![image](https://example.com/image.png)" }, { ...input(), markdown: "article-asset://image" }, { ...input(), markdown: "blob:cid" }, { ...input(), recordKey: undefined }, { ...input(), path: "/../secret" }, { ...input(), existing: { uri: "at://old", cid: "old", record: {} } }]) {
@@ -52,4 +46,17 @@ test("rejects unsupported inputs before contacting the preparation route", async
   } finally {
     fetcher.mockRestore();
   }
+});
+
+test("keeps the scheduling cutoff at 100 KiB of UTF-8", async () => {
+  const markdown = "é".repeat(50 * 1024);
+  expect((await prepareScheduledArticle({ ...input(), markdown }, scheduledAt)).record.textContent).toBe(markdown);
+  await expect(prepareScheduledArticle({ ...input(), markdown: markdown + "a" }, scheduledAt)).rejects.toThrow("Deferred Asset Uploads");
+  await expect(prepareScheduledArticle({ ...input("leaflet"), markdown }, scheduledAt)).rejects.toThrow("Deferred Asset Uploads");
+});
+
+test("checks the rendered Markpub embed size, not only its editor source", async () => {
+  const markdown = "a".repeat(102350) + "\n\n@[embed](https://example.com/long-embed-path)";
+  expect(markdown.length).toBeLessThan(102400);
+  await expect(prepareScheduledArticle({ ...input(), markdown }, scheduledAt)).rejects.toThrow("Deferred Asset Uploads");
 });

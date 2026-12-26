@@ -50,6 +50,7 @@ func (s *Service) Enroll(ctx context.Context, auth *reqctx.Auth, input thinstore
 		return total, err
 	}
 	partial := &thinstore.EnrollmentPartialFailure{}
+	seen := make(map[string]bool)
 	for _, raw := range input.FeedURLs {
 		if err := ctx.Err(); err != nil {
 			return total, err
@@ -58,10 +59,10 @@ func (s *Service) Enroll(ctx context.Context, auth *reqctx.Auth, input thinstore
 		if !allowed[feed] {
 			feed, _ = thinstore.NormalizeFeedURL(feed)
 		}
-		if !allowed[feed] {
+		if !allowed[feed] || seen[feed] {
 			continue
 		}
-		delete(allowed, feed)
+		seen[feed] = true
 		indexed, err := s.RefreshFeed(ctx, feed)
 		total += indexed
 		if err != nil {

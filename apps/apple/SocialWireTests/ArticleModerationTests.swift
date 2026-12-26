@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import SocialWire
 
@@ -58,4 +59,29 @@ struct ArticleModerationTests {
         #expect(AppleAppearancePreferences.local(defaults: defaults) == remote)
     }
 
+}
+
+@Suite("Apple appearance")
+struct AppleThemeTests {
+    @Test func themeChoices() {
+        #expect(AppThemePreference.allCases.map(\.title) == ["System", "White", "Sepia", "Black", "Charcoal"])
+        #expect(AppThemePreference.sepia.colorScheme == .light)
+        #expect(AppThemePreference.charcoal.colorScheme == .dark)
+        #expect(AppThemePreference.sepia.canvas == Color(.sRGB, red: 245/255, green: 236/255, blue: 216/255))
+        #expect(AppThemePreference.charcoal.canvas == Color(.sRGB, red: 34/255, green: 36/255, blue: 40/255))
+        #expect(AppleAppearancePreferences(values: ["theme": .string("unknown")]).theme == "system")
+        #expect(AppleAppearancePreferences(values: [:]).glowEnabled)
+    }
+
+    @Test(arguments: ["system", "light", "sepia", "dark", "charcoal"])
+    func roundTrip(theme: String) throws {
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let appearance = AppleAppearancePreferences(values: ["theme": .string(theme), "glowEnabled": .bool(false)])
+        appearance.apply(defaults: defaults)
+        let local = AppleAppearancePreferences.local(defaults: defaults)
+        #expect(local.values["theme"] == .string(theme))
+        #expect(local.values["glowEnabled"] == .bool(false))
+    }
 }

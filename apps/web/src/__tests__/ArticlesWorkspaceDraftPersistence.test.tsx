@@ -49,7 +49,7 @@ it("shows a cloud save failure reason, retains local edits, and clears the alert
   const title = await screen.findByLabelText("Article Title");
   // Let the initial draft sync settle before failing the edited save, so an
   // older sync cannot supply the alert or overwrite the status under test.
-  await screen.findByRole("status", { name: "Synced Privately" });
+  await screen.findByRole("status", { name: "Synced" });
   const one = spyOn(Sync, "syncArticleDraft").mockRejectedValue(new Cloud.ArticleDraftRequestError("Saving the private draft failed: Private article draft quota exceeded (HTTP 413 · Quota). Reduce the draft or attachment size before retrying.", 413, "Quota")); restores.push(() => one.mockRestore());
   fireEvent.change(title, { target: { value: "Retained After Failed Sync" } });
   fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));

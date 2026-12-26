@@ -143,3 +143,20 @@ it("does not consume a closing emphasis delimiter from inside a native URL facet
   expect(element.querySelector("em")).toBeNull();
   expect(element.textContent).toBe(text);
 });
+
+it("colors labelled code fences without altering source or interpreting embedded HTML", () => {
+  const source = 'const greeting = "<script>hello</script>";';
+  const code = documentFor(html("~~~TS title=example\n" + source + "\n~~~")).querySelector("pre code")!;
+  expect(code.textContent).toBe(source);
+  expect(code.querySelector(".token.keyword")?.textContent).toBe("const");
+  expect(code.querySelector(".token.string")?.textContent).toContain("<script>");
+  expect(code.querySelector("script")).toBeNull();
+});
+
+it("leaves unknown code languages as plain text", () => {
+  for (const language of ["unknown", "constructor", "extend", ""]) {
+    const code = documentFor(html("~~~" + language + "\nreturn 1\n~~~")).querySelector("pre code")!;
+    expect(code.textContent).toBe("return 1");
+    expect(code.children.length).toBe(0);
+  }
+});

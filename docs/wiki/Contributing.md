@@ -1,11 +1,11 @@
 # Contributing
 
-Read the full [CONTRIBUTING.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/CONTRIBUTING.md) and the repository `AGENTS.md` before changing code.
+Read the full [CONTRIBUTING.md](https://github.com/CountableNewt/the-social-wire/blob/main/CONTRIBUTING.md) and the repository `AGENTS.md` before changing code.
 
 ## Clone and install
 
 ```bash
-git clone https://tangled.org/samclemente.me/the-social-wire
+git clone https://github.com/CountableNewt/the-social-wire
 cd the-social-wire
 bun install
 ```
@@ -16,8 +16,8 @@ Never work directly on `main`. If the checkout is already on an issue branch, ke
 
 | Area | Reference |
 |------|-----------|
-| Web | [apps/web/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/apps/web/README.md) |
-| Apple | [apps/apple/README.md](https://tangled.org/samclemente.me/the-social-wire/blob/main/apps/apple/README.md) |
+| Web | [apps/web/README.md](https://github.com/CountableNewt/the-social-wire/blob/main/apps/web/README.md) |
+| Apple | [apps/apple/README.md](https://github.com/CountableNewt/the-social-wire/blob/main/apps/apple/README.md) |
 | AppView | `services/appview` |
 
 The backend is Go AppView with `APP_ENV=dev|prod` and an absolute SQLite path. Use disposable local databases and the required scheduling/draft configuration; never point experiments at hosted data. Native shared Swift code lives in `apps/apple/Packages/ReadStateCore`.
@@ -39,7 +39,7 @@ The technical wiki lives in `docs/wiki/`; the non-technical user guide lives in 
 
 Only explicitly approved public pages are eligible for publishing. `_Sidebar.md` supplies repository navigation; each guide's Home page is its public index. Do not publish every file under `docs/`, internal runbooks, migration evidence, or credentials.
 
-Production CI publishing, dry-run validation, page identity, and recovery are documented in the [Lichen publishing runbook](https://tangled.org/samclemente.me/the-social-wire/blob/main/docs/runbooks/lichen-publishing.md). Changes must pass validation and test-wiki acceptance before Production publishing is enabled. Preserve existing Lichen history and reconcile manual edits rather than overwriting them.
+Production CI publishing, dry-run validation, page identity, and recovery are documented in the [Lichen publishing runbook](https://github.com/CountableNewt/the-social-wire/blob/main/docs/runbooks/lichen-publishing.md). Changes must pass validation and test-wiki acceptance before Production publishing is enabled. Preserve existing Lichen history and reconcile manual edits rather than overwriting them.
 
 Edit repository Markdown first. Lichen and the historical GitHub Wiki do not synchronize changes back to this repository.
 

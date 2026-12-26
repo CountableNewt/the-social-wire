@@ -6,26 +6,34 @@ struct RichPostTextView: View {
     let text: String
     let facets: [TimelineFacet]
     var textAlignment: TextAlignment = .leading
+    var markdown: Bool = true
 
     @Environment(\.routeNavigator) private var navigator
 
     var body: some View {
         let displayFacets = CashtagTickerDetector.addingMissingFacets(in: text, to: facets)
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(MarkdownCodeParser.segments(in: text)) { segment in
-                switch segment.kind {
-                case .prose(let prose):
-                    if !prose.isEmpty {
-                        Text(attributedText(prose, byteStart: segment.byteStart, facets: displayFacets))
-                            .frame(maxWidth: .infinity, alignment: frameAlignment)
+        Group {
+            if markdown {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(MarkdownCodeParser.segments(in: text)) { segment in
+                        switch segment.kind {
+                        case .prose(let prose):
+                            if !prose.isEmpty {
+                                Text(attributedText(prose, byteStart: segment.byteStart, facets: displayFacets))
+                                    .frame(maxWidth: .infinity, alignment: frameAlignment)
+                            }
+                        case .code(let language, let contents):
+                            SyntaxHighlightedCodeView(
+                                code: contents,
+                                language: language,
+                                showsLanguage: true
+                            )
+                        }
                     }
-                case .code(let language, let contents):
-                    SyntaxHighlightedCodeView(
-                        code: contents,
-                        language: language,
-                        showsLanguage: true
-                    )
                 }
+            } else {
+                Text(attributedText(text, byteStart: 0, facets: displayFacets))
+                    .frame(maxWidth: .infinity, alignment: frameAlignment)
             }
         }
             .foregroundStyle(.primary)
@@ -88,7 +96,9 @@ struct RichPostTextView: View {
                 }
             }
         }
-        result = PostMarkdownFormatting.render(result)
+        if markdown {
+            result = PostMarkdownFormatting.render(result)
+        }
         return result
     }
 

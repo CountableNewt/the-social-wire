@@ -1,6 +1,8 @@
-# Tangled source, issues and CI migration
+# Historical Tangled source, issues and CI migration
 
-The canonical repository is `https://tangled.org/samclemente.me/the-social-wire` (repository DID `did:plc:akmh2xiv3o33rhjl6v3iyn6n`), hosted on `knot1.tangled.sh`, with spindle `spindle.tangled.network`. `origin` fetches Tangled and pushes by SSH; `github` retains `CountableNewt/the-social-wire` for historical links and recovery. Existing Tangled-only branches are retained. Fast-forwarding Git refs does not import issue records or prove pipeline acceptance.
+[CountableNewt/the-social-wire](https://github.com/CountableNewt/the-social-wire) on GitHub is the canonical repository. Use `origin` for GitHub, open pull requests against `dev`, and use GitHub Actions for releases. The `tangled` remote is for historical reference only.
+
+The following notes describe the retired migration and deployment process. They are retained for audit purposes. The former Tangled repository was `https://tangled.org/samclemente.me/the-social-wire` (repository DID `did:plc:akmh2xiv3o33rhjl6v3iyn6n`), hosted on `knot1.tangled.sh` with spindle `spindle.tangled.network`.
 
 The user selected direct Vercel deployment from the application repository. Tangled makes repository secrets available to workflows from its own branches; push access must therefore be treated as deployment-secret access. Fork and patch workflows receive no secrets under Tangled's untrusted-run policy. Do not add database tokens, Blob tokens or data encryption keys to CI. Runtime configuration stays in Vercel. Use a dedicated Vercel deployment token with the narrowest available scope, and never print its value.
 
@@ -22,7 +24,7 @@ Imported tracking records are [Tangled #354](https://tangled.org/samclemente.me/
 
 The [issue crosswalk](../migrations/github-to-tangled-issues.json) maps all 355 original issue numbers to their actual Tangled record URIs and browser URLs. It contains public identifiers only; private snapshots and verification receipts remain outside Git. The verified snapshot covered 731 comments and 17 labels; the two later GitHub comments on #994 were separately preserved with original author, date and URL.
 
-Turso databases, Blob stores, domains and encryption keys must be preserved. The combined topology cutover requires the documented maintenance handover, with no database import or initialization. L@tr provisioning is authorized: verify canonical bookmark APIs and preserve existing official-client credentials when adding Social Wire keys. Restore Delegated Accounts through `NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED=true` in branch-scoped Development first, then Production after acceptance; this is a build-time flag.
+Turso databases, Blob stores, domains and encryption keys must be preserved. The combined topology cutover requires the documented maintenance handover, with no database import or initialization. L@tr provisioning is authorized: verify canonical bookmark APIs and preserve existing official-client credentials when adding Social Wire keys. Verify Delegated Accounts in Development before Production.
 
 ## Verification
 

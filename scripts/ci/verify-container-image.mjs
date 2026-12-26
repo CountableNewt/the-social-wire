@@ -3,12 +3,14 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { containerSurfaces, surfaceVariable } from './container-artifact.mjs';
 
-// These deliberately unusable endpoints prove each surface starts without real
-// stores. No developer environment or application credentials are forwarded.
+// Test fail-closed remote startup separately from the ephemeral SQLite smoke.
 export const smokeEnvironment = Object.freeze({
   APP_ENV: 'dev', RUNTIME_MODE: 'serverless', JOBS_RUNNER_MODE: 'external',
   JOBS_SECRET: 'container-jobs-fixture-only-000000000000',
   CRON_SECRET: 'container-cron-fixture-only-000000000000',
+  SCHEDULING_PUBLIC_ORIGIN: 'https://smoke.invalid',
+  SCHEDULING_STORAGE_KEY: Buffer.alloc(32, 7).toString('base64'),
+  GATEWAY_APPVIEW_INTERNAL_SECRET: 'smoke-fixture-analytics-secret-at-least-32-bytes',
   LATR_IOS_PROXY_URL: 'https://latr.invalid',
   DATABASE_BACKEND: 'turso', BIND_HOST: '0.0.0.0', PORT: '8081',
   TURSO_DATABASE_URL: 'https://appview.invalid', TURSO_AUTH_TOKEN: 'fixture-appview',
@@ -17,7 +19,7 @@ export const smokeEnvironment = Object.freeze({
 });
 
 const isolation = ['--platform', 'linux/amd64', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges'];
-const environmentArgs = surface => [...Object.entries(smokeEnvironment), ...(surface === undefined ? [] : [[surfaceVariable, surface]])]
+const environmentArgs = (surface, env = smokeEnvironment) => [...Object.entries(env), ...(surface === undefined ? [] : [[surfaceVariable, surface]])]
   .flatMap(([key, value]) => ['--env', `${key}=${value}`]);
 
 // The runtime logs to stderr, which `docker logs` replays on its own stderr.
@@ -31,11 +33,15 @@ function logRecords(raw) {
   return raw.split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });
 }
 
-// Integrations opens no store, so it serves real routes in isolation.
-async function verifyIntegrationsSurface(image, { run, request, pause }) {
+async function verifyCombinedRoutes(image, { run, request, pause }) {
   let container;
   try {
-    container = run(['run', '--detach', ...isolation, '--publish', '127.0.0.1::8081', ...environmentArgs('integrations'), image]);
+    const env = { ...smokeEnvironment, RUNTIME_MODE: 'server', DATABASE_BACKEND: 'sqlite', SQLITE_DB_PATH: '/tmp/appview.sqlite' };
+    for (const key of Object.keys(env)) {
+      if (key.includes('TURSO_')) delete env[key];
+    }
+    container = run(['run', '--detach', ...isolation, '--tmpfs', '/tmp:rw,nosuid,nodev,size=128m,mode=1777',
+      '--publish', '127.0.0.1::8081', ...environmentArgs('appview', env), image]);
     const binding = JSON.parse(run(['inspect', '--format', '{{json .NetworkSettings.Ports}}', container]));
     const port = binding['8081/tcp']?.find(value => value.HostIp === '127.0.0.1')?.HostPort;
     assert.match(port ?? '', /^\d+$/, 'Container must publish only a loopback smoke port');
@@ -52,9 +58,9 @@ async function verifyIntegrationsSurface(image, { run, request, pause }) {
     }
     if (!ready) {
       const state = JSON.parse(run(['inspect', '--format', '{{json .State}}', container]));
-      throw new Error(`Integrations surface did not become ready (exit ${state.ExitCode}): ${run(['logs', container])}`);
+      throw new Error(`AppView did not become ready (exit ${state.ExitCode}): ${run(['logs', container])}`);
     }
-    for (const [path, status] of [['/health', 200], ['/v1/semble/collections', 401], ['/xrpc/link.latr.bookmarks.listBookmarks', 401], ['/v1/appview/bootstrap-stream', 404], ['/internal/jobs/scheduling', 404]]) {
+    for (const [path, status] of [['/health', 200], ['/v1/semble/collections', 401], ['/xrpc/link.latr.bookmarks.listBookmarks', 401], ['/v1/appview/bootstrap-stream', 401], ['/internal/cron/scheduling', 401], ['/v1/analytics/summary', 401], ['/xrpc/app.thesocialwire.articleDraft.list', 401]]) {
       const response = await request(`${origin}${path}`, { signal: AbortSignal.timeout(5000) });
       assert.equal(response.status, status, path);
       await response.text();
@@ -87,11 +93,11 @@ function verifyStoreSurface(image, surface, { run }) {
 }
 
 function verifyRejectsUnknownSurface(image, { run }) {
-  for (const surface of [undefined, 'all']) {
+  for (const surface of [undefined, 'reader']) {
     let container;
     try {
       container = run(['run', '--detach', ...isolation, ...environmentArgs(surface), image]);
-      assert.notEqual(run(['wait', container]), '0', 'The image must refuse an unset or combined surface');
+      assert.notEqual(run(['wait', container]), '0', 'The image must refuse an unset or retired surface');
       assert.ok(logRecords(run(['logs', container])).some(record => record.msg === 'AppView stopped' && /APPVIEW_SURFACE/.test(record.error ?? '')),
         'The image must explain an invalid surface');
     } finally {
@@ -103,8 +109,8 @@ function verifyRejectsUnknownSurface(image, { run }) {
 export async function verifyContainerImage(image, { run = docker, request = fetch, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   assert.match(image ?? '', /^(?:sha256:[a-f0-9]{64}|[^\s]+@sha256:[a-f0-9]{64})$/, 'Use an immutable image digest, never a mutable tag');
   verifyRejectsUnknownSurface(image, { run });
-  await verifyIntegrationsSurface(image, { run, request, pause });
-  for (const surface of containerSurfaces.filter(value => value !== 'integrations')) verifyStoreSurface(image, surface, { run });
+  await verifyCombinedRoutes(image, { run, request, pause });
+  for (const surface of containerSurfaces) verifyStoreSurface(image, surface, { run });
   return { image, surfaces: [...containerSurfaces], readiness: true, routes: true, gracefulShutdown: true };
 }
 

@@ -106,6 +106,16 @@ describe("refreshReaderFeeds", () => {
     expect(client.getQueryData<InfiniteData<EntriesPage>>(key)).toEqual(original);
   });
 
+  it("keeps subscribed unread rows and reports a partial result when private publishers fail", async () => {
+    const key = aggregate("subscribed", "", "unread");
+    seed(key, [page("cached"), page("older")]);
+    activate(key);
+    fetchPage.mockResolvedValue({ ...page("healthy"), privateRSSPartial: true });
+    expect(await refresh()).toEqual({ newArticleCount: 1, privateRSSPartial: true });
+    const pages = client.getQueryData<InfiniteData<EntriesPage>>(key)!.pages;
+    expect(pages.flatMap(p => p.entries.map(e => e.entryId))).toEqual(["healthy", "cached", "older"]);
+  });
+
   it("replaces unread history and deduplicates new articles across overlapping active feeds", async () => {
     const all = aggregate();
     const unread = aggregate("subscribed", "", "unread");

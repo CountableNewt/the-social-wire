@@ -23,9 +23,10 @@ struct PostComposerView: View {
 
     init(
         context: PostComposerModel.Context = .post,
+        postingAccountDID: String? = nil,
         onPosted: @escaping () -> Void = {}
     ) {
-        _model = State(initialValue: PostComposerModel(context: context))
+        _model = State(initialValue: PostComposerModel(context: context, postingAccountDID: postingAccountDID))
         self.onPosted = onPosted
     }
 

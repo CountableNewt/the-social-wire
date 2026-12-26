@@ -16,12 +16,13 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/repo"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/sqlitedb"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/thinstore"
+	"golang.org/x/sync/semaphore"
 	"golang.org/x/sync/singleflight"
 )
 
 type PublicDiscoveryStore interface {
 	InsertContentItemIfAbsent(context.Context, thinstore.IndexedContentItem) (bool, error)
-	HasContentItem(context.Context, string) (bool, error)
+	KnownContentItems(context.Context, []string) (map[string]bool, error)
 }
 
 type DiscoveryScope struct {
@@ -31,15 +32,21 @@ type DiscoveryScope struct {
 
 // Microcosm refreshes known publication scopes with bounded, public, positive-only indexing.
 type Microcosm struct {
-	client atproto.HTTPDoer
-	store  PublicDiscoveryStore
-	queue  *discoveryQueue
-	slots  chan struct{}
-	checks singleflight.Group
+	client     atproto.HTTPDoer
+	store      PublicDiscoveryStore
+	queue      *discoveryQueue
+	slots      *semaphore.Weighted
+	storeSlots *semaphore.Weighted
+	checks     singleflight.Group
 }
 
 func NewMicrocosm(client atproto.HTTPDoer, store PublicDiscoveryStore, db *sqlitedb.DB) *Microcosm {
-	return &Microcosm{client: client, store: store, queue: &discoveryQueue{db: db}, slots: make(chan struct{}, 4)}
+	return &Microcosm{
+		client: client, store: store, queue: &discoveryQueue{db: db},
+		// Match the reader's eight simultaneous publication checks while keeping
+		// discovery's database concurrency at four for interactive reader requests.
+		slots: semaphore.NewWeighted(8), storeSlots: semaphore.NewWeighted(4),
+	}
 }
 
 func normalizeDiscoveryScope(scope DiscoveryScope) DiscoveryScope {
@@ -156,12 +163,15 @@ func (m *Microcosm) Check(ctx context.Context, scope DiscoveryScope) (int, error
 		return 0, nil
 	}
 	flight := m.checks.DoChan(discoveryID(scope), func() (any, error) {
-		select {
-		case m.slots <- struct{}{}:
-			defer func() { <-m.slots }()
-		default:
-			return 0, errDiscoveryUnavailable
+		// Other refreshes and durable jobs share these slots. Wait for a turn
+		// without consuming the active request's own 12-second fetch budget.
+		wait, stop := context.WithTimeout(ctx, 12*time.Second)
+		err := m.slots.Acquire(wait, 1)
+		stop()
+		if err != nil {
+			return 0, err
 		}
+		defer m.slots.Release(1)
 		ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 		defer cancel()
 		return m.discover(ctx, scope)
@@ -203,26 +213,10 @@ func (m *Microcosm) discover(ctx context.Context, scope DiscoveryScope) (int, er
 				if page.Records == nil || len(page.Records) > pageSize {
 					return indexed, errDiscoveryInvalid
 				}
-				for _, link := range page.Records {
-					if len(seen) >= maxRecords {
-						return indexed, nil
-					}
-					if link.DID != scope.Author || link.Collection != collection ||
-						!repo.ValidRecordPath(collection+"/"+link.RKey) {
-						return indexed, errDiscoveryInvalid
-					}
-					uri := atproto.BuildRecordURI(link.DID, collection, link.RKey)
-					if seen[uri] {
-						continue
-					}
-					seen[uri] = true
-					inserted, err := m.hydrate(ctx, scope, link, uri)
-					if err != nil {
-						return indexed, err
-					}
-					if inserted {
-						indexed++
-					}
+				count, err := m.indexBacklinks(ctx, scope, collection, page.Records, seen, maxRecords)
+				indexed += count
+				if err != nil || len(seen) >= maxRecords {
+					return indexed, err
 				}
 				if page.Cursor == "" {
 					break
@@ -238,18 +232,67 @@ func (m *Microcosm) discover(ctx context.Context, scope DiscoveryScope) (int, er
 	return indexed, nil
 }
 
-func (m *Microcosm) hydrate(ctx context.Context, scope DiscoveryScope, link backlink, uri string) (bool, error) {
-	known, err := m.store.HasContentItem(ctx, uri)
-	if err != nil || known {
-		return false, err
+// Deduplicate before the database lookup. Keep provider order for new records
+// so a failed hydration still reports the number successfully indexed.
+func (m *Microcosm) indexBacklinks(ctx context.Context, scope DiscoveryScope, collection string, records []backlink, seen map[string]bool, limit int) (int, error) {
+	uris := make([]string, 0, len(records))
+	unique := records[:0]
+	for _, link := range records {
+		if len(seen) >= limit {
+			break
+		}
+		if link.DID != scope.Author || link.Collection != collection || !repo.ValidRecordPath(collection+"/"+link.RKey) {
+			return 0, errDiscoveryInvalid
+		}
+		uri := atproto.BuildRecordURI(link.DID, collection, link.RKey)
+		if seen[uri] {
+			continue
+		}
+		seen[uri] = true
+		uris = append(uris, uri)
+		unique = append(unique, link)
 	}
+	if len(uris) == 0 {
+		return 0, nil
+	}
+	known, err := m.knownContentItems(ctx, uris)
+	if err != nil {
+		return 0, err
+	}
+	indexed := 0
+	for i, uri := range uris {
+		if known[uri] {
+			continue
+		}
+		inserted, err := m.hydrate(ctx, scope, unique[i], uri)
+		if err != nil {
+			return indexed, err
+		}
+		if inserted {
+			indexed++
+		}
+	}
+	return indexed, nil
+}
+
+// Check a whole backlink page in one round trip. Never hold a database
+// slot while waiting for the public record provider.
+func (m *Microcosm) knownContentItems(ctx context.Context, uris []string) (map[string]bool, error) {
+	if err := m.storeSlots.Acquire(ctx, 1); err != nil {
+		return nil, err
+	}
+	defer m.storeSlots.Release(1)
+	return m.store.KnownContentItems(ctx, uris)
+}
+
+func (m *Microcosm) hydrate(ctx context.Context, scope DiscoveryScope, link backlink, uri string) (bool, error) {
 	query := url.Values{"repo": {link.DID}, "collection": {link.Collection}, "rkey": {link.RKey}}
 	var record struct {
 		URI   string          `json:"uri"`
 		CID   string          `json:"cid"`
 		Value json.RawMessage `json:"value"`
 	}
-	err = m.fetch(ctx, "https://slingshot.microcosm.blue/xrpc/com.atproto.repo.getRecord", query, &record)
+	err := m.fetch(ctx, "https://slingshot.microcosm.blue/xrpc/com.atproto.repo.getRecord", query, &record)
 	if errors.Is(err, errDiscoveryUnavailable) && ctx.Err() == nil {
 		return false, nil
 	}
@@ -265,6 +308,10 @@ func (m *Microcosm) hydrate(ctx context.Context, scope DiscoveryScope, link back
 	if content.PublicationSite == nil || !slices.Contains(scope.Keys, publicKey(link.DID, *content.PublicationSite)) {
 		return false, errDiscoveryInvalid
 	}
+	if err := m.storeSlots.Acquire(ctx, 1); err != nil {
+		return false, err
+	}
+	defer m.storeSlots.Release(1)
 	return m.store.InsertContentItemIfAbsent(ctx, content)
 }
 

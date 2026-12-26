@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/atproto"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/personalspace"
@@ -42,18 +43,46 @@ func TestRSSRefreshReadsStrictPublicSubscriptionsOncePerRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	backoff := time.Now().Add(time.Hour)
+	service.Store = &rssFailureStore{previous: &thinstore.RssFeedFetchMetadata{BackoffUntil: &backoff}}
+	request := thinstore.EnrollRequest{FeedURLs: []string{
+		" http://first.example/feed#part ", "https://first.example/feed", "first.example/feed", "https://unknown.example/feed",
+	}}
 	for range 8 {
+		_, err := service.Enroll(ctx, auth, request)
+		var partial *thinstore.EnrollmentPartialFailure
+		if !errors.As(err, &partial) || len(partial.Failures) != 1 || partial.Failures[0].Host != "first.example" {
+			t.Fatalf("expected one authorized, normalized feed per enrollment, got %+v", err)
+		}
 		feeds, err := service.rssSubscriptions(ctx, auth)
-		if err != nil || len(feeds) != 2 {
+		if err != nil || len(feeds) != 2 || !feeds["https://first.example/feed"] {
 			t.Fatalf("feeds=%v err=%v", feeds, err)
 		}
-		delete(feeds, "https://first.example/feed")
 	}
 	if calls != 2 {
 		t.Fatalf("subscription pages fetched %d times", calls)
 	}
 	if _, err := service.rssSubscriptions(ctx, &reqctx.Auth{DID: "did:plc:other"}); err == nil {
 		t.Fatal("cross-viewer snapshot accepted")
+	}
+}
+
+func TestRSSPreparedSubscriptionLookupDoesNotCopyTheFeedSet(t *testing.T) {
+	auth := &reqctx.Auth{DID: "did:plc:viewer"}
+	feeds := make(map[string]bool)
+	for i := range 1000 {
+		feeds[fmt.Sprintf("https://example.org/%d", i)] = true
+	}
+	ctx := context.WithValue(t.Context(), rssSubscriptionContextKey{}, rssSubscriptionSnapshot{viewer: auth.DID, feeds: feeds})
+	service := Service{}
+	allocs := testing.AllocsPerRun(100, func() {
+		allowed, err := service.rssSubscriptions(ctx, auth)
+		if err != nil || !allowed["https://example.org/999"] {
+			t.Fatal("missing authorized feed", err)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("prepared lookup allocated %v times per worker", allocs)
 	}
 }
 
@@ -129,7 +158,6 @@ func TestRSSSharedEnrollmentExcludesHistoricalPrivateSubscriptions(t *testing.T)
 		if err != nil || feeds["https://private.example/feed"] || !feeds["https://public.example/feed"] || len(feeds) != 1 {
 			t.Fatalf("feeds=%v err=%v", feeds, err)
 		}
-		delete(feeds, "https://private.example/feed")
 	}
 	if calls != 1 {
 		t.Fatalf("private reads=%d", calls)

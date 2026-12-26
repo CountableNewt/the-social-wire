@@ -16,11 +16,6 @@ function str(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-function latrGatewayMutationsEnabled(): boolean {
-  const flag = process.env.NEXT_PUBLIC_LATR_READ_LATER_PROVIDER?.trim();
-  return flag !== "pds-direct";
-}
-
 let ogPreviewAuthRejected = false;
 
 export function resetLatrOgPreviewAuthRejectedForTests(): void {
@@ -150,7 +145,6 @@ export async function fetchLatrOgPreview(
   signal?: AbortSignal
 ): Promise<LatrSaveMetadata | null> {
   if (
-    !latrGatewayMutationsEnabled() ||
     isLatrGatewayAuthRejected() ||
     ogPreviewAuthRejected
   ) {
@@ -256,7 +250,7 @@ export async function reconcileSparseLatrSaveOnGateway(
   oauthSession: OAuthSession,
   row: MergedLatrSave
 ): Promise<void> {
-  if (!latrGatewayMutationsEnabled() || isLatrGatewayAuthRejected()) {
+  if (isLatrGatewayAuthRejected()) {
     return;
   }
   if (reconciledItemRkeys.has(row.itemRkey)) return;

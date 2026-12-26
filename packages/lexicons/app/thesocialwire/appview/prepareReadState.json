@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Freeze a bulk-read selection without changing state. No cutoff returns publication boundaries; an age cutoff returns exact existing unread subject IDs plus calendar metadata. Clients split the selection into immutable PDS chunks. An excessive selection fails, never truncates.",
+      "description": "Freeze a bulk read or unread selection without changing state. The server selects articles across the full scope, including articles the client has never loaded. The result contains publication boundaries or exact subject IDs. Age cutoffs apply only to read actions. Oversized selections fail without truncation.",
       "output": {
         "encoding": "application/json",
         "schema": {
@@ -15,6 +15,14 @@
             "legacyRevision"
           ],
           "properties": {
+            "state": {
+              "type": "string",
+              "maxLength": 6,
+              "enum": [
+                "unread"
+              ],
+              "description": "Only unread requests return this field. Clients must verify it before recording an unread action."
+            },
             "actedAt": {
               "type": "string",
               "maxLength": 2048,
@@ -89,6 +97,16 @@
             "scope"
           ],
           "properties": {
+            "state": {
+              "type": "string",
+              "maxLength": 6,
+              "enum": [
+                "read",
+                "unread"
+              ],
+              "description": "Defaults to read. For unread, omit before, timeZone and referenceDate.",
+              "default": "read"
+            },
             "scope": {
               "type": "object",
               "required": [
@@ -102,7 +120,8 @@
                     "publication",
                     "folder",
                     "subscribed",
-                    "following"
+                    "following",
+                    "publications"
                   ]
                 },
                 "publicationId": {
@@ -112,6 +131,16 @@
                 "folderRkey": {
                   "type": "string",
                   "maxLength": 512
+                },
+                "publicationIds": {
+                  "type": "array",
+                  "minLength": 1,
+                  "maxLength": 5000,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "description": "Required only for the publications scope, which is available only for unread actions."
                 }
               }
             },

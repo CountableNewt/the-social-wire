@@ -7,6 +7,7 @@ import * as Runtime from "@/lib/pdsReadStateRuntime";
 import type { PDSReadStateSync } from "@/lib/pdsReadStateSync";
 import { usePDSReadStateStatus } from "@/hooks/usePDSReadStateStatus";
 import { PDSReadStateStatusProvider } from "@/contexts/PDSReadStateStatusContext";
+import { Toaster } from "@/components/shared/Toaster";
 import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNotice";
 import { PDSReadStateSettingsSection } from "@/components/Account/PDSReadStateSettingsSection";
 const restores: (() => void)[] = [];
@@ -223,6 +224,7 @@ test("opening Settings shares the mounted notice's bootstrap and explicit valida
   env.runtime.validateSync = validate;
   function Workspace({ settingsOpen }: { settingsOpen: boolean }) {
     return <PDSReadStateStatusProvider>
+      <Toaster />
       <PDSReadStateSyncNotice />
       {settingsOpen && <PDSReadStateSettingsSection />}
     </PDSReadStateStatusProvider>;
@@ -236,7 +238,8 @@ test("opening Settings shares the mounted notice's bootstrap and explicit valida
   expect(env.load).toHaveBeenCalledTimes(1);
   expect(validate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Validate Read History Sync" }));
-  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Verified your public PDS"));
+  expect((await screen.findByRole("group", { name: "Read History Validation" })).textContent).toContain("Verified your public PDS");
+  expect(screen.queryByRole("status")).toBeNull();
   expect(validate).toHaveBeenCalledTimes(1);
   expect(env.bootstrap).toHaveBeenCalledTimes(1);
   env.visibility("hidden");

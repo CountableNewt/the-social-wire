@@ -12,6 +12,10 @@ import {
   SIDEBAR_WIDTH_MAX_PX,
 } from "@/lib/sidebarWidthStorage"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useMultiColumnLayoutOptional } from "@/contexts/MultiColumnLayoutContext"
+import { MultiColumnDragChip } from "@/components/MultiColumn/MultiColumnDragChip"
+import { MultiColumnDropOverlay } from "@/components/MultiColumn/MultiColumnDropOverlay"
+import { MultiColumnWorkspace } from "@/components/MultiColumn/MultiColumnWorkspace"
 import { useSidebarMounted } from "@/hooks/useSidebarMounted"
 import { cn } from "@/lib/utils"
 import { appChromePaddingClassName } from "@/components/shared/appChromeStyles"
@@ -481,16 +485,32 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   )
 }
 
-function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
+function SidebarInset({ className, children, ...props }: React.ComponentProps<"main">) {
+  const multiColumn = useMultiColumnLayoutOptional()
+  const active = !!multiColumn?.isMultiColumnActive
+  const dragSession = multiColumn?.dragSession ?? null
+  const soloHoverZone =
+    !active && dragSession?.hoverTarget?.columnId === "solo"
+      ? dragSession.hoverTarget.zone
+      : null
+
   return (
     <main
       data-slot="sidebar-inset"
+      data-multicolumn-drop-id={!active && dragSession ? "solo" : undefined}
       className={cn(
         "relative flex min-h-0 min-w-0 w-full flex-1 flex-col bg-transparent md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
-        className
+        className,
+        active && "!mr-0"
       )}
       {...props}
-    />
+    >
+      {active ? <MultiColumnWorkspace /> : children}
+      {!active && dragSession ? (
+        <MultiColumnDropOverlay activeZone={soloHoverZone} />
+      ) : null}
+      {dragSession ? <MultiColumnDragChip session={dragSession} /> : null}
+    </main>
   )
 }
 
@@ -654,7 +674,7 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-lg p-2 text-left text-sm font-medium ring-sidebar-ring outline-hidden transition-[width,height,padding,background-color,box-shadow,color] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:rounded-xl group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent/65 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:bg-sidebar-accent/65 active:bg-sidebar-accent/78 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:bg-sidebar-accent/70 data-active:bg-[var(--purple-surface)] data-active:text-[var(--purple-foreground)] data-active:[box-shadow:var(--purple-sidebar-selected)] data-active:hover:bg-[var(--purple-surface)] data-active:hover:text-[var(--purple-foreground)] data-active:hover:[box-shadow:var(--purple-sidebar-selected)] dark:hover:bg-sidebar-accent/48 dark:data-active:hover:bg-[var(--purple-surface)] [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
+  "peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-lg p-2 text-left text-sm font-medium ring-sidebar-ring outline-hidden transition-[width,height,padding,background-color,box-shadow,color] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:rounded-xl group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent/65 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:bg-sidebar-accent/65 active:bg-sidebar-accent/78 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:bg-sidebar-accent/70 border border-transparent data-active:border-(--purple-border) data-active:bg-[var(--purple-surface)] data-active:text-[var(--purple-foreground)] data-active:[box-shadow:var(--purple-sidebar-selected)] data-active:hover:bg-[var(--purple-surface)] data-active:hover:text-[var(--purple-foreground)] data-active:hover:[box-shadow:var(--purple-sidebar-selected)] dark:hover:bg-sidebar-accent/48 dark:data-active:hover:bg-[var(--purple-surface)] [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
   {
     variants: {
       variant: {
@@ -759,23 +779,6 @@ function SidebarMenuAction({
   })
 }
 
-function SidebarMenuBadge({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-menu-badge"
-      data-sidebar="menu-badge"
-      className={cn(
-        "pointer-events-none absolute right-1 top-[5px] flex h-5 min-w-5 items-center justify-center rounded-lg bg-primary/10 px-1 text-xs font-bold text-[var(--purple-foreground)] tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=lg]/menu-button:top-2.5 peer-data-active/menu-button:bg-primary peer-data-active/menu-button:text-primary-foreground",
-        className
-      )}
-      {...props}
-    />
-  )
-}
-
 function SidebarMenuSkeleton({
   className,
   showIcon = false,
@@ -858,7 +861,7 @@ function SidebarMenuSubButton({
     props: mergeProps<"a">(
       {
         className: cn(
-          "flex h-[30px] min-h-[30px] w-full items-center justify-start gap-2 overflow-hidden rounded-lg px-2 py-0 text-left text-sm font-medium text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent/65 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:bg-sidebar-accent/65 active:bg-sidebar-accent/78 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-sm data-[size=sm]:text-xs data-active:bg-[var(--purple-surface)] data-active:text-[var(--purple-foreground)] data-active:[box-shadow:var(--purple-sidebar-selected)] data-active:hover:bg-[var(--purple-surface)] data-active:hover:text-[var(--purple-foreground)] data-active:hover:[box-shadow:var(--purple-sidebar-selected)] dark:hover:bg-sidebar-accent/48 dark:data-active:hover:bg-[var(--purple-surface)] [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
+          "flex h-[30px] min-h-[30px] w-full items-center justify-start gap-2 overflow-hidden rounded-lg px-2 py-0 text-left text-sm font-medium text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent/65 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:bg-sidebar-accent/65 active:bg-sidebar-accent/78 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-sm data-[size=sm]:text-xs border border-transparent data-active:border-(--purple-border) data-active:bg-[var(--purple-surface)] data-active:text-[var(--purple-foreground)] data-active:[box-shadow:var(--purple-sidebar-selected)] data-active:hover:bg-[var(--purple-surface)] data-active:hover:text-[var(--purple-foreground)] data-active:hover:[box-shadow:var(--purple-sidebar-selected)] dark:hover:bg-sidebar-accent/48 dark:data-active:hover:bg-[var(--purple-surface)] [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
           className
         ),
       },
@@ -890,7 +893,6 @@ export {
   SidebarInset,
   SidebarMenu,
   SidebarMenuAction,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,

@@ -3,6 +3,8 @@
 import {
   createContext,
   useCallback,
+  useLayoutEffect,
+  useState,
   useContext,
   useEffect,
   useMemo,
@@ -12,17 +14,18 @@ import {
 
 import {
   ACCENT_COLOR_STORAGE_KEY,
+  GLOW_STORAGE_KEY,
+  DEFAULT_GLOW_INTENSITY,
+  normalizeGlowIntensity,
   BOLD_TEXT_STORAGE_KEY,
+  LOWERCASE_UI_STORAGE_KEY,
   DEFAULT_ACCENT_COLOR,
   FONT_FAMILY_STORAGE_KEY,
   FONT_STORAGE_KEY,
-  isAccentColorPreference,
-  isBoldTextPreference,
-  isFontFamilyPreference,
-  isFontPreference,
-  isThemePreference,
   resolveComputedTheme,
   THEME_STORAGE_KEY,
+  SEPIA_STORAGE_KEY,
+  CHARCOAL_STORAGE_KEY,
   type AccentColorPreference,
   type ComputedTheme,
   type FontFamilyPreference,
@@ -32,236 +35,131 @@ import {
 
 type AppearanceContextValue = {
   theme: ThemePreference;
+  lightSepia: boolean;
+  darkCharcoal: boolean;
+  setLightSepia: (enabled: boolean) => void;
+  setDarkCharcoal: (enabled: boolean) => void;
   computedTheme: ComputedTheme;
   setTheme: (theme: ThemePreference) => void;
   font: FontPreference;
   setFont: (font: FontPreference) => void;
   fontFamily: FontFamilyPreference;
   setFontFamily: (fontFamily: FontFamilyPreference) => void;
+  lowercaseUi: boolean;
+  setLowercaseUi: (enabled: boolean) => void;
   boldText: boolean;
   setBoldText: (enabled: boolean) => void;
+  glowIntensity: number;
+  setGlowIntensity: (value: number) => void;
   accentColor: AccentColorPreference;
   setAccentColor: (accentColor: AccentColorPreference) => void;
 };
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
-const subscribers = new Set<() => void>();
-const SERVER_SNAPSHOT = `system|sans|system|0|light|${DEFAULT_ACCENT_COLOR}`;
-
-function readStoredTheme(): ThemePreference {
-  try {
-    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return isThemePreference(stored) ? stored : "system";
-  } catch {
-    return "system";
-  }
-}
-
-function readStoredFont(): FontPreference {
-  try {
-    const stored = window.localStorage.getItem(FONT_STORAGE_KEY);
-    return isFontPreference(stored) ? stored : "sans";
-  } catch {
-    return "sans";
-  }
-}
-
-function readStoredFontFamily(): FontFamilyPreference {
-  try {
-    const stored = window.localStorage.getItem(FONT_FAMILY_STORAGE_KEY);
-    return isFontFamilyPreference(stored) ? stored : "system";
-  } catch {
-    return "system";
-  }
-}
-
-function readStoredBoldText(): boolean {
-  try {
-    const stored = window.localStorage.getItem(BOLD_TEXT_STORAGE_KEY);
-    return isBoldTextPreference(stored) ? stored === "1" : false;
-  } catch {
-    return false;
-  }
-}
-
-function readStoredAccentColor(): AccentColorPreference {
-  try {
-    const stored = window.localStorage.getItem(ACCENT_COLOR_STORAGE_KEY);
-    return isAccentColorPreference(stored) ? stored : DEFAULT_ACCENT_COLOR;
-  } catch {
-    return DEFAULT_ACCENT_COLOR;
-  }
-}
-
-function readSystemDark(): boolean {
+function readSystemDark() {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
-function getSnapshot(): string {
-  return [
-    readStoredTheme(),
-    readStoredFont(),
-    readStoredFontFamily(),
-    readStoredBoldText() ? "1" : "0",
-    readSystemDark() ? "dark" : "light",
-    readStoredAccentColor(),
-  ].join("|");
-}
-
-function parseSnapshot(snapshot: string) {
-  const [
-    storedTheme,
-    storedFont,
-    storedFontFamily,
-    storedBold,
-    systemTheme,
-    storedAccent,
-  ] = snapshot.split("|");
-  return {
-    theme: isThemePreference(storedTheme) ? storedTheme : "system",
-    font: isFontPreference(storedFont) ? storedFont : "sans",
-    fontFamily: isFontFamilyPreference(storedFontFamily)
-      ? storedFontFamily
-      : "system",
-    boldText: isBoldTextPreference(storedBold) ? storedBold === "1" : false,
-    systemDark: systemTheme === "dark",
-    accentColor: isAccentColorPreference(storedAccent)
-      ? storedAccent
-      : DEFAULT_ACCENT_COLOR,
-  };
-}
-
-function subscribe(listener: () => void): () => void {
-  subscribers.add(listener);
+function subscribe(listener: () => void) {
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   media.addEventListener?.("change", listener);
-  window.addEventListener("storage", listener);
-
-  return () => {
-    subscribers.delete(listener);
-    media.removeEventListener?.("change", listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-function notify() {
-  subscribers.forEach((listener) => listener());
+  return () => media.removeEventListener?.("change", listener);
 }
 
 function applyAppearance(
-  theme: ThemePreference,
-  systemDark: boolean,
+  palette: string,
+  computedTheme: ComputedTheme,
   font: FontPreference,
   fontFamily: FontFamilyPreference,
+  lowercaseUi: boolean,
   boldText: boolean,
   accentColor: AccentColorPreference,
 ) {
-  const computedTheme = resolveComputedTheme(theme, systemDark);
+
   const root = document.documentElement;
   root.classList.toggle("dark", computedTheme === "dark");
   root.classList.toggle("light", computedTheme === "light");
-  root.dataset.theme = theme;
+  root.dataset.theme = palette;
   root.dataset.computedTheme = computedTheme;
   root.dataset.font = font;
   root.dataset.fontFamily = fontFamily;
+  root.dataset.lowercaseUi = String(lowercaseUi);
   root.dataset.boldText = boldText ? "true" : "false";
   root.dataset.accent = accentColor;
   root.style.colorScheme = computedTheme;
 }
 
-export function AppearanceProvider({ children }: { children: ReactNode }) {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_SNAPSHOT);
-  const { theme, font, fontFamily, boldText, systemDark, accentColor } =
-    parseSnapshot(snapshot);
+export function AppearanceProvider({
+  children,
+  publicPage = false,
+}: { children: ReactNode; publicPage?: boolean }) {
+  const systemDark = useSyncExternalStore(subscribe, readSystemDark, () => false);
+  const [theme, setTheme] = useState<ThemePreference>("system");
+  const [font, setFont] = useState<FontPreference>("sans");
+  const [fontFamily, setFontFamily] = useState<FontFamilyPreference>("system");
+  const [boldText, setBoldText] = useState(false);
+  const [accentColor, setAccentColor] = useState<AccentColorPreference>(DEFAULT_ACCENT_COLOR);
+
+  const [lightSepia, setLightSepia] = useState(false);
+  const [darkCharcoal, setDarkCharcoal] = useState(false);
+  const [lowercaseUi, setLowercaseUi] = useState(false);
+  const [glowIntensity, setGlow] = useState(DEFAULT_GLOW_INTENSITY);
+  const setGlowIntensity = useCallback((value: number) => setGlow(normalizeGlowIntensity(value)), []);
+  const computedTheme = resolveComputedTheme(theme, systemDark);
+  const palette = computedTheme === "dark"
+    ? (darkCharcoal ? "charcoal" : theme)
+    : (lightSepia ? "sepia" : theme);
 
   useEffect(() => {
-    applyAppearance(theme, systemDark, font, fontFamily, boldText, accentColor);
-  }, [accentColor, boldText, font, fontFamily, systemDark, theme]);
-
-  const setTheme = useCallback((nextTheme: ThemePreference) => {
+    // Discard preferences left by older versions without reading them.
     try {
-      if (nextTheme === "system") {
-        window.localStorage.removeItem(THEME_STORAGE_KEY);
-      } else {
-        window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+      for (const key of [THEME_STORAGE_KEY, FONT_STORAGE_KEY, FONT_FAMILY_STORAGE_KEY,
+        BOLD_TEXT_STORAGE_KEY, ACCENT_COLOR_STORAGE_KEY, SEPIA_STORAGE_KEY,
+        CHARCOAL_STORAGE_KEY, LOWERCASE_UI_STORAGE_KEY, GLOW_STORAGE_KEY]) {
+        window.localStorage.removeItem(key);
       }
     } catch {
-      // Ignore unavailable browser storage.
+      // Storage may be disabled.
     }
-    notify();
   }, []);
 
-  const setFont = useCallback((nextFont: FontPreference) => {
-    try {
-      if (nextFont === "sans") {
-        window.localStorage.removeItem(FONT_STORAGE_KEY);
-      } else {
-        window.localStorage.setItem(FONT_STORAGE_KEY, nextFont);
-      }
-    } catch {
-      // Ignore unavailable browser storage.
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--glow-level", String(publicPage ? DEFAULT_GLOW_INTENSITY : glowIntensity));
+    if (publicPage) {
+      applyAppearance("system", resolveComputedTheme("system", systemDark), "sans", "system", false, false, DEFAULT_ACCENT_COLOR);
+    } else {
+      applyAppearance(palette, computedTheme, font, fontFamily, lowercaseUi, boldText, accentColor);
     }
-    notify();
-  }, []);
-
-  const setFontFamily = useCallback((nextFontFamily: FontFamilyPreference) => {
-    try {
-      if (nextFontFamily === "system") {
-        window.localStorage.removeItem(FONT_FAMILY_STORAGE_KEY);
-      } else {
-        window.localStorage.setItem(FONT_FAMILY_STORAGE_KEY, nextFontFamily);
-      }
-    } catch {
-      // Ignore unavailable browser storage.
-    }
-    notify();
-  }, []);
-
-  const setBoldText = useCallback((enabled: boolean) => {
-    try {
-      if (enabled) {
-        window.localStorage.setItem(BOLD_TEXT_STORAGE_KEY, "1");
-      } else {
-        window.localStorage.removeItem(BOLD_TEXT_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore unavailable browser storage.
-    }
-    notify();
-  }, []);
-
-  const setAccentColor = useCallback(
-    (nextAccentColor: AccentColorPreference) => {
-      try {
-        if (nextAccentColor === DEFAULT_ACCENT_COLOR) {
-          window.localStorage.removeItem(ACCENT_COLOR_STORAGE_KEY);
-        } else {
-          window.localStorage.setItem(ACCENT_COLOR_STORAGE_KEY, nextAccentColor);
-        }
-      } catch {
-        // Ignore unavailable browser storage.
-      }
-      notify();
-    },
-    [],
-  );
+  }, [publicPage, systemDark, accentColor, glowIntensity, lowercaseUi, boldText, font, fontFamily, palette, computedTheme]);
 
   const value = useMemo(
     () => ({
       theme,
-      computedTheme: resolveComputedTheme(theme, systemDark),
+      computedTheme,
+      lightSepia,
+      darkCharcoal,
+      setLightSepia,
+      setDarkCharcoal,
       setTheme,
       font,
       setFont,
       fontFamily,
       setFontFamily,
+      lowercaseUi,
+      setLowercaseUi,
       boldText,
       setBoldText,
+      glowIntensity,
+      setGlowIntensity,
       accentColor,
       setAccentColor,
     }),
     [
+      glowIntensity,
+      setGlowIntensity,
       accentColor,
+      lowercaseUi,
+      setLowercaseUi,
       boldText,
       font,
       fontFamily,
@@ -270,7 +168,9 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setFont,
       setFontFamily,
       setTheme,
-      systemDark,
+      computedTheme,
+      lightSepia,
+      darkCharcoal,
       theme,
     ],
   );

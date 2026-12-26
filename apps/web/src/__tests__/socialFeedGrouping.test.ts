@@ -61,3 +61,42 @@ describe("Social feed reply grouping", () => {
     expect(groupSocialFeedItems([{ post: parent }], moderation)).toHaveLength(1);
   });
 });
+
+describe("Loaded repost attribution", () => {
+  const sourceFeed = { kind: "feed" as const, uri: "at://did:plc:feed/app.bsky.feed.generator/one", name: "One", pinned: false };
+  const repost = (id: string, indexedAt = parent.indexedAt) => ({
+    post: parent,
+    reason: { $type: "app.bsky.feed.defs#reasonRepost" as const, by: { did: `did:plc:${id}`, handle: `${id}.test` }, indexedAt },
+  });
+  it("keeps the first position and collects each visible account once across loaded pages", () => {
+    const first = repost("alice"), second = repost("bob"), other = { post: post("other") };
+    const muted = repost("muted");
+    const pages = [
+      { feed: [first, other] },
+      { feed: [second, { post: parent }, repost("alice", "2026-10-11T00:00:00Z"),
+        { ...muted, reason: { ...muted.reason, by: { ...muted.reason.by, viewer: { muted: true } } } }] },
+    ];
+    expect(groupSocialFeedItems(flattenSocialPages(pages), moderation)).toEqual([
+      { ...first, repostedBy: [first.reason.by, second.reason.by] }, other,
+    ]);
+    expect(groupSocialFeedItems([second], moderation)).toEqual([second]);
+    expect(first).not.toHaveProperty("repostedBy");
+  });
+
+  it("does not let a saved reply candidate suppress a Following parent", () => {
+    const original = { post: parent }, candidate = { ...child, sourceFeed };
+    expect(groupSocialFeedItems([original, candidate], moderation)).toEqual([original, candidate]);
+  });
+
+  it("retains a Following original when a saved feed also contains the post or a repost", () => {
+    const original = { post: parent }, saved = { ...original, sourceFeed };
+    const candidate = { ...repost("bob"), sourceFeed };
+    expect(groupSocialFeedItems([original, saved], moderation)).toEqual([original]);
+    expect(groupSocialFeedItems([original, saved, candidate], moderation)).toEqual([
+      { ...original, repostedBy: [candidate.reason.by] },
+    ]);
+    expect(groupSocialFeedItems([saved, candidate], moderation)).toEqual([
+      { ...saved, repostedBy: [candidate.reason.by] },
+    ]);
+  });
+});

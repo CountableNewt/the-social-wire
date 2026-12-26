@@ -71,6 +71,29 @@ function deepConversation() {
 }
 
 describe("on-page post viewer", () => {
+  it("shows the complete long parent, selected post and reply without expanding the thread", async () => {
+    const longPost = (suffix: string, text: string) => ({
+      ...post,
+      uri: post.uri + suffix,
+      record: { ...post.record, text },
+    });
+    const parent = "Parent ".repeat(60) + "parent ending";
+    const selected = "🦋".repeat(301);
+    const reply = "Reply ".repeat(80) + "reply ending";
+    const fetch = spyOn(Client, "getBlueskyPostThread").mockResolvedValue({ thread: {
+      $type: "app.bsky.feed.defs#threadViewPost",
+      post: longPost("", selected + "\n\n**selected ending**"),
+      parent: { $type: "app.bsky.feed.defs#threadViewPost", post: longPost("parent", parent) },
+      replies: [{ $type: "app.bsky.feed.defs#threadViewPost", post: longPost("reply", reply) }],
+    } });
+    restores.push(() => fetch.mockRestore());
+    show();
+    const body = (await screen.findByText("selected ending")).closest('[data-social-feed-section="body"]');
+    expect(body?.textContent).toBe(selected + "selected ending");
+    expect(screen.getByText(parent)).toBeTruthy();
+    expect(screen.getByText(reply)).toBeTruthy();
+  });
+
   it("provides actions on every ancestor with that ancestor as the reply target", async () => {
     const ancestor = { ...post, uri: `${post.uri}ancestor`, author: { did: "did:plc:ancestor", handle: "ancestor.test" }, record: { ...post.record, text: "Ancestor With Actions" } };
     const parent = { ...post, uri: `${post.uri}parent`, author: { did: "did:plc:parent", handle: "parent.test" }, record: { ...post.record, text: "Parent With Actions" } };
@@ -124,15 +147,15 @@ describe("on-page post viewer", () => {
     expect(screen.queryByText("Reply Depth 3")).toBeNull();
     expect(screen.queryByText("Reply Depth 4")).toBeNull();
   });
-  it("starts a focused conversation at its selected post while retaining immediate-parent context", async () => {
+  it("retains ancestors and attribution when opening a focused reply", async () => {
     focused = true;
     const parent = { ...post, uri: `${post.uri}parent`, author: { did: "did:plc:earlier", handle: "earlier.test" }, record: { ...post.record, text: "Earlier Ancestor" } };
     const fetch = spyOn(Client, "getBlueskyPostThread").mockResolvedValue({ thread: { $type: "app.bsky.feed.defs#threadViewPost", post, parent: { $type: "app.bsky.feed.defs#threadViewPost", post: parent } } });
     restores.push(() => fetch.mockRestore());
     show();
     await screen.findByText("Selected Post");
-    expect(screen.queryByText("Earlier Ancestor")).toBeNull();
-    expect(screen.getByText("@earlier.test")).toBeTruthy();
+    expect(screen.getByText("Earlier Ancestor")).toBeTruthy();
+    expect(screen.getAllByText("@earlier.test").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(threadBack).toHaveBeenCalledTimes(1);
   });

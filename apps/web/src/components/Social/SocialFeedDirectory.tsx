@@ -7,9 +7,14 @@ import { moderateFeedGenerator, type AppBskyFeedDefs } from "@atproto/api";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useSocialFeedDirectory } from "@/hooks/useSocialFeedDirectory";
 import { safeSocialFeedAvatarUrl, socialErrorMessage, socialFeedHref } from "@/lib/blueskySocialClient";
+import type { SavedFeedAction } from "@/lib/socialFeedDirectoryClient";
+import { toast } from "@/lib/toast";
 import { Avatar } from "@/components/shared/Avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { socialActionError } from "./socialActionError";
+
+const FAILURE_TITLES: Record<SavedFeedAction, string> = { save: "Could Not Save Feed", remove: "Could Not Remove Feed", pin: "Could Not Pin Feed", unpin: "Could Not Unpin Feed" };
 
 export function SocialFeedDirectory() {
   const { session } = useAuth();
@@ -22,6 +27,11 @@ function SocialFeedDirectoryViewer() {
   const catalog = useBlueskySocialCatalog();
   const { directory, saved: savedGenerators, mutation } = useSocialFeedDirectory(query);
   const feeds = Array.from(new Map(directory.data?.pages.flatMap(page => page.feeds).map(feed => [feed.uri, feed]) ?? []).values());
+  function changeFeed(uri: string, action: SavedFeedAction) {
+    const id = `saved-feed-${uri}`;
+    toast.close(id);
+    mutation.mutate({ uri, action }, { onError: error => { toast.error(FAILURE_TITLES[action], { id, description: socialActionError(socialErrorMessage(error)) }); } });
+  }
   function renderFeed(feed: AppBskyFeedDefs.GeneratorView) {
     if (!catalog.data || catalog.isError) return null;
     const decision = moderateFeedGenerator(feed, catalog.data.moderation);
@@ -34,8 +44,8 @@ function SocialFeedDirectoryViewer() {
       {feed.description ? <p className="whitespace-pre-wrap break-words text-sm">{feed.description}</p> : null}
       <div className="flex flex-wrap gap-2">
         <Link className="rounded-md border px-3 py-2 text-sm hover:bg-muted" href={socialFeedHref({ kind: "feed", uri: feed.uri, name: feed.displayName, pinned: saved?.pinned ?? false })}>Open Feed</Link>
-        {!saved ? <Button variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ uri: feed.uri, action: "save" })}>Save Feed</Button> : <Button variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ uri: feed.uri, action: "remove" })}>Remove Feed</Button>}
-        <Button variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ uri: feed.uri, action: saved?.pinned ? "unpin" : "pin" })}>{saved?.pinned ? "Unpin Feed" : "Pin Feed"}</Button>
+        {!saved ? <Button variant="outline" disabled={mutation.isPending} onClick={() => changeFeed(feed.uri, "save")}>Save Feed</Button> : <Button variant="outline" disabled={mutation.isPending} onClick={() => changeFeed(feed.uri, "remove")}>Remove Feed</Button>}
+        <Button variant="outline" disabled={mutation.isPending} onClick={() => changeFeed(feed.uri, saved?.pinned ? "unpin" : "pin")}>{saved?.pinned ? "Unpin Feed" : "Pin Feed"}</Button>
       </div>
     </article>;
   }
@@ -43,7 +53,7 @@ function SocialFeedDirectoryViewer() {
     <p className="text-sm text-muted-foreground">Discover custom feeds. Saved feeds appear in your Social feed navigation.</p>
     <form className="flex gap-2" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); }}><Input aria-label="Search Feeds" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search feeds" /><Button type="submit">Search</Button></form>
     {catalog.isPending || directory.isPending ? <p role="status">Loading feeds…</p> : null}
-    {catalog.error || directory.error || mutation.error ? <div role="alert" className="flex flex-col gap-2"><p>{socialErrorMessage(catalog.error ?? directory.error ?? mutation.error)}</p><Button variant="outline" onClick={() => { void catalog.refetch(); void directory.refetch(); mutation.reset(); }}>Retry</Button></div> : null}
+    {catalog.error || directory.error ? <div role="alert" className="flex flex-col gap-2"><p>{socialErrorMessage(catalog.error ?? directory.error)}</p><Button variant="outline" onClick={() => { void catalog.refetch(); void directory.refetch(); }}>Retry</Button></div> : null}
     {savedGenerators.error ? <div role="alert"><p>{socialErrorMessage(savedGenerators.error)}</p><Button variant="outline" onClick={() => { void savedGenerators.refetch(); }}>Retry</Button></div> : null}
     {catalog.data && savedGenerators.data?.length ? <div className="flex flex-col gap-3"><h2 className="font-semibold">Saved Feeds</h2>{savedGenerators.data.map(renderFeed)}</div> : null}
     <h2 className="font-semibold">{query ? "Search Results" : "Discover Feeds"}</h2>

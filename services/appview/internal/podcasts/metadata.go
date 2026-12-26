@@ -2,6 +2,7 @@ package podcasts
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,8 @@ func (s *Service) chapters(w http.ResponseWriter, r *http.Request) error {
 		return httpx.Errorf(http.StatusBadGateway, "Chapters Could Not Be Loaded")
 	}
 	privateCache(w)
-	return httpx.OK(w, map[string]any{"chapters": ParseChapters(body, duration)})
+	base, _ := url.Parse(target)
+	return httpx.OK(w, map[string]any{"chapters": parseChapterDocument(body, duration, base)})
 }
 
 // transcript loads and parses a published transcript document on demand.

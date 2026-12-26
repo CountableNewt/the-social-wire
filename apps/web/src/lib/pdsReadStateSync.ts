@@ -8,7 +8,7 @@ import { IndexedDBReadStateOutbox, ReadStateError, V2ReadStateOutbox, browserRea
 import { IndexedDBReadStateGarbageCollectionStore, OAuthReadStateGarbageCollection, pdsReadStateGarbageCollectionEnabled } from "./pdsReadStateGarbageCollection";
 import { OAuthReadStateRepository } from "./pdsReadStateRepository";
 import { PDSReadStateGateway } from "./pdsReadStateGateway";
-import type { GatewayMarkAllReadScope } from "./publicationProjectionClient";
+import type { GatewayBulkSelectionScope } from "./publicationProjectionClient";
 import { invalidateUnreadCountRequests } from "./appViewUnreadCountRequests";
 
 import { PDS_READ_STATE_SYNC_EVENT, pdsReadStateEnabled } from "./pdsReadStateRuntime";
@@ -332,23 +332,24 @@ export class PDSReadStateSync {
   exact(subjectUris: string[], state: "read" | "unread", actedAt = new Date().toISOString()): Promise<void> {
     return this.enqueue({ actionId: crypto.randomUUID(), state, actedAt, selection: "exact", subjectUris: [...new Set(subjectUris)] });
   }
-  bulk(scope: GatewayMarkAllReadScope, calendar?: { before: string; timeZone: string; referenceDate: string }, previewSubjectUris?: string[]) {
+  bulk(scope: GatewayBulkSelectionScope, calendar?: { before: string; timeZone: string; referenceDate: string },
+    previewSubjectUris?: string[], state: "read" | "unread" = "read") {
     return this.queueIntent(async assertCurrent => {
       let prepared;
       try {
-        prepared = await this.gateway.prepare(scope, calendar, previewSubjectUris);
+        prepared = await this.gateway.prepare(scope, calendar, previewSubjectUris, state);
       } catch (error) {
         // A concurrent background flush can advance manifestCid mid-selection.
         if (error instanceof ReadStateError && error.code === "conflict") {
           assertCurrent();
-          prepared = await this.gateway.prepare(scope, calendar, previewSubjectUris);
+          prepared = await this.gateway.prepare(scope, calendar, previewSubjectUris, state);
         } else {
           throw error;
         }
       }
       assertCurrent();
       if ((prepared.selection === "exact" ? prepared.subjectUris.length : prepared.boundaries.length) > 0) {
-        const common = { actionId: crypto.randomUUID(), state: "read" as const, actedAt: prepared.actedAt };
+        const common = { actionId: crypto.randomUUID(), state, actedAt: prepared.actedAt };
         await this.enqueueCurrent(prepared.selection === "exact"
           ? { ...common, selection: "exact", subjectUris: prepared.subjectUris, ...(prepared.calendar ? { calendar: prepared.calendar } : {}) }
           : { ...common, selection: "boundaries", boundaries: prepared.boundaries },

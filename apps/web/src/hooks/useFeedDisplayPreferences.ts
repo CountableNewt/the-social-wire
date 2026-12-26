@@ -11,8 +11,10 @@ import { usePDSClient } from "@/hooks/usePDSClient";
 import { useAuth } from "@/hooks/useAuth";
 import type { PDSClient, PreferencesRecord, RepoRecord } from "@/lib/pdsClient";
 import { ownsPreferenceRecord } from "@/lib/personalSpaceClient";
+import type { NavigationID } from "@/lib/sidebarNavigation";
 import type { SidebarToolID } from "@/lib/sidebarTools";
 import { fetchSyncPreferences } from "@/lib/syncPreferencesClient";
+import { toast } from "@/lib/toast";
 import {
   DEFAULT_FEED_DISPLAY_PREFERENCES,
   TOP_LEVEL_FEEDS,
@@ -22,6 +24,8 @@ import {
   type FeedDisplayPreferences,
   type TopLevelFeed,
 } from "@/lib/feedPreferences";
+
+const PREFERENCES_TOAST = "feed-display-preferences";
 
 type ToolPreferenceUpdate = Pick<PreferencesRecord, "showToolsSection" | "hiddenTools">;
 
@@ -108,6 +112,7 @@ export function useFeedDisplayPreferences() {
       return saved;
     },
     onMutate: async (input) => {
+      toast.close(PREFERENCES_TOAST);
       const key = accountPreferencesQueryKey(input.viewerDid);
       await queryClient.cancelQueries({ queryKey: key });
       if (!isCurrentActor(input)) throw new Error("Your account changed. Reopen Settings.");
@@ -137,7 +142,11 @@ export function useFeedDisplayPreferences() {
       if (saved) queryClient.setQueryData(accountPreferencesQueryKey(input.viewerDid), saved);
       setOptimistic(previous => previous?.viewerDid === input.viewerDid ? null : previous);
     },
-    onError: (_error, input, context) => {
+    onError: (error, input, context) => {
+      const currentDid = auth.current.getOAuthSession()?.did ?? auth.current.viewerDid;
+      if (auth.current.viewerDid === input.viewerDid && currentDid === input.viewerDid) {
+        toast.error("Could Not Save Settings", { id: PREFERENCES_TOAST, description: error.message });
+      }
       setOptimistic(previous => previous?.viewerDid === input.viewerDid ? null : previous);
       if (context) {
         queryClient.setQueryData(context.key, context.previous ?? null);
@@ -212,16 +221,21 @@ export function useFeedDisplayPreferences() {
     [mutatePreferences, preferences],
   );
 
+  const setNavigationVisible = (id: NavigationID | SidebarToolID, visible: boolean) => {
+    if (visible === !preferences.hiddenTools.includes(id)) return;
+    const hiddenTools = visible ? preferences.hiddenTools.filter(tool => tool !== id) : [...preferences.hiddenTools, id];
+    mutatePreferences({ ...preferences, hiddenTools }, { hiddenTools });
+  };
+
   return {
     preferences,
+    setNavigationVisible: (id: NavigationID, visible: boolean) => setNavigationVisible(id, visible),
     automaticReadReady,
     setFeedVisible,
     setDiscoveryFeedVisible,
     setToolsSectionVisible: (showToolsSection: boolean) => mutatePreferences({ ...preferences, showToolsSection }, { showToolsSection }),
     setToolVisible: (id: SidebarToolID, visible: boolean) => {
-      if (!preferences.showToolsSection || visible === !preferences.hiddenTools.includes(id)) return;
-      const hiddenTools = visible ? preferences.hiddenTools.filter(tool => tool !== id) : [...preferences.hiddenTools, id];
-      mutatePreferences({ ...preferences, hiddenTools }, { hiddenTools });
+      if (preferences.showToolsSection) setNavigationVisible(id, visible);
     },
     setFeedUnreadCountVisible,
     setRssArticleOpenInReader,

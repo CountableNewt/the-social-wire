@@ -9,6 +9,7 @@ struct RouteDestinationView: View {
     @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @Environment(\.openWindow) private var openWindow
     @Environment(AppServices.self) private var services
+    @State private var feedName: String?
 
     @ViewBuilder
     var body: some View {
@@ -23,8 +24,12 @@ struct RouteDestinationView: View {
                     source: services.feedTimelineSource(PinnedFeed(uri: uri, name: "Feed"))
                 )
             )
-            .roundedNavigationTitle("Feed")
+            .roundedNavigationTitle(feedName.map { "\($0)" } ?? route.title)
             .toolbar { routeToolbar }
+            .task(id: uri) {
+                feedName = nil
+                feedName = try? await PinnedFeed.generator(uri, request: services.appViewRequest).name
+            }
         case let .list(uri):
             FeedRouteView(
                 timeline: TimelineModel(source: ATProtoTimelineSource { parameters in

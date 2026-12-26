@@ -7,6 +7,8 @@ import SwiftUI
 struct TimelineThreadGroupView: View {
     let group: TimelineThreadGroup
     let index: Int
+    var sourceFeed: PinnedFeed?
+    var reposters: [TimelineAuthor]?
 
     @Environment(\.routeNavigator) private var navigator
     @ScaledMetric(relativeTo: .body) private var avatarSize = 44.0
@@ -50,7 +52,9 @@ struct TimelineThreadGroupView: View {
                 TimelinePostRow(
                     post: post,
                     showsReplyAttribution: index == 0
-                        || post.replyParentURI != group.posts[index - 1].uri
+                        || post.replyParentURI != group.posts[index - 1].uri,
+                    sourceFeed: sourceFeed,
+                    reposters: reposters
                 )
             }
             .backgroundPreferenceValue(ThreadAvatarBoundsKey.self) { anchors in

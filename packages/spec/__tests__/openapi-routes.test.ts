@@ -15,6 +15,19 @@ function extractOpenAPIPaths(yaml: string): string[] {
 }
 
 describe("OpenAPI route drift", () => {
+  it("documents partial private feed pages and continuations", () => {
+    const path = "/v1/appview/feed";
+    expect(registeredGoRoutes().has("GET /xrpc/app.thesocialwire.appview.getFeed")).toBe(true);
+    expect(registeredGoRoutes().has(`GET ${path}`)).toBe(true);
+    const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
+    const headers = document.paths[path].get.responses["200"].headers;
+    const bruno = readFileSync(join(import.meta.dir, "../../../services/appview/bruno/XRPC/app.thesocialwire.appview.getFeed.bru"), "utf8");
+    for (const name of ["X-AppView-Private-RSS-Partial", "X-AppView-Private-RSS-More"]) {
+      expect(headers[name].schema.type).toBe("boolean");
+      expect(bruno).toContain(name);
+    }
+  });
+
   it("documents authenticated Space migration credentials and the private projection location", () => {
     const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
     for (const name of ["beginSpaceReadState", "confirmSpaceReadState"]) {

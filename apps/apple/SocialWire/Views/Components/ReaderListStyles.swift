@@ -6,6 +6,7 @@ extension View {
     /// Transparent list canvas shared by the legacy reader and adaptive news shell.
     func readerListCanvas() -> some View {
         scrollContentBackground(.hidden)
+            .background(.background)
             .contentMargins(.bottom, readerListBottomContentMargin, for: .scrollContent)
     }
 

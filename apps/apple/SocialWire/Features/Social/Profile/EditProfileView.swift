@@ -2,9 +2,11 @@ import PhotosUI
 import SwiftUI
 
 struct EditProfileView: View {
+    let target: ProfileEditorModel.Target?
     let did: String
+    let subtitle: String?
     let onSaved: ([String: JSONValue]) -> Void
-    @Environment(SocialWireAppModel.self) private var appModel
+    @Environment(SocialWireAppModel.self) private var appModel: SocialWireAppModel?
     @Environment(\.dismiss) private var dismiss
     @State private var model = ProfileEditorModel()
     @State private var avatar: PhotosPickerItem?
@@ -12,6 +14,24 @@ struct EditProfileView: View {
     @State private var images: [String: Data] = [:]
     @State private var removedImages: Set<String> = []
     @State private var loadingImages: [String: UUID] = [:]
+
+    init(did: String, onSaved: @escaping ([String: JSONValue]) -> Void) {
+        self.target = nil
+        self.did = did
+        self.subtitle = nil
+        self.onSaved = onSaved
+    }
+
+    init(target: ProfileEditorModel.Target, subtitle: String? = nil, onSaved: @escaping ([String: JSONValue]) -> Void) {
+        self.target = target
+        self.did = target.did
+        self.subtitle = subtitle
+        self.onSaved = onSaved
+    }
+
+    private var resolvedTarget: ProfileEditorModel.Target? {
+        target ?? appModel.map { .personal(appModel: $0, did: did) }
+    }
 
     var body: some View {
         let avatarLabel = images["avatar"] == nil ? "Choose Profile Photo" : "Profile Photo Selected"
@@ -22,16 +42,24 @@ struct EditProfileView: View {
                 if let error = model.errorMessage {
                     Text(error).foregroundStyle(.red)
                     if !model.isLoaded {
-                        Button("Try Again") { Task { await model.load(appModel: appModel, did: did) } }
+                        Button("Try Again") { Task { await loadProfile() } }
                     }
                 }
-                Section("Profile") {
+                Section {
                     TextField("Display Name", text: $model.displayName)
                     TextField("Bio", text: $model.bio, axis: .vertical).lineLimit(3...8)
                     TextField("Pronouns", text: $model.pronouns)
                     TextField("Website", text: $model.website)
+#if os(iOS)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
+#endif
+                } header: {
+                    Text("Profile")
+                } footer: {
+                    if let subtitle {
+                        Text("Editing \(subtitle)")
+                    }
                 }
                 .disabled(!model.isLoaded || model.isSaving)
                 Section("Images") {
@@ -53,6 +81,10 @@ struct EditProfileView: View {
                 }
                 .disabled(!model.isLoaded || model.isSaving)
             }
+#if os(macOS)
+            .formStyle(.grouped)
+            .frame(minWidth: 460, minHeight: 480)
+#endif
             .navigationTitle("Edit Profile")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -61,7 +93,11 @@ struct EditProfileView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isSaving ? "Saving…" : "Save") {
                         Task {
-                            if await model.save(appModel: appModel, did: did, images: images, removedImages: removedImages) {
+                            guard let resolvedTarget else {
+                                model.errorMessage = "Your Account Changed. Reopen The Profile Editor."
+                                return
+                            }
+                            if await model.save(target: resolvedTarget, images: images, removedImages: removedImages) {
                                 if let record = model.savedRecord { onSaved(record) }
                                 dismiss()
                             }
@@ -71,10 +107,18 @@ struct EditProfileView: View {
                 }
             }
             .interactiveDismissDisabled(model.isSaving)
-            .task { await model.load(appModel: appModel, did: did) }
+            .task { await loadProfile() }
             .task(id: avatar) { await loadImage(avatar, key: "avatar") }
             .task(id: banner) { await loadImage(banner, key: "banner") }
         }
+    }
+
+    private func loadProfile() async {
+        guard let resolvedTarget else {
+            model.errorMessage = "Your Account Changed. Reopen The Profile Editor."
+            return
+        }
+        await model.load(target: resolvedTarget)
     }
 
     private func loadImage(_ item: PhotosPickerItem?, key: String) async {

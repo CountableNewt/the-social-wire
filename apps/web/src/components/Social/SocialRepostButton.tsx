@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useEffect, useRef } from "react";
 import { Quote, Repeat2 } from "lucide-react";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
@@ -54,6 +55,7 @@ function SocialRepostMenuTrigger({
   onRepost: () => void;
   onQuote: () => void;
 }) {
+  const terms = useSocialTerminology();
   const hostRef = useRef<HTMLSpanElement>(null);
   const actionsRef = useRef({ onRepost, onQuote, disabled, quoteDisabled });
   useEffect(() => {
@@ -77,14 +79,14 @@ function SocialRepostMenuTrigger({
 
   return <span ref={hostRef} data-social-repost-host="" className="inline-flex">
     <DropdownMenu>
-      <DropdownMenuTrigger className={className} title={`${repostCount} Reposts`} aria-label={`Repost (${repostCount})`} disabled={disabled}>
+      <DropdownMenuTrigger data-actor-action="repost" className={className} title={`${repostCount} Reposts`} aria-label={`Repost (${repostCount})`} disabled={disabled}>
         <Repeat2 aria-hidden="true" className="size-4" /><span>{formatSocialEngagementCount(repostCount)}</span>
         {reposted ? <span className="sr-only">Reposted</span> : null}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-40" onClick={event => event.stopPropagation()}>
         <DropdownMenuGroup>
-          <DropdownMenuItem disabled={pending} onClick={onRepost}><Repeat2 aria-hidden="true" />{reposted ? "Undo Repost" : "Repost"}</DropdownMenuItem>
-          <DropdownMenuItem disabled={pending || quoteDisabled} onClick={onQuote}><Quote aria-hidden="true" />Quote Post</DropdownMenuItem>
+          <DropdownMenuItem data-actor-action="repost" disabled={pending} onClick={onRepost}><Repeat2 aria-hidden="true" />{reposted ? "Undo Repost" : "Repost"}</DropdownMenuItem>
+          <DropdownMenuItem data-actor-action="quote" disabled={pending || quoteDisabled} onClick={onQuote}><Quote aria-hidden="true" />Quote {terms.post}</DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -7,7 +7,7 @@ export type SocialMarkdownInline = MarkdownRange & (
 export type SocialMarkdownBlock = MarkdownRange & (
   | { kind: "paragraph" | "quote"; text: string; contentStart: number }
   | { kind: "heading"; text: string; contentStart: number; level: number }
-  | { kind: "code"; text: string }
+  | { kind: "code"; text: string; language?: string }
   | { kind: "list"; ordered: boolean; items: { text: string; start: number }[] }
 );
 
@@ -119,7 +119,8 @@ export function socialMarkdownBlocks(text: string): SocialMarkdownBlock[] {
       while (index < lines.length && !(lineText(index).trim().startsWith(fence[1]) && new RegExp(`^${fence[1][0]}{${fence[1].length},}\\s*$`).test(lineText(index).trim()))) index++;
       const contentEnd = index < lines.length ? lines[index].index! : text.length;
       const end = index < lines.length ? lines[index].index! + lines[index++][0].length : text.length;
-      blocks.push({ kind: "code", text: text.slice(contentStart, contentEnd).replace(/\r?\n$/, ""), start, end });
+      const language = line.slice(fence[1].length).trim().split(/\s+/, 1)[0];
+      blocks.push({ kind: "code", language, text: text.slice(contentStart, contentEnd).replace(/\r?\n$/, ""), start, end });
       continue;
     }
     const heading = /^(#{1,6})[ \t]+(.+)$/.exec(line);

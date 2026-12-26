@@ -17,17 +17,15 @@ Web Frontend (Next.js)       iOS/iPadOS (SwiftUI)
                                  Bounded RSS + leased scheduling
 ```
 
-The source target is one Vercel Services project containing Web and six Go AppView services. AppView
+The source target is one Vercel Services project containing Web and one Go AppView service. AppView
 retains the public XRPC and `/v1/*` compatibility contracts on the existing API
 domains. See the [standalone cutover runbook](docs/architecture/standalone-reader.md)
 for data import, key preservation, backups, and Development-first acceptance.
 
-[Tangled](https://tangled.org/samclemente.me/the-social-wire) is the canonical source repository.
-Web and Go verification runs on Tangled Spindle and gates direct Vercel CLI
-deployments at the exact verified commit. GitHub remains available for historical
-references and recovery; its disabled Vercel link is retained only for the
-documented branch-binding compatibility path. Apple CI/CD is deferred to Xcode
-Cloud. The retained project
+[GitHub](https://github.com/CountableNewt/the-social-wire) hosts the canonical source.
+GitHub Actions verifies Web and Go before deploying the verified commit through
+the Vercel CLI. Keep automatic Vercel Git deployments disabled. Native Apple
+CI/CD is deferred to Xcode Cloud. The retained project
 uses `main` for Production and the `dev` branch Preview for Development.
 [Consolidation #354](https://tangled.org/samclemente.me/the-social-wire/issues/354)
 (originally GitHub #992) and its [runbook](docs/runbooks/vercel-project-consolidation.md)
@@ -127,9 +125,9 @@ bash scripts/ci/verify-runtime-images.sh appview
 | Component | Where |
 |-----------|-------|
 | Frontend | Retained Vercel project at repository root, Web service `apps/web` |
-| AppView | Same project, six Go services rooted at `services/appview` |
+| AppView | Same project, one Go service rooted at `services/appview` |
 | Data | Separate US Turso AppView/scheduling databases and private Blob storage per environment |
-| Required CI | Tangled Spindle: Web, Go, source contracts and portable images; Apple CI/CD deferred to Xcode Cloud |
+| Required CI | GitHub Actions: Web, Go, source contracts and portable images; Apple CI/CD deferred to Xcode Cloud |
 | Releases | `dev` branch Preview before `main` Production in the retained project |
 
 Follow the [runtime and cutover guide](docs/architecture/standalone-reader.md)
@@ -143,7 +141,7 @@ Reusable pieces of The Social Wire are published for anyone to use. JavaScript
 packages are on npm under `@samclemente/*` (browsable on [npmx](https://npmx.dev))
 and on [ATPkgs](https://atpkgs.easrng.net/) under `@samclemente.me/*`; each is
 versioned independently with `<package>-vX.Y.Z` tags on
-[Tangled](https://tangled.org/samclemente.me/the-social-wire/tags).
+[GitHub](https://github.com/CountableNewt/the-social-wire/tags).
 
 | Package | What it is |
 |---------|------------|

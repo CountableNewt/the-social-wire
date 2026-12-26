@@ -1,3 +1,4 @@
+import { ReaderRefreshWarning } from "@/lib/readerRefreshWarning";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -131,6 +132,8 @@ it("does not present an unavailable non-RSS publication as a publisher warning",
     emit(publication("did:plc:one", "unavailable", 0, 1, 1));
   });
   const error = await refresh().catch(error => error);
+  expect(error).toBeInstanceOf(ReaderRefreshWarning);
+  expect(error.statusMessage).toBe("Sources Unavailable");
   expect(error).not.toBeInstanceOf(PublicationSourceRefreshError);
   expect(error.message).toContain("Some publications could not be checked");
 });
@@ -141,6 +144,7 @@ it("flushes partial articles before surfacing a failed stream, continuing later 
   });
   let paints = 0;
   const error = await refresh({ selectors: [{ kind: "subscribed" }, { kind: "following" }], onBatch: async () => { paints++; } }).catch(error => error);
+  expect(error).not.toBeInstanceOf(ReaderRefreshWarning);
   expect(calls).toHaveBeenCalledTimes(2);
   expect(paints).toBe(1);
   expect(error.message).toContain("Some publications could not be checked");

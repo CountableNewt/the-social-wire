@@ -180,7 +180,7 @@ test('Apple client verification is path-filtered and never borrows backend reuse
   assert.ok(job('changes').includes('apple: ${{ steps.filter.outputs.apple }}'));
   const apple = job('apple');
   assert.match(apple, /^    needs: changes$/m);
-  assert.match(apple, /^    runs-on: macos-26$/m);
+  assert.match(apple, /^    runs-on: xcode-27$/m);
   assert.ok(apple.includes("if: needs.changes.result == 'success' && needs.changes.outputs.apple == 'true'"));
   assert.doesNotMatch(apple, /reuse_|continue-on-error/);
   assert.ok(step(apple, 'Verify native app and ReadStateCore').includes('bash scripts/ci/apple-test.sh'));

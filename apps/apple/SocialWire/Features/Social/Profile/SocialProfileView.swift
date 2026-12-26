@@ -12,6 +12,7 @@ struct SocialProfileView: View {
     @State private var showsSettings = false
     @State private var showsEditor = false
     @State private var showsStickyIdentity = false
+    @State private var moderation = SocialModerationMenuModel()
 
     var body: some View {
         Group {
@@ -32,6 +33,8 @@ struct SocialProfileView: View {
                                         Task { await model.toggleFollow(services: services) }
                                     }
                                 )
+
+                                if !model.isCurrentProfile { SocialAccountStatusBanner(did: profile.did) }
 
                                 if model.isCurrentProfile {
                                     Button("Edit Profile", systemImage: "pencil") { showsEditor = true }
@@ -81,6 +84,14 @@ struct SocialProfileView: View {
                     ProfileStickyIdentityView(profile: profile, isVisible: showsStickyIdentity)
                 }
             }
+            if let profile = model.profile, !model.isCurrentProfile {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("More", systemImage: "ellipsis") {
+                        SocialAccountModerationItems(did: profile.did, handle: profile.handle, model: moderation)
+                    }
+                    .accessibilityIdentifier("profile-more")
+                }
+            }
             if isAccountRoot || model.isCurrentProfile {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink {
@@ -113,6 +124,8 @@ struct SocialProfileView: View {
                 }
             }
         }
+        .socialModerationDialogs(moderation)
+        .environment(\.openedProfileDID, model.profile?.did)
         .videoPlaybackViewport()
         .task {
             await model.load(actor: actor, services: services)
@@ -165,7 +178,10 @@ struct SocialProfileView: View {
 
     @ViewBuilder
     private var timelineContent: some View {
-        if let timeline = model.timeline(for: selectedSection) {
+        if let did = model.profile?.did, services.relationships.relationship(with: did).isBlocked {
+            ContentUnavailableView("Posts Hidden", systemImage: "nosign")
+                .padding(.vertical, 40)
+        } else if let timeline = model.timeline(for: selectedSection) {
             if timeline.posts.isEmpty, timeline.isLoading {
                 ProgressView()
                     .frame(maxWidth: .infinity)

@@ -3,6 +3,7 @@ package podcasts
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"sort"
 	"strings"
 )
@@ -34,7 +35,30 @@ func rowString(row map[string]any, keys ...string) *string {
 	}
 	return nil
 }
+
+// Resolve relative publisher assets without copying a feed's query into chapter URLs.
+func chapterURL(base *url.URL, raw *string) *string {
+	if raw == nil {
+		return nil
+	}
+	ref, err := url.Parse(strings.TrimSpace(*raw))
+	if err != nil {
+		return nil
+	}
+	if !ref.IsAbs() {
+		if base == nil || (ref.Host == "" && ref.Path == "") {
+			return nil
+		}
+		ref = base.ResolveReference(ref)
+	}
+	return safeURL(pointer(ref.String()))
+}
+
 func ParseChapters(data []byte, duration *float64) []Chapter {
+	return parseChapterDocument(data, duration, nil)
+}
+
+func parseChapterDocument(data []byte, duration *float64, base *url.URL) []Chapter {
 	var value any
 	if json.Unmarshal(data, &value) != nil {
 		return []Chapter{}
@@ -43,9 +67,13 @@ func ParseChapters(data []byte, duration *float64) []Chapter {
 		value = object["chapters"]
 	}
 	rows, _ := value.([]any)
-	return ChapterRows(rows, duration)
+	return chapterRows(rows, duration, base)
 }
 func ChapterRows(rows []any, duration *float64) []Chapter {
+	return chapterRows(rows, duration, nil)
+}
+
+func chapterRows(rows []any, duration *float64, base *url.URL) []Chapter {
 	result := []Chapter{}
 	for i, v := range rows {
 		if i >= 1000 {
@@ -73,7 +101,7 @@ func ChapterRows(rows []any, duration *float64) []Chapter {
 		if s := rowString(row, "title"); s != nil {
 			title = *s
 		}
-		result = append(result, Chapter{StartSeconds: start, Title: prefix(title, 512), ArtworkURL: safeURL(rowString(row, "artworkUrl", "img", "image")), URL: safeURL(rowString(row, "url", "href"))})
+		result = append(result, Chapter{StartSeconds: start, Title: prefix(title, 512), ArtworkURL: chapterURL(base, rowString(row, "artworkUrl", "img", "image", "imageUrl")), URL: chapterURL(base, rowString(row, "url", "href"))})
 	}
 	sort.SliceStable(result, func(i, j int) bool { return result[i].StartSeconds < result[j].StartSeconds })
 	return result

@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useAppearance } from "@/hooks/useAppearance";
 import { usePDSClient } from "@/hooks/usePDSClient";
 import { accountPreferencesQueryKey, useAccountPreferences } from "@/hooks/useReadLaterPreferences";
-import { DEFAULT_ACCENT_COLOR, isAccentColorPreference, isFontFamilyPreference, isFontPreference, isThemePreference } from "@/lib/appearance";
+import { DEFAULT_ACCENT_COLOR, isAccentColorPreference, isFontFamilyPreference, isFontPreference, isThemePreference, normalizeGlowIntensity } from "@/lib/appearance";
 import type { PreferencesRecord } from "@/lib/pdsClient";
 
 function valid(value: PreferencesRecord["webAppearance"]): value is NonNullable<PreferencesRecord["webAppearance"]> {
@@ -14,12 +14,22 @@ function valid(value: PreferencesRecord["webAppearance"]): value is NonNullable<
 }
 
 type WebAppearance = NonNullable<PreferencesRecord["webAppearance"]>;
-/** Records written before Theme Color existed fall back to the default accent. */
+/** Apply defaults to older snapshots before comparing local and remote settings. */
 function portable(value: WebAppearance): Required<WebAppearance> {
-  return { theme: value.theme, font: value.font, fontFamily: value.fontFamily, boldText: value.boldText, accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR };
+  return {
+    theme: value.theme,
+    lightSepia: value.lightSepia === true,
+    darkCharcoal: value.darkCharcoal === true,
+    font: value.font,
+    fontFamily: value.fontFamily,
+    boldText: value.boldText,
+    lowercaseUi: value.lowercaseUi === true,
+    accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR,
+    glowIntensity: normalizeGlowIntensity(value.glowIntensity),
+  };
 }
 
-/** Local appearance remains the first-paint/offline cache; account data is canonical. */
+/** Only the account record persists appearance choices. */
 export function PortableAppearanceSync() {
   const { session, getOAuthSession } = useAuth();
   const appearance = useAppearance(), pds = usePDSClient(), account = useAccountPreferences(), cache = useQueryClient();
@@ -36,14 +46,17 @@ export function PortableAppearanceSync() {
     if (!did || !pds || account.isPending || account.isError) return;
     const state = hydrated.current;
     if (!state || state.viewer !== did || remoteSignature && remoteSignature !== state.remote) {
-      const initial = remoteSignature || signature;
-      hydrated.current = { viewer: did, initial, pending: true, remote: remoteSignature, saved: remoteSignature };
-      if (valid(remote)) {
-        const next = portable(remote);
-        appearance.setTheme(next.theme); appearance.setFont(next.font);
-        appearance.setFontFamily(next.fontFamily); appearance.setBoldText(next.boldText);
-        appearance.setAccentColor(next.accentColor);
-      }
+      const next = portable(valid(remote) ? remote : {
+        theme: "system", font: "sans", fontFamily: "system", boldText: false,
+      });
+      hydrated.current = { viewer: did, initial: JSON.stringify(next), pending: true, remote: remoteSignature, saved: remoteSignature };
+      appearance.setTheme(next.theme); appearance.setFont(next.font);
+      appearance.setFontFamily(next.fontFamily); appearance.setBoldText(next.boldText);
+      appearance.setLightSepia(next.lightSepia);
+      appearance.setDarkCharcoal(next.darkCharcoal);
+      appearance.setLowercaseUi(next.lowercaseUi);
+      appearance.setAccentColor(next.accentColor);
+      appearance.setGlowIntensity(next.glowIntensity);
     }
     // Hook setters are stable; the canonical remote snapshot owns hydration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -80,5 +93,5 @@ export function PortableAppearanceSync() {
     // Persist the complete validated platform snapshot after hydration settles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [did, pds, signature, account.isPending, account.isError, retryEpoch]);
-  return error ? <p role="status" className="sr-only">Appearance changes are saved on this device and will sync after reconnecting.</p> : null;
+  return error ? <p role="status" className="sr-only">Appearance changes are unsaved. Keep this tab open to retry when you reconnect.</p> : null;
 }

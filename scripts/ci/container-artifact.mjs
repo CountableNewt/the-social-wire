@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-const repository = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const repository = 'did:plc:k5ntnrs3u7ttf2zzdod4bdln';
 const project = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV';
 const sha = /^[a-f0-9]{40}$/;
 const digest = /^sha256:[a-f0-9]{64}$/;
@@ -12,9 +12,8 @@ const atcrRepository = 'atcr.io/samclemente.me/social-wire-appview';
 const vcrRepository = 'vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview';
 export const artifactPath = 'config/appview-container-artifact.json';
 
-// Every Go Function runs the same accepted image. Each service's generated
-// wrapper adds only APPVIEW_SURFACE, which cmd/container reads at startup.
-export const containerSurfaces = Object.freeze(['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance']);
+// Reject legacy multi-function manifests and wrappers on the combined runtime.
+export const containerSurfaces = Object.freeze(['appview']);
 export const surfaceVariable = 'APPVIEW_SURFACE';
 export const wrapperName = surface => `Dockerfile.${surface}.accepted`;
 export const containerWrapper = (image, surface) => `FROM ${image}\nENV ${surfaceVariable}=${surface}\n`;

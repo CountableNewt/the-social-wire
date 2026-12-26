@@ -5,16 +5,17 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "../../..");
 const text = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
 const workflow = Bun.YAML.parse(text) as any;
+const triggers = workflow.on ?? workflow.true;
 const changes = workflow.jobs.changes;
 const steps = changes.steps;
 
 describe("merged commit verification within required CI", () => {
   it("uses the existing main/dev push suite and keeps PR and merge-group verification", () => {
     expect(existsSync(join(root, ".github/workflows/validated-merge.yml"))).toBe(false);
-    expect(workflow.on.push).toEqual({ branches: ["main", "dev"] });
-    expect(workflow.on.pull_request).toEqual({ branches: ["main", "dev"] });
-    expect(workflow.on).toHaveProperty("merge_group");
-    expect(workflow.on).toHaveProperty("workflow_dispatch");
+    expect(triggers.push).toEqual({ branches: ["main", "dev"] });
+    expect(triggers.pull_request).toEqual({ branches: ["main", "dev"] });
+    expect(triggers).toHaveProperty("merge_group");
+    expect(triggers).toHaveProperty("workflow_dispatch");
     expect(workflow.jobs.required.name).toBe("CI — Required");
     expect(workflow.jobs.required.needs).toEqual(["changes", "web", "appview", "apple"]);
     expect(workflow.jobs.required.if).toBe("always()");

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { appViewSurfaces, appViewSurfaceForPath, socialWireVercelConfig, type AppViewSurface } from "../../../scripts/vercel-config";
+import { socialWireVercelConfig } from "../../../scripts/vercel-config";
 import webConfig from "../../../apps/web/next.config";
 import { registeredGoRoutes } from "./helpers/goRoutes";
 
@@ -60,65 +60,32 @@ describe("standalone Vercel AppView contract", () => {
     }
   });
 
-  it("builds six Go surfaces with unchanged API ingress and runtime bounds", () => {
-    expect(appViewSurfaces).toEqual(["reader", "publishing", "scheduling", "analytics", "integrations", "maintenance"]);
-    expect(Object.keys(backend.services)).toEqual(["web", ...appViewSurfaces]);
-    for (const surface of appViewSurfaces) {
-      const service = backend.services[surface]!;
-      expect(service.root).toBe("services/appview");
-      expect(service.framework).toBe("go");
-      expect(service.entrypoint).toBe(`cmd/${surface}/main.go`);
-      expect(service.buildCommand).toBe(`bash scripts/vercel-build.sh ${surface}`);
-      expect(service.functions[`cmd/${surface}/main.go`])
-        .toEqual({ maxDuration: 300, regions: ["sfo1"] });
-    }
+  it("builds one Go function with unchanged API ingress and runtime bounds", () => {
+    expect(Object.keys(backend.services)).toEqual(["web", "appview"]);
+    expect(backend.services.appview).toEqual({
+      root: "services/appview",
+      framework: "go",
+      entrypoint: "cmd/appview/main.go",
+      buildCommand: "bash scripts/vercel-build.sh appview",
+      functions: { "cmd/appview/main.go": { maxDuration: 300, regions: ["sfo1"] } },
+    });
     expect(backend.rewrites.at(-1)).toEqual({ source: "/(.*)", destination: { service: "web" } });
     expect(backend.env).toEqual({ RUNTIME_MODE: "serverless", DATABASE_BACKEND: "turso", JOBS_RUNNER_MODE: "external" });
     expect(backend).not.toHaveProperty("builds");
     expect(backend).not.toHaveProperty("experimentalServices");
   });
 
-  it("routes the authenticated session probe to the reader without rewriting its path", () => {
-    expect(appViewSurfaceForPath("/v1/auth/session")).toBe("reader");
-    const rewrite = backend.rewrites.find(rule => rule.source === "/v1/(.*)");
-    expect(rewrite?.destination).toEqual({ service: "reader" });
+  it("keeps migrated handlers out of the Next function build", () => {
+    for (const route of [
+      "api/oauth/web-client-metadata", "api/latr-gateway/[...path]", "api/latr-gateway/debug/credentials",
+      "api/rss-feed", "api/oembed", "api/embed-frame", "api/bluesky-card-thumb",
+      "podcast-clips/[...path]", "xrpc/at.anypub.prepare",
+    ]) {
+      expect(existsSync(join(root, "apps/web/src/app", route, "route.ts")), route).toBe(false);
+    }
   });
 
-  it("routes each registered Go endpoint to its package owner without changing its path", () => {
-    const sourceOwners: { matches: (source: string) => boolean; surface: AppViewSurface }[] = [
-      { matches: path => /\/internal\/(drafts|articles)\//.test(path) || path.endsWith("/edge/gif_routes.go"), surface: "publishing" },
-      { matches: path => path.includes("/internal/scheduling/backend/"), surface: "scheduling" },
-      { matches: path => path.includes("/internal/analytics/"), surface: "analytics" },
-      { matches: path => path.includes("/internal/semble/") || path.endsWith("/edge/latr.go"), surface: "integrations" },
-      { matches: path => path.includes("/internal/jobs/"), surface: "maintenance" },
-    ];
-    const routes = registeredGoRoutes();
-    const owned = new Set<string>();
-    for (const owner of sourceOwners) {
-      const registered = registeredGoRoutes(owner.matches);
-      expect(registered.size, owner.surface).toBeGreaterThan(0);
-      for (const route of registered) {
-        const path = route.slice(route.indexOf(" ") + 1);
-        expect(appViewSurfaceForPath(path), route).toBe(owner.surface);
-        expect(owned.has(route), `duplicate owner: ${route}`).toBe(false);
-        owned.add(route);
-        // Service destinations retain the original HTTP path, with no path rewrite.
-        const rewrite = backend.rewrites.find(item => item.source === path ||
-          (item.source.endsWith("(.*)") && path.startsWith(item.source.slice(0, -4))));
-        expect(rewrite?.destination).toEqual({ service: owner.surface });
-      }
-    }
-    for (const route of routes) {
-      if (owned.has(route)) continue;
-      const path = route.slice(route.indexOf(" ") + 1);
-      expect(appViewSurfaceForPath(path), route).toBe("reader");
-    }
-    expect(appViewSurfaceForPath("/v1/publications/sidebar")).toBe("reader");
-    expect(appViewSurfaceForPath("/v1/appview/bootstrap-stream")).toBe("reader");
-    expect(appViewSurfaceForPath("/oauth-client-metadata.json")).toBe("reader");
-  });
-
-  it("routes shared-origin APIs and API hosts while retaining Next pages and handlers", () => {
+  it("routes shared-origin APIs and API hosts while retaining Next pages", () => {
     const route = (path: string, host = "preview.vercel.app") => backend.rewrites.find(rule => {
       const hostRule = "has" in rule ? rule.has : undefined;
       return (!hostRule || hostRule.some(condition => condition.value.eq === host)) &&
@@ -126,17 +93,24 @@ describe("standalone Vercel AppView contract", () => {
     })?.destination.service;
     for (const registered of registeredGoRoutes()) {
       const path = registered.slice(registered.indexOf(" ") + 1);
-      const hostOwnedMetadata = ["/oauth-client-metadata.json", "/oauth/client-metadata.json", "/ios-client-metadata.json"].includes(path);
-      expect(route(path), registered).toBe(hostOwnedMetadata ? "web" : appViewSurfaceForPath(path));
+      const hostOwnedMetadata = ["/oauth/client-metadata.json", "/ios-client-metadata.json"].includes(path);
+      expect(route(path), registered).toBe(hostOwnedMetadata ? "web" : "appview");
       for (const host of ["api.thesocialwire.app", "api.testing.thesocialwire.app"]) {
-        expect(route(path, host), `${host}${path}`).toBe(path === "/ios-client-metadata.json" ? "web" : appViewSurfaceForPath(path));
+        expect(route(path, host), `${host}${path}`).toBe(path === "/ios-client-metadata.json" ? "web" : "appview");
       }
     }
-    for (const path of ["/", "/read", "/saved", "/callback", "/client-metadata.json", "/oauth-client-metadata.json", "/ios-client-metadata.json", "/api/oembed", "/api/latr-gateway/v1/latr/saves", "/_next/static/app.js"]) {
+    for (const path of [
+      "/client-metadata.json", "/oauth-client-metadata.json", "/api/oauth/web-client-metadata",
+      "/api/oembed", "/api/latr-gateway/v1/latr/saves", "/api/rss-feed", "/api/embed-frame",
+      "/api/bluesky-card-thumb", "/podcast-clips/retired.mp3", "/xrpc/app.thesocialwire.appview.getFeed",
+    ]) {
+      expect(route(path), path).toBe("appview");
+    }
+    for (const path of ["/", "/read", "/saved", "/callback", "/ios-client-metadata.json", "/_next/static/app.js", "/api/unknown"]) {
       expect(route(path), path).toBe("web");
     }
     for (const host of ["api.thesocialwire.app", "api.testing.thesocialwire.app"]) {
-      expect(route("/unknown-native-path", host)).toBe("reader");
+      expect(route("/unknown-native-path", host)).toBe("appview");
     }
     expect(backend.services.web).toEqual({
       root: "apps/web", framework: "nextjs",
@@ -186,19 +160,14 @@ describe("standalone Vercel AppView contract", () => {
 
   it("builds all sibling Go files and gates store initialization to explicitly authorized release builds", () => {
     expect(build).toContain("set -euo pipefail");
-    expect(build).toContain('-o "$VERCEL_OUTPUT_FILE" "./cmd/$surface"');
+    expect(build).toContain('-o "$VERCEL_OUTPUT_FILE" ./cmd/appview');
     expect(build).toContain('"$VERCEL_OUTPUT_FILE" --initialize-only');
-    expect(build).toContain('"$surface" != "maintenance"');
     expect(build).toContain('${DEPLOY_SCHEMA_INITIALIZATION:-false}');
     expect(build).toContain('${VERCEL_ENV:-}');
     expect(build).toContain('!= "production"');
     expect(build).toContain('dev:dev|prod:main');
     expect(build).toContain('exit 1');
     expect(build.indexOf("go build")).toBeLessThan(build.indexOf('"$VERCEL_OUTPUT_FILE" --initialize-only'));
-    // The supported Services schema does not accept this legacy-only property.
-    for (const surface of appViewSurfaces) {
-      expect(backend.services[surface]).not.toHaveProperty("preDeployCommand");
-    }
   });
 
   it("consolidates maintenance into one authenticated path schedule within the shared Hobby quota", () => {
@@ -254,7 +223,7 @@ describe("standalone Vercel AppView contract", () => {
   });
 
   it("builds the Development Preview without automatic shared-store initialization", () => {
-    runBuildScript("maintenance", {
+    runBuildScript("appview", {
       VERCEL_ENV: "preview", APP_ENV: "dev", VERCEL_GIT_COMMIT_REF: "dev",
       DEPLOY_SCHEMA_INITIALIZATION: "false",
     }, (result, directory) => {
@@ -264,25 +233,24 @@ describe("standalone Vercel AppView contract", () => {
     });
   });
 
-  it("never passes an arbitrary package path to the Go builder", () => {
-    runBuildScript("../other-package", {}, (result, directory) => {
-      expect(result.status).toBe(1);
-      expect(existsSync(join(directory, "build-arguments"))).toBe(false);
-    });
-  });
-
-  it("initializes stores once from the maintenance build, never from other surface builds", () => {
-    const release = { DEPLOY_SCHEMA_INITIALIZATION: "true", VERCEL_ENV: "production", APP_ENV: "dev", VERCEL_GIT_COMMIT_REF: "dev" };
-    for (const surface of appViewSurfaces) {
-      runBuildScript(surface, release, (result, directory) => {
-        expect(result.status, result.stderr?.toString()).toBe(0);
-        expect(readFileSync(join(directory, "build-arguments"), "utf8")).toContain(`./cmd/${surface}\n`);
-        expect(existsSync(join(directory, "initialize-arguments"))).toBe(surface === "maintenance");
-        if (surface === "maintenance") {
-          expect(readFileSync(join(directory, "initialize-arguments"), "utf8")).toBe("--initialize-only\n");
-        }
+  it("rejects stale surface builds and arbitrary Go package paths", () => {
+    for (const surface of ["reader", "publishing", "scheduling", "analytics", "integrations", "maintenance", "../other-package"]) {
+      runBuildScript(surface, {}, (result, directory) => {
+        expect(result.status).toBe(1);
+        expect(existsSync(join(directory, "build-arguments"))).toBe(false);
       });
     }
+  });
+
+  it("strips debug symbols and initializes stores once from an authorized release build", () => {
+    const release = { DEPLOY_SCHEMA_INITIALIZATION: "true", VERCEL_ENV: "production", APP_ENV: "prod", VERCEL_GIT_COMMIT_REF: "main" };
+    runBuildScript("appview", release, (result, directory) => {
+      expect(result.status, result.stderr?.toString()).toBe(0);
+      expect(readFileSync(join(directory, "build-arguments"), "utf8").trim().split("\n")).toEqual([
+        "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", join(directory, "output"), "./cmd/appview",
+      ]);
+      expect(readFileSync(join(directory, "initialize-arguments"), "utf8")).toBe("--initialize-only\n");
+    });
   });
 
   it("rejects requested initialization outside its approved release environment and branch", () => {
@@ -291,7 +259,7 @@ describe("standalone Vercel AppView contract", () => {
       { VERCEL_ENV: "production", APP_ENV: "prod", VERCEL_GIT_COMMIT_REF: "dev" },
       { VERCEL_ENV: "production", APP_ENV: "dev", VERCEL_GIT_COMMIT_REF: "main" },
     ]) {
-      runBuildScript("maintenance", { DEPLOY_SCHEMA_INITIALIZATION: "true", ...environment }, (result, directory) => {
+      runBuildScript("appview", { DEPLOY_SCHEMA_INITIALIZATION: "true", ...environment }, (result, directory) => {
         expect(result.status).toBe(1);
         expect(existsSync(join(directory, "initialize-arguments"))).toBe(false);
       });

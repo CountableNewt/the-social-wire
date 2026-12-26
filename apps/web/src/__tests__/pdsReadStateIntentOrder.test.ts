@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { IndexedDBReadStateOutbox, ReadStateProjection, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
+import { IndexedDBReadStateOutbox, planSpaceJournalAction, ReadStateError, ReadStateProjection, type OutboxState, type ReadStateStatus } from "@samclemente/social-wire-read-state";
 import { pdsReadStateSync } from "@/lib/pdsReadStateSync";
 import { markReadBefore } from "@/lib/feedReadAgeClient";
 import { markAllReadOnGateway } from "@/lib/publicationProjectionClient";
@@ -8,7 +8,7 @@ import { writeThroughReadMark, writeThroughReadMarkDelete } from "@/lib/thinAppV
 import * as Runtime from "@/lib/pdsReadStateRuntime";
 import { queueReadStateMutation } from "@/lib/readStateMutationQueue";
 import * as Gateway from "@/lib/socialWireGatewayClient";
-import type { PreparedReadState } from "@/lib/pdsReadStateGateway";
+import { PDSReadStateGateway, type PreparedReadState } from "@/lib/pdsReadStateGateway";
 
 const restores: (() => void)[] = [];
 afterEach(() => { restores.splice(0).reverse().forEach(restore => restore()); });
@@ -50,6 +50,47 @@ function assertUnread(state: OutboxState, counter: number) {
   const operations = state.entries.map(entry => ({ ...entry.intent, sequence: entry.deviceCounter! }));
   expect(new ReadStateProjection(operations, counter).resolve(subject)).toMatchObject({ isRead: false, sequence: counter });
 }
+
+test("only unread preparations send state and require its acknowledgement", async () => {
+  const oauth = { did: "did:plc:viewer" } as unknown as OAuthSession;
+  const gateway = new PDSReadStateGateway(oauth, () => {});
+  const scope = { kind: "subscribed" } as const;
+  const fetch = spyOn(Gateway, "gatewayFetch").mockImplementation(async () => Response.json(prepared));
+  restores.push(() => fetch.mockRestore());
+  await gateway.prepare(scope);
+  await expect(gateway.prepare(scope, undefined, undefined, "unread")).rejects.toMatchObject({ code: "invalid_record" });
+  fetch.mockResolvedValueOnce(Response.json({ ...prepared, state: "unread" }));
+  await gateway.prepare(scope, undefined, [subject.uri], "unread");
+  expect(fetch.mock.calls.map(([, , init]) => JSON.parse(String(init?.body)))).toEqual([
+    { scope }, { scope, state: "unread" }, { scope, state: "unread", previewSubjectUris: [subject.uri] },
+  ]);
+});
+
+test("bulk unread retries the same scope and journals a boundary covering uncached articles", async () => {
+  const { oauth, runtime, prepare, snapshot } = fixture();
+  const scope = { kind: "subscribed" } as const;
+  await runtime.exact([subject.uri], "read");
+  prepare.mockRejectedValueOnce(new ReadStateError("conflict"))
+    .mockResolvedValueOnce({ ...prepared, state: "unread", previewSubjectUris: [] });
+  await runtime.bulk(scope, undefined, [subject.uri], "unread");
+  expect(prepare.mock.calls).toEqual(Array(2).fill([scope, undefined, [subject.uri], "unread"]));
+  const state = snapshot();
+  assertUnread(state, 2);
+  const intent = state.entries[1].intent;
+  const plan = await planSpaceJournalAction({
+    viewerDid: oauth.did, spaceUri: `at:space/${oauth.did}/app.thesocialwire.personal/self`,
+  }, { intent, order: { deviceId: crypto.randomUUID(), lamport: 2, counter: 2 } });
+  expect(plan.shards[0].value).toMatchObject({ kind: "action", parts: [{ selection: "boundaries", state: "unread", boundaries: prepared.boundaries }] });
+});
+
+test("bulk unread respects an exact server selection and skips empty selections", async () => {
+  const { runtime, prepare, snapshot } = fixture();
+  const exact = { state: "unread", actedAt: prepared.actedAt, legacyRevision: 1, selection: "exact" } as const;
+  prepare.mockResolvedValueOnce({ ...exact, subjectUris: [subject.uri] }).mockResolvedValueOnce({ ...exact, subjectUris: [] });
+  for (let i = 0; i < 2; i++) await runtime.bulk({ kind: "subscribed" }, undefined, undefined, "unread");
+  expect(snapshot().entries).toHaveLength(1);
+  expect(snapshot().entries[0].intent).toMatchObject({ selection: "exact", state: "unread", subjectUris: [subject.uri] });
+});
 
 test("delayed bulk preparation cannot overtake newer exact unread in durable device order", async () => {
   const { runtime, prepare, snapshot } = fixture();

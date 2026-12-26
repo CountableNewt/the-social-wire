@@ -1,0 +1,53 @@
+name: Initialize space schema
+on:
+  workflow_dispatch:
+    inputs:
+      verification_pipeline_id:
+        description: 'Push CI run ID with passing required checks for the selected branch tip'
+        type: string
+        required: true
+      appview_database_origin_sha256:
+        description: 'SHA256 of retained AppView database origin'
+        type: string
+        required: true
+      development_schema_pipeline_id:
+        description: 'Successful dev run ID for this schema workflow (required on main)'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: vercel-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.repository == 'CountableNewt/the-social-wire' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - run: npm install --global vercel@65.16.0 && vercel --version
+      - run: node scripts/ci/initialize-space-schema.mjs
+        env:
+          TANGLED_INPUT_VERIFICATION_PIPELINE_ID: ${{ inputs.verification_pipeline_id }}
+          TANGLED_INPUT_APPVIEW_DATABASE_ORIGIN_SHA256: ${{ inputs.appview_database_origin_sha256 }}
+          TANGLED_INPUT_DEVELOPMENT_SCHEMA_PIPELINE_ID: ${{ inputs.development_schema_pipeline_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          VERCEL_WEB_TOKEN: ${{ secrets.VERCEL_WEB_TOKEN }}
+          VERCEL_ORG_ID: team_bkhdFggoSZpUiLHe0aLuShOR
+          VERCEL_WEB_PROJECT_ID: prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV
+          TANGLED_VERCEL_TOPOLOGY: consolidated
+          TANGLED_SCHEMA_TASK_WORKFLOW: initialize-space-schema.yml

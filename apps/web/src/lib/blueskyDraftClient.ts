@@ -51,7 +51,7 @@ export async function listSocialDrafts(args: DraftActor & { cursor?: string }): 
   guard(args);
   const params = { limit: 100, ...(args.cursor === undefined ? {} : { cursor: args.cursor }) };
   lexicons.assertValidXrpcParams("app.bsky.draft.getDrafts", params);
-  const agent = createAuthenticatedAppViewAgent(args.session);
+  const agent = createAuthenticatedAppViewAgent(args.session, { defaultOnly: true });
   const response = await request(args, signal => agent.app.bsky.draft.getDrafts(params, { signal }));
   guard(args);
   lexicons.assertValidXrpcOutput("app.bsky.draft.getDrafts", response.data);
@@ -63,7 +63,7 @@ export async function createSocialDraft(args: DraftActor & { draft: AppBskyDraft
   guard(args);
   const payload = { draft: args.draft };
   validateInput("createDraft", payload);
-  const agent = createAuthenticatedAppViewAgent(args.session);
+  const agent = createAuthenticatedAppViewAgent(args.session, { defaultOnly: true });
   const response = await request(args, signal => agent.app.bsky.draft.createDraft(payload, { signal }));
   guard(args);
   lexicons.assertValidXrpcOutput("app.bsky.draft.createDraft", response.data);
@@ -75,7 +75,7 @@ export async function updateSocialDraft(args: DraftActor & { id: string; draft: 
   guard(args);
   const payload = { draft: { id: args.id, draft: args.draft } };
   validateInput("updateDraft", payload);
-  const agent = createAuthenticatedAppViewAgent(args.session);
+  const agent = createAuthenticatedAppViewAgent(args.session, { defaultOnly: true });
   await request(args, signal => agent.app.bsky.draft.updateDraft(payload, { signal }));
   guard(args);
 }
@@ -84,7 +84,7 @@ export async function deleteSocialDraft(args: DraftActor & { id: string }): Prom
   guard(args);
   const payload = { id: args.id };
   validateInput("deleteDraft", payload);
-  const agent = createAuthenticatedAppViewAgent(args.session);
+  const agent = createAuthenticatedAppViewAgent(args.session, { defaultOnly: true });
   await request(args, signal => agent.app.bsky.draft.deleteDraft(payload, { signal }));
   guard(args);
 }

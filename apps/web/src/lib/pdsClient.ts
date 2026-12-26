@@ -7,6 +7,8 @@
  * The agent handles DPoP signing and transparent token refresh.
  */
 
+import type { VerificationPreferences } from "./socialVerification";
+import type { SocialTerminology } from "./socialTerminology";
 import { withPreferenceWriteLock } from "./preferenceWriteLock";
 import type { ReaderFeedPosition } from "./readerFeedPosition";
 import { TID } from "@atproto/common-web";
@@ -16,7 +18,7 @@ import { Agent } from "@atproto/api";
 import { personalConfigurationRepository } from "@/lib/personalConfigurationRepository";
 import { personalSpaceClient } from "@/lib/personalSpaceClient";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import type { AccentColorPreference } from "@/lib/appearance";
+import type { AccentColorPreference, ThemePreference } from "@/lib/appearance";
 import {
   STANDARD_READER_LIST_COLLECTION,
   STANDARD_READER_LIST_SAVE_COLLECTION,
@@ -211,8 +213,13 @@ export interface PreferencesRecord {
   >;
   rssArticleOpenMode?: "reader" | "original";
   automaticallyMarkAsRead?: boolean;
-  webAppearance?: { theme: "system" | "light" | "dark"; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; accentColor?: AccentColorPreference };
-  appleAppearance?: { theme: "system" | "light" | "dark"; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
+  verification?: VerificationPreferences;
+  sidebarExpandedKeys?: string[];
+  socialSettings?: Record<string, unknown>;
+  savedFeedPosts?: boolean;
+  socialTerminology?: Partial<SocialTerminology>;
+  webAppearance?: { theme: ThemePreference; lightSepia?: boolean; darkCharcoal?: boolean; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; lowercaseUi?: boolean; accentColor?: AccentColorPreference; glowIntensity?: number };
+  appleAppearance?: { theme: ThemePreference | "sepia" | "charcoal"; glowEnabled?: boolean; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
   articleLabelPreferences?: Partial<Record<"sexual" | "ai-generated", "show" | "warn" | "hide">>;
   createdAt: string;
   updatedAt: string;
@@ -289,6 +296,11 @@ export function mergePreferencesRecord(
       : {}),
     ...(previous?.feedPositions ? { feedPositions: previous.feedPositions } : {}),
     ...(previous?.articleLabelPreferences ? { articleLabelPreferences: previous.articleLabelPreferences } : {}),
+    ...(previous?.verification ? { verification: previous.verification } : {}),
+    ...(previous?.sidebarExpandedKeys ? { sidebarExpandedKeys: previous.sidebarExpandedKeys } : {}),
+    ...(previous?.socialSettings ? { socialSettings: previous.socialSettings } : {}),
+    ...(typeof previous?.savedFeedPosts === "boolean" ? { savedFeedPosts: previous.savedFeedPosts } : {}),
+    ...(previous?.socialTerminology ? { socialTerminology: previous.socialTerminology } : {}),
     ...(previous?.webAppearance ? { webAppearance: previous.webAppearance } : {}),
     ...(previous?.appleAppearance ? { appleAppearance: previous.appleAppearance } : {}),
     ...updates,
@@ -1246,6 +1258,11 @@ export class PDSClient {
 
       // A cached private singleton must never supply reading history to a public write.
       delete record.feedPositions;
+      delete record.verification;
+      delete record.sidebarExpandedKeys;
+      delete record.socialSettings;
+      delete record.savedFeedPosts;
+      delete record.socialTerminology;
       const updated = current
         ? await this.records.putRecord({
             repo: this.did,

@@ -27,9 +27,13 @@ export function verificationEnvironment(environment) {
     !/^(?:ATCR_|VERCEL_|TURSO_|SCHEDULING_TURSO_|SCHEDULING_STORAGE_KEY$|SOCIAL_DRAFT_STORAGE_KEY$|SOCIAL_DRAFT_REKEY_RECOVERY_KEY$|GATEWAY_APPVIEW_INTERNAL_SECRET$|GITHUB_TOKEN$|GH_TOKEN$|RAILWAY_|BLOB_READ_WRITE_TOKEN$|CRON_SECRET$|JOBS_SECRET$|PDS_ATTESTATION_RECEIPT_SECRET$|RELEASE_GIT_SSH_KEY$|LATR_)/.test(key)));
 }
 
-export function verificationCommands(target, cwd) {
+export function verificationCommands(target, cwd, environment = {}) {
   if (!targets.has(target)) throw new Error('Verification target must be go, appview-image, web, web-tests or web-image.');
   if (target !== 'go') return [['bash', ['scripts/ci/verify-runtime-images.sh', target === 'appview-image' ? 'appview' : target]]];
+  if (environment?.TANGLED_DOCKER_AVAILABLE === 'false') {
+    return [['bash', ['-euc',
+      'cd services/appview && unformatted="$(gofmt -l cmd internal)"; if [ -n "$unformatted" ]; then printf "gofmt required:\\n%s\\n" "$unformatted"; exit 1; fi; GOFLAGS=-mod=readonly go test -vet=all -count=1 ./...']]];
+  }
   return [['docker', ['run', '--rm', '--init', '--platform', 'linux/amd64',
     '--mount', `type=bind,src=${cwd},dst=/workspace,readonly`,
     '--workdir', '/workspace/services/appview', '--env', 'GOFLAGS=-mod=readonly',

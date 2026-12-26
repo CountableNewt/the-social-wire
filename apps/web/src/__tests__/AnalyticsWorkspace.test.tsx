@@ -5,6 +5,7 @@ import * as Auth from "@/hooks/useAuth";
 import * as Brands from "@/hooks/useBrandAccounts";
 import * as Analytics from "@/hooks/useCreatorAnalytics";
 import * as Mobile from "@/hooks/use-mobile";
+import { Toaster } from "@/components/shared/Toaster";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import AnalyticsPage from "@/app/analytics/page";
 import AnalyticsLayout from "@/app/analytics/layout";
@@ -158,10 +159,13 @@ test("displays AppView loading and recoverable errors without inventing a report
 });
 
 test("keeps current AppView data visible if collecting article URLs fails", async () => {
-  state = { ...state, refresh: { ...state.refresh, error: new Error("Article Collection Unavailable") } } as unknown as typeof state;
+  const failure = new Error("Article Collection Unavailable");
+  state = { ...state, collect: mock(async (options?: { onError?: (error: Error) => void }) => { options?.onError?.(failure); throw failure; }) } as unknown as typeof state;
+  render(<Toaster />);
   await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   expect(screen.getByText("42")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("Article Collection Unavailable");
+  expect((await screen.findByRole("alert")).textContent).toContain("Article Collection Unavailable");
 });
 
 test("the Analytics route waits for authentication and redirects signed-out viewers without private children", async () => {
@@ -213,18 +217,12 @@ test("falls back to personal analytics when the active delegated account is unli
   expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
 });
 
-
-let previousBrandAccountsFlag: string | undefined;
-beforeEach(() => { previousBrandAccountsFlag = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true"; });
-afterEach(() => { if (previousBrandAccountsFlag === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = previousBrandAccountsFlag; });
-
-test("hides brand integrations and keeps personal Analytics when the flag is off", async () => {
-  delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED;
-  brands = ["did:plc:brand"];
+test("shows account management and the personal tab with no linked accounts", async () => {
+  brands = [];
   const spy = await mount();
-  expect(screen.queryByRole("link", { name: "Manage Delegated Accounts" })).toBeNull();
-  expect(screen.queryByRole("tablist", { name: "Analytics Accounts" })).toBeNull();
-  expect(screen.queryByRole("region", { name: "Analytics for did:plc:brand" })).toBeNull();
-  expect(screen.getByRole("region", { name: "Analytics for did:plc:alice" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Manage Delegated Accounts" })).toBeTruthy();
+  expect(screen.getByRole("tablist", { name: "Analytics Accounts" })).toBeTruthy();
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(screen.getByRole("tab", { name: "Personal Account" }).getAttribute("aria-selected")).toBe("true");
   expect(spy.mock.calls.every(([, did]) => did === "did:plc:alice")).toBe(true);
 });

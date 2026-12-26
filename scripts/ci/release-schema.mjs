@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertCurrentBranch, command, deploymentArguments, prepareSourceArchive } from './tangled-deploy.mjs';
+import { acceptedRuntimeLayout } from './schema-runtime.mjs';
 import { verifyCheckout } from './tangled-verify.mjs';
 import { requestSchemaSchedule, verifySchedule, withMaintenanceRestoration } from './initialize-space-schema.mjs';
 
@@ -43,12 +44,19 @@ export async function appliedDigest(origin, request = fetch) {
   return parseDigest(body.digest);
 }
 
-/** Builds the verified checkout's fingerprint in an isolated toolchain container with read-only source. */
+/** Builds the verified checkout's fingerprint in an isolated toolchain container (or native Go when Docker is unavailable). */
 export function expectedDigest(cwd, { execute = command, environment = {} } = {}) {
-  const output = execute('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'bridge',
-    '--mount', `type=bind,src=${cwd},dst=/src,readonly`, '-w', '/src/services/appview',
-    '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly -buildvcs=false', goImage, 'go', 'run', './cmd/schema-digest'],
-  { cwd, environment, capture: true, timeout: 10 * 60_000 });
+  const output = environment.TANGLED_DOCKER_AVAILABLE === 'false'
+    ? execute('go', ['run', './cmd/schema-digest'], {
+      cwd: join(cwd, 'services/appview'),
+      environment: { ...environment, CGO_ENABLED: '0', GOFLAGS: '-mod=readonly -buildvcs=false' },
+      capture: true,
+      timeout: 10 * 60_000,
+    })
+    : execute('docker', ['run', '--rm', '--platform', 'linux/amd64', '--network', 'bridge',
+      '--mount', `type=bind,src=${cwd},dst=/src,readonly`, '-w', '/src/services/appview',
+      '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly -buildvcs=false', goImage, 'go', 'run', './cmd/schema-digest'],
+    { cwd, environment, capture: true, timeout: 10 * 60_000 });
   const line = output.trim().split('\n').at(-1);
   return parseDigest(parse(line).digest);
 }
@@ -72,7 +80,7 @@ export function taskConfiguration(context, challengeHash, expiresAt) {
       APP_ENV: context.appEnv, RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external', DEPLOY_SCHEMA_INITIALIZATION: 'false',
       [production ? 'PRODUCTION_SCHEMA_TASK' : 'DEVELOPMENT_SCHEMA_TASK']: 'true', SCHEMA_TASK_CHALLENGE_HASH: challengeHash,
       SCHEMA_TASK_REVISION: context.sha, SCHEMA_TASK_EXPIRES_AT: expiresAt, SCHEDULING_PUBLIC_ORIGIN: apiOrigins[context.branch],
-      SOCIAL_DRAFTS_ENABLED: 'true', SOCIAL_DRAFT_STORAGE_BACKEND: 'vercel-blob',
+      SOCIAL_DRAFT_STORAGE_BACKEND: 'vercel-blob',
     },
     // Keep the static dispatcher declared so the task deploy cannot delete it.
     schedules: { maintenance: { schedule: production ? '*/15 * * * *' : '0 * * * *', path: '/internal/schedules/maintenance', requestMethod: 'GET', timezone: 'UTC', jitter: 15 } },
@@ -124,7 +132,7 @@ export async function migrateReleaseSchema({ context, cwd = process.cwd(), envir
   if (context?.topology !== 'consolidated' || !['dev', 'main'].includes(context.branch) || !sha.test(context.sha ?? '') || !environment.VERCEL_WEB_TOKEN) {
     throw new Error('Release schema migration requires the consolidated protected release context.');
   }
-  const clean = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'SSH_AUTH_SOCK', 'DOCKER_HOST'].filter(key => environment[key]).map(key => [key, environment[key]]));
+  const clean = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'SSH_AUTH_SOCK', 'DOCKER_HOST', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NIX_SSL_CERT_FILE', 'GIT_SSL_CAINFO', 'NODE_EXTRA_CA_CERTS', 'TANGLED_DOCKER_AVAILABLE', 'GOCACHE', 'GOPATH', 'GOTOOLCHAIN'].filter(key => environment[key]).map(key => [key, environment[key]]));
   const readGit = args => execute('git', args, { cwd, environment: clean, capture: true, timeout: 60_000 });
   verifyCheckout(context.sha, { cwd, readGit });
   const expected = digestOf(cwd, { execute, environment: clean });
@@ -166,6 +174,7 @@ export async function migrateReleaseSchema({ context, cwd = process.cwd(), envir
     if (accepted?.id !== bindings[0].deploymentId || accepted.projectId !== project || accepted.readyState !== 'READY' || !/^[A-Za-z0-9_-]{1,128}$/.test(accepted.creator?.uid ?? '')) {
       throw new Error('Accepted runtime identity did not verify.');
     }
+    acceptedRuntimeLayout(accepted.services);
     const guardAliases = () => { guardProject(); if (aliases().some(alias => alias.deploymentId !== accepted.id)) throw new Error('Stable release changed during the schema task.'); };
     const schedules = action => requestSchemaSchedule(action, context, accepted.creator.uid, { token: environment.VERCEL_WEB_TOKEN, request });
     const list = async () => {

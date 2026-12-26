@@ -147,7 +147,7 @@ export function LivePostUpdateComposer({ event, text, onTextChange, attachments,
       <SocialComposeLinkCard {...link} disabled={busy} />
       {text.trim() && !validText ? <p role="status" className="text-xs text-destructive">This update exceeds Bluesky’s post limit, including its title and hashtags.</p> : null}
       {attachmentError ? <p role="status" className="text-xs text-destructive">{attachmentError}</p> : null}
-      {localError ? <p role="alert" className="text-sm text-destructive">{localError}</p> : null}
+      {localError ?? failure ? <p role="alert" className="text-sm text-destructive">{localError ?? failure}</p> : null}
     </SocialComposerFolio>
     {gifPickerOpen && session ? <SocialGifPicker session={session} onClose={() => setGifPickerOpen(false)} onSelect={asset => { change({ gif: { url: asset.url, alt: asset.title || "" } }); setGifPickerOpen(false); }} /> : null}
   </form>;

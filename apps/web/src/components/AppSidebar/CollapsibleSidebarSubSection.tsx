@@ -5,14 +5,14 @@ import { SidebarMenuItem, SidebarMenuSub } from "@/components/ui/sidebar";
 import type { DiscoveredPublication } from "@/lib/atprotoClient";
 import type { GatewayMarkAllReadScope } from "@/lib/publicationProjectionClient";
 import { SidebarReadBulkMenuWrap } from "./SidebarReadBulkMenuWrap";
-import { SidebarSectionUnreadBadge } from "./SidebarSectionUnreadBadge";
+import { SidebarCountBadge } from "./SidebarCountBadge";
 
 export function CollapsibleSidebarSubSection({
   title,
   unreadCount = 0,
   subAriaLabel,
   readBulkPublications,
-  readBulkMarkAllReadConfirmation,
+  readBulkScopeName,
   gatewayMarkAllReadScopes,
   children,
 }: {
@@ -21,7 +21,7 @@ export function CollapsibleSidebarSubSection({
   subAriaLabel: string;
   readBulkPublications?: DiscoveredPublication[];
   /** Required when `readBulkPublications` is provided */
-  readBulkMarkAllReadConfirmation?: ReactNode;
+  readBulkScopeName?: string;
   gatewayMarkAllReadScopes?: GatewayMarkAllReadScope[];
   children: ReactNode;
 }) {
@@ -33,17 +33,17 @@ export function CollapsibleSidebarSubSection({
       aria-controls={subId}
     >
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      <SidebarSectionUnreadBadge count={unreadCount} />
+      <SidebarCountBadge placement="section" count={unreadCount} />
     </div>
   );
 
   return (
     <SidebarMenuItem>
       {readBulkPublications !== undefined &&
-      readBulkMarkAllReadConfirmation !== undefined ? (
+      readBulkScopeName !== undefined ? (
         <SidebarReadBulkMenuWrap
           publications={readBulkPublications}
-          markAllReadConfirmation={readBulkMarkAllReadConfirmation}
+          scopeName={readBulkScopeName}
           gatewayScopes={gatewayMarkAllReadScopes}
         >
           {sectionHeader}

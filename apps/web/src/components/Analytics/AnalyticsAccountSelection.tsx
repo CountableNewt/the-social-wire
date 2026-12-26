@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { Tabs } from "@base-ui/react/tabs";
 import { ChevronDown } from "lucide-react";
-import { brandAccountsEnabled } from "@/lib/brandAccountsEnabled";
 import { useBrandAccounts } from "@/hooks/useBrandAccounts";
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { AnalyticsAccountDetails } from "./AnalyticsWorkspace";
@@ -12,8 +11,7 @@ import { AnalyticsAccountIdentity } from "./AnalyticsAccountIdentity";
 
 export function AnalyticsAccountSelection({ ownerDid }: { ownerDid: string }) {
   const brands = useBrandAccounts(ownerDid);
-  const brandsAvailable = brandAccountsEnabled();
-  const accounts = [...new Set([ownerDid, ...(brandsAvailable ? brands : [])])];
+  const accounts = [...new Set([ownerDid, ...brands])];
   const [selected, setSelected] = useState(ownerDid);
   const [days, setDays] = useState(30);
   const active = accounts.includes(selected) ? selected : ownerDid;
@@ -22,7 +20,6 @@ export function AnalyticsAccountSelection({ ownerDid }: { ownerDid: string }) {
       <div className="relative"><select aria-label="Analytics Time Range" value={days} onChange={event => setDays(Number(event.target.value))} className="h-9 appearance-none rounded-lg border bg-background py-1 pl-3 pr-9 text-sm"><option value={7}>Last 7 Days</option><option value={30}>Last 30 Days</option><option value={90}>Last 90 Days</option></select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-3 size-3" /></div>
     </FeedHeader>
     <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5"><div className="mx-auto max-w-6xl space-y-6">
-      {brandsAvailable ? (
         <Tabs.Root
           className="space-y-4"
           orientation="horizontal"
@@ -47,11 +44,6 @@ export function AnalyticsAccountSelection({ ownerDid }: { ownerDid: string }) {
             </Tabs.Panel>
           ))}
         </Tabs.Root>
-      ) : (
-        <section aria-label={`Analytics for ${ownerDid}`} className="rounded-2xl border p-4">
-          <AnalyticsAccountDetails accountDid={ownerDid} days={days} personal />
-        </section>
-      )}
     </div></div>
   </div>;
 }

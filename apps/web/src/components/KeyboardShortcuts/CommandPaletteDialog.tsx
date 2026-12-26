@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -60,6 +61,7 @@ export function CommandPaletteDialog({
   onOpenPostComposer,
   onOpenShortcutsHelp,
 }: CommandPaletteDialogProps) {
+  const terms = useSocialTerminology();
   const router = useRouter();
   const { allPublicationRows, folders } = useSidebarProjection();
   const [query, setQuery] = useState("");
@@ -95,8 +97,8 @@ export function CommandPaletteDialog({
       {
         id: "action:new-post",
         section: "Actions",
-        label: "New Post",
-        subtitle: "Compose a Post or Thread",
+        label: `New ${terms.post}`,
+        subtitle: `Compose a ${terms.post} or Thread`,
         keywords: "compose write social thread",
         icon: SquarePen,
         combo: ["mod", "N"],
@@ -176,7 +178,7 @@ export function CommandPaletteDialog({
     }));
 
     return [...actions, ...destinations, ...folderItems, ...publicationItems];
-  }, [allPublicationRows, folders, onOpenChange, onOpenPostComposer, onOpenShortcutsHelp, router]);
+  }, [terms.post, allPublicationRows, folders, onOpenChange, onOpenPostComposer, onOpenShortcutsHelp, router]);
 
   const filtered = useMemo(() => {
     const trimmed = query.trim().toLowerCase();

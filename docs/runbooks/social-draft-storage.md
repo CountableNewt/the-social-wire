@@ -24,9 +24,9 @@ Roll out to Development first. Check Gateway readiness and verify that saving
 and reopening an article draft preserves its image. Apply the same references
 in Production after Development verification.
 
-Configure `SOCIAL_DRAFTS_ENABLED=true` and a 32-byte, standard base64 storage
-key. Disabled storage returns unavailable. Incomplete enabled configuration
-rejects startup. Draft attachment downloads require viewer authentication.
+Configure `SOCIAL_DRAFT_STORAGE_KEY` with a 32-byte key encoded in standard
+base64. Hosted draft services reject startup without a valid key and storage
+credentials. Standalone SQLite instances can omit draft storage entirely. Draft attachment downloads require viewer authentication.
 
 ## Storage and Recovery
 

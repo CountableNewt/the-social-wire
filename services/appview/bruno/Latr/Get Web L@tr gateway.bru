@@ -1,0 +1,18 @@
+meta {
+  name: Get Web L@tr gateway
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{baseUrl}}/api/latr-gateway/xrpc/link.latr.bookmarks.listBookmarks
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: DPoP {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+  X-Latr-Gateway-DPoP: {{latrGatewayDpopProof}}
+  X-ATProto-Upstream-DPoP: {{upstreamDpopProof}}
+}

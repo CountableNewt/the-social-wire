@@ -5,12 +5,13 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectChangedSections } from './tangled-changes.mjs';
 import { verificationCommands, verificationEnvironment, verifyCheckout, verifyProductionParity } from './tangled-verify.mjs';
-import { webVerificationCommand } from './verify-runtime-images.mjs';
+import { webStaticVerificationCommand, webVerificationCommand } from './verify-runtime-images.mjs';
 import {
   assertCurrentBranch,
   deploy as runDeploy,
   deploymentContext,
   fetchPipeline,
+  findPushVerificationPipeline,
   unifiedWorkflow,
   verificationShards,
   releaseWorkflow,
@@ -26,6 +27,7 @@ const shaPattern = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const pipelineIdPattern = /^[A-Za-z0-9._~-]{1,128}$/;
 const pinnedVercelVersion = '65.16.0';
 const waitMs = ms => new Promise(done => setTimeout(done, ms));
+const dockerAvailable = environment => environment?.TANGLED_DOCKER_AVAILABLE !== 'false';
 
 export function planPath(environment = process.env) {
   const pipelineId = environment.TANGLED_PIPELINE_ID;
@@ -128,6 +130,7 @@ export async function detect({
   parity = verifyProductionParity,
   retryOptions = { attempts: 3, baseDelayMS: 1000 },
   readArtifact = readContainerArtifact,
+  pushVerificationPipeline,
 } = {}) {
   const before = checkout(environment.TANGLED_SHA);
   const kind = environment.TANGLED_PIPELINE_KIND;
@@ -191,7 +194,22 @@ export async function detect({
     const pipeline = await fetchSpindle(context, { retries: 2 });
     const verified = verifyWorkflowProvenance(pipeline, context, workflowId);
     trigger = verified.trigger;
-    if (branch === 'main') parity(environment, cwd, runClean, { readGit, requireDevelopmentAncestry: true });
+    if (branch === 'main' && pushVerificationPipeline) {
+      // A manual release of a verified push inherits that push's patch-parity base.
+      const push = await fetchSpindle({ ...context, verificationPipeline: pushVerificationPipeline }, { retries: 2 });
+      const pushTrigger = push?.trigger;
+      const pushBase = pushTrigger?.oldSha;
+      if (push?.id !== pushVerificationPipeline || push.repo !== context.repo || push.commit !== before.commit ||
+        pushTrigger?.$type !== 'org.tangled.event.push' || pushTrigger.repo !== context.repo || pushTrigger.ref !== 'refs/heads/main' ||
+        pushTrigger.newSha !== before.commit || typeof pushBase !== 'string' || !shaPattern.test(pushBase) ||
+        pushBase.length !== before.commit.length || /^0+$/.test(pushBase) || pushBase === before.commit) {
+        throw new Error('Manual Production release requires the protected push verification of this exact revision.');
+      }
+      await ensureCommitAvailable(pushBase, { readGit, fetchGit });
+      parity(environment, cwd, runClean, { readGit, pushBase });
+    } else if (branch === 'main') {
+      parity(environment, cwd, runClean, { readGit, requireDevelopmentAncestry: true });
+    }
     forceMatchAll = true;
   }
 
@@ -203,8 +221,15 @@ export async function detect({
     readGit,
   });
 
+  if (!dockerAvailable(environment) && detected.sections.web) {
+    detected.sections.appviewImage = true;
+    if (!detected.verificationSteps.includes('appviewImage')) {
+      detected.verificationSteps.push('appviewImage');
+    }
+  }
+
   let containerPinOutdated = false;
-  if (branch === 'dev' && (kind === 'push' || kind === 'manual') && environment.TANGLED_VERCEL_TOPOLOGY === 'consolidated') {
+  if (branch === 'dev' && (kind === 'push' || kind === 'manual') && environment.TANGLED_VERCEL_TOPOLOGY === 'consolidated' && dockerAvailable(environment)) {
     const artifact = readArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT);
     if (!artifact) {
       containerPinOutdated = true;
@@ -247,7 +272,7 @@ export function ciTestFiles(cwd) {
     .map(name => join('scripts/ci', name));
 }
 
-export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join(cwd, 'node_modules')) } = {}) {
+export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join(cwd, 'node_modules')), environment = {} } = {}) {
   switch (section) {
     case 'ci':
       return [[process.execPath, ['--test', ...ciTestFiles(cwd)]]];
@@ -263,16 +288,29 @@ export function sectionCommands(section, cwd, { hasNodeModules = existsSync(join
         ['bun', ['--cwd', 'packages/spec', 'test', '--timeout', '30000']],
       ];
     case 'go':
-      return verificationCommands('go', cwd);
+      return verificationCommands('go', cwd, environment);
     case 'appviewImage':
-      return verificationCommands('appview-image', cwd);
+      return dockerAvailable(environment)
+        ? verificationCommands('appview-image', cwd, environment)
+        : [
+          ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', 'bun --cwd packages/read-state build && node scripts/ci/run-web-coverage-batched.mjs --shard=1/2']],
+        ];
     case 'web':
       return [
         ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
-        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', webVerificationCommand()]],
+        ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc',
+          dockerAvailable(environment)
+            ? webVerificationCommand()
+            : `${webStaticVerificationCommand()} && bun --cwd packages/read-state typecheck && bun --cwd packages/read-state build && bun --cwd packages/read-state test && bun --cwd packages/lexicons test && (cd packages/spec && bun test --timeout 30000)`]],
       ];
     case 'webImage':
-      return verificationCommands('web-image', cwd);
+      return dockerAvailable(environment)
+        ? verificationCommands('web-image', cwd, environment)
+        : [
+          ...(hasNodeModules ? [] : [['bun', ['install', '--frozen-lockfile']]]),
+          ['env', ['NEXT_PUBLIC_APP_ENV=test', 'bash', '-euc', 'bun --cwd packages/read-state build && node scripts/ci/run-web-coverage-batched.mjs --shard=2/2']],
+        ];
     default:
       throw new Error(`Unknown verification section: ${section}`);
   }
@@ -283,7 +321,7 @@ export function runTests({
   environment = process.env,
   execute = defaultExecute,
   checkout = expected => verifyCheckout(expected, { cwd }),
-  commandsForSection = section => sectionCommands(section, cwd),
+  commandsForSection = section => sectionCommands(section, cwd, { environment }),
   selectedSections,
   now = Date.now,
 } = {}) {
@@ -378,7 +416,9 @@ export async function runDeployment({
     pipeline: environment.TANGLED_PIPELINE_ID,
   });
   if (!hostedShards && plan.verified !== true) throw new Error('Deployment blocked: verification step has not completed for this exact revision.');
-  if (hostedShards && plan.kind !== 'push') throw new Error('Sharded release requires a protected push.');
+  if (hostedShards && plan.kind !== 'push' && plan.kind !== 'manual') throw new Error('Sharded release requires a protected push or manual release.');
+  // Manual releases verify a separate push pipeline; a self-verified manual run has no shard receipts.
+  if (hostedShards && plan.kind === 'manual' && !environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID) throw new Error('Manual release requires its push verification pipeline.');
   if (plan.branch !== environment.TANGLED_REF_NAME) throw new Error('Deployment plan branch differs from current ref.');
 
   const context = deploymentContext(environment, { allowPush: true, allowSelfManual: true });
@@ -389,7 +429,7 @@ export async function runDeployment({
   assertCurrentBranch(context, () => remoteCheck);
 
   let needsContainerPilot = false;
-  if (context.branch === 'dev' && context.topology === 'consolidated') {
+  if (context.branch === 'dev' && context.topology === 'consolidated' && dockerAvailable(environment)) {
     const artifact = readArtifact(cwd, environment.TANGLED_INPUT_CONTAINER_ARTIFACT);
     if (!artifact) {
       needsContainerPilot = true;
@@ -421,7 +461,7 @@ export async function runDeployment({
   // Passing this through `wait` lets local image/Vercel builds overlap with
   // sibling verification shards while keeping remote schema migration and
   // deployment strictly gated on verified shards.
-  const shouldMigrateOnPush = hostedShards && context.kind === 'push' && context.topology === 'consolidated';
+  const shouldMigrateOnPush = hostedShards && (context.kind === 'push' || context.kind === 'manual') && context.topology === 'consolidated';
   let verifiedAndMigrated;
   const ensureVerifiedAndMigrated = async targetContext => {
     if (!verifiedAndMigrated) {
@@ -461,6 +501,10 @@ export async function runDeployment({
   // Standard consolidated release never receives the release SSH pinning key.
   const deployEnv = { ...withVercelPath };
   delete deployEnv.RELEASE_GIT_SSH_KEY;
+  if (!hostedShards && context.kind === 'push' && context.topology === 'consolidated') {
+    const schemaReceipt = await migrateSchema({ context, cwd, environment: deployEnv });
+    console.log(`CI_SCHEMA_RECEIPT ${JSON.stringify(schemaReceipt)}`);
+  }
   return deployRelease({
     cwd,
     environment: deployEnv,
@@ -481,8 +525,16 @@ export async function main(args = process.argv.slice(2), environment = process.e
     return;
   }
   if (args.length === 1 && subcommand === 'release') {
-    await detect({ environment, workflowId: releaseWorkflow });
-    const receipt = await runDeployment({ environment, hostedShards: true });
+    // A manual release runs after its push shards and verifies that push pipeline.
+    const releaseEnvironment = environment.TANGLED_PIPELINE_KIND === 'manual' && !environment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID
+      ? { ...environment, TANGLED_INPUT_VERIFICATION_PIPELINE_ID: await findPushVerificationPipeline(environment) }
+      : environment;
+    await detect({
+      environment,
+      workflowId: releaseWorkflow,
+      pushVerificationPipeline: environment.TANGLED_PIPELINE_KIND === 'manual' ? releaseEnvironment.TANGLED_INPUT_VERIFICATION_PIPELINE_ID : undefined,
+    });
+    const receipt = await runDeployment({ environment: releaseEnvironment, hostedShards: true });
     console.log(`CI_DEPLOYMENT_RECEIPT ${JSON.stringify(receipt)}`);
     return;
   }

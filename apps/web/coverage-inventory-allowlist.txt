@@ -1,8 +1,6 @@
 # Production modules not yet loaded by the test suite.
 # Remove entries as coverage is added; newly missing modules fail CI.
 src/app/(auth)/callback/page.tsx
-src/app/(auth)/login/page.tsx
-src/app/api/latr-gateway/debug/credentials/route.ts
 src/app/archive/layout.tsx
 src/app/archive/page.tsx
 src/app/layout.tsx
@@ -57,3 +55,7 @@ src/lib/forgeEmbed/forgeEmbedTypes.ts
 
 # Podcast contracts contain only erased TypeScript declarations.
 src/lib/podcasts/types.ts
+# Topics only re-exports the Social layout and has no executable statements.
+src/app/topics/layout.tsx
+# Gateway diagnostics contain only erased TypeScript declarations.
+src/lib/latrGatewayCredentialDiagnostics.ts

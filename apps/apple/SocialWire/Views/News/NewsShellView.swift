@@ -71,7 +71,13 @@ struct NewsShellView: View {
             }
         }
         .task(bootstrap)
+        .task(id: appModel.viewerDID) {
+            if let viewer = appModel.viewerDID { appModel.schedulePortableSync(for: viewer) }
+        }
 #if os(iOS)
+        .onChange(of: appModel.viewerDID.map { SocialSettingsStore.store(for: $0).settings.portableValues }) {
+            if let viewer = appModel.viewerDID { appModel.schedulePortableSync(for: viewer) }
+        }
         .task(id: SocialActivityRefreshKey(viewerDID: appModel.viewerDID, isActive: scenePhase == .active)) {
             await refreshSocialActivityWhileActive()
         }
@@ -180,6 +186,21 @@ struct NewsShellView: View {
                 bulkReadScope: .unavailable,
                 usesSidebarNavigation: usesSidebarNavigation
             )
+        } else if case .topic(let topic) = slot {
+#if canImport(Feeds)
+            NavigationStack {
+                socialContent { environment in
+                    ArticleTopicView(topic: topic, environment: environment)
+                        .id(topic)
+                }
+                .navigationTitle(topic.rawValue)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        NewsFeedPicker(items: navigationItems, selection: selection)
+                    }
+                }
+            }
+#endif
         } else if let feed = slot.primaryFeed {
             destinationView(
                 title: feed.title,
@@ -221,7 +242,7 @@ struct NewsShellView: View {
                 sectionPager(.readLater, items: readLaterNavigationItems)
             }
             Tab("News", systemImage: "newspaper", value: NewsRootSection.feeds) {
-                sectionPager(.feeds, items: feedDestinations.map(NewsNavigationItem.init(feed:)))
+                sectionPager(.feeds, items: navigationItems(for: .feeds))
             }
             Tab("Lists", systemImage: "list.bullet", value: NewsRootSection.lists) {
                 listsWorkspace
@@ -280,18 +301,27 @@ struct NewsShellView: View {
     /// account changes, so no Social state crosses accounts.
     private func currentSocialEnvironment() -> SocialEnvironment? {
         guard let viewerDID = appModel.viewerDID else { return nil }
+        let articleEmbed: StandardSiteMetadataModel.ArticleLookup = { [gateway = appModel.gateway] url in
+            try await gateway.standardSiteArticleEmbed(url: url, expectedViewer: viewerDID)
+        }
+        let linkPreview: @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { [gateway = appModel.gateway] url in
+            try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
+        }
         return socialEnvironments.environment(for: viewerDID) {
             SocialEnvironment(
                 viewerDID: viewerDID,
-                services: SocialServicesFactory.make(xrpc: appModel.xrpc, viewerDID: viewerDID, articleEmbed: { [gateway = appModel.gateway] url in
-                    try await gateway.standardSiteArticleEmbed(url: url, expectedViewer: viewerDID)
-                }) { [gateway = appModel.gateway] url in
-                    try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
-                },
+                services: SocialServicesFactory.make(
+                    xrpc: appModel.xrpc,
+                    viewerDID: viewerDID,
+                    articleEmbed: articleEmbed,
+                    linkPreview: linkPreview
+                ),
                 gateway: appModel.gateway,
                 xrpc: appModel.xrpc,
                 auth: appModel.authService,
-                delegatedAccounts: appModel.delegatedAccounts(for: viewerDID)
+                delegatedAccounts: appModel.delegatedAccounts(for: viewerDID),
+                articleEmbed: articleEmbed,
+                linkPreview: linkPreview
             )
         }
     }
@@ -378,12 +408,20 @@ struct NewsShellView: View {
         )
     }
 
+    private var topicItems: [NewsNavigationItem] {
+#if canImport(Feeds)
+        ArticleTopic.allCases.map { NewsNavigationItem(slot: .topic($0), title: $0.rawValue, systemImage: $0.symbol) }
+#else
+        []
+#endif
+    }
+
     private func navigationItems(for section: NewsRootSection) -> [NewsNavigationItem] {
         switch section {
         case .readLater:
             readLaterNavigationItems
         case .feeds:
-            feedDestinations.map(NewsNavigationItem.init(feed:))
+            feedDestinations.map(NewsNavigationItem.init(feed:)) + topicItems
         case .lists:
             standardListNavigationItems
         case .social, .messages, .podcasts:
@@ -463,6 +501,7 @@ struct NewsShellView: View {
 
     private func rememberDestination() {
         guard isTabConfigurationLoaded, let viewerDID = appModel.viewerDID, selectedSection.isReaderSection else { return }
+        if case .topic = selectedSlot { return }
         let destination: NewsStartupDestination
         if selectedSection == .lists { destination = .lists }
         else if selectedSlot == .archive { destination = .archive }
@@ -496,6 +535,7 @@ struct NewsShellView: View {
     private func rootSection(for slot: NewsTabSlot) -> NewsRootSection? {
         if slot.savedListSource != nil { return .readLater }
         if case .standardList = slot { return .lists }
+        if case .topic = slot { return .feeds }
         guard slot.primaryFeed != nil else { return nil }
         return .feeds
     }

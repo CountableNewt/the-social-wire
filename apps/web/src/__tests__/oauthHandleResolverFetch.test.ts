@@ -68,8 +68,8 @@ describe("OAuth handle resolution fallback", () => {
     }, { preconnect: fetch.preconnect }) as typeof fetch;
     expect(await createOAuthHandleResolverFetch(base)(request)).toBe(response);
     expect(inputs[1].url).toBe(fallback);
-    expect(inputs[1].redirect).toBe("error");
-    expect(inputs[1].cache).toBe("no-cache");
+    expect(inputs[1].redirect).toBe(request.redirect);
+    expect(inputs[1].cache).toBe(request.cache);
     controller.abort();
     expect(inputs[1].signal.aborted).toBe(true);
   });

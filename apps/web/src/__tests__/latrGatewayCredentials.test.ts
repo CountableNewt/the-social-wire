@@ -37,3 +37,8 @@ describe("latrGatewayCredentials", () => {
     expect(latrGatewayCredentialsHelpText()).toContain("LATR_GATEWAY_CLIENT_ID");
   });
 });
+
+it("distinguishes rejected app credentials from a missing viewer session", () => {
+  expect(isLatrGatewayInvalidClientCredentialResponse(401, { error: "ClientAuthRequired" })).toBe(true);
+  expect(isLatrGatewayInvalidClientCredentialResponse(401, { error: "AuthRequired" })).toBe(false);
+});

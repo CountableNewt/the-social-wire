@@ -22,7 +22,7 @@ function displayEngagement(uri: string | undefined, count: number, override?: En
 
 type Action = { kind: SocialEngagementKind; did: string; key: readonly unknown[]; existingUri?: string; uri: string; cid: string; moderation: ModerationOpts };
 
-export function useBlueskyPostEngagement(post: AppBskyFeedDefs.PostView, moderation: ModerationOpts | undefined) {
+export function useBlueskyPostEngagement(post: AppBskyFeedDefs.PostView, moderation: ModerationOpts | undefined, onActionError?: (error: Error, kind: SocialEngagementKind) => void) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const client = useQueryClient();
   const requirePermissions = useForegroundFeaturePermissions();
@@ -96,7 +96,7 @@ export function useBlueskyPostEngagement(post: AppBskyFeedDefs.PostView, moderat
     if (!session || overrides.like?.pending || overrides.repost?.pending || (busy.current && isCurrentPost(busy.current)) || moderation?.userDid !== session.did) return;
     const action = { kind, did: session.did, key, existingUri: engagement[kind], uri: post.uri, cid: post.cid, moderation };
     busy.current = action;
-    mutation.mutate(action);
+    mutation.mutate(action, { onError: error => { if (viewerDid.current === action.did && isCurrentPost(action)) onActionError?.(error, kind); } });
   };
   const currentMutation = !!mutation.variables && mutation.variables.did === session?.did && matchesPost(mutation.variables, post);
   return { engagement, toggleLike: () => toggle("like"), toggleRepost: () => toggle("repost"), isPending: !!(overrides.like?.pending || overrides.repost?.pending) || (mutation.isPending && currentMutation), error: currentMutation ? mutation.error : null };

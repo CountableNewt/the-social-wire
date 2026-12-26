@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, spyOn } from "bun:test";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { interpretLabelValueDefinition } from "@atproto/api";
+import { SocialLabelList } from "@/components/Account/SocialLabelList";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Auth from "@/hooks/useAuth";
@@ -53,4 +55,55 @@ it("uses a new query for account changes without displaying previous labeler set
   viewer = "did:plc:bob"; oauth = viewer;
   rerender();
   expect(result.current.settings.data).toBeUndefined();
+});
+
+it("keeps the profile and list mounted through label writes, rolls back errors and refreshes safety", async () => {
+  const did = "did:plc:service";
+  const labeler = { did, profile: { did, handle: "service.test" }, subscribed: true, mandatory: false,
+    definitions: Array.from({ length: 12 }, (_, index) => interpretLabelValueDefinition({
+      identifier: `tag-${index}`, blurs: "none", severity: "inform", defaultSetting: "warn",
+      locales: [{ lang: "en", name: `Tag ${index}`, description: "" }],
+    }, did)),
+  };
+  const moderation = { userDid: viewer, prefs: { adultContentEnabled: true, labels: {}, labelers: [{ did, labels: {} }], mutedWords: [], hiddenPosts: [] } };
+  const load = spyOn(API, "getSocialModerationSettings").mockResolvedValue({ labelers: [labeler], moderation });
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const write = spyOn(API, "changeSocialLabeler").mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
+  restores.push(() => load.mockRestore(), () => write.mockRestore());
+  const catalogKey = ["blueskySocial", viewer, "catalog", "cache-v1"];
+  const profileKey = ["blueskySocial", viewer, "profile", 0, did, [did]];
+  const timelineKey = ["blueskySocial", viewer, "timeline"];
+  client.setQueryData(profileKey, { did });
+  client.setQueryData(timelineKey, { posts: ["old"] });
+  client.setQueryData(catalogKey, { feeds: [], moderation: { ...moderation, labelerAvatars: { [did]: "old" } } });
+  function Editor() {
+    const { settings, change } = useSocialModerationSettings();
+    const catalog = useQuery({ queryKey: catalogKey, staleTime: Infinity, queryFn: () => new Promise(() => {}) });
+    if (!catalog.data || !settings.data) return <p>Loading</p>;
+    return <SocialLabelList labeler={labeler} moderation={settings.data.moderation} busy={change.isPending}
+      pending={change.isPending ? change.variables : undefined} onChange={change.mutate} />;
+  }
+  render(<Editor />, { wrapper: Wrapper });
+  const search = await screen.findByRole("searchbox") as HTMLInputElement;
+  fireEvent.change(search, { target: { value: "tag-11" } });
+  const off = screen.getByRole("button", { name: "Off" });
+  fireEvent.click(off);
+  await waitFor(() => expect(off.getAttribute("aria-pressed")).toBe("true"));
+  expect(moderation.prefs.labelers[0]?.labels).toEqual({});
+  await act(async () => first.resolve());
+  await waitFor(() => expect(off.getAttribute("aria-disabled")).toBe("false"));
+  expect(screen.getByRole("button", { name: "Off" })).toBe(off);
+  expect(off.getAttribute("aria-pressed")).toBe("true");
+  expect(client.getQueryData<{ did: string }>(profileKey)).toEqual({ did });
+  expect(client.getQueryData(timelineKey)).toBeUndefined();
+  expect(client.getQueryData(catalogKey)).toMatchObject({ moderation: { prefs: { labelers: [{ did, labels: { "tag-11": "ignore" } }] } } });
+  expect(client.getQueryData(catalogKey)).not.toHaveProperty("moderation.labelerAvatars");
+  fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+  await waitFor(() => expect(off.getAttribute("aria-pressed")).toBe("false"));
+  await act(async () => second.reject(new Error("Save failed")));
+  await waitFor(() => expect(off.getAttribute("aria-pressed")).toBe("true"));
+  expect(screen.getByRole("searchbox")).toBe(search);
+  expect(search.value).toBe("tag-11");
+  expect(load).toHaveBeenCalledTimes(1);
 });

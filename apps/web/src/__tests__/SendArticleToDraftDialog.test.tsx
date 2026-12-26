@@ -82,6 +82,7 @@ describe("Send to Draft", () => {
     await screen.findByText("Offline");
     const id = saved!.id;
     expect(screen.getByRole("button", { name: "Open Draft" })).toBeTruthy();
+    expect(screen.getByText("This draft is only available in this browser.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry Private Sync" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/articles?draft=${id}`));
     expect(Storage.saveArticleDraft).toHaveBeenCalledTimes(1);

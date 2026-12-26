@@ -16,6 +16,14 @@
             "url": {
               "type": "string",
               "maxLength": 4096
+            },
+            "preview": {
+              "type": "boolean",
+              "description": "Read a public HTTPS feed without indexing it."
+            },
+            "cursor": {
+              "type": "string",
+              "description": "Continue a preview from the same feed."
             }
           }
         }

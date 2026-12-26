@@ -41,6 +41,16 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
 
 const key = (viewerDid: string, episodeId: string) => `${viewerDid}|${episodeId}`;
 
+export const podcastDownloadQueryKey = (viewerDid: string, episodeId: string) =>
+  ["podcasts", viewerDid, "download", episodeId] as const;
+
+/** Check the key only. Rendering a feed must not read the audio for every episode. */
+export async function hasDownload(viewerDid: string, episodeId: string): Promise<boolean> {
+  try {
+    return await transact("readonly", store => store.getKey(key(viewerDid, episodeId))) !== undefined;
+  } catch { return false; }
+}
+
 export async function getDownload(viewerDid: string, episodeId: string): Promise<StoredDownload | undefined> {
   try { return await transact<StoredDownload | undefined>("readonly", store => store.get(key(viewerDid, episodeId))); }
   catch { return undefined; }

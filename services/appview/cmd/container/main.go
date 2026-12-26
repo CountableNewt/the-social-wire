@@ -7,8 +7,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/appviewruntime"
 )
 
-// One accepted image serves every AppView Function. Each service's wrapper sets
-// only APPVIEW_SURFACE, so the platform import keeps the accepted filesystem.
+// Require the consolidated release wrapper before starting the shared router.
 func main() {
 	surface, err := appviewruntime.ContainerSurface(os.Getenv("APPVIEW_SURFACE"))
 	if err != nil {

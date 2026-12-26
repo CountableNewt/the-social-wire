@@ -12,6 +12,7 @@ import * as PDS from "@/hooks/usePDSClient";
 import * as Preferences from "@/hooks/useReadLaterPreferences";
 import * as Collections from "@/hooks/useSembleReadLater";
 import * as Sync from "@/lib/syncPreferencesClient";
+import { Toaster } from "@/components/shared/Toaster";
 import { ReadLaterSettingsSection } from "@/components/Account/ReadLaterSettingsSection";
 const restores: (() => void)[] = [];
 beforeAll(() => {
@@ -74,6 +75,7 @@ function setup(service: "latr-link" | "semble", fail = false) {
   const cache = new QueryClient();
   render(
     <QueryClientProvider client={cache}>
+      <Toaster />
       <ReadLaterSettingsSection />
     </QueryClientProvider>,
   );
@@ -85,7 +87,12 @@ describe("Read Later provider collection disclosure", () => {
     expect(
       screen.queryByRole("combobox", { name: "Semble Collection" }),
     ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Use Semble" }));
+    const latr = screen.getByRole("button", { name: "Use L@tr.link", pressed: true });
+    const semble = screen.getByRole("button", { name: "Use Semble", pressed: false });
+    expect(latr.className).toContain("border-[color:var(--purple-sidebar-selected-border)]");
+    fireEvent.click(semble);
+    expect(semble.className).toContain("border-[color:var(--purple-sidebar-selected-border)]");
+    expect(latr.className).not.toContain("border-[color:var(--purple-sidebar-selected-border)]");
     expect(
       screen.getByRole("combobox", { name: "Semble Collection" }),
     ).toBeTruthy();

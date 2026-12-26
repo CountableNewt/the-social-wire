@@ -1,7 +1,12 @@
-import { describe, expect, it } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, mock, spyOn } from "bun:test";
+import * as Terminology from "@/hooks/useSocialTerminology";
+import { socialTerms } from "@/lib/socialTerminology";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import * as TealClient from "@/lib/tealListeningStatus";
 import { renderToStaticMarkup } from "react-dom/server";
 import { interpretLabelValueDefinition, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
+import { SocialComposerQuotePreview } from "@/components/Social/Composer/SocialComposerQuotePreview";
 import { SocialPostCard } from "@/components/Social/SocialPostCard";
 import { moderateSocialPost } from "@/components/Social/socialModeration";
 import { SocialRichText } from "@/components/Social/SocialRichText";
@@ -77,6 +82,85 @@ describe("Social Post Rendering", () => {
     expect(body.querySelector("a")?.getAttribute("href")).toBe("https://example.com/tail");
     expect(body.querySelector('[class*="line-clamp"]')).toBeNull();
   });
+  it("shows the full Bridgy original with native preview facets and safe continuation links", () => {
+    const prefix = "@reader " + "🦋".repeat(280);
+    const record = {
+      $type: "app.bsky.feed.post", createdAt: "2026-12-13T18:40:32Z", text: prefix + " […]",
+      facets: [{ index: { byteStart: 0, byteEnd: 7 }, features: [{ $type: "app.bsky.richtext.facet#mention", did: "did:plc:reader" }] }],
+      bridgyOriginalUrl: "https://social.example/@writer/1",
+      bridgyOriginalText: '<p><a href="https://social.example/@reader">@<span>reader</span></a> ' + "🦋".repeat(280)
+        + ' says</p><blockquote><p>Cost &amp; details<br><a href="https://example.com/tail"><span class="invisible">https://</span>Tail</a></p>'
+        + '<p>Final paragraph</p></blockquote><script>alert(1)</script><img src="https://example.com/pixel"><a href="javascript:alert(1)">Plain</a>',
+    };
+    const element = document.createElement("div");
+    element.innerHTML = card(item({ record }));
+    const body = element.querySelector('[data-social-feed-section="body"]')!;
+    expect(body.textContent).toBe(prefix + " says\n\nCost & details\nTail\n\nFinal paragraph\n\nPlain");
+    expect(body.querySelector("script,img")).toBeNull();
+    const links = body.querySelectorAll("a");
+    expect(links.length).toBe(2);
+    expect(links[0]!.textContent).toBe("@reader");
+    expect(links[1]!.getAttribute("href")).toBe("https://example.com/tail");
+    expect(record.text).toBe(prefix + " […]");
+    const muted: ModerationOpts = { ...moderation, prefs: { ...moderation.prefs, mutedWords: [{ value: "paragraph", targets: ["content"], actorTarget: "all" }] } };
+    expect(card(item({ record }), muted)).not.toContain("Final paragraph");
+    const quoted = item({ embed: { $type: "app.bsky.embed.record#view", record: {
+      $type: "app.bsky.embed.record#viewRecord", uri: "at://did:plc:quoted/app.bsky.feed.post/long", cid: item().post.cid,
+      author: { did: "did:plc:quoted", handle: "quoted.test" }, value: record, indexedAt: record.createdAt,
+    } } });
+    expect(card(quoted)).toContain("Final paragraph");
+    expect(card(quoted, muted)).not.toContain("Final paragraph");
+  });
+  it("keeps the Bluesky text if the original does not match the preview or the post is complete", () => {
+    const record = {
+      $type: "app.bsky.feed.post", createdAt: "2026-12-13T18:40:32Z", text: "Preview […]",
+      bridgyOriginalUrl: "https://social.example/@writer/1", bridgyOriginalText: "<p>Unrelated content</p>",
+    };
+    expect(card(item({ record }))).toContain("Preview […]");
+    expect(card(item({ record: { ...record, text: "Unrelated" } }))).not.toContain("Unrelated content");
+  });
+  it("shows the full Wafrn fullText body with links, moderation, and literal asterisks beyond 300 characters", () => {
+    const record = {
+      $type: "app.bsky.feed.post", createdAt: "2026-12-22T16:39:33.252Z",
+      text: "Anonymous asked: Would it be possible to send woots through linotype? I really want to use molten lead for something. \n\nPlease do create an issue for that on https://codeberg.org/wafrn/wafrn \n\nIt wouod be filter them by author…\n\nHere is the thing: its reusing code for the dashboard and feeds. B[...]",
+      fediverseId: "https://app.wafrn.net/fediverse/post/01a29e9f-5a84-73ea-9734-6e2f424ce590",
+      fullText: '<p>anonymous <a href="https://app.wafrn.net/fediverse/post/01a29e9f-5a84-73ea-9734-6e2f424ce590">asked</a> </p> <blockquote>Would it be possible to send woots through linotype? I really want to use molten lead for something. </blockquote> <p>Please do create an issue for that on <a href="https://codeberg.org/wafrn/wafrn" rel="noopener noreferrer" target="_blank">https://codeberg.org/wafrn/wafrn</a> </p>\n<p>It wouod be filter them by author…</p>\n<p>Here is the thing: its reusing code for the dashboard and feeds. But the real problem is “how to make the ui for this nice”</p>',
+    };
+    const element = document.createElement("div");
+    element.innerHTML = card(item({ record }));
+    const body = element.querySelector('[data-social-feed-section="body"]')!;
+    expect(body.textContent).toContain("But the real problem is “how to make the ui for this nice”");
+    expect(body.textContent).not.toContain("B[...]");
+    const links = Array.from(body.querySelectorAll("a"));
+    expect(links.map(link => link.getAttribute("href"))).toEqual([
+      "https://app.wafrn.net/fediverse/post/01a29e9f-5a84-73ea-9734-6e2f424ce590",
+      "https://codeberg.org/wafrn/wafrn",
+    ]);
+    const muted: ModerationOpts = { ...moderation, prefs: { ...moderation.prefs, mutedWords: [{ value: "ui for this nice", targets: ["content"], actorTarget: "all" }] } };
+    expect(card(item({ record }), muted)).not.toContain("ui for this nice");
+    const quoted = item({ embed: { $type: "app.bsky.embed.record#view", record: {
+      $type: "app.bsky.embed.record#viewRecord", uri: "at://did:plc:quoted/app.bsky.feed.post/wafrn", cid: item().post.cid,
+      author: { did: "did:plc:quoted", handle: "wafrn.net" }, value: record, indexedAt: record.createdAt,
+    } } });
+    expect(card(quoted)).toContain("But the real problem is “how to make the ui for this nice”");
+    expect(card(quoted, muted)).not.toContain("ui for this nice");
+
+    const customAsk = {
+      $type: "app.bsky.feed.post", createdAt: "2026-12-22T16:39:33.252Z",
+      text: "Cora :badge: asked: Will we get *blinks cutely* tags? I just need some e[...]",
+      fediverseId: "https://app.wafrn.net/fediverse/post/ask-2",
+      fullText: '<p>@user@app.wafrn.net <a href="https://app.wafrn.net/fediverse/post/ask-2">asked</a> </p> <blockquote>Will we get *blinks cutely* tags?</blockquote> <p>I just need some energy to do it.</p>',
+    };
+    const askEl = document.createElement("div");
+    askEl.innerHTML = card(item({ record: customAsk }));
+    expect(askEl.querySelector('[data-social-feed-section="body"]')?.textContent).toContain("I just need some energy to do it.");
+    expect(askEl.querySelector('[data-social-feed-section="body"] em')).toBeNull();
+
+    const spoofed = { ...record, text: "Unrelated preview [...]" };
+    expect(card(item({ record: spoofed }))).toContain("Unrelated preview [...]");
+    const edited = { ...record, originalText: "Old", updatedAt: "2026-12-22T16:40:00.000Z" };
+    expect(card(item({ record: edited }))).toContain("B[...]");
+  });
   it("renders the full long quoted post and still moderates words beyond character 300", () => {
     const text = "Visible content ".repeat(250) + "secret-tail";
     const quoted = item({ embed: { $type: "app.bsky.embed.record#view", record: {
@@ -94,6 +178,7 @@ describe("Social Post Rendering", () => {
     element.innerHTML = card(item({ author: { ...author, pronouns: "  they/them  " } }));
     const pronouns = Array.from(element.querySelectorAll("span")).find(node => node.textContent === "they/them")!;
     expect(pronouns.textContent).toBe("they/them");
+    expect(pronouns.className).toContain("text-muted-foreground");
     expect(pronouns.closest("a")!.textContent).toBe("Other they/them");
   });
   it("omits absent and blank author pronouns", () => {
@@ -103,16 +188,38 @@ describe("Social Post Rendering", () => {
       expect(element.querySelector("[data-social-feed-section=author] a.block")?.textContent).toBe("Other");
     }
   });
+  it("shows a linked yellow feed avatar and one attribution chip per reposter", () => {
+    const sourceFeed = { kind: "feed" as const, uri: "at://did:plc:feed/app.bsky.feed.generator/science",
+      name: "Science", avatar: "https://images.example/science.png", pinned: false };
+    const value = { ...item(), sourceFeed, repostedBy: [author, { did: "did:plc:friend", handle: "friend.test", displayName: "Friend" }] };
+    const element = document.createElement("div");
+    element.innerHTML = card(value);
+    const chip = element.querySelector('a[aria-label="From Feed: Science"]')!;
+    expect(chip.className).toContain("bg-yellow-100");
+    expect(chip.textContent).toBe("Science");
+    expect(chip.getAttribute("href")).toBe(`/social?feed=${encodeURIComponent(sourceFeed.uri)}`);
+    expect(chip.querySelector("img")?.getAttribute("src")).toBe(sourceFeed.avatar);
+    expect(Array.from(element.querySelectorAll("p")).map(p => p.textContent).filter(text => text?.startsWith("Reposted by")))
+      .toEqual(["Reposted by Other", "Reposted by Friend"]);
+  });
   it("shows the reposter's own pronouns beside their attribution name", () => {
     const value = item();
     value.reason = { $type: "app.bsky.feed.defs#reasonRepost", by: {
       did: "did:plc:reposter", handle: "reposter.test", displayName: "Reposter", pronouns: "she/her",
+      viewer: { followedBy: "at://did:plc:reposter/app.bsky.graph.follow/in", following: "at://did:plc:viewer/app.bsky.graph.follow/out" },
     }, indexedAt: value.post.indexedAt };
     const element = document.createElement("div");
     element.innerHTML = card(value);
     const pronouns = Array.from(element.querySelectorAll("span")).find(node => node.textContent === "she/her")!;
     expect(pronouns.textContent).toBe("she/her");
-    expect(pronouns.closest("a")!.textContent).toBe("Reposter she/her");
+    expect(pronouns.hasAttribute("data-pronouns")).toBe(true);
+    expect(pronouns.closest("p")?.className).toContain("[&_[data-pronouns]]:text-inherit");
+    const link = pronouns.closest("a")!;
+    expect(link.textContent).toBe("Reposter she/her");
+    expect(link.nextElementSibling?.textContent).toBe("Mutuals");
+    expect(link.nextElementSibling?.classList.contains("text-inherit")).toBe(true);
+    expect(link.parentElement?.classList.contains("items-center")).toBe(true);
+    expect(link.parentElement?.classList.contains("flex-wrap")).toBe(true);
   });
   it("hides pronouns with moderated author and reposter identities", () => {
     const hidden = { ...author, pronouns: "private-pronouns", labels: [{
@@ -198,6 +305,71 @@ describe("Social Post Rendering", () => {
     expect(authorLinks[1]!.classList.contains("max-w-full")).toBe(true);
     expect(authorLinks[2]!.classList.contains("max-w-full")).toBe(true);
   });
+  it("loads listening activity only for visible authors and shares it between feed and detail", async () => {
+    const cache = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const onOpen = mock(() => {});
+    const restores: (() => void)[] = [];
+    for (const [name, value] of Object.entries({
+      getComputedStyle: window.getComputedStyle.bind(window),
+      PointerEvent: window.MouseEvent,
+      requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+      cancelAnimationFrame: clearTimeout,
+    })) {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+      Object.defineProperty(globalThis, name, { configurable: true, value });
+      restores.push(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
+    }
+    const observers = new Set<IntersectionObserverCallback>();
+    const original = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+    Object.defineProperty(globalThis, "IntersectionObserver", { configurable: true, value: class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe() { observers.add(this.callback); }
+      disconnect() { observers.delete(this.callback); }
+    } });
+    const load = spyOn(TealClient, "loadTealListeningStatus").mockResolvedValue({
+      trackName: "Teardrop", artists: ["Massive Attack"], startedAt: Date.now(), expiresAt: Date.now() + 60_000,
+    });
+    try {
+      const value = item();
+      value.reason = { $type: "app.bsky.feed.defs#reasonRepost", by: { did: "did:plc:another", handle: "another.test" }, indexedAt: value.post.indexedAt };
+      render(<QueryClientProvider client={cache}>
+        <SocialPostCard item={value} moderation={moderation} onOpen={onOpen} />
+        <SocialPostCard item={item()} moderation={moderation} detailedTimestamp />
+        <SocialComposerQuotePreview post={item({ author: { ...author, did: "did:plc:composer" } }).post} moderation={moderation} />
+        <SocialPostCard showListening={false} analyticsSurface="messages" item={item({ author: { ...author, did: "did:plc:chat" } })} moderation={moderation} />
+        <SocialPostCard item={item({ author: { ...author, did: "did:plc:blocked", viewer: { blockedBy: true } } })} moderation={moderation} />
+      </QueryClientProvider>);
+      expect(load).not.toHaveBeenCalled();
+      for (const notify of observers) notify([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+      const name = "Listening to Teardrop by Massive Attack on teal.fm";
+      const badge = await screen.findByRole("button", { name });
+      expect(badge.closest("a")).toBeNull();
+      expect((await screen.findByRole("status", { name })).textContent).toContain("Now Playing");
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(load).toHaveBeenCalledWith(author.did, expect.any(AbortSignal));
+      fireEvent.focus(badge);
+      expect((await screen.findByRole("tooltip")).textContent).toContain("teal.fm");
+      fireEvent.blur(badge);
+      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+      fireEvent.mouseEnter(badge);
+      fireEvent.mouseMove(badge);
+      expect((await screen.findByRole("tooltip")).textContent).toContain("Teardrop");
+      fireEvent.keyDown(badge, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+      fireEvent.pointerDown(badge);
+      fireEvent.pointerUp(badge);
+      fireEvent.click(badge);
+      expect(onOpen).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.getByRole("tooltip").textContent).toContain("Massive Attack"));
+    } finally {
+      cleanup();
+      cache.clear();
+      load.mockRestore();
+      restores.forEach(restore => restore());
+      if (original) Object.defineProperty(globalThis, "IntersectionObserver", original);
+      else Reflect.deleteProperty(globalThis, "IntersectionObserver");
+    }
+  });
   it("renders plain text, attribution and canonical Bluesky links", () => {
     const value = item({
       record: {
@@ -231,13 +403,13 @@ describe("Social Post Rendering", () => {
     expect(html.indexOf("Replying To")).toBeLessThan(html.indexOf("Open Profile: Other"));
     const unavailable = card({ ...value, reply: { root: parent, parent: { $type: "app.bsky.feed.defs#notFoundPost", uri: value.post.uri, notFound: true } } });
     expect(unavailable).toContain("lucide-message-circle");
-    expect(unavailable).toContain("Replying To an unavailable post");
+    expect(unavailable).toContain("Replying To an unavailable Post");
     const withheld = card({ ...value, reply: { root: parent, parent: { ...parent, author: { ...author, viewer: { muted: true } } } } });
     expect(withheld).toBe("");
   });
   it("opens the attributed parent or quote from its chip without opening the enclosing post", () => {
     const value = item();
-    const author = { did: "did:plc:jules", handle: "jules.test", avatar: "https://example.com/jules.jpg" };
+    const author = { did: "did:plc:jules", handle: "jules.test", displayName: "Jules Test", pronouns: " they/them ", avatar: "https://example.com/jules.jpg" };
     const parent = { ...value.post, $type: "app.bsky.feed.defs#postView" as const, author, uri: `${value.post.uri}parent` };
     const quote = { $type: "app.bsky.embed.record#viewRecord" as const, author, uri: `${value.post.uri}quote`,
       cid: parent.cid, value: parent.record, indexedAt: parent.indexedAt };
@@ -247,7 +419,11 @@ describe("Social Post Rendering", () => {
     render(<SocialPostCard item={value} moderation={moderation} onOpen={() => opened.push(value.post.uri)} onOpenPost={post => opened.push(post.uri)} />);
     try {
       for (const label of ["Replying To", "Quoted Post"]) {
-        const chip = screen.getByRole("link", { name: label + " @jules.test" });
+        const chip = screen.getByRole("link", { name: label + " Jules Test they/them" });
+        expect(chip.textContent).toContain("Jules Test they/them");
+        expect(chip.querySelector("strong")?.textContent).toBe("Jules Test");
+        expect(chip.querySelector("[data-pronouns]")?.closest("strong")).toBeNull();
+        expect(chip.textContent).not.toContain("@jules.test");
         expect(chip.querySelector('img[width="18"]')).not.toBeNull();
         fireEvent.click(chip);
       }
@@ -261,7 +437,7 @@ describe("Social Post Rendering", () => {
       root: { uri: "at://did:plc:parent/app.bsky.feed.post/root", cid: value.post.cid },
     } };
     const html = card(value);
-    expect(html).not.toContain("Replying To an unavailable post");
+    expect(html).not.toContain("Replying To an unavailable Post");
     expect(html).toContain("lucide-message-circle");
   });
   it("does not attribute ordinary feed posts to a like or quote", () => {
@@ -585,4 +761,38 @@ describe("Social Post Rendering", () => {
       moderateSocialPost({ ...post, author }, hidden).ui("contentList").filter,
     ).toBe(true);
   });
+});
+
+it("only badges mutual relationships in the feed", () => {
+  const followedBy = "at://did:plc:other/app.bsky.graph.follow/incoming";
+  const following = "at://did:plc:viewer/app.bsky.graph.follow/outgoing";
+  const mutual = card(item({ author: { ...author, viewer: { followedBy, following } } }));
+  expect(mutual).toContain("Mutuals");
+  expect(mutual).not.toContain("Follows You");
+  for (const viewer of [{ followedBy }, { following }, {}]) {
+    expect(card(item({ author: { ...author, viewer } }))).not.toMatch(/Mutuals|Follows You/);
+  }
+});
+
+it("uses the chosen terminology in feed controls and badges while preserving the author's words", () => {
+  const terms = spyOn(Terminology, "useSocialTerminology").mockReturnValue({
+    ...socialTerms({ post: "Skeet", follower: "oomf", mutual: "moot" }),
+    update: () => {},
+  });
+  try {
+    const viewer = {
+      followedBy: "at://did:plc:other/app.bsky.graph.follow/incoming",
+      following: "at://did:plc:viewer/app.bsky.graph.follow/outgoing",
+    };
+    const html = card(item({
+      author: { ...author, viewer, displayName: "Post Malone" },
+      record: { $type: "app.bsky.feed.post", text: "Posts and Mutuals", createdAt: "2026-10-09T10:00:00.000Z" },
+    }));
+    expect(html).toContain('aria-label="Open Skeet"');
+    expect(html).toContain(">moots<");
+    expect(html).toContain("Post Malone");
+    expect(html).toContain("Posts and Mutuals");
+  } finally {
+    terms.mockRestore();
+  }
 });

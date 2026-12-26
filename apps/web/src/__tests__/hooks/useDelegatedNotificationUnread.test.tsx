@@ -19,8 +19,6 @@ function Wrapper({ children }: { children: ReactNode }) { return <QueryClientPro
 
 beforeEach(() => {
   window.localStorage.clear();
-  const flag = process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = "true";
-  restores.push(() => { if (flag === undefined) delete process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED; else process.env.NEXT_PUBLIC_BRAND_ACCOUNTS_ENABLED = flag; });
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did: owner }, getOAuthSession: () => ({ did: owner }) as unknown as OAuthSession, oauthSessionReloadSeq: 0 }) as ReturnType<typeof Auth.useAuth>); restores.push(() => auth.mockRestore());
   const network = spyOn(Network, "getAtprotoNetwork").mockReturnValue({ publicAppView: "https://appview.test", plcDirectory: "https://plc.test", handleResolver: "https://appview.test", appViewDid: "did:web:appview.test" }); restores.push(() => network.mockRestore());

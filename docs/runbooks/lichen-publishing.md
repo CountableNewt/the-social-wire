@@ -11,7 +11,7 @@ Issue [#380](https://tangled.org/samclemente.me/the-social-wire/issues/380) trac
 
 ## Automatic Publishing
 
-`.tangled/workflows/publish-docs.yml` runs on `main` changes to either guide, the inventory, release pin, publishing script or workflow. It also supports operator-triggered runs. It does not publish from pull requests or Development. Development receives the same source first; the existing parity guard checks Production changes against current `dev`.
+`.github/workflows/publish-docs.yml` runs on `main` changes to either guide, the inventory, release pin, publishing script or workflow. It also supports operator-triggered runs. It does not publish from pull requests or Development. Development receives the same source first; the existing parity guard checks Production changes against current `dev`.
 
 `scripts/ci/publish-docs.mjs` verifies the canonical repository, clean immutable checkout, default branch and current `main` tip. It verifies the shared publisher commit and SHA-256 source archive from `docs/lichen-publisher.json` before building. Tests, vet and build use the digest-pinned official Go container with no publishing credentials. The static CLI then runs with the encrypted state key and dedicated Git SSH identity. The CLI checks the current source tip again before each PDS write.
 
@@ -27,7 +27,7 @@ bash scripts/check-wiki-links.sh docs/user-guide
 lichen-publish --validate --root . --config docs/lichen-sources.json
 ```
 
-Offline checks make zero remote writes. `--validate` rewrites approved relative links and wikilinks to canonical Lichen URLs, preserving fragments. Unsupported assets and links to excluded files fail with diagnostics. Use reviewed Tangled source URLs for excluded material. Fragment existence and complete Markdown-extension support are not implied by source validation.
+Offline checks make zero remote writes. `--validate` rewrites approved relative links and wikilinks to canonical Lichen URLs, preserving fragments. Unsupported assets and links to excluded files fail with diagnostics. Use reviewed GitHub source URLs for excluded material. Fragment existence and complete Markdown-extension support are not implied by source validation.
 
 `lichen-publish HANDLE` signs in through OAuth. An explicit password selects password authentication; a supplied password is never stored. OAuth uses account/PDS and authorization-server discovery, PAR, PKCE, state/issuer checks and DPoP. The grant requests only `atproto` and create access to `wiki.lichen.note` and `wiki.lichen.noteRevision`. No broad fallback is used. Local session files require private directories (0700), private files (0600), and no symlinks.
 
@@ -45,7 +45,7 @@ Use the pinned binary, current reviewed source, correct SSH identity and injecte
 
 ## Durable State and Serialization
 
-The `ci-state/social-wire` branch in the shared repository stores only AES-256-GCM ciphertext. Its payload contains the publishing journal, OAuth session and non-expiring lease. `LICHEN_STATE_KEY` is a base64-encoded 32-byte secret stored only in Tangled secrets and protected operator recovery storage. Plaintext tokens and the key never enter Git.
+The `ci-state/social-wire` branch in the shared repository stores only AES-256-GCM ciphertext. Its payload contains the publishing journal, OAuth session and non-expiring lease. `LICHEN_STATE_KEY` is a base64-encoded 32-byte secret stored only in GitHub Actions secrets and protected operator recovery storage. Plaintext tokens and the key never enter Git.
 
 Acquisition, every checkpoint and release use an exact Git ref compare-and-swap and remote readback. Overlapping runs fail to acquire the lease. Before a page mutation, its fixed note/revision IDs, timestamp, intended content hash and observed head are durably encrypted and pushed. Refreshed OAuth tokens are checkpointed before a retry can send another authenticated request. A failed or uncertain checkpoint stops publishing and retains the lease.
 
@@ -55,12 +55,12 @@ The operator bootstraps once with `--bootstrap-state --import-session /private/s
 
 ## Credentials and Rotation
 
-Tangled repository secrets for `samclemente.me/the-social-wire`:
+GitHub Actions repository secrets for `CountableNewt/the-social-wire`:
 
 - `LICHEN_STATE_KEY`: encryption key for the durable session/journal.
 - `LICHEN_GIT_SSH_KEY`: dedicated approved account SSH key for state-branch writes.
 
-The reviewed Tangled host key is pinned in the publisher configuration. Runtime key files are private and removed after the run. Neither secret is passed into publisher tests or builds. Tangled withholds secrets from untrusted fork/patch runs; repository push access remains secret access. The publishing script additionally refuses PR, fork and non-main contexts. See [Tangled secrets](https://tangled.org/docs/spindles/secrets/).
+The reviewed Tangled host key is pinned in the publisher configuration. Runtime key files are private and removed after the run. Neither secret is passed into publisher tests or builds. Only protected main publishing jobs receive these secrets in this workflow. Repository push access remains secret access. The publishing script additionally refuses PR, fork and non-main contexts.
 
 The owner approved a dedicated key on the owner account for this integration. Tangled keys are account-wide; this is broader than a repo-scoped bot. Prefer a dedicated contributor identity and restricted collaborator account when available. The current OAuth grant is scoped to Lichen record creation, but the publishing identity must remain a contributor to both target wikis.
 

@@ -15,7 +15,7 @@ export async function refreshReaderUnreadCounts(args: {
   publicationIds: string[];
   signal: AbortSignal;
   isCurrentSession?: () => boolean;
-}): Promise<void> {
+}): Promise<"estimated" | undefined> {
   const revision = readFeedRefreshRevision(args.queryClient, args.oauthSession);
   const ids = [...new Set(args.publicationIds)];
   if (!ids.length) return;
@@ -54,4 +54,5 @@ export async function refreshReaderUnreadCounts(args: {
       accuracy: snapshot.accuracy, countedAt: snapshot.countedAt,
     }), current);
   });
+  return snapshots.some(snapshot => snapshot.accuracy === "estimated") ? "estimated" : undefined;
 }

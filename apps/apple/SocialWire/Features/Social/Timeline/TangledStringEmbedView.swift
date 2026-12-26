@@ -31,6 +31,15 @@ struct TangledStringEmbedView: View {
             }
             .buttonStyle(.plain)
 
+            if let description = metadata.description, !description.isEmpty {
+                Text(description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 10)
+            }
+
             Divider()
 
             Group {
@@ -82,7 +91,7 @@ struct TangledStringEmbedView: View {
                     .sensoryFeedback(.selection, trigger: isExpanded)
                 }
 
-                Text("\(lines.count) lines")
+                Text("\(metadata.contents.isEmpty ? 0 : lines.count) lines")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }

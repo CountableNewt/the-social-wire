@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,11 +100,34 @@ func TestUnreadAgeCandidateBranchesPreserveLegacySelection(t *testing.T) {
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("candidate rows=%v want=%v", got, want)
 				}
+				recorder := &boundaryQueryRecorder{rowsQueryer: db.Reader()}
+				var uris []string
+				err = forEachUnreadURI(ctx, recorder, testViewer, scopes, func(uri string) error {
+					uris = append(uris, uri)
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if recorder.calls != 2 || strings.Contains(recorder.query, "render_json") || !strings.HasPrefix(recorder.query, "SELECT DISTINCT uri FROM") {
+					t.Fatalf("expected scope lookup and one URI-only query, got %d calls: %s", recorder.calls, recorder.query)
+				}
+				if len(uris) != len(want) {
+					t.Fatalf("got %v, want %v", uris, want)
+				}
+				for i, uri := range uris {
+					if uri != want[i][0] {
+						t.Fatalf("subject %d = %s, want %s", i, uri, want[i][0])
+					}
+				}
 			})
 		}
 	}
 	if _, err := db.Writer().Exec("UPDATE appview_pds_read_state_authority SET projection_ready=0 WHERE viewer_did=?", testViewer); err != nil {
 		t.Fatal(err)
+	}
+	if err := forEachUnreadURI(ctx, db.Reader(), testViewer, []thinstore.PublicationScope{single}, func(string) error { return nil }); httpx.StatusOf(err) != 503 {
+		t.Fatalf("stale PDS projection accepted for mixed Mark All: %v", err)
 	}
 	if _, _, err := unreadCandidates(ctx, db.Reader(), testViewer, []thinstore.PublicationScope{single}); httpx.StatusOf(err) != 503 {
 		t.Fatalf("stale PDS projection accepted: %v", err)

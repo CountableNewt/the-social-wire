@@ -10,7 +10,7 @@ import type { Livestream, LivestreamInput, StreamOperation, StreamSnapshot } fro
 export function useLivestream(node: string) {
   const { session, getOAuthSession } = useAuth(), did = session?.did;
   const identity = useRef({ did, node }), mounted = useRef(true), locked = useRef(false), attempts = useRef(new Map<string, StreamOperation>());
-  const [operation, setOperation] = useState<{ pending: boolean; error?: string }>({ pending: false });
+  const [operation, setOperation] = useState({ pending: false });
   const scope = JSON.stringify([did, node]);
   const [snapshot, setSnapshot] = useState<StreamSnapshot & { scope: string }>({ messages: [], connected: false, scope });
   const cache = useQueryClient();
@@ -36,12 +36,11 @@ export function useLivestream(node: string) {
     requireSession(); if (locked.current) throw new Error("Wait For The Current Operation."); locked.current = true; setOperation({ pending: true });
     const key = JSON.stringify([did, node, name]); const attempt = attempts.current.get(key) ?? { rkey: rkey ?? TID.nextStr(), createdAt: new Date().toISOString() }; attempts.current.set(key, attempt);
     try { const result = await action({ ...attempt, assertCurrentAccount: () => { requireSession(); } }); requireSession(); attempts.current.delete(key); void cache.invalidateQueries({ queryKey: ["livestream", did, "records"] }).catch(() => undefined); return result; }
-    catch (error) { if (mounted.current && identity.current.did === did && identity.current.node === node) setOperation({ pending: true, error: error instanceof Error ? error.message : "Livestream Operation Failed." }); throw error; }
-    finally { locked.current = false; if (mounted.current && identity.current.did === did && identity.current.node === node) setOperation(previous => ({ ...previous, pending: false })); }
+    finally { locked.current = false; if (mounted.current && identity.current.did === did && identity.current.node === node) setOperation({ pending: false }); }
   }, [cache, did, node, requireSession]);
   return {
     did, streams: streams.data ?? [], loading: streams.isPending, ingests: ingests.data ?? [], snapshot: snapshot.scope === scope ? snapshot : { messages: [], connected: false } as StreamSnapshot, pending: operation.pending,
-    error: operation.error ?? streams.error?.message ?? ingests.error?.message,
+    error: streams.error?.message ?? ingests.error?.message,
     generateKey: () => run(`key:${crypto.randomUUID()}`, attempt => generateStreamKey(requireSession(), attempt)),
     save: (input: LivestreamInput, existing?: Livestream) => run(JSON.stringify(["save", input, existing?.uri]), attempt => saveLivestream(requireSession(), node, input, attempt, existing), existing?.uri.split("/").at(-1)),
     end: (stream: Livestream) => run(`end:${stream.uri}`, attempt => endLivestream(requireSession(), stream, attempt), stream.uri.split("/").at(-1)),

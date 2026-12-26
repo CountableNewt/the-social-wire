@@ -1,5 +1,6 @@
 "use client";
 
+import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useState } from "react";
 import { ExternalLink, Maximize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ export function CashtagChartCard({ tickers }: { tickers: readonly string[] }) {
 }
 
 function CashtagChart({ quote, quotes, onSelect }: { quote: MarketQuote; quotes: MarketQuote[]; onSelect: (ticker: string) => void }) {
+  const terms = useSocialTerminology();
   const [range, setRange] = useState<MarketRange>("1M");
   const [expanded, setExpanded] = useState(false);
   const chart = useMarketChart(quote.ticker, range);
@@ -62,7 +64,7 @@ function CashtagChart({ quote, quotes, onSelect }: { quote: MarketQuote; quotes:
     </div>
     <div className="flex flex-wrap items-center gap-2 px-3.5 py-2">
       <MarketRangeToggle value={range} onChange={setRange} />
-      {quotes.length > 1 ? <div className="ml-auto flex flex-wrap gap-1" role="group" aria-label="Cashtags in Post">
+      {quotes.length > 1 ? <div className="ml-auto flex flex-wrap gap-1" role="group" aria-label={`Cashtags in ${terms.post}`}>
         {quotes.map(item => <button
           key={item.ticker} type="button" aria-pressed={item.ticker === quote.ticker} onClick={() => onSelect(item.ticker)}
           className={cn("rounded-full px-2 py-0.5 text-xs font-semibold transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",

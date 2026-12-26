@@ -71,11 +71,19 @@ export async function getSocialModerationSettings(session: OAuthSession, signal?
   return { moderation, labelers };
 }
 
+export function socialLabelOptions(definition: InterpretedLabelValueDefinition) {
+  const warning = definition.blurs === "content" || definition.blurs === "media" || definition.severity === "alert";
+  const middle = warning ? "Warn" : definition.severity === "inform" ? "Show Badge" : undefined;
+  return { ignore: "Off", warn: middle, hide: "Hide" } as const;
+}
+
 export function socialLabelVisibility(definition: InterpretedLabelValueDefinition, moderation: ModerationOpts): { visibility: LabelPreference; disabled: boolean } {
   const adultDisabled = definition.flags.includes("adult") && !moderation.prefs.adultContentEnabled;
   const override = moderation.prefs.labelers.find(item => item.did === definition.definedBy)?.labels[definition.identifier];
+  const preference = adultDisabled ? "hide" : !definition.configurable ? definition.defaultSetting : override ?? moderation.prefs.labels[definition.identifier] ?? definition.defaultSetting;
+  // A stored warn has no effect for filter-only labels.
   return {
-    visibility: adultDisabled ? "hide" : !definition.configurable ? definition.defaultSetting : override ?? moderation.prefs.labels[definition.identifier] ?? definition.defaultSetting,
+    visibility: preference === "warn" && !socialLabelOptions(definition).warn ? "ignore" : preference,
     disabled: adultDisabled || !definition.configurable,
   };
 }
@@ -105,7 +113,7 @@ export async function changeSocialLabeler(session: OAuthSession, change: SocialL
       const definition = service.definitions.find(item => item.identifier === change.label);
       if (!definition) throw new Error("This label is no longer available.");
       if (!agent.appLabelers.includes(change.did) && !preferences.moderationPrefs.labelers.some(item => item.did === change.did)) throw new Error("Subscribe to this labeler before changing its labels.");
-      if (!["ignore", "warn", "hide"].includes(change.visibility)) throw new Error("Choose Show, Warn, or Hide.");
+      if (!["ignore", "warn", "hide"].includes(change.visibility) || !socialLabelOptions(definition)[change.visibility]) throw new Error("Choose an available label setting.");
       if (socialLabelVisibility(definition, { userDid: session.did, prefs: preferences.moderationPrefs }).disabled) throw new Error("This label’s visibility cannot be changed.");
       await agent.setContentLabelPref(change.label, change.visibility, change.did);
     }

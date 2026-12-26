@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, pipelineVerified, prepareSourceArchive, requiredWorkflows, unifiedWorkflow, verificationShards, releaseWorkflow, verifyCandidate, verifyPreviewDomainStaging, verifyWorkflowProvenance, waitForVerification } from './tangled-deploy.mjs';
+import { activateCandidate, assertCurrentBranch, command, commandFailureClass, deploy, deploymentArguments, deploymentContext, deploymentTargets, findPushVerificationPipeline, pipelineVerified, prepareSourceArchive, requiredWorkflows, unifiedWorkflow, verificationShards, releaseWorkflow, verifyCandidate, verifyPreviewDomainStaging, verifyWorkflowProvenance, waitForVerification } from './tangled-deploy.mjs';
 
-const sha = 'a'.repeat(40), repo = 'did:plc:akmh2xiv3o33rhjl6v3iyn6n';
+const sha = 'a'.repeat(40), repo = 'did:plc:k5ntnrs3u7ttf2zzdod4bdln';
 const environment = {
   TANGLED_REF: 'refs/heads/dev', TANGLED_REF_NAME: 'dev', TANGLED_SHA: sha,
   TANGLED_PIPELINE_KIND: 'manual', TANGLED_PIPELINE_ID: '3mdeploy', TANGLED_REPO_REPO_DID: repo,
@@ -25,23 +25,16 @@ function pipeline(overrides = {}) {
       source: { $type: 'org.tangled.ci.defs#fileSource', repo, commit: sha, path: `.tangled/workflows/${id}` } } })), ...overrides };
 }
 
-test('verification is sharded, releases are protected, and manual recovery remains available', () => {
-  const workflows = '../../.tangled/workflows/';
-  const source = id => readFileSync(new URL(workflows + id, import.meta.url), 'utf8');
-  for (const id of verificationShards.keys()) {
-    const yaml = source(id);
-    assert.match(yaml, /event: pull_request/);
-    assert.match(yaml, /event: push/);
-    assert.ok(yaml.includes('node scripts/ci/tangled-ci.mjs shard ' + id));
-    assert.equal(yaml.includes('event: manual'), id === unifiedWorkflow);
-  }
-  assert.match(source(releaseWorkflow), /event: push\n    branch: \[main, dev\]/);
-  assert.doesNotMatch(source(releaseWorkflow), /pull_request|event: manual/);
-  assert.match(source(releaseWorkflow), /node scripts\/ci\/tangled-ci.mjs release/);
-  for (const id of ['deploy.yml', 'pilot-atcr.yml']) {
-    assert.match(source(id), /event: manual/);
-    assert.doesNotMatch(source(id), /event: push|event: pull_request/);
-  }
+test('only verified protected pushes automatically call the Actions deployment', () => {
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8').split('\n  release:')[1];
+  assert.match(ci, /needs: required/);
+  assert.ok(ci.includes("!cancelled() && needs.required.result == 'success' &&"));
+  assert.match(ci, /github.event_name == 'push'/);
+  assert.match(ci, /uses: .*deploy.yml/);
+  const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8');
+  assert.match(deploy, /workflow_dispatch:/);
+  assert.match(deploy, /workflow_call:/);
+  assert.doesNotMatch(deploy, /pull_request/);
 });
 
 test('deployment context requires manual release, explicit verification selection and protected branch', () => {
@@ -369,6 +362,14 @@ test('candidate smoke requires provider readiness, exact generic Git metadata an
   assert.equal(verifyCandidate(candidate, context, execute), 'dpl_verified');
   assert.ok(calls.some(args => args[0] === 'curl' && args[1] === '/oauth-client-metadata.json'));
   assert.ok(calls.some(args => args[0] === 'curl' && args[1] === brandingAsset));
+  const github = { githubCommitOrg: 'CountableNewt', githubCommitRepo: 'the-social-wire', githubCommitRef: 'dev', githubCommitSha: sha };
+  const withMetadata = meta => verifyCandidate(candidate, context, (tool, args, options) =>
+    args[0] === 'api' ? JSON.stringify({ ...details, meta }) : execute(tool, args, options));
+  assert.equal(withMetadata(github), 'dpl_verified');
+  for (const invalid of [{ githubCommitOrg: 'fork' }, { githubCommitRepo: 'other' }, { githubCommitRef: 'main' },
+    { githubCommitSha: 'b'.repeat(40) }, { gitCommitRef: 'dev' }, { gitCommitRef: 'main', gitCommitSha: sha }]) {
+    assert.throws(() => withMetadata({ ...github, ...invalid }));
+  }
   for (const override of [{ id: undefined }, { id: 'dpl_invalid/path' }, { projectId: 'prj_other' }, { readyState: 'ERROR' }, { target: 'production' }, { meta: { gitCommitRef: 'main', gitCommitSha: sha } }, { meta: { gitCommitRef: 'dev', gitCommitSha: 'b'.repeat(40) } }]) {
     assert.throws(() => verifyCandidate(candidate, context, () => JSON.stringify({ ...details, ...override })));
   }
@@ -575,11 +576,19 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
       assert.equal(calls.length, 1);
       assert.equal(calls[0][0], 'api');
     }
-    assert.throws(() => verifyCandidate(candidate, context, (_tool, args) =>
-      args[0] === 'api' ? JSON.stringify({ ...details, env: required }) : '{}'), /scheduling metadata/);
+    if (name === 'consolidated') {
+      for (const partial of [[], ['LATR_GATEWAY_CLIENT_ID'], ['LATR_GATEWAY_API_KEY'], ['LATR_IOS_PROXY_URL']]) {
+        assert.throws(() => verifyCandidate(candidate, context, () =>
+          JSON.stringify({ ...details, env: [...required, ...partial] })), /LATR_GATEWAY/);
+      }
+    }
+    for (const credential of ['LATR_GATEWAY_CLIENT_CREDENTIAL', 'LATR_GATEWAY_OFFICIAL_CLIENT_CREDENTIALS']) {
+      assert.throws(() => verifyCandidate(candidate, context, (_tool, args) =>
+        args[0] === 'api' ? JSON.stringify({ ...details, env: [...required, credential] }) : '{}'), /scheduling metadata/);
+    }
     const smokePaths = [];
     verifyCandidate(candidate, context, (_tool, args) => {
-      if (args[0] === 'api') return JSON.stringify({ ...details, env: required });
+      if (args[0] === 'api') return JSON.stringify({ ...details, env: [...required, 'LATR_GATEWAY_CLIENT_ID', 'LATR_GATEWAY_API_KEY'] });
       smokePaths.push(args[1]);
       if (args[1] === '/oauth/scheduling/client-metadata.json') return JSON.stringify({ client_id: 'https://api.testing.thesocialwire.app' + args[1] });
       if (args[1] === '/login') return loginHTML;
@@ -595,12 +604,12 @@ test('READY backend candidates missing branch-scoped runtime variables fail befo
 const artifactProject = 'prj_LvFeZ9T0TFKITd8TmARy0a0sj8nV', artifactTeam = 'team_bkhdFggoSZpUiLHe0aLuShOR';
 const artifactDigest = `sha256:${'c'.repeat(64)}`;
 const artifactImage = `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/social-wire-appview@${artifactDigest}`;
-const artifactSurfaces = ['reader', 'publishing', 'scheduling', 'analytics', 'integrations', 'maintenance'];
+const artifactSurfaces = ['appview'];
 const artifactPlatformImages = Object.fromEntries(artifactSurfaces.map((surface, index) => [surface, `vcr.vercel.com/sam-clemente-s-team/the-social-wire-web/${surface}@sha256:${String(index).repeat(64)}`]));
 const artifactNative = { regions: ['sfo1'], env: { RUNTIME_MODE: 'serverless', DATABASE_BACKEND: 'turso', JOBS_RUNNER_MODE: 'external' },
   services: { web: { framework: 'nextjs' }, ...Object.fromEntries(artifactSurfaces.map(surface => [surface, { root: 'services/appview', framework: 'go', entrypoint: `cmd/${surface}/main.go`, buildCommand: 'native build', functions: { [`cmd/${surface}/main.go`]: { maxDuration: 300, regions: ['sfo1'] } } }])) },
-  rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'integrations' } }], schedules: { maintenance: { schedule: '*/15 * * * *' } } };
-const artifactRuntimeEnv = ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN', 'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET', 'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
+  rewrites: [{ source: '/v1/semble/(.*)', destination: { service: 'appview' } }], schedules: { maintenance: { schedule: '*/15 * * * *' } } };
+const artifactRuntimeEnv = ['LATR_GATEWAY_CLIENT_CREDENTIAL', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'SCHEDULING_TURSO_DATABASE_URL', 'SCHEDULING_TURSO_AUTH_TOKEN', 'DATABASE_BACKEND', 'RUNTIME_MODE', 'JOBS_RUNNER_MODE', 'JOBS_SECRET', 'CRON_SECRET', 'PDS_ATTESTATION_RECEIPT_SECRET', 'SOCIAL_DRAFT_STORAGE_KEY', 'SCHEDULING_STORAGE_KEY', 'BLOB_READ_WRITE_TOKEN'];
 const appUnauthorized = '{"error":{"message":"Missing Authorization header"}}\n401 application/json';
 const xrpcUnauthorized = '{"error":"AuthRequired","message":"Missing Authorization header"}\n401 application/json';
 
@@ -617,7 +626,7 @@ function artifactReleaseFixture({ branch = 'dev', withArtifact = true, artifactI
   write('scripts/ci/development-parity.mjs', 'trusted guard fixture\n'); write('services/appview/internal/source.go', 'image source\n');
   git(['add', '.']); git(['commit', '-qm', 'accepted artifact source']);
   const sourceCommit = git(['rev-parse', 'HEAD']), sourceTree = git(['rev-parse', 'HEAD^{tree}']);
-  const manifest = { version: 2, service: 'appview', repository: 'did:plc:akmh2xiv3o33rhjl6v3iyn6n', surfaces: artifactSurfaces, source: { commit: sourceCommit, tree: sourceTree, pipeline: 'accepted-pilot' },
+  const manifest = { version: 2, service: 'appview', repository: 'did:plc:k5ntnrs3u7ttf2zzdod4bdln', surfaces: artifactSurfaces, source: { commit: sourceCommit, tree: sourceTree, pipeline: 'accepted-pilot' },
     atcr: { image: `atcr.io/samclemente.me/social-wire-appview@${artifactDigest}`, digest: artifactDigest }, vcr: { image: artifactImage, digest: artifactDigest },
     development: { deploymentId: 'dpl_accepted', url: 'https://accepted.vercel.app', projectId: artifactProject, commit: sourceCommit, branch: 'dev', target: 'preview', readyState: 'READY', vcrImage: artifactImage, surfacesHealthy: true } };
   write(withArtifact && !artifactInput ? 'config/appview-container-artifact.json' : 'release-note.txt', withArtifact && !artifactInput ? JSON.stringify(manifest) : 'release record\n');
@@ -939,4 +948,27 @@ for (const operation of ['build', 'deploy']) test(`captured Vercel ${operation} 
     if (diagnostic) rmSync(diagnostic, { recursive: true, force: true });
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('manual releases locate the push verification pipeline for their exact protected revision', async () => {
+  const push = (id, overrides = {}) => ({ id, repo, commit: sha, trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/dev', oldSha: 'b'.repeat(40), newSha: sha }, ...overrides });
+  const pages = [
+    { cursor: 'next', pipelines: [
+      { id: '3mmanual', repo, commit: sha, trigger: { $type: 'org.tangled.ci.trigger.manual', repo, ref: 'refs/heads/dev', commit: sha } },
+      push('3mmain', { trigger: { $type: 'org.tangled.event.push', repo, ref: 'refs/heads/main', oldSha: 'b'.repeat(40), newSha: sha } }),
+      push('3mother', { commit: 'c'.repeat(40) }),
+    ] },
+    { cursor: 'next', pipelines: [push('3mpush')] },
+  ];
+  const requested = [];
+  const request = async url => {
+    requested.push(url.searchParams.get('cursor'));
+    assert.equal(url.origin + url.pathname, 'https://spindle.tangled.network/xrpc/org.tangled.ci.queryPipelines');
+    return new Response(JSON.stringify(pages.shift()));
+  };
+  assert.equal(await findPushVerificationPipeline(environment, { request }), '3mpush');
+  assert.deepEqual(requested, [null, 'next']);
+  await assert.rejects(findPushVerificationPipeline(environment, { request: async () => new Response(JSON.stringify({ pipelines: [] })) }), /No push verification pipeline/);
+  await assert.rejects(findPushVerificationPipeline({ ...environment, TANGLED_REPO_REPO_DID: 'did:plc:other' }, { request }), /canonical repository/);
+  await assert.rejects(findPushVerificationPipeline({ ...environment, TANGLED_REF: 'refs/heads/feature' }, { request }), /main or dev branch/);
 });

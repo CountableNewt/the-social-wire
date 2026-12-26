@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmArticleSave } from "@/lib/confirmArticleSave";
 import { LATR_REPO_OAUTH_SCOPES } from "@/lib/latrCollections";
 import { useForegroundFeaturePermissions } from "@/hooks/useForegroundFeaturePermissions";
 import { useMemo } from "react";
@@ -329,7 +330,7 @@ export function useArchiveHttpsReadLaterMutation() {
   };
 }
 
-export function useSaveReadLaterEntryMutation() {
+export function useSaveReadLaterEntryMutation(options?: { confirmSlowSave?: boolean }) {
   const clients = useReadLaterClients();
   const requirePermissions = useForegroundFeaturePermissions();
   const { getOAuthSession } = useAuth();
@@ -363,7 +364,11 @@ export function useSaveReadLaterEntryMutation() {
       }
       if (!clients) throw new Error("No read-later provider — not signed in");
       await requirePermissions("readLater", latrMutationPermissions(clients.did, ["repo:community.lexicon.bookmarks.bookmark?action=create&action=update", "repo:link.latr.bookmarks.metadata?action=create&action=update"]), clients.oauthSession);
-      await clients.provider.saveSubject(target.subject, normalizeLatrTags(params.tags ?? []));
+      const write = clients.provider.saveSubject(target.subject, normalizeLatrTags(params.tags ?? []));
+      if (options?.confirmSlowSave && !params.tags?.length) {
+        return confirmArticleSave(write, clients.bookmarks, target.subject);
+      }
+      await write;
     },
     onMutate: async (params) => {
       if (configured.serviceId === "semble") {
@@ -371,12 +376,16 @@ export function useSaveReadLaterEntryMutation() {
       }
       const keys = clients?.saveKeys ?? LEGACY_LATR_SAVE_QUERY_KEYS;
       const snapshot = await snapshotLatrSaveQueries(qc, keys);
-      const target = resolveReadLaterSaveTarget(params);
-      applyOptimisticLatrSaveInsert(
-        qc,
-        buildOptimisticBookmarkRow(target.subject, { ...target, tags: params.tags }),
-        keys,
-      );
+      // A cold list has no snapshot to restore on failure. Avoid creating a
+      // partial library that would leave failed saves marked as successful.
+      if (snapshot.previousActive !== undefined) {
+        const target = resolveReadLaterSaveTarget(params);
+        applyOptimisticLatrSaveInsert(
+          qc,
+          buildOptimisticBookmarkRow(target.subject, { ...target, tags: params.tags }),
+          keys,
+        );
+      }
       return { provider: "latr-gateway" as const, snapshot };
     },
     onError: (_error, _params, context) => {
@@ -406,14 +415,15 @@ export function useSaveReadLaterEntryMutation() {
 
 export function useEntryIsLatrSaved(
   entryId: string,
-  displayUrlHttps?: string | null
+  displayUrlHttps?: string | null,
+  options?: { cacheOnly?: boolean },
 ): boolean {
   const configured = useConfiguredReadLaterService();
   const usingSemble = configured.serviceId === "semble";
-  const { data } = useLatrMergedHttpsSaves("active", { enabled: !usingSemble });
+  const { data } = useLatrMergedHttpsSaves("active", { enabled: !options?.cacheOnly && !usingSemble });
   const semble = useSembleCollectionItems(
     configured.sembleConnection?.collectionUri,
-    { enabled: usingSemble },
+    { enabled: !options?.cacheOnly && usingSemble },
   );
   const subject = displayUrlHttps?.trim() || entryId.trim();
   const normalizedSembleUrl = normalizeSembleUrl(subject);

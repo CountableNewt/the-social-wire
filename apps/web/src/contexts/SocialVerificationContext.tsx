@@ -5,8 +5,8 @@ import { useQueries } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { DEFAULT_VERIFICATION_PREFERENCES, VERIFICATION_STORAGE_PREFIX, loadCustomVerifications, parseVerificationPreferences, type CustomVerification, type VerificationPreferences } from "@/lib/socialVerification";
 
-const CHANGE_EVENT = "social-wire-verification-preferences";
-function subscribe(callback: () => void) {
+import { readVerificationCache, verificationChange as CHANGE_EVENT } from "@/lib/verificationSync";
+export function subscribeVerification(callback: () => void) {
   window.addEventListener("storage", callback);
   window.addEventListener(CHANGE_EVENT, callback);
   return () => { window.removeEventListener("storage", callback); window.removeEventListener(CHANGE_EVENT, callback); };
@@ -16,7 +16,7 @@ export function SocialVerificationProvider({ children }: { children: ReactNode }
   const { session } = useAuth(), did = session?.did;
   const currentDid = useRef(did);
   useLayoutEffect(() => { currentDid.current = did; }, [did]);
-  const raw = useSyncExternalStore(subscribe, () => {
+  const raw = useSyncExternalStore(subscribeVerification, () => {
     try { return did ? window.localStorage.getItem(VERIFICATION_STORAGE_PREFIX + did) : null; } catch { return null; }
   }, () => null);
   const preferences = useMemo(() => parseVerificationPreferences(raw), [raw]);
@@ -25,9 +25,9 @@ export function SocialVerificationProvider({ children }: { children: ReactNode }
   const error = queries.find(query => query.error)?.error;
   return <SocialVerificationContext.Provider value={{ preferences, records, available: !!did, loading: queries.some(query => query.isPending), error: error instanceof Error ? error.message : undefined, update: value => {
     if (!did || currentDid.current !== did) throw new Error("Your Account Changed. Reopen Settings.");
-    const previous = parseVerificationPreferences(window.localStorage.getItem(VERIFICATION_STORAGE_PREFIX + did));
+    const { choices: previous, base } = readVerificationCache(window.localStorage.getItem(VERIFICATION_STORAGE_PREFIX + did));
     const next = typeof value === "function" ? value(previous) : value;
-    window.localStorage.setItem(VERIFICATION_STORAGE_PREFIX + did, JSON.stringify(next));
+    window.localStorage.setItem(VERIFICATION_STORAGE_PREFIX + did, JSON.stringify({ ...next, pendingFrom: base ?? previous }));
     window.dispatchEvent(new window.Event(CHANGE_EVENT));
   }, retry: () => { queries.forEach(query => { void query.refetch(); }); } }}>{children}</SocialVerificationContext.Provider>;
 }
