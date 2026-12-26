@@ -45,7 +45,9 @@ export function cancelViewerFeedRefreshes(client: QueryClient, viewerDid: string
   // Silent cancellation must settle fetchStatus explicitly. Reverting would undo
   // newer optimistic data; reporting cancellation as an error would flash Retry.
   const cancelled = client.cancelQueries(filters, { revert: false, silent: true });
-  for (const query of queries) query.setState({ fetchStatus: "idle" });
+  for (const query of queries) {
+    if (query.state.fetchStatus !== "idle") query.setState({ fetchStatus: "idle" });
+  }
   return cancelled.then(() => {
     // A read action can happen in another pane during an initial feed load.
     // Cached feeds keep their data; cold active feeds need a replacement request.
@@ -94,7 +96,12 @@ export function readEntryMutationRevision(client: QueryClient, session: object, 
   return entryMutations.get(client)?.get(session)?.get(entryId) ?? 0;
 }
 
-const pendingBulkReads = new WeakMap<QueryClient, WeakMap<object, object>>();
+type BulkReadOperation = { publications?: ReadonlySet<string> };
+const pendingBulkReads = new WeakMap<QueryClient, WeakMap<object, BulkReadOperation>>();
+
+export function preparingReadPublications(client: QueryClient, session: object | null) {
+  return session ? pendingBulkReads.get(client)?.get(session)?.publications : undefined;
+}
 const bulkReadListeners = new WeakMap<QueryClient, Set<() => void>>();
 
 export function subscribeBulkReadPending(client: QueryClient, listener: () => void): () => void {
@@ -109,11 +116,11 @@ export function bulkReadPending(client: QueryClient, session: object | null): bo
 }
 
 /** Acquire before optimism so sidebar and toolbar actions cannot share an unconfirmed baseline. */
-export function acquireBulkRead(client: QueryClient, session: object): object | null {
+export function acquireBulkRead(client: QueryClient, session: object, publications?: ReadonlySet<string>): object | null {
   let sessions = pendingBulkReads.get(client);
   if (!sessions) { sessions = new WeakMap(); pendingBulkReads.set(client, sessions); }
   if (sessions.has(session)) return null;
-  const owner = {};
+  const owner = { publications };
   sessions.set(session, owner);
   bulkReadListeners.get(client)?.forEach(listener => listener());
   return owner;

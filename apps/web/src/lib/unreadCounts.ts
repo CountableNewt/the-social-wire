@@ -42,15 +42,16 @@ export function countUnreadCachedEntries(
 }
 
 /**
- * Counts distinct local read transitions not yet acknowledged by cached server rows.
+ * Counts net local read transitions against the cached server rows.
  * Pending intents remain optimistic until their complete manifest is confirmed.
  */
-export function countCachedReadEntries(
+function cachedReadTransitions(
   entries: EntryListItem[],
   isEntryRead: (entryId: string) => boolean,
   pendingEntryReadState?: (entryId: string) => boolean | undefined,
   baseline?: { countedAt?: string; entryReadAt?: (entryId: string) => string | undefined }
-): number {
+) {
+  let newlyUnread = 0;
   const countedAt = baseline?.countedAt ? Date.parse(baseline.countedAt) : NaN;
   const seen = new Set<string>();
   let count = 0;
@@ -61,6 +62,7 @@ export function countCachedReadEntries(
     // Pending reads may already have optimistically patched entry.isRead.
     // Acknowledged server reads are already excluded from the count baseline.
     if (pending === true) { count += 1; continue; }
+    if (pending === false && entry.isRead === true) newlyUnread += 1;
     if (pending === false || entry.isRead === true || !isEntryRead(entry.entryId)) continue;
     // A read synced before the server counted is already in its baseline even when
     // this cached row predates it; subtracting it again makes the badge depend on
@@ -69,7 +71,7 @@ export function countCachedReadEntries(
     if (readAt && Number.isFinite(countedAt) && Date.parse(readAt) <= countedAt) continue;
     count += 1;
   }
-  return count;
+  return { newlyRead: count, newlyUnread };
 }
 
 export type EffectivePublicationUnreadCountOptions = {
@@ -106,11 +108,11 @@ function reconcileCachedUnreadCount(serverCount: number, cached: EntryListItem[]
   if (cached.length === 0) return serverCount;
 
   const cachedUnread = countUnreadCachedEntries(cached, isEntryRead, options?.pendingEntryReadState);
-  const cachedRead = countCachedReadEntries(cached, isEntryRead, options?.pendingEntryReadState,
+  const { newlyRead, newlyUnread } = cachedReadTransitions(cached, isEntryRead, options?.pendingEntryReadState,
     { countedAt: options?.countedAt, entryReadAt: options?.entryReadAt });
-  const reconciled = Math.max(cachedUnread, serverCount - cachedRead);
+  const reconciled = Math.max(cachedUnread, serverCount - newlyRead + newlyUnread);
   if (options?.capRaiseToServerCount && serverCount > 0) {
-    return Math.min(reconciled, serverCount);
+    return Math.min(reconciled, serverCount + newlyUnread);
   }
   return reconciled;
 }

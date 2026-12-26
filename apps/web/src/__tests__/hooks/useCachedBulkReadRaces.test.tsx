@@ -209,6 +209,30 @@ it("ignores a bulk confirmation after its initiating hook unmounts", async () =>
   expect(env.unread).not.toHaveBeenCalled();
 });
 
+it("previews the scoped badge during preparation and restores it on failure without writing read flags", async () => {
+  const env = fixture();
+  const hook = env.mount();
+  await act(async () => {});
+  act(() => { void hook.result.current.bulk.applyMarkAllRead(); });
+  expect([...hook.result.current.state.pendingReadPublications ?? []]).toEqual([publication.publicationId]);
+  expect(hook.result.current.state.isEntryRead(entryId)).toBe(false);
+  await act(async () => env.bulk.reject(new Error("Unavailable")));
+  expect(hook.result.current.state.pendingReadPublications?.size).toBe(0);
+  expect(env.client.getQueryData<InfiniteData<EntriesPage>>(env.key)).toEqual(env.page);
+});
+
+it("retains only server-validated bulk rows when the durable overlay clears", async () => {
+  const env = fixture();
+  const hook = env.mount();
+  await act(async () => {});
+  const late = { ...env.page.pages[0].entries[0], entryId: "late" };
+  act(() => { void hook.result.current.bulk.applyMarkAllRead(); });
+  env.client.setQueryData(env.key, { ...env.page, pages: [{ entries: [...env.page.pages[0].entries, late] }] });
+  await act(async () => env.bulk.resolve({ ...env.confirmation, pendingSync: true, validatedEntryIds: [entryId] }));
+  const rows = env.client.getQueryData<InfiniteData<EntriesPage>>(env.key)?.pages[0].entries;
+  expect(rows?.map(row => row.isRead)).toEqual([true, false]);
+});
+
 it("shares the unread submission lock and applies only the validated preview without per-entry writes", async () => {
   const env = fixture(true);
   const gateway = spyOn(Projection, "markAllUnreadOnGateway").mockReturnValue(env.bulk.promise);
@@ -217,6 +241,7 @@ it("shares the unread submission lock and applies only the validated preview wit
   await act(async () => {});
   act(() => { void hook.result.current.bulk.applyMarkAllUnread(); });
   expect(hook.result.current.otherBulk.bulkDisabled).toBe(true);
+  expect(hook.result.current.state.pendingReadPublications?.size).toBe(0);
   await act(async () => { expect(await hook.result.current.otherBulk.applyMarkAllUnread()).toBe(false); });
   expect(gateway).toHaveBeenCalledTimes(1);
   expect(gateway).toHaveBeenCalledWith(alice, { kind: "publication", publicationId: publication.publicationId }, [entryId]);

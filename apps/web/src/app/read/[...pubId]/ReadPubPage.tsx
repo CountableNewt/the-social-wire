@@ -13,6 +13,7 @@ import type { EntryListItem } from "@/lib/atprotoClient";
 import type { AggregateAppViewFeed } from "@/lib/thinAppViewClient";
 import { useFeedDisplayPreferences } from "@/hooks/useFeedDisplayPreferences";
 import { useAuth } from "@/hooks/useAuth";
+import { effectiveEntryReadState } from "@/lib/pendingReadStateOverlay";
 import { readEntryMutationRevision } from "@/lib/feedRefreshCoordinator";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -126,7 +127,9 @@ export default function ReadPubPage({
         if (!automaticReadEnabled.current || getOAuthSession() !== oauth ||
           (explicitReadVersions.current.get(entryId) ?? 0) !== explicitVersion ||
           (oauth && readEntryMutationRevision(queryClient, oauth, entryId) !== mutationRevision)) return;
-        markEntryRead(entryId, markOptions);
+        if (!effectiveEntryReadState(entryId, entry.isRead, isEntryRead, pendingEntryReadState)) {
+          markEntryRead(entryId, markOptions);
+        }
       };
       setResolvingEntryId(null);
       toast.close(OPEN_ARTICLE_TOAST);
@@ -178,6 +181,8 @@ export default function ReadPubPage({
       setResolvingEntryId,
       session?.did,
       queryClient,
+      isEntryRead,
+      pendingEntryReadState,
       markEntryRead,
       markOptions,
     ],

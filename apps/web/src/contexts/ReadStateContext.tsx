@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -24,8 +25,9 @@ import {
   saveReadState,
   type EntryReadStateV1,
 } from "@/lib/entryReadStateStorage";
-import type { DiscoveredPublication } from "@/lib/atprotoClient";
+import { normalizeAtRepoParam, type DiscoveredPublication } from "@/lib/atprotoClient";
 import {
+  applyConfirmedUnreadDeltas,
   applyPublicationUnreadCountDelta,
   clearPublicationUnreadCounts,
 } from "@/lib/optimisticUnreadCounts";
@@ -39,13 +41,16 @@ import { PDS_READ_STATE_SYNC_EVENT, loadPDSReadStateSync, pdsReadStateEnabled, u
 import { PDSReadStateStatusProvider } from "@/contexts/PDSReadStateStatusContext";
 import { PDSReadStateSyncNotice } from "@/components/Account/PDSReadStateSyncNotice";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { cancelViewerFeedRefreshes, invalidateReadFeedRefreshes, recordReadEntryMutations } from "@/lib/feedRefreshCoordinator";
+import { cancelViewerFeedRefreshes, invalidateReadFeedRefreshes, preparingReadPublications, recordReadEntryMutations, subscribeBulkReadPending } from "@/lib/feedRefreshCoordinator";
 import type { EntriesPage } from "@/hooks/useEntries";
 import { toast } from "@/lib/toast";
 
 const READ_STATE_ERROR_TOAST = "read-state-error";
 
 type LocalReadAction = {
+  publicationId?: string;
+  originalRead: boolean;
+  startedAt: number;
   oauth: OAuthSession;
   read: boolean;
   previousRead: boolean;
@@ -83,7 +88,7 @@ const ReadStateContext = createContext<ReadStateContextValue | null>(null);
 
 export function ReadStateProvider({ children }: { children: ReactNode }) {
   const [readMaps, setReadMaps] = useState<Record<string, EntryReadStateV1>>({});
-  const { pendingEntries: pendingReadStates, pendingReadPublications } = usePendingPDSReadStateDetails();
+  const { pendingEntries: pendingReadStates, pendingReadPublications: queuedPublications } = usePendingPDSReadStateDetails();
   const [readEpoch, setReadEpoch] = useState(0);
   const actions = useRef(new Map<string, LocalReadAction>());
   const writes = useRef(new WeakMap<OAuthSession, Map<string, Promise<void>>>());
@@ -96,6 +101,16 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { session, getOAuthSession } = useAuth();
   const viewerDid = session?.did;
+  const oauthSession = getOAuthSession();
+  const preparing = useSyncExternalStore(
+    useCallback(listener => subscribeBulkReadPending(queryClient, listener), [queryClient]),
+    useCallback(() => preparingReadPublications(queryClient, oauthSession), [queryClient, oauthSession]),
+    () => undefined,
+  );
+  const pendingReadPublications = useMemo(() => preparing
+    ? new Set([...queuedPublications, ...preparing])
+    : queuedPublications, [preparing, queuedPublications]);
+
   // An unconfirmed gesture belongs to one account; drop its notice on account handoff.
   useEffect(() => () => toast.close(READ_STATE_ERROR_TOAST), [viewerDid]);
   const pendingEntryReadState = useCallback((entryId: string) => {
@@ -126,22 +141,28 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
   ) => {
     const current = () => settled.filter(([entryId, action]) => actionIsCurrent(entryId, action));
     const first = current()[0];
-    if (!first) return;
+    if (!first) return false;
     const oauth = first[1].oauth;
     const viewer = oauth.did;
     invalidateReadFeedRefreshes(queryClient, oauth);
     await queryClient.cancelQueries({ predicate: query => isViewerReadFeed(query.queryKey, viewer) });
     const remaining = current();
-    if (remaining.length === 0) return;
+    if (remaining.length === 0) return false;
     const states = new Map<string, boolean>();
+    const transitions = [];
     const rollbacks = new Map<string, string | undefined>();
     for (const [entryId, action] of remaining) {
       const baseline = acceptedStates.current.get(`${viewer}:${entryId}`) ?? { read: action.previousRead, readAt: action.previousReadAt };
       const failed = errors?.has(entryId) ?? false;
-      states.set(entryId, failed ? baseline.read : action.read);
+      const read = failed ? baseline.read : action.read;
+      states.set(entryId, read);
+      if (action.publicationId && action.originalRead !== read) {
+        transitions.push({ publicationId: action.publicationId, delta: read ? -1 : 1, startedAt: action.startedAt });
+      }
       if (failed) rollbacks.set(entryId, baseline.readAt);
     }
     patchReadFeedRows(queryClient, viewer, states);
+    applyConfirmedUnreadDeltas(queryClient, viewer, transitions);
     if (rollbacks.size > 0) {
       setReadMap(previous => {
         const next = { ...previous };
@@ -160,6 +181,7 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
     }
     bumpReadEpoch();
     void invalidateConfirmedReadStateQueries(queryClient, viewer).catch(() => {});
+    return true;
   }, [actionIsCurrent, bumpReadEpoch, queryClient, setReadMap, storageKey]);
 
   /** Records, paints, and writes one read state for many entries as a single batch. */
@@ -169,9 +191,17 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
     if (!oauth) return;
     const targets = new Set(entryIds);
     const cachedRead = new Set<string>();
-    for (const [, value] of queryClient.getQueriesData<InfiniteData<EntriesPage>>({ predicate: query => isViewerReadFeed(query.queryKey, oauth.did) })) {
+    const publications = new Map<string, string>();
+    for (const [key, value] of queryClient.getQueriesData<InfiniteData<EntriesPage>>({ predicate: query => isViewerReadFeed(query.queryKey, oauth.did) })) {
       for (const page of value?.pages ?? []) {
-        for (const entry of page.entries) if (entry.isRead && targets.has(entry.entryId)) cachedRead.add(entry.entryId);
+        for (const entry of page.entries) {
+          if (!targets.has(entry.entryId)) continue;
+          if (entry.isRead) cachedRead.add(entry.entryId);
+          const publication = key[0] === "entries" && typeof key[2] === "string" ? key[2] : entry.publicationId;
+          if (publication && (key[0] === "entries" || !publications.has(entry.entryId))) {
+            publications.set(entry.entryId, normalizeAtRepoParam(publication));
+          }
+        }
       }
     }
     let queue = writes.current.get(oauth);
@@ -181,9 +211,13 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
     for (const entryId of targets) {
       const key = `${oauth.did}:${entryId}`;
       const previous = actions.current.get(key);
+      const previousRead = previous?.read ?? pendingReadStates.get(entryId) ?? (Boolean(readMap[entryId]) || cachedRead.has(entryId));
       const action: LocalReadAction = {
+        publicationId: previous?.publicationId ?? publications.get(entryId),
+        originalRead: previous?.originalRead ?? previousRead,
+        startedAt: previous?.startedAt ?? Date.now(),
         oauth, read, phase: "saving", previousReadAt: readMap[entryId],
-        previousRead: previous?.read ?? pendingReadStates.get(entryId) ?? (Boolean(readMap[entryId]) || cachedRead.has(entryId)),
+        previousRead,
       };
       if (!acceptedStates.current.has(key)) acceptedStates.current.set(key, { read: action.previousRead, readAt: action.previousReadAt });
       actions.current.set(key, action);
@@ -194,12 +228,8 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
     toast.close(READ_STATE_ERROR_TOAST);
     bumpReadEpoch();
     recordReadEntryMutations(queryClient, oauth, [...targets]);
-    // Public read actions already retire the viewer query generation. Avoid
-    // cancelling the replacement cold request while installing optimistic rows.
-    void Promise.resolve().then(() => {
-      patchReadFeedRows(queryClient, oauth.did, new Map(
-        batch.filter(([entryId, action]) => actionIsCurrent(entryId, action)).map(([entryId]) => [entryId, read])));
-    }).catch(() => {});
+    // The pending overlay paints immediately. Keep the cached server flags intact
+    // until settlement so an unread gesture can raise a partial-page badge once.
     const task = Promise.all(prior).then(async () => {
       const live = batch.filter(([entryId, action]) => actionIsCurrent(entryId, action));
       if (live.length === 0) return;
@@ -231,7 +261,9 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
         const pending = pendingReadStateOverlay(snapshot, oauth.did);
         await reconcileActions(settled.filter(([entryId]) => !pending.has(entryId)));
       } else await reconcileActions(settled);
-    }).catch(error => reconcileActions(batch, new Map(batch.map(([entryId]) => [entryId, error]))));
+    }).catch(async error => {
+      await reconcileActions(batch, new Map(batch.map(([entryId]) => [entryId, error])));
+    });
     for (const [entryId] of batch) queue.set(entryId, task);
     void task.finally(() => {
       for (const [entryId] of batch) if (queue.get(entryId) === task) queue.delete(entryId);
@@ -267,14 +299,17 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
       void loadPDSReadStateSync(oauth).then(runtime => runtime.snapshot()).then(async snapshot => {
         if (getOAuthSession() !== oauth) return;
         const pending = pendingReadStateOverlay(snapshot, oauth.did);
-        await reconcileActions(candidates
+        const refreshed = await reconcileActions(candidates
           .map(([key, action]) => [key.slice(oauth.did.length + 1), action] as const)
           .filter(([entryId]) => !pending.has(entryId)));
-        if (getOAuthSession() !== oauth || snapshot.entries.length !== 0 ||
+        if (getOAuthSession() !== oauth) return;
+        if (!refreshed) void invalidateConfirmedReadStateQueries(queryClient, oauth.did).catch(() => {});
+        if (snapshot.entries.length !== 0 ||
           [...actions.current.values()].some(action => action.oauth === oauth)) return;
         setReadMap({}); saveReadState(window.localStorage, {}, storageKey); bumpReadEpoch();
-      }).catch(() => {});
-      void invalidateConfirmedReadStateQueries(queryClient, oauth.did).catch(() => {});
+      }).catch(() => {
+        if (getOAuthSession() === oauth) void invalidateConfirmedReadStateQueries(queryClient, oauth.did).catch(() => {});
+      });
     };
     window.addEventListener(PDS_READ_STATE_SYNC_EVENT, confirmed);
     return () => window.removeEventListener(PDS_READ_STATE_SYNC_EVENT, confirmed);
@@ -320,30 +355,6 @@ export function ReadStateProvider({ children }: { children: ReactNode }) {
     (entryId: string, options?: MarkEntryReadOptions) => {
       if (viewerDid) void cancelViewerFeedRefreshes(queryClient, viewerDid);
       syncUnreadMarkToAppView(entryId);
-      if (viewerDid) {
-        queryClient.setQueriesData<InfiniteData<EntriesPage>>(
-          {
-            predicate: ({ queryKey }) =>
-              (queryKey[0] === "entries" ||
-                queryKey[0] === "aggregateEntries") &&
-              queryKey[1] === viewerDid,
-          },
-          (current) =>
-            current
-              ? {
-                  ...current,
-                  pages: current.pages.map((page) => ({
-                    ...page,
-                    entries: page.entries.map((entry) =>
-                      entry.entryId === entryId
-                        ? { ...entry, isRead: false }
-                        : entry
-                    ),
-                  })),
-                }
-              : current
-        );
-      }
       setReadMap((prev) => {
         if (!prev[entryId]) return prev;
         const next = { ...prev };

@@ -18,7 +18,7 @@ import { distinctCachedEntryIdsForPublications } from "@/lib/unreadCounts";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
 import { applyUnreadCountsEvent } from "@/lib/bootstrapStreamState";
 import { invalidateConfirmedReadStateQueries, patchReadFeedRows } from "@/lib/pendingReadStateOverlay";
-import type { DiscoveredPublication } from "@/lib/atprotoClient";
+import { normalizeAtRepoParam, type DiscoveredPublication } from "@/lib/atprotoClient";
 
 function bulkFailureMessage(error: unknown, state: "read" | "unread") {
   if (error instanceof ReadHistoryNotReadyError) return "Wait for read history to finish syncing, then try again.";
@@ -65,7 +65,10 @@ export function useCachedBulkReadActions(
     }));
     if (scopes.length === 0) return false;
     const selectedEntryIds = distinctCachedEntryIdsForPublications(queryClient, viewerDid, publications);
-    const operation = acquireBulkRead(queryClient, oauth);
+    const preparing = state === "read"
+      ? new Set(publications.map(pub => normalizeAtRepoParam(pub.publicationId)))
+      : undefined;
+    const operation = acquireBulkRead(queryClient, oauth, preparing);
     if (!operation) return false;
     const scopeOwner = owner.current;
     const sameSession = () => owner.current === scopeOwner && scopeOwner !== null && getOAuthSession() === oauth;
