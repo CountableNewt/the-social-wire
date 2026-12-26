@@ -37,7 +37,6 @@ import { normalizeAtRepoParam } from "@/lib/atprotoClient";
 import {
   refreshPublicationSidebar,
   sidebarPublicationRows,
-  unreadCountsMapFromProjection,
   type PublicationSidebarProjection,
 } from "@/lib/publicationProjectionClient";
 import { PDS_READ_STATE_SYNC_EVENT } from "@/lib/pdsReadStateRuntime";
@@ -418,8 +417,8 @@ function PublicationSidebarProviderInner({
   }, [mergedProjection]);
 
   const unreadCountsByPublicationId = useMemo(
-    () => unreadCountsMapFromProjection(mergedProjection ?? undefined),
-    [mergedProjection]
+    () => projectionState?.unreadCountsByPublicationId ?? new Map<string, number>(),
+    [projectionState]
   );
 
   const folders = projectionState?.folders ?? [];

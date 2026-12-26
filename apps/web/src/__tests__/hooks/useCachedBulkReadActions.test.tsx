@@ -449,4 +449,29 @@ describe("useCachedBulkReadActions", () => {
     } finally { enabled.mockRestore(); auth.mockRestore(); gateway.mockRestore(); }
   });
 
+
+  it("prioritizes the open Subscribed feed when background pages fill the preview limit", async () => {
+    const client = new QueryClient();
+    client.setQueryData([...ENTRIES_QUERY_KEY(viewerDid, pub.publicationId), "all"], {
+      pages: [{ entries: Array.from({ length: 1000 }, (_, i) => ({ entryId: "cached-" + i })) }], pageParams: [undefined],
+    });
+    const observer = new QueryObserver(client, {
+      queryKey: ["aggregateEntries", viewerDid, "subscribed", "", "unread"],
+      staleTime: Infinity,
+      initialData: { pages: [{ entries: [{ entryId: "visible", publicationId: pub.publicationId }] }], pageParams: [undefined] },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const auth = spyOn(AuthHook, "useAuth").mockReturnValue({ session: { did: viewerDid }, getOAuthSession: () => oauth } as ReturnType<typeof AuthHook.useAuth>);
+    const gateway = spyOn(PublicationProjectionClient, "markAllReadOnGateway").mockResolvedValue({
+      marked: 0, pendingSync: true, confirmedAt: "2026-01-02T00:00:00Z", boundaries: [], unreadCounts: {},
+    });
+    try {
+      const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+      const hook = renderHook(() => useCachedBulkReadActions([pub], { gatewayScopes: [{ kind: "subscribed" }] }), { wrapper });
+      await act(async () => { await hook.result.current.applyMarkAllRead(); });
+      const preview = gateway.mock.calls[0][2];
+      expect(preview).toHaveLength(1000);
+      expect(preview?.[0]).toBe("visible");
+    } finally { unsubscribe(); auth.mockRestore(); gateway.mockRestore(); client.clear(); }
+  });
 });

@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import { applyUnreadCountsEvent } from "@/lib/bootstrapStreamState";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
 import {
   normalizeAtRepoParam,
@@ -10,10 +11,6 @@ import {
   type PublicationSidebarProjection,
   type SidebarPublicationRow,
 } from "@/lib/publicationProjectionClient";
-import {
-  countUnreadCachedEntries,
-  getCachedEntriesForPublication,
-} from "@/lib/unreadCounts";
 
 function clampUnreadCount(count: number): number {
   return Math.max(0, count);
@@ -27,35 +24,6 @@ function optimisticUnreadCountsGeneration(
   projection: PublicationSidebarProjection
 ): number {
   return Math.max(Date.now(), (projection.unreadCountsGeneration ?? 0) + 1);
-}
-
-export function countCachedUnreadForPublication(
-  queryClient: QueryClient,
-  viewerDid: string,
-  publicationId: string,
-  isEntryRead: (entryId: string) => boolean
-): number {
-  return countUnreadCachedEntries(
-    getCachedEntriesForPublication(queryClient, viewerDid, publicationId),
-    isEntryRead
-  );
-}
-
-export function countCachedReadForPublication(
-  queryClient: QueryClient,
-  viewerDid: string,
-  publicationId: string,
-  isEntryRead: (entryId: string) => boolean
-): number {
-  const entries = getCachedEntriesForPublication(queryClient, viewerDid, publicationId);
-  const seen = new Set<string>();
-  let count = 0;
-  for (const entry of entries) {
-    if (seen.has(entry.entryId)) continue;
-    seen.add(entry.entryId);
-    if (isEntryRead(entry.entryId)) count += 1;
-  }
-  return count;
 }
 
 function publicationIdsMatch(a: string, b: string): boolean {
@@ -158,14 +126,32 @@ export function applyPublicationUnreadCountDelta(
   );
 }
 
-export function applyBulkPublicationUnreadCountDeltas(
-  queryClient: QueryClient,
-  viewerDid: string,
-  deltas: ReadonlyMap<string, number>
-): void {
-  for (const [publicationId, delta] of deltas) {
-    applyPublicationUnreadCountDelta(queryClient, viewerDid, publicationId, delta);
-  }
+/** Carry settled gestures into the current sidebar baseline until AppView recounts.
+ * Leave unknown totals unknown and never advance the server generation locally. */
+export function applyConfirmedUnreadDeltas(
+  client: QueryClient,
+  viewer: string,
+  transitions: readonly { publicationId: string; delta: number; startedAt: number }[],
+) {
+  if (!transitions.length) return;
+  const key = PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY(viewer);
+  client.setQueryData<PublicationSidebarProjection>(key, current => {
+    if (!current) return;
+    const counts = new Map<string, number>();
+    for (const [id, count] of unreadCountsMapFromProjection(current)) {
+      counts.set(normalizeAtRepoParam(id), count);
+    }
+    const next: Record<string, number> = {};
+    for (const { publicationId, delta, startedAt } of transitions) {
+      const count = next[publicationId] ?? counts.get(publicationId);
+      if (count == null) continue;
+      const freshness = current.unreadCountsFreshnessByPublicationId?.[publicationId];
+      const countedAt = freshness?.countedAt ?? current.unreadCountsCountedAt;
+      if (countedAt && Date.parse(countedAt) >= startedAt) continue;
+      next[publicationId] = Math.max(0, count + delta);
+    }
+    return applyUnreadCountsEvent(current, next, { accuracy: "estimated" });
+  });
 }
 
 /** Clears sidebar unread badges for publications (mark-all-read marks the full AppView scope). */
@@ -200,46 +186,4 @@ export function clearPublicationUnreadCounts(
       );
     }
   }
-}
-
-export function bulkReadDeltasForPublications(
-  queryClient: QueryClient,
-  viewerDid: string,
-  publications: DiscoveredPublication[],
-  isEntryRead: (entryId: string) => boolean
-): Map<string, number> {
-  const deltas = new Map<string, number>();
-  for (const pub of publications) {
-    const unread = countCachedUnreadForPublication(
-      queryClient,
-      viewerDid,
-      pub.publicationId,
-      isEntryRead
-    );
-    if (unread > 0) {
-      deltas.set(pub.publicationId, -unread);
-    }
-  }
-  return deltas;
-}
-
-export function bulkUnreadDeltasForPublications(
-  queryClient: QueryClient,
-  viewerDid: string,
-  publications: DiscoveredPublication[],
-  isEntryRead: (entryId: string) => boolean
-): Map<string, number> {
-  const deltas = new Map<string, number>();
-  for (const pub of publications) {
-    const read = countCachedReadForPublication(
-      queryClient,
-      viewerDid,
-      pub.publicationId,
-      isEntryRead
-    );
-    if (read > 0) {
-      deltas.set(pub.publicationId, read);
-    }
-  }
-  return deltas;
 }

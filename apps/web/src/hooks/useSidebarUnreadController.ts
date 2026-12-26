@@ -34,7 +34,7 @@ export function useSidebarUnreadController(
   const { publications, unreadCountsByPublicationId, isEntryRead, pendingEntryReadState, pendingReadPublications, entryReadAt, unreadCountedAt,
     readEpoch, viewerDid } = options;
   const queryClient = useQueryClient();
-  const entriesEpoch = useEntriesCacheEpoch();
+  const entriesEpoch = useEntriesCacheEpoch(viewerDid);
 
   return useMemo(() => {
     void entriesEpoch;

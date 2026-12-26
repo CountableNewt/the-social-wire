@@ -47,7 +47,7 @@ test("canonical bulk and calendar actions preserve frozen selection and report p
     calls.push(args); return { actedAt: "2026-09-08T12:00:00Z", selection: "exact", subjectUris: ["old-story"], legacyRevision: 1 };
   } } as unknown as Sync.PDSReadStateSync);
   cleanup.push(() => runtime.mockRestore());
-  expect(await markAllReadOnGateway(oauth, { kind: "subscribed" })).toMatchObject({ pendingSync: true, unreadCounts: {} });
+  expect(await markAllReadOnGateway(oauth, { kind: "subscribed" })).toMatchObject({ pendingSync: true, validatedEntryIds: ["old-story"], unreadCounts: {} });
   expect(await markReadBefore(oauth, { kind: "following" }, "2026-09-07T05:00:00Z", { timeZone: "America/Chicago", referenceDate: "2026-09-08" }))
     .toMatchObject({ pendingSync: true, entryIds: ["old-story"], unreadCounts: {} });
   expect(calls[1]).toEqual([{ kind: "following" }, { before: "2026-09-07T05:00:00Z", timeZone: "America/Chicago", referenceDate: "2026-09-08" }]);

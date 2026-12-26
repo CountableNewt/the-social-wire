@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { ENTRIES_QUERY_KEY } from "@/hooks/useEntries";
@@ -27,6 +27,58 @@ function renderWithClient<T>(callback: () => T) {
 }
 
 describe("useSidebarUnreadCounts", () => {
+  it("only recalculates badges for changed feed data belonging to the current viewer", async () => {
+    const client = new QueryClient();
+    const key = ENTRIES_QUERY_KEY(viewerDid, pub.publicationId);
+    const data = { pages: [{ entries: [{ entryId: "one" }] }], pageParams: [undefined] };
+    client.setQueryData(key, data);
+    const options = {
+      publications: [pub],
+      unreadCountsByPublicationId: new Map([[pub.publicationId, 5]]),
+      isEntryRead: (id: string) => id === "one",
+    };
+    const { result, rerender, unmount } = renderHook(
+      (viewer: string) => useSidebarUnreadController({ ...options, viewerDid: viewer }),
+      {
+        initialProps: viewerDid,
+        wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+      }
+    );
+    const nextFrame = () => new Promise<void>(resolve => {
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => resolve());
+      else setTimeout(resolve, 0);
+    });
+    const initial = result.current;
+    expect(initial.get(pub.publicationId)).toBe(4);
+    await act(async () => {
+      client.setQueryData(["aggregateEntries", "other", "subscribed"], data);
+      client.setQueryData(["otherQuery", viewerDid], data);
+      client.setQueryData(key, { ...data });
+      await client.invalidateQueries({ queryKey: key });
+      await nextFrame();
+    });
+    expect(result.current).toBe(initial);
+    await act(async () => {
+      client.removeQueries({ queryKey: key });
+      await nextFrame();
+    });
+    expect(result.current.get(pub.publicationId)).toBe(5);
+    rerender("other");
+    const switched = result.current;
+    await act(async () => {
+      client.setQueryData(key, data);
+      await nextFrame();
+    });
+    expect(result.current).toBe(switched);
+    await act(async () => {
+      client.setQueryData(ENTRIES_QUERY_KEY("other", pub.publicationId), data);
+      await nextFrame();
+    });
+    expect(result.current.get(pub.publicationId)).toBe(4);
+    unmount();
+    client.clear();
+  });
+
   it("maps API unread counts by publication id", () => {
     const unreadCountsByPublicationId = new Map([
       ["did:plc:alice", 3],

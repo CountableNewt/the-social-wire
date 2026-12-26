@@ -208,3 +208,27 @@ it("ignores a bulk confirmation after its initiating hook unmounts", async () =>
   expect(env.client.getQueryData<InfiniteData<EntriesPage>>(env.key)).toEqual(env.page);
   expect(env.unread).not.toHaveBeenCalled();
 });
+
+it("previews the scoped badge during preparation and restores it on failure without writing read flags", async () => {
+  const env = fixture();
+  const hook = env.mount();
+  await act(async () => {});
+  act(() => { void hook.result.current.bulk.applyMarkAllRead(); });
+  expect([...hook.result.current.state.pendingReadPublications ?? []]).toEqual([publication.publicationId]);
+  expect(hook.result.current.state.isEntryRead(entryId)).toBe(false);
+  await act(async () => env.bulk.reject(new Error("Unavailable")));
+  expect(hook.result.current.state.pendingReadPublications?.size).toBe(0);
+  expect(env.client.getQueryData<InfiniteData<EntriesPage>>(env.key)).toEqual(env.page);
+});
+
+it("retains only server-validated bulk rows when the durable overlay clears", async () => {
+  const env = fixture();
+  const hook = env.mount();
+  await act(async () => {});
+  const late = { ...env.page.pages[0].entries[0], entryId: "late" };
+  act(() => { void hook.result.current.bulk.applyMarkAllRead(); });
+  env.client.setQueryData(env.key, { ...env.page, pages: [{ entries: [...env.page.pages[0].entries, late] }] });
+  await act(async () => env.bulk.resolve({ ...env.confirmation, pendingSync: true, validatedEntryIds: [entryId] }));
+  const rows = env.client.getQueryData<InfiniteData<EntriesPage>>(env.key)?.pages[0].entries;
+  expect(rows?.map(row => row.isRead)).toEqual([true, false]);
+});

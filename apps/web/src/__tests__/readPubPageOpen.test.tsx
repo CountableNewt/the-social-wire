@@ -271,6 +271,17 @@ describe("automatic article read setting", () => {
   const publication = "at://did:plc:alice/site.standard.publication/main";
   const stored = (id: string) => JSON.parse(window.localStorage.getItem(READ_STATE_STORAGE_KEY) ?? "{}")[id];
 
+  it("opens an already read server row without creating another read mark", () => {
+    renderedEntry = { ...first, isRead: true };
+    const { tabs, restore } = stubWindowOpen();
+    try {
+      renderPage();
+      act(() => screen.getByTestId("entry-row").click());
+      expect(tabs[0]?.location.href).toBe(first.originalUrl);
+      expect(renderedEntryListProps.isEntryRead!(first.entryId)).toBe(false);
+    } finally { restore(); }
+  });
+
   it.each([true, undefined])("automatically marks successful external opens when enabled or unset (%s)", enabled => {
     automaticallyMarkAsRead = enabled;
     renderedEntry = first;

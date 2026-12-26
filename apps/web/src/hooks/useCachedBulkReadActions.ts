@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { acquireBulkRead, bulkReadPending, cancelViewerFeedRefreshes, readEntryMutationRevision, readFeedRefreshRevision, recordReadEntryMutations, releaseBulkRead, subscribeBulkReadPending } from "@/lib/feedRefreshCoordinator";
 import { pdsReadStateEnabled } from "@/lib/pdsReadStateRuntime";
@@ -16,8 +16,8 @@ import { distinctCachedEntryIdsForPublications } from "@/lib/unreadCounts";
 import { PUBLICATION_SIDEBAR_PROJECTION_QUERY_KEY } from "@/lib/sidebarQueryKeys";
 import { applyUnreadCountsEvent } from "@/lib/bootstrapStreamState";
 import { invalidateConfirmedReadStateQueries } from "@/lib/pendingReadStateOverlay";
-import type { DiscoveredPublication } from "@/lib/atprotoClient";
-import type { EntriesPage } from "@/hooks/useEntries";
+import { normalizeAtRepoParam, type DiscoveredPublication } from "@/lib/atprotoClient";
+import { patchReadFeedRows } from "@/lib/readFeedRows";
 
 export function useCachedBulkReadActions(
   publications: DiscoveredPublication[],
@@ -54,8 +54,9 @@ export function useCachedBulkReadActions(
       publicationId: publication.publicationId,
     }));
     if (scopes.length === 0) return false;
-    const selectedEntryIds = distinctCachedEntryIdsForPublications(queryClient, viewerDid, publications);
-    const operation = acquireBulkRead(queryClient, oauth);
+    const selectedEntryIds = distinctCachedEntryIdsForPublications(queryClient, viewerDid, publications, true);
+    const publicationIds = new Set(publications.map(pub => normalizeAtRepoParam(pub.publicationId)));
+    const operation = acquireBulkRead(queryClient, oauth, publicationIds);
     if (!operation) return false;
     const scopeOwner = owner.current;
     const sameSession = () => owner.current === scopeOwner && scopeOwner !== null && getOAuthSession() === oauth;
@@ -80,6 +81,12 @@ export function useCachedBulkReadActions(
         return false;
       }
       if (confirmations.some(confirmation => confirmation.pendingSync)) {
+        // Preserve the validated preview when sync drops the outbox overlay before
+        // the next feed response. The request alone never proves membership.
+        const validated = new Set(confirmations.flatMap(result => result.validatedEntryIds ?? []));
+        const preview = selectedEntryIds.filter(id => validated.has(id) && stillOwnsEntry(id));
+        void cancelViewerFeedRefreshes(queryClient, viewerDid).catch(() => undefined);
+        patchReadFeedRows(queryClient, viewerDid, new Map(preview.map(id => [id, true])));
         const pendingReplaceIds = [...new Set([
           ...publications.map(publication => publication.publicationId),
           ...confirmations.flatMap(confirmation => (confirmation.boundaries ?? []).map(boundary => boundary.publicationId)),
@@ -90,23 +97,12 @@ export function useCachedBulkReadActions(
             ? applyUnreadCountsEvent(current, {}, { replacePublicationIds: pendingReplaceIds, accuracy: "estimated", countedAt: pendingConfirmedAt })
             : current);
         }
-        void cancelViewerFeedRefreshes(queryClient, viewerDid).catch(() => undefined);
         return true;
       }
 
       const ownedEntryIds = selectedEntryIds.filter(stillOwnsEntry);
-      const selectedIds = new Set(ownedEntryIds);
       markEntriesRead(ownedEntryIds, { publications: countsAreCurrent() ? publications : undefined, syncToAppView: false });
-      queryClient.setQueriesData<InfiniteData<EntriesPage>>({
-        predicate: ({ queryKey }) =>
-          (queryKey[0] === "entries" || queryKey[0] === "aggregateEntries") && queryKey[1] === viewerDid,
-      }, current => current ? {
-        ...current,
-        pages: current.pages.map(page => ({
-          ...page,
-          entries: page.entries.map(entry => selectedIds.has(entry.entryId) ? { ...entry, isRead: true } : entry),
-        })),
-      } : current);
+      patchReadFeedRows(queryClient, viewerDid, new Map(ownedEntryIds.map(id => [id, true])));
 
       const confirmedCounts = Object.assign({}, ...confirmations.map(confirmation => confirmation.unreadCounts ?? {})) as Record<string, number>;
       const replacePublicationIds = [...new Set([
