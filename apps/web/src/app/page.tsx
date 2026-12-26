@@ -1,197 +1,171 @@
-import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
 import Image from "next/image";
 import Link from "next/link";
-import {
-  Archive,
-  ArrowRight,
-  Bookmark,
-  CheckCircle2,
-  FolderOpen,
-  List,
-  Rss,
-} from "lucide-react";
-import iconSrc from "@/app/icon.png";
+import { ArrowRight } from "lucide-react";
+import { LandingEventTicketCard } from "@/components/Landing/LandingEventTicketCard";
+import { LandingForgeFolioCard } from "@/components/Landing/LandingForgeFolioCard";
+import { LandingPublicationFolioCard } from "@/components/Landing/LandingPublicationFolioCard";
+import { LandingReaderPreviewCard } from "@/components/Landing/LandingReaderPreviewCard";
+import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-const workflowItems = [
+const surfaceCards = [
   {
-    title: "Follow Publications",
+    title: "Publications & Read Later",
+    kicker: "Leaflet · pckt · Offprint · RSS · L@tr Link",
     description:
-      "Keep standard.site, RSS, and social-web writing together in one calm reading surface.",
-    icon: Rss,
+      "Read publications together in folders and lists, track unread counts, and save links to read or archive later.",
+    preview: <LandingReaderPreviewCard />,
   },
   {
-    title: "Read Later",
+    title: "Themed Publication Cards",
+    kicker: "Leaflet · pckt · Offprint",
     description:
-      "Save links, archive finished reads, and keep the article view focused on the text.",
-    icon: Bookmark,
+      "Articles carry each publication’s own colors, clean excerpts, and quick save controls right inside your timeline.",
+    preview: <LandingPublicationFolioCard />,
   },
   {
-    title: "Stay Organized",
+    title: "Social, Events & Live Streams",
+    kicker: "Bluesky · Streamplace",
     description:
-      "Group publications into folders, track unread posts, and keep your reading organized.",
-    icon: FolderOpen,
+      "Follow conversations, messages, and notifications alongside interactive event tickets and live broadcasts.",
+    preview: <LandingEventTicketCard />,
   },
   {
-    title: "Lists",
+    title: "Projects & Multi-Column",
+    kicker: "Tangled · Saved Layouts",
     description:
-      "Create or follow lists of publications and creators, and keep their writing together.",
-    icon: List,
+      "Arrange publications, social feeds, and writing tools side by side, with native previews for Tangled projects.",
+    preview: <LandingForgeFolioCard />,
   },
-];
+] as const;
 
 export default function Home() {
   return (
-    <main className="min-h-[calc(100svh-var(--environment-banner-height,0px))] overflow-hidden text-foreground">
-      <section className="relative flex min-h-[min(760px,calc(100svh-var(--environment-banner-height,0px)))] flex-col">
-        <Image
-          unoptimized
-          src="/og/the-social-wire.png"
-          alt=""
-          fill
-          priority
-          sizes="100vw"
-          className="absolute inset-0 -z-20 object-cover object-center opacity-35"
-        />
-        <div className="absolute inset-0 -z-10 bg-background/70" />
-
-        <header className={`${floatingGlassClasses} mx-auto my-2 flex w-[calc(100%-1rem)] max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 lg:px-8`}>
-          <Link href="/" className="flex min-w-0 items-center gap-3">
+    <main className="landing-surface min-h-[calc(100svh-var(--environment-banner-height,0px))] bg-background text-foreground">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-10 px-4 pb-16 pt-3 sm:px-6 lg:px-8">
+        <header
+          className={cn(
+            floatingGlassClasses,
+            "sticky top-3 z-20 flex items-center justify-between gap-3 px-4 py-3 sm:px-5",
+          )}
+        >
+          <Link href="/" className="flex min-w-0 items-center gap-2.5">
             <Image
               unoptimized
-              src={iconSrc}
+              src="/icons/social-wire-icon-light-192.png"
               alt=""
-              width={44}
-              height={44}
-              className="shrink-0 rounded-2xl shadow-[var(--theme-halo),0_12px_28px_-18px_var(--glow-elevation)]"
+              width={32}
+              height={32}
+              priority
+              className="size-8 shrink-0 rounded-lg dark:hidden"
             />
-            <span className="truncate text-base font-black text-foreground">
+            <Image
+              unoptimized
+              src="/icons/social-wire-icon-dark-192.png"
+              alt=""
+              width={32}
+              height={32}
+              priority
+              className="hidden size-8 shrink-0 rounded-lg dark:block"
+            />
+            <span className="truncate text-[15px] font-bold tracking-[-0.02em] text-foreground">
               The Social Wire
             </span>
           </Link>
-          <div className="flex shrink-0 items-center gap-2">
+          <Link
+            href="/login"
+            className={buttonVariants({
+              variant: "default",
+              size: "sm",
+            })}
+          >
+            Sign In
+          </Link>
+        </header>
+
+        <section className="flex flex-col items-start justify-between gap-6 pt-4 sm:flex-row sm:items-end sm:pt-8">
+          <div className="max-w-2xl">
+            <h1 className="text-balance text-4xl font-extrabold leading-[1.06] tracking-[-0.035em] text-foreground sm:text-5xl">
+              One calm app for everything you follow{" "}
+              <span className="text-[var(--purple-foreground)]">
+                across the Atmosphere.
+              </span>
+            </h1>
+            <p className="mt-4 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg">
+              Read publications from Leaflet, pckt, Offprint, and RSS alongside
+              Bluesky, Tangled, L@tr Link, and Streamplace — all in one clean
+              workspace.
+            </p>
+          </div>
+
+          <div className="shrink-0">
             <Link
               href="/login"
               className={buttonVariants({
-                variant: "outline",
-                size: "sm",
+                variant: "default",
+                size: "lg",
+                className: "h-11 px-5",
               })}
             >
               Sign In
-            </Link>
-            <Link
-              href="/read"
-              className={buttonVariants({
-                variant: "default",
-                size: "sm",
-                className: "max-sm:hidden",
-              })}
-            >
-              Start Reading
               <ArrowRight data-icon="inline-end" />
             </Link>
           </div>
-        </header>
+        </section>
 
-        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 pb-16 pt-10 sm:px-6 lg:px-8">
-          <div className="max-w-2xl">
-            <h1 className="text-5xl font-black leading-[0.95] tracking-tight text-foreground sm:text-6xl lg:text-7xl">
-              The Social Wire
-            </h1>
-            <p className="mt-5 max-w-xl text-lg font-semibold leading-8 text-foreground/78 sm:text-xl">
-              Your home for publications, saved links, and lists on the open social web.
-            </p>
-            <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-              <Link
-                href="/read"
-                className={buttonVariants({
-                  variant: "default",
-                  size: "lg",
-                  className: "h-12",
-                })}
-              >
-                Start Reading
-                <ArrowRight data-icon="inline-end" />
-              </Link>
-              <Link
-                href="/login"
-                className={buttonVariants({
-                  variant: "outline",
-                  size: "lg",
-                  className: "h-12",
-                })}
-              >
-                Continue with ATProto
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="border-t bg-background/82 px-4 py-10 backdrop-blur-md sm:px-6 lg:px-8">
-        <div className="mx-auto grid w-full max-w-6xl gap-4 md:grid-cols-3">
-          {workflowItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <article
-                key={item.title}
-                className="rounded-2xl border border-border/80 bg-card/88 p-5 shadow-[var(--soft-elevation)]"
-              >
-                <div className="mb-4 grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-[var(--theme-halo),0_12px_28px_-18px_var(--glow-elevation)]">
-                  <Icon aria-hidden className="size-5" />
+        <section
+          aria-label="What You Can Do"
+          className="grid gap-4 md:grid-cols-2"
+        >
+          {surfaceCards.map((card) => (
+            <article
+              key={card.title}
+              className="flex flex-col justify-between gap-4 rounded-3xl border border-border/80 bg-muted/55 p-4 shadow-[var(--soft-elevation)] sm:p-5"
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-base font-bold tracking-[-0.015em] text-foreground">
+                    {card.title}
+                  </h2>
+                  <span className="text-xs font-semibold text-[var(--purple-foreground)]">
+                    {card.kicker}
+                  </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg font-black tracking-tight">{item.title}</h2>
-                </div>
-                <p className="mt-2 text-sm font-medium leading-6 text-muted-foreground">
-                  {item.description}
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {card.description}
                 </p>
-              </article>
-            );
-          })}
-        </div>
-      </section>
+              </div>
+              {card.preview}
+            </article>
+          ))}
+        </section>
 
-      <section className="px-4 pb-12 sm:px-6 lg:px-8">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 rounded-3xl border border-border/80 bg-card/88 p-5 shadow-[var(--soft-elevation)] sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-[var(--purple-foreground)]">
-              <CheckCircle2 aria-hidden className="size-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-xl font-black tracking-tight">
-                Built for Everyday Reading.
+        <section>
+          <div className="composer-folio flex flex-col gap-4 rounded-3xl p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <div className="min-w-0 max-w-2xl">
+              <h2 className="text-lg font-bold tracking-[-0.02em] text-foreground sm:text-xl">
+                Your library travels with you across the Atmosphere.
               </h2>
-              <p className="mt-1 text-sm font-medium leading-6 text-muted-foreground">
-                Read a publication, follow a list, or return to your saved links.
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                Subscriptions, folders, reading lists, and saved links stay
+                synced across Web, iPhone, iPad, and Mac.
               </p>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:flex">
             <Link
-              href="/saved"
-              className={cn(
-                buttonVariants({ variant: "outline", size: "sm" }),
-                "min-w-0"
-              )}
+              href="/login"
+              className={buttonVariants({
+                variant: "default",
+                size: "default",
+                className: "shrink-0 self-start sm:self-center",
+              })}
             >
-              <Bookmark data-icon="inline-start" />
-              Saved
-            </Link>
-            <Link
-              href="/archive"
-              className={cn(
-                buttonVariants({ variant: "outline", size: "sm" }),
-                "min-w-0"
-              )}
-            >
-              <Archive data-icon="inline-start" />
-              Archive
+              Sign In
+              <ArrowRight data-icon="inline-end" />
             </Link>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
   );
 }

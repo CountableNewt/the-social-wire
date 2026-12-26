@@ -944,3 +944,45 @@ html:is([data-theme="sepia"], [data-theme="charcoal"]) {
     }
   }
 }
+
+.landing-surface {
+  font-family: var(--font-sans-system);
+  --primary: oklch(0.55 0.24 315);
+  --primary-foreground: oklch(0.985 0.008 315);
+  --ring: oklch(from var(--primary) calc(l + 0.09) calc(c * 0.84) h);
+  --purple-surface: oklch(from var(--primary) 0.955 calc(c * 0.15) h);
+  --purple-surface-strong: oklch(from var(--primary) 0.91 calc(c * 0.28) h);
+  --purple-border: oklch(from var(--primary) 0.68 calc(c * 0.56) h / 0.48);
+  --purple-foreground: oklch(from var(--primary) 0.38 calc(c * 0.725) h);
+  --glow-elevation: oklch(from var(--primary) l c h / min(1, var(--glow-scale)));
+  --theme-halo: 0 0 10px oklch(from var(--primary) l c h / calc(0.22 * var(--glow-scale)));
+  --theme-text-glow: 0 0 7px oklch(from var(--primary) l c h / calc(0.25 * var(--glow-scale)));
+  --purple-glow-hover:
+    0 0 0 1px oklch(from var(--primary) 0.68 calc(c * 0.56) h / 0.36),
+    0 0 0 4px oklch(from var(--primary) 0.7 calc(c * 0.7) h / calc(0.1 * var(--glow-scale))),
+    0 12px 32px -14px oklch(from var(--primary) 0.52 calc(c * 0.86) h / calc(0.38 * var(--glow-scale)));
+  --purple-glow-selected:
+    var(--theme-halo),
+    0 0 0 1px oklch(from var(--primary) 0.6 calc(c * 0.7) h / 0.55),
+    0 0 0 4px oklch(from var(--primary) 0.72 calc(c * 0.7) h / calc(0.16 * var(--glow-scale))),
+    0 16px 42px -14px oklch(from var(--primary) l c h / calc(0.45 * var(--glow-scale)));
+}
+
+.dark .landing-surface {
+  --primary: oklch(0.74 0.19 315);
+  --primary-foreground: oklch(0.16 0.03 315);
+  --ring: var(--primary);
+  --purple-surface: oklch(from var(--primary) 0.29 calc(c * 0.34) h);
+  --purple-surface-strong: oklch(from var(--primary) 0.36 calc(c * 0.49) h);
+  --purple-border: oklch(from var(--primary) 0.76 calc(c * 0.83) h / 0.36);
+  --purple-foreground: oklch(from var(--primary) 0.82 calc(c * 0.64) h);
+  --purple-glow-hover:
+    0 0 0 1px oklch(from var(--primary) 0.76 calc(c * 0.83) h / 0.44),
+    0 0 0 4px oklch(from var(--primary) l c h / calc(0.12 * var(--glow-scale))),
+    0 12px 34px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.3 * var(--glow-scale)));
+  --purple-glow-selected:
+    var(--theme-halo),
+    0 0 0 1px oklch(from var(--primary) 0.78 calc(c * 0.78) h / 0.62),
+    0 0 0 4px oklch(from var(--primary) l c h / calc(0.18 * var(--glow-scale))),
+    0 16px 42px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.38 * var(--glow-scale)));
+}
