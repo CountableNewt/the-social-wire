@@ -59,3 +59,5 @@ src/lib/podcasts/types.ts
 src/app/topics/layout.tsx
 # Gateway diagnostics contain only erased TypeScript declarations.
 src/lib/latrGatewayCredentialDiagnostics.ts
+# Elyx design preview wrapper imports generated local dist/globals.css.
+src/elyx/ElyxRoot.tsx
