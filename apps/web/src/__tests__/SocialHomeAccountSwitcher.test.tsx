@@ -282,4 +282,31 @@ describe("Social Home account switcher", () => {
 
     expect(push).toHaveBeenCalledWith("/social");
   });
+
+  it("hides the inner Home account switcher when controlled by a multi-column header", async () => {
+    const accountsSpy = spyOn(BrandAccounts, "useBrandAccounts").mockReturnValue([brandDid]);
+    const catalogSpy = spyOn(Client, "getBlueskySocialCatalog").mockImplementation(async (oauth) => ({
+      feeds: [Client.SOCIAL_FOLLOWING_FEED],
+      moderation: moderationFor(oauth.did),
+    }));
+    const pageSpy = spyOn(Client, "getBlueskySocialPage").mockResolvedValue({
+      feed: [postItem("c1", "Controlled Home post")],
+    });
+    restores.push(() => accountsSpy.mockRestore(), () => catalogSpy.mockRestore(), () => pageSpy.mockRestore());
+
+    await act(async () => {
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SidebarProvider>
+            <SocialHomeAccountProvider controlledActorDid={personalDid} onSelectActor={() => {}}>
+              <SocialTimeline />
+            </SocialHomeAccountProvider>
+          </SidebarProvider>
+        </QueryClientProvider>,
+      );
+    });
+
+    await screen.findByText("Controlled Home post");
+    expect(screen.queryByRole("button", { name: "Switch Social Home Account" })).toBeNull();
+  });
 });

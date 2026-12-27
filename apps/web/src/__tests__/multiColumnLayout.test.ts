@@ -1,8 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import {
+  canDropOnColumn,
+  canInsertColumnAt,
   clampColumnWidth,
   createColumnWithPane,
   createPane,
+  dropPaneAtColumnIndex,
   dropPaneIntoColumns,
   removePaneFromColumns,
   selectTabInColumn,
@@ -111,6 +114,74 @@ describe("multi-column layout operations", () => {
     expect(splitOut.columns).toHaveLength(2);
     expect(splitOut.columns[0].tabs).toHaveLength(1);
     expect(splitOut.columns[1].tabs[0].id).toBe(paneBId);
+  });
+
+  it("inserts columns between existing columns, at the start/end, and reorders without losing widths", () => {
+    const colA = createColumnWithPane(createPane("reader:subscribed"), 520);
+    const colB = createColumnWithPane(createPane("social:notifications"), 440);
+    const initial = [colA, colB];
+
+    // Insert between colA and colB
+    const between = dropPaneAtColumnIndex(
+      initial,
+      { kind: "new", pane: createPane("social:home") },
+      1,
+    );
+    expect(between.columns.map((col) => col.tabs[0].section)).toEqual([
+      "reader:subscribed",
+      "social:home",
+      "social:notifications",
+    ]);
+
+    // Append at the end
+    const appended = dropPaneAtColumnIndex(
+      between.columns,
+      { kind: "new", pane: createPane("saved") },
+      between.columns.length,
+    );
+    expect(appended.columns.map((col) => col.tabs[0].section)).toEqual([
+      "reader:subscribed",
+      "social:home",
+      "social:notifications",
+      "saved",
+    ]);
+
+    // Reorder lone-tab colA past colB (preserves id & width)
+    const reordered = dropPaneAtColumnIndex(
+      initial,
+      { kind: "existing", paneId: colA.tabs[0].id },
+      initial.length,
+    );
+    expect(reordered.columns.map((col) => col.id)).toEqual([colB.id, colA.id]);
+    expect(reordered.columns[1].width).toBe(520);
+
+    // Dropping a lone-tab column into its own adjacent slot is a no-op
+    const noopLeft = dropPaneAtColumnIndex(
+      initial,
+      { kind: "existing", paneId: colA.tabs[0].id },
+      0,
+    );
+    expect(noopLeft.rejectedReason).toBe("noop");
+    const noopBetween = dropPaneAtColumnIndex(
+      initial,
+      { kind: "existing", paneId: colA.tabs[0].id },
+      1,
+    );
+    expect(noopBetween.rejectedReason).toBe("noop");
+
+    // Eligibility helpers match the same rules
+    const dragColA = {
+      kind: "pane" as const,
+      paneId: colA.tabs[0].id,
+      section: "reader:subscribed" as const,
+      accountScope: "personal" as const,
+      label: "Subscribed",
+    };
+    expect(canDropOnColumn(initial, dragColA, colA.id)).toBe(false);
+    expect(canDropOnColumn(initial, dragColA, colB.id)).toBe(true);
+    expect(canInsertColumnAt(initial, dragColA, 0)).toBe(false);
+    expect(canInsertColumnAt(initial, dragColA, 1)).toBe(false);
+    expect(canInsertColumnAt(initial, dragColA, 2)).toBe(true);
   });
 
   it("sanitizes account scope per section and clamps column widths", () => {

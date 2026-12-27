@@ -65,7 +65,10 @@ export function SocialHomeAccountProvider({
   }>({ ownerDid });
 
   const canShowSwitcher =
-    !!ownerDid && showHomeAccountSwitcher && accounts.length > 0;
+    controlledActorDid === undefined &&
+    !!ownerDid &&
+    showHomeAccountSwitcher &&
+    accounts.length > 0;
 
   const selectedDid =
     controlledActorDid !== undefined

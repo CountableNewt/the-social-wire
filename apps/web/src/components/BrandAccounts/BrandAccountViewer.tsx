@@ -199,7 +199,19 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
     void cache.invalidateQueries({ queryKey: publicProfileKey, exact: true, refetchType: "none" });
     toast.success("Profile Saved");
   }
-  const status = error ? <div role="alert" className="space-y-2 rounded-xl border p-3"><p className="text-sm">{notificationsOnly ? `${recipient}: ` : ""}{error}</p>{notificationsOnly && reauthorizeButton}{connection.error ? <Button size="sm" onClick={connection.retry}>Reconnect Account</Button> : <Button size="sm" variant="outline" onClick={() => { if (seenError && mutation.variables) mutation.mutate(mutation.variables); else void brand.refresh(); }}>Retry</Button>}</div> : null;
+  const status = error ? (
+    <div role="alert" className="space-y-2 rounded-xl border p-3">
+      <p className="text-sm">{notificationsOnly ? `${recipient}: ` : ""}{error}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {notificationsOnly && reauthorizeButton}
+        {connection.error ? (
+          <Button size="sm" onClick={connection.retry}>Reconnect Account</Button>
+        ) : (
+          <Button size="sm" variant="outline" onClick={() => { if (seenError && mutation.variables) mutation.mutate(mutation.variables); else void brand.refresh(); }}>Retry</Button>
+        )}
+      </div>
+    </div>
+  ) : null;
   const conversation = <>{brand.thread.isPending ? <p role="status">Loading Conversation…</p> : brand.thread.error ? <p role="alert">{brand.thread.error.message}</p> : thread ? <>{AppBskyFeedDefs.isThreadViewPost(thread.parent) ? card({ post: thread.parent.post }) : null}{card({ post: thread.post })}{thread.replies?.filter(AppBskyFeedDefs.isThreadViewPost).map(reply => card({ post: reply.post }))}</> : <p>This Conversation Is Unavailable.</p>}</>;
   const closeComposer = () => setCompose(undefined);
   const composer = compose?.parent && moderation
