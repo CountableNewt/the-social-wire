@@ -9,6 +9,8 @@ import {
   MultiColumnLayoutProvider,
   useMultiColumnLayout,
 } from "@/contexts/MultiColumnLayoutContext";
+import { PublicationSidebarProvider } from "@/contexts/PublicationSidebarContext";
+import { ReadRouteProvider } from "@/contexts/ReadRouteContext";
 import { SidebarLayoutsTab } from "@/components/MultiColumn/SidebarLayoutsTab";
 import { MultiColumnWorkspace } from "@/components/MultiColumn/MultiColumnWorkspace";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -90,6 +92,20 @@ afterEach(() => {
   queryClient.clear();
 });
 
+function TestProviders({ children }: { children: React.ReactNode }) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <PublicationSidebarProvider>
+        <ReadRouteProvider>
+          <SidebarProvider>
+            <MultiColumnLayoutProvider>{children}</MultiColumnLayoutProvider>
+          </SidebarProvider>
+        </ReadRouteProvider>
+      </PublicationSidebarProvider>
+    </QueryClientProvider>
+  );
+}
+
 function TestHarness() {
   const layout = useMultiColumnLayout();
   return (
@@ -130,13 +146,9 @@ describe("MultiColumnWorkspace & SidebarLayoutsTab", () => {
     ]);
 
     const { rerender } = render(
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <MultiColumnLayoutProvider>
-            <TestHarness />
-          </MultiColumnLayoutProvider>
-        </SidebarProvider>
-      </QueryClientProvider>,
+      <TestProviders>
+        <TestHarness />
+      </TestProviders>,
     );
 
     // Wait for localStorage hydration microtask
@@ -158,13 +170,9 @@ describe("MultiColumnWorkspace & SidebarLayoutsTab", () => {
     // Option 1: Shrink viewport below 768px -> suspends to 1 focused pane + top column switcher pills
     mobileMode = true;
     rerender(
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <MultiColumnLayoutProvider>
-            <TestHarness />
-          </MultiColumnLayoutProvider>
-        </SidebarProvider>
-      </QueryClientProvider>,
+      <TestProviders>
+        <TestHarness />
+      </TestProviders>,
     );
 
     expect(document.querySelector('[data-multicolumn-workspace="mobile-handoff"]')).not.toBeNull();
@@ -176,13 +184,9 @@ describe("MultiColumnWorkspace & SidebarLayoutsTab", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Home" }));
     mobileMode = false;
     rerender(
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <MultiColumnLayoutProvider>
-            <TestHarness />
-          </MultiColumnLayoutProvider>
-        </SidebarProvider>
-      </QueryClientProvider>,
+      <TestProviders>
+        <TestHarness />
+      </TestProviders>,
     );
 
     expect(document.querySelector('[data-multicolumn-workspace="desktop"]')).not.toBeNull();
@@ -203,13 +207,9 @@ describe("MultiColumnWorkspace & SidebarLayoutsTab", () => {
     ]);
 
     render(
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <MultiColumnLayoutProvider>
-            <TestHarness />
-          </MultiColumnLayoutProvider>
-        </SidebarProvider>
-      </QueryClientProvider>,
+      <TestProviders>
+        <TestHarness />
+      </TestProviders>,
     );
 
     await act(async () => {
@@ -316,13 +316,9 @@ describe("MultiColumnWorkspace & SidebarLayoutsTab", () => {
     ]);
 
     render(
-      <QueryClientProvider client={queryClient}>
-        <SidebarProvider>
-          <MultiColumnLayoutProvider>
-            <TestHarness />
-          </MultiColumnLayoutProvider>
-        </SidebarProvider>
-      </QueryClientProvider>,
+      <TestProviders>
+        <TestHarness />
+      </TestProviders>,
     );
 
     await act(async () => {
@@ -367,5 +363,46 @@ describe("MultiColumnWorkspace & SidebarLayoutsTab", () => {
     nested.scrollLeft = 300;
     fireEvent.wheel(nested, { deltaX: 100, deltaY: 0 });
     expect(scrollEl.scrollLeft).toBe(400);
+  });
+
+  it("renders the Publications companion sidebar for both Subscribed and Following columns", async () => {
+    saveSavedLayouts(window.localStorage, viewerDid, [
+      {
+        id: "lay_reader",
+        name: "Reader Columns",
+        updatedAt: Date.now(),
+        columns: [
+          createColumnWithPane(createPane("reader:subscribed"), WIDE_COLUMN_WIDTH),
+          createColumnWithPane(createPane("reader:following"), WIDE_COLUMN_WIDTH),
+        ],
+      },
+    ]);
+
+    render(
+      <TestProviders>
+        <TestHarness />
+      </TestProviders>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Saved Layouts" }));
+    fireEvent.click(await screen.findByText("Reader Columns"));
+
+    const sidebars = screen.getAllByRole("complementary", {
+      name: "Publications Sidebar",
+    });
+    expect(sidebars).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "All Subscribed" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "All Following" })).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Folders" })).toBeTruthy();
+    expect(
+      screen.getByRole("list", { name: "Subscribed Publications" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("list", { name: "Publications From Followed Accounts" }),
+    ).toBeTruthy();
   });
 });

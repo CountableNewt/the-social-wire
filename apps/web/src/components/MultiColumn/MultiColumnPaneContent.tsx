@@ -13,6 +13,7 @@ import type { MultiColumnPane } from "@/lib/multiColumn/types";
 import { floatingSidebarClassName } from "@/components/shared/floatingSidebarStyles";
 import { SocialFeeds } from "@/components/Social/SocialFeeds";
 import { SocialTimelineSkeleton } from "@/components/Social/SocialTimelineSkeleton";
+import { MultiColumnPublicationsSidebar } from "./MultiColumnPublicationsSidebar";
 
 const SocialTimeline = dynamic(
   () => import("@/components/Social/SocialTimeline").then((m) => m.SocialTimeline),
@@ -126,6 +127,34 @@ function parseStoredFeedTarget(raw?: string): SocialFeed {
   return SOCIAL_FOLLOWING_FEED;
 }
 
+type StoredReaderTarget =
+  | { kind: "pub"; pubId: string }
+  | { kind: "folder"; folderRkey: string };
+
+function parseStoredReaderTarget(raw?: string): StoredReaderTarget | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredReaderTarget>;
+    if (
+      parsed.kind === "pub" &&
+      typeof parsed.pubId === "string" &&
+      parsed.pubId.trim()
+    ) {
+      return { kind: "pub", pubId: parsed.pubId };
+    }
+    if (
+      parsed.kind === "folder" &&
+      typeof parsed.folderRkey === "string" &&
+      parsed.folderRkey.trim()
+    ) {
+      return { kind: "folder", folderRkey: parsed.folderRkey };
+    }
+  } catch {
+    // Fall back to the top-level Subscribed/Following aggregate feed.
+  }
+  return null;
+}
+
 interface MultiColumnPaneContentProps {
   pane: MultiColumnPane;
   onChangeAccount: (scope: string) => void;
@@ -150,6 +179,10 @@ export function MultiColumnPaneContent({
 
   const paneFeed = useMemo(
     () => parseStoredFeedTarget(pane.target),
+    [pane.target],
+  );
+  const readerTarget = useMemo(
+    () => parseStoredReaderTarget(pane.target),
     [pane.target],
   );
 
@@ -199,6 +232,45 @@ export function MultiColumnPaneContent({
       </SocialPaneFeedProvider>
     </SocialHomeAccountProvider>
   );
+
+  const withReaderRightPublications = (feed: "subscribed" | "following") => {
+    const activePubId = readerTarget?.kind === "pub" ? readerTarget.pubId : null;
+    const activeFolderRkey =
+      feed === "subscribed" && readerTarget?.kind === "folder"
+        ? readerTarget.folderRkey
+        : null;
+
+    const readerBody = activePubId ? (
+      <ReadPubPage key={`pub:${activePubId}`} pubId={activePubId} />
+    ) : activeFolderRkey ? (
+      <ReadPubPage
+        key={`folder:${activeFolderRkey}`}
+        aggregateFeed={{ kind: "folder", id: activeFolderRkey }}
+      />
+    ) : (
+      <ReadPubPage key={feed} aggregateFeed={{ kind: feed }} />
+    );
+
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          <Suspense fallback={null}>{readerBody}</Suspense>
+        </div>
+        <MultiColumnPublicationsSidebar
+          feed={feed}
+          selectedPubId={activePubId}
+          selectedFolderRkey={activeFolderRkey}
+          onSelectAll={() => onChangeTarget(undefined)}
+          onSelectPub={(pubId) =>
+            onChangeTarget(JSON.stringify({ kind: "pub", pubId }))
+          }
+          onSelectFolder={(_folderUri, folderRkey) =>
+            onChangeTarget(JSON.stringify({ kind: "folder", folderRkey }))
+          }
+        />
+      </div>
+    );
+  };
 
   switch (pane.section) {
     case "social:home":
@@ -269,17 +341,9 @@ export function MultiColumnPaneContent({
         </Suspense>
       );
     case "reader:subscribed":
-      return (
-        <Suspense fallback={null}>
-          <ReadPubPage aggregateFeed={{ kind: "subscribed" }} />
-        </Suspense>
-      );
+      return withReaderRightPublications("subscribed");
     case "reader:following":
-      return (
-        <Suspense fallback={null}>
-          <ReadPubPage aggregateFeed={{ kind: "following" }} />
-        </Suspense>
-      );
+      return withReaderRightPublications("following");
     case "tools:articles":
       return (
         <Suspense fallback={null}>
