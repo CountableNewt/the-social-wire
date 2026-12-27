@@ -22,6 +22,18 @@ describe("Landing page feature availability", () => {
     expect(cards[3]?.textContent).not.toContain("Saved Layouts");
     expect(cards[4]?.textContent).not.toContain("Tangled");
 
+    // Tangled embed uses the shared ForgeLanguageBar language-to-color mapping.
+    const languageSegments = cards[3]?.querySelectorAll("ul[aria-label='Language breakdown'] li span[style]");
+    expect(languageSegments?.length).toBe(3);
+    expect(
+      Array.from(languageSegments ?? []).map((el) => (el as HTMLElement).style.backgroundColor),
+    ).toEqual(["rgb(49, 120, 198)", "rgb(0, 173, 216)", "rgb(240, 81, 56)"]);
+
+    // Multi-column preview reflects the real workspace chrome (MAX_COLUMNS = 10).
+    expect(cards[4]?.textContent).toContain("2 / 10 Columns");
+    expect(cards[4]?.textContent).toContain("Single View");
+    expect(cards[4]?.textContent).toContain("Update Saved");
+
     const bodyText = document.body.textContent ?? "";
     expect(bodyText).toMatch(/Atmosphere/i);
     for (const tool of ["Leaflet", "pckt", "Offprint", "Bluesky", "Tangled", "L@tr Link", "Streamplace", "RSS"]) {

@@ -1,5 +1,3 @@
-"use client";
-
 import type { ForgeLanguageShare } from "@/lib/forgeEmbed/forgeEmbedTypes";
 
 const MAX_NAMED_LANGUAGES = 5;
