@@ -1,15 +1,23 @@
+import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { LandingEventTicketCard } from "@/components/Landing/LandingEventTicketCard";
 import { LandingForgeFolioCard } from "@/components/Landing/LandingForgeFolioCard";
+import { LandingMultiColumnCard } from "@/components/Landing/LandingMultiColumnCard";
 import { LandingPublicationFolioCard } from "@/components/Landing/LandingPublicationFolioCard";
 import { LandingReaderPreviewCard } from "@/components/Landing/LandingReaderPreviewCard";
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-const surfaceCards = [
+const surfaceCards: ReadonlyArray<{
+  title: string;
+  kicker: string;
+  description: string;
+  preview: ReactNode;
+  wide?: boolean;
+}> = [
   {
     title: "Publications & Read Later",
     kicker: "Leaflet · pckt · Offprint · RSS · L@tr Link",
@@ -32,13 +40,21 @@ const surfaceCards = [
     preview: <LandingEventTicketCard />,
   },
   {
-    title: "Projects & Multi-Column",
-    kicker: "Tangled · Saved Layouts",
+    title: "Rich Tangled Embeds",
+    kicker: "Tangled",
     description:
-      "Arrange publications, social feeds, and writing tools side by side, with native previews for Tangled projects.",
+      "See Tangled repositories, branches, language breakdowns, and recent commits natively inside your social timeline.",
     preview: <LandingForgeFolioCard />,
   },
-] as const;
+  {
+    title: "Multi-Column & Saved Layouts",
+    kicker: "Saved Layouts",
+    description:
+      "Arrange publications, social feeds, read-later queues, and writing tools side by side, then save layouts to switch setups in a click.",
+    preview: <LandingMultiColumnCard />,
+    wide: true,
+  },
+];
 
 export default function Home() {
   return (
@@ -121,7 +137,10 @@ export default function Home() {
           {surfaceCards.map((card) => (
             <article
               key={card.title}
-              className="flex flex-col justify-between gap-4 rounded-3xl border border-border/80 bg-muted/55 p-4 shadow-[var(--soft-elevation)] sm:p-5"
+              className={cn(
+                "flex flex-col justify-between gap-4 rounded-3xl border border-border/80 bg-muted/55 p-4 shadow-[var(--soft-elevation)] sm:p-5",
+                card.wide && "md:col-span-2",
+              )}
             >
               <div className="space-y-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
