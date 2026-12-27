@@ -212,7 +212,7 @@ describe("Bluesky post creation", () => {
     expect(await createBlueskyPost({ session, text: "@bob.test Quote", quoteTo: replyTo })).toEqual(result);
     expect(requests.map(request => request.method)).toEqual(["com.atproto.identity.resolveHandle", "com.atproto.repo.createRecord"]);
   });
-  it("rejects disabled quotes, invalid references, and combined reply and quote before network", async () => {
+  it("rejects disabled quotes and invalid references before network", async () => {
     let requests = 0;
     const session = sessionFor(() => { requests++; return result; });
     const invalidTargets = [
@@ -222,8 +222,24 @@ describe("Bluesky post creation", () => {
       { ...replyTo, cid: "" },
     ];
     for (const target of invalidTargets) await expect(createBlueskyPost({ session, text: "@bob.test Quote", quoteTo: target })).rejects.toThrow();
-    await expect(createBlueskyPost({ session, text: "@bob.test Quote", replyTo, quoteTo: replyTo })).rejects.toThrow("Choose either a reply or a quote post.");
     expect(requests).toBe(0);
+  });
+  it("supports combining a reply with a quoted post", async () => {
+    const quoted: AppBskyFeedDefs.PostView = {
+      ...replyTo,
+      uri: "at://did:plc:carol/app.bsky.feed.post/quoted",
+      author: { did: "did:plc:carol", handle: "carol.test" },
+    };
+    const session = sessionFor(request => {
+      const record = request.body!.record;
+      expect(AppBskyFeedPost.validateRecord(record).success).toBe(true);
+      expect(record).toMatchObject({
+        reply: { root: { uri: replyTo.uri, cid: replyTo.cid }, parent: { uri: replyTo.uri, cid: replyTo.cid } },
+        embed: { $type: "app.bsky.embed.record", record: { uri: quoted.uri, cid: quoted.cid } },
+      });
+      return result;
+    });
+    await createBlueskyPost({ session, text: "Replying with a quote", replyTo, quoteTo: quoted });
   });
   it("keeps quote account guards before lookup and before the PDS write", async () => {
     let requests = 0, checks = 0;

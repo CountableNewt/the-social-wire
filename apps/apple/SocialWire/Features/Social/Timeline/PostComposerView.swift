@@ -98,7 +98,8 @@ struct PostComposerView: View {
                             Task {
                                 await model.send(
                                     using: postingSource,
-                                    requiringAltText: requiresAltText
+                                    requiringAltText: requiresAltText,
+                                    quotedPostResolver: services.resolveQuotedPost
                                 )
                             }
                         }
@@ -330,7 +331,24 @@ struct PostComposerView: View {
                 TapGesture().onEnded { model.activate(draft.id) }
             )
             .task(id: draft.text) {
-                await model.resolveLinkPreview(for: draft.id, using: services.resolveLinkPreview)
+                await model.resolveLinkPreview(
+                    for: draft.id,
+                    using: services.resolveLinkPreview,
+                    quotedPostResolver: services.resolveQuotedPost
+                )
+            }
+
+            if let quotedPost = model.quotedPost(for: draft.id) {
+                ComposerReferencedPostView(title: "Quoting", post: quotedPost)
+                    .id("quote-\(draft.id)")
+                    .onAppear {
+                        if focusedDraftID == draft.id { reveal("quote-\(draft.id)") }
+                    }
+                Button("Remove Quote", systemImage: "xmark.circle") {
+                    model.removeQuotedPost(for: draft.id)
+                }
+                .font(.subheadline)
+                .buttonStyle(.borderless)
             }
 
             if let linkPreview = model.linkPreview(for: draft.id) {

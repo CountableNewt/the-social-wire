@@ -2,6 +2,7 @@
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { AppBskyFeedDefs } from "@atproto/api";
 import type { ComposerMedia } from "@/lib/composerMedia";
 import type { ComposeLinkPreview } from "@/lib/blueskyExternalEmbed";
 import { useRef, useState } from "react";
@@ -32,7 +33,7 @@ export function SocialBrandComposeContent({ draft, ownerDid, actorDid, onPending
   const catalog = useQuery({ queryKey: [...key, "catalog"], enabled: !!connection.session, queryFn: async ({ signal }) => { connection.assertCurrentActor(); const data = await getBlueskySocialCatalog(connection.session!, signal, { includeFeeds: false }); connection.assertCurrentActor(); return data; }, retry: false });
   const moderation = !catalog.isError && catalog.data?.moderation.userDid === actorDid ? catalog.data.moderation : undefined;
   const profile = useQuery({ queryKey: [...key, "profile"], enabled: !!connection.session && !!moderation, queryFn: async ({ signal }) => { connection.assertCurrentActor(); const { data } = await createAuthenticatedAppViewAgent(connection.session!).app.bsky.actor.getProfile({ actor: actorDid }, { signal }); connection.assertCurrentActor(); if (data.did !== actorDid) throw new Error("Account Identity Does Not Match."); return data; }, retry: false });
-  async function publish(text: string, linkPreview?: ComposeLinkPreview, media?: ComposerMedia) {
+  async function publish(text: string, linkPreview?: ComposeLinkPreview, media?: ComposerMedia, quoteTo?: AppBskyFeedDefs.PostView) {
     if (locked.current) throw new Error(`Wait For the Current ${terms.post}.`);
     connection.assertCurrentActor();
     locked.current = true; setPending(true); onPendingChange(true);
@@ -42,12 +43,14 @@ export function SocialBrandComposeContent({ draft, ownerDid, actorDid, onPending
         if (media) throw new Error("Remove Photos Before Scheduling.");
         const instant = scheduledInstant(scheduledAt);
         if (!instant || !scheduler.readiness.data?.connected || !scheduler.operatorReadiness?.data?.connected) throw new Error("Scheduling Is Not Ready.");
-        const created = await scheduler.schedule(text, instant, linkPreview);
+        const created = quoteTo
+          ? await scheduler.schedule(text, instant, linkPreview, quoteTo)
+          : await scheduler.schedule(text, instant, linkPreview);
         // Sharing has its own retry path. A successful schedule must never return
         // to this composer's create action because its calendar mirror failed.
         sharingNeedsAttention = scheduler.calendarSharingStatus?.(created.scheduleUri) !== "shared";
       } else {
-        await publishBrandPost({ session: connection.session!, text, linkPreview, media, assertCurrentActor: connection.assertCurrentActor });
+        await publishBrandPost({ session: connection.session!, text, linkPreview, media, quoteTo, assertCurrentActor: connection.assertCurrentActor });
         connection.assertCurrentActor();
       }
       void cache.invalidateQueries({ queryKey: ["brandAccounts", ownerDid, actorDid] });

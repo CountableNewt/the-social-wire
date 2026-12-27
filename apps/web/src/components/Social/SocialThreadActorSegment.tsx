@@ -32,7 +32,7 @@ function DelegatedSegment({ ownerDid, actorDid, ...props }: Props) {
     ? { ownerDid, session, moderation, assertCurrentActor: connection.assertCurrentActor }
     : undefined;
   return <>
-    <SocialThreadSegment {...props} session={session} suggestionActor={suggestionActor} disabled={props.disabled || !suggestionActor} />
+    <SocialThreadSegment {...props} session={session} moderation={moderation} suggestionActor={suggestionActor} disabled={props.disabled || !suggestionActor} />
     {connection.error || catalog.isError ? <p role="alert" className="text-sm text-destructive">The Selected Delegated Account Could Not Be Loaded. <button type="button" className="underline" onClick={() => { connection.retry(); void catalog.refetch(); }}>Retry</button></p> : null}
   </>;
 }

@@ -13,6 +13,8 @@ import * as brandHooks from "@/hooks/useBrandAccounts";
 import * as brandProfile from "@/lib/brandAccounts/brandAccountPublicProfile";
 import * as catalog from "@/lib/blueskySocialClient";
 import * as posts from "@/lib/blueskyPostClient";
+import * as postLinks from "@/lib/blueskyPostLink";
+import * as linkPreviewClient from "@/lib/composeLinkPreviewClient";
 import * as threadClient from "@/lib/blueskyThreadClient";
 
 import { DialogTrigger } from "@/components/ui/dialog";
@@ -231,4 +233,66 @@ it("places the reply target above the editor and the quoted post preview below t
   expect(quotePreview).toBeTruthy();
   expect(quotePreview!.className).toContain("composer-quote-bar");
   expect(quote.field.compareDocumentPosition(quotePreview!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(0);
+});
+
+it("turns a pasted Bluesky post link from another client into a reply with a quote instead of a link card", async () => {
+  const quotedPost: AppBskyFeedDefs.PostView = {
+    uri: "at://did:plc:carol/app.bsky.feed.post/3l2abc456def7",
+    cid: "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+    author: { did: "did:plc:carol", handle: "carol.test", displayName: "Carol" },
+    record: { $type: "app.bsky.feed.post", text: "Quoted via Deer", createdAt: "2026-10-11T12:00:00Z" },
+    indexedAt: "2026-10-11T12:00:00Z",
+  };
+  const resolveQuote = spyOn(postLinks, "resolveBlueskyPostLink").mockResolvedValue(quotedPost);
+  const fetchPreview = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockResolvedValue({
+    uri: "https://deer.social/profile/carol.test/post/3l2abc456def7",
+    title: "Should Not Be Embedded As Link",
+    description: "",
+  });
+  const publish = spyOn(compose, "createBlueskyPost").mockResolvedValue({ uri: "at://did:plc:viewer/app.bsky.feed.post/new", cid: "bafyreia" });
+  const reload = spyOn(refresh, "refreshSocialPostQueries").mockReturnValue(() => {});
+  restores.push(() => resolveQuote.mockRestore(), () => fetchPreview.mockRestore(), () => publish.mockRestore(), () => reload.mockRestore());
+
+  const { field } = await open("reply");
+  fireEvent.change(field, { target: { value: "See this https://deer.social/profile/carol.test/post/3l2abc456def7" } });
+
+  await waitFor(() => expect(screen.getByText("Quoted via Deer")).toBeTruthy());
+  expect(screen.getByRole("button", { name: "Remove Quote" })).toBeTruthy();
+  expect(fetchPreview).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Post Reply" }));
+  await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+  expect(publish.mock.calls[0][0].replyTo).toBe(post);
+  expect(publish.mock.calls[0][0].quoteTo).toEqual(quotedPost);
+  expect(publish.mock.calls[0][0].linkPreview).toBeUndefined();
+});
+
+it("keeps a pasted quote when the raw link is deleted and allows removing the quote without falling back to a link card", async () => {
+  const quotedPost: AppBskyFeedDefs.PostView = {
+    uri: "at://did:plc:carol/app.bsky.feed.post/3l2abc456def7",
+    cid: "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+    author: { did: "did:plc:carol", handle: "carol.test", displayName: "Carol" },
+    record: { $type: "app.bsky.feed.post", text: "Latched Quote", createdAt: "2026-10-11T12:00:00Z" },
+    indexedAt: "2026-10-11T12:00:00Z",
+  };
+  const resolveQuote = spyOn(postLinks, "resolveBlueskyPostLink").mockResolvedValue(quotedPost);
+  const fetchPreview = spyOn(linkPreviewClient, "fetchComposeLinkPreview").mockResolvedValue({
+    uri: "https://blacksky.community/profile/carol.test/post/3l2abc456def7",
+    title: "Link Card",
+    description: "",
+  });
+  restores.push(() => resolveQuote.mockRestore(), () => fetchPreview.mockRestore());
+
+  const { field } = await open("reply");
+  fireEvent.change(field, { target: { value: "https://blacksky.community/profile/carol.test/post/3l2abc456def7" } });
+  await waitFor(() => expect(screen.getByText("Latched Quote")).toBeTruthy());
+
+  // Removing the URL from the text keeps the attached quote.
+  fireEvent.change(field, { target: { value: "Adding my comment" } });
+  expect(screen.getByText("Latched Quote")).toBeTruthy();
+
+  // Clicking Remove Quote clears the quote and does not trigger a link preview card.
+  fireEvent.click(screen.getByRole("button", { name: "Remove Quote" }));
+  expect(screen.queryByText("Latched Quote")).toBeNull();
+  expect(fetchPreview).not.toHaveBeenCalled();
 });

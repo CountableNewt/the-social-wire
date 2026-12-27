@@ -1,3 +1,4 @@
+import { ComAtprotoRepoStrongRef, type AppBskyEmbedRecord, type AppBskyFeedDefs } from "@atproto/api";
 import { isQuarterHour } from "@/components/ContentCalendar/calendarDates";
 import { compilePostText, resolvePostText } from "@/lib/composePostText";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -110,15 +111,25 @@ export async function listSkejSchedules(actor: SkejSchedulingActor, signal?: Abo
   if (!Array.isArray(body.records) || body.records.length > 1000) throw new Error("Skej Returned an Invalid Content Calendar.");
   return body.records.map(item => summary(item, actor.session.did));
 }
-export async function createSkejSchedule(actor: SkejSchedulingActor, text: string, scheduledAt: string, linkPreview?: ComposeLinkPreview): Promise<SkejScheduleSummary> {
+export async function createSkejSchedule(actor: SkejSchedulingActor, text: string, scheduledAt: string, linkPreview?: ComposeLinkPreview, quoteTo?: AppBskyFeedDefs.PostView): Promise<SkejScheduleSummary> {
   const length = postTextLength(text);
-  if (!compilePostText(text).text.trim() || length.graphemes > 300 || length.bytes > 3000) throw new Error("Posts Must Contain 1–300 Characters and At Most 3,000 UTF-8 Bytes.");
+  if ((!compilePostText(text).text.trim() && !quoteTo) || length.graphemes > 300 || length.bytes > 3000) throw new Error("Posts Must Contain 1–300 Characters and At Most 3,000 UTF-8 Bytes.");
   const scheduled = validateScheduledAt(scheduledAt);
+  let quote: (AppBskyEmbedRecord.Main & { $type: "app.bsky.embed.record" }) | undefined;
+  if (quoteTo) {
+    if (quoteTo.viewer?.embeddingDisabled) throw new Error("Quotes are disabled for this post.");
+    const ref = { uri: quoteTo.uri, cid: quoteTo.cid };
+    if (!ComAtprotoRepoStrongRef.validateMain(ref).success || !/^at:\/\/did:[^/?#]+\/app\.bsky\.feed\.post\/[^/?#]+$/.test(ref.uri)) {
+      throw new Error("This quote requires a valid post reference.");
+    }
+    quote = { $type: "app.bsky.embed.record", record: ref };
+  }
   actor.assertCurrentActor();
   const compiled = await resolvePostText(text, createAuthenticatedAppViewAgent(actor.session));
   const facets = compiled.facets;
   actor.assertCurrentActor();
-  const embed = await composeExternalEmbed(actor.session, text, linkPreview, actor.assertCurrentActor);
+  const external = await composeExternalEmbed(actor.session, text, linkPreview, actor.assertCurrentActor);
+  const embed = quote && external ? { $type: "app.bsky.embed.recordWithMedia" as const, record: quote, media: external } : quote ?? external;
   actor.assertCurrentActor();
   const now = new Date().toISOString(), publishRkey = crypto.randomUUID();
   const record: SkejScheduleRecord = { $type: "at.skej.schedule", scheduledAt: scheduled, timezonePolicy: "absolute_utc", userTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone, createdAt: now, updatedAt: now, status: "scheduled", recordType: "app.bsky.feed.post", publishRkey, retry: { attemptCount: 0, maxAttempts: 8 }, posts: [{ text: compiled.text, publishRkey, ...(facets?.length ? { facets } : {}), ...(embed ? { embed } : {}) }] };

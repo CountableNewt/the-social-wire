@@ -17,13 +17,13 @@ type Reference = { uri: string; cid: string };
 export type ThreadSegment = { id: string; text: string; actorDid?: string; removedLinkUrl?: string; linkPreview?: ComposeLinkPreview; media?: ComposerMedia; replyTo?: AppBskyFeedDefs.PostView; quoteTo?: AppBskyFeedDefs.PostView; nativeDraftPost?: AppBskyDraftDefs.DraftPost; unavailableDraftMedia?: boolean };
 export type ThreadPublication = { did: string; segments: { draft: ThreadSegment; rkey: string; record?: AppBskyFeedPost.Record; attempted?: boolean; result?: Reference }[] };
 
-export function validThreadText(text: string, media?: ComposerMedia) {
+export function validThreadText(text: string, media?: ComposerMedia, hasQuote = false) {
   const { graphemes, bytes } = postTextLength(text);
-  return (!!compilePostText(text).text.trim() || mediaHasContent(media)) && mediaReady(media) && graphemes <= 300 && bytes <= 3000;
+  return (!!compilePostText(text).text.trim() || mediaHasContent(media) || hasQuote) && mediaReady(media) && graphemes <= 300 && bytes <= 3000;
 }
 
 export function newThreadPublication(did: string, segments: ThreadSegment[]): ThreadPublication {
-  if (!segments.length || !segments.every(segment => validThreadText(segment.text, segment.media))) throw new Error("Every Post Needs Text Or Ready Media Within The Size Limit.");
+  if (!segments.length || !segments.every(segment => validThreadText(segment.text, segment.media, !!segment.quoteTo))) throw new Error("Every Post Needs Text Or Ready Media Within The Size Limit.");
   return { did, segments: segments.map(draft => ({ draft: { ...draft }, rkey: TID.nextStr() })) };
 }
 

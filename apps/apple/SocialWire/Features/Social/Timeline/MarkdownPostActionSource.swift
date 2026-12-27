@@ -11,8 +11,8 @@ struct MarkdownPostActionSource: PostActionSource {
         ATProtoPostActionSource(sessionDID: sessionDID, procedure: procedure, blobUpload: blobUpload)
     }
 
-    private func source(_ drafts: [PostThreadDraft]) -> ATProtoPostActionSource {
-        let records = MarkdownPostDraftQueue(drafts: drafts)
+    private func source(_ drafts: [PostThreadDraft], inlineQuotes: [TimelinePost?] = []) -> ATProtoPostActionSource {
+        let records = MarkdownPostDraftQueue(drafts: drafts, inlineQuotes: inlineQuotes)
         let procedure = procedure
         return ATProtoPostActionSource(sessionDID: sessionDID, procedure: { method, data in
             let body = try await records.preservingSource(in: data, method: method)
@@ -23,7 +23,11 @@ struct MarkdownPostActionSource: PostActionSource {
     /// QuillKit returns Void for a thread. Capture its createRecord receipt so the
     /// next author can reply through a different authenticated source.
     @MainActor
-    func publish(_ draft: PostThreadDraft, context: PostComposerModel.Context) async throws -> TimelinePost {
+    func publish(
+        _ draft: PostThreadDraft,
+        context: PostComposerModel.Context,
+        inlineQuote: TimelinePost? = nil
+    ) async throws -> TimelinePost {
         let receipt = PostReceipt()
         let did = try await sessionDID()
         let writer = MarkdownPostActionSource(sessionDID: { did }, procedure: { method, body in
@@ -37,11 +41,11 @@ struct MarkdownPostActionSource: PostActionSource {
         var rootCID: String?
         switch context {
         case .post:
-            try await writer.createThread([draft])
+            try await writer.source([draft], inlineQuotes: [inlineQuote]).createThread([draft])
         case .quote(let post):
             try await writer.createQuoteThread([draft], quoting: post)
         case .reply(let post):
-            try await writer.createReplyThread([draft], to: post)
+            try await writer.source([draft], inlineQuotes: [inlineQuote]).createReplyThread([draft], to: post)
             rootURI = post.replyRootURI ?? post.uri
             rootCID = post.replyRootCID ?? post.cid
         }
@@ -78,8 +82,12 @@ private actor PostReceipt {
 
 private actor MarkdownPostDraftQueue {
     let drafts: [PostThreadDraft]
+    let inlineQuotes: [TimelinePost?]
     private var index = 0
-    init(drafts: [PostThreadDraft]) { self.drafts = drafts }
+    init(drafts: [PostThreadDraft], inlineQuotes: [TimelinePost?] = []) {
+        self.drafts = drafts
+        self.inlineQuotes = inlineQuotes
+    }
 
     func preservingSource(in data: Data, method: String) throws -> Data {
         guard method == "com.atproto.repo.createRecord", index < drafts.count else { return data }
@@ -89,6 +97,26 @@ private actor MarkdownPostDraftQueue {
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         record["text"] = .string(text)
         record["facets"] = .array(PostManagementClient.sourceFacets(text, mentions: draft.mentions))
+        if index < inlineQuotes.count, let quoted = inlineQuotes[index] {
+            let quoteEmbed: JSONValue = .object([
+                "$type": .string("app.bsky.embed.record"),
+                "record": .object([
+                    "uri": .string(quoted.uri),
+                    "cid": .string(quoted.cid),
+                ]),
+            ])
+            if let existingEmbed = record["embed"],
+               let existingType = existingEmbed.object?["$type"]?.string,
+               !existingType.hasPrefix("app.bsky.embed.record") {
+                record["embed"] = .object([
+                    "$type": .string("app.bsky.embed.recordWithMedia"),
+                    "record": quoteEmbed,
+                    "media": existingEmbed,
+                ])
+            } else if record["embed"] == nil {
+                record["embed"] = quoteEmbed
+            }
+        }
         envelope["record"] = .object(record)
         index += 1
         return try JSONEncoder().encode(envelope)
