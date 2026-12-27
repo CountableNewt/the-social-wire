@@ -26,6 +26,7 @@ final class AppServices {
     ) async throws -> String?
     typealias ExternalEmbedResolver = @Sendable (TimelineExternalEmbed) async -> TimelineExternalEmbed
     typealias LinkPreviewResolver = @Sendable (_ url: URL) async -> ComposerLinkPreview?
+    typealias QuotedPostResolver = @Sendable (_ link: BlueskyPostLink) async -> TimelinePost?
     typealias LabelerConfigurationUpdate = @Sendable (
         _ includesBluesky: Bool,
         _ additionalDIDs: [String]
@@ -61,6 +62,7 @@ final class AppServices {
     let resolveAtmoRsvpDetails: @Sendable (URL) async -> AtmoRsvpEmbedMetadata?
     let resolveStandardSiteArticle: @Sendable (URL) async -> StandardSiteSocialEmbed?
     let resolveLinkPreview: LinkPreviewResolver
+    let resolveQuotedPost: QuotedPostResolver
     let updatePublicationSubscription: StandardSiteRecordUpdate
     let updateDocumentRecommend: StandardSiteRecordUpdate
     let updateEventRsvp: EventRsvpUpdate
@@ -93,7 +95,8 @@ final class AppServices {
         postPDSProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
         moderationProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
         resolveStandardSiteArticle: @escaping @Sendable (URL) async -> StandardSiteSocialEmbed? = { _ in nil },
-        resolveAtmoRsvpDetails: @escaping @Sendable (URL) async -> AtmoRsvpEmbedMetadata? = { _ in nil }
+        resolveAtmoRsvpDetails: @escaping @Sendable (URL) async -> AtmoRsvpEmbedMetadata? = { _ in nil },
+        resolveQuotedPost: @escaping QuotedPostResolver = { _ in nil }
     ) {
         self.postManagement = postManagement ?? PostManagementStore()
         self.postPDSRequest = postPDSRequest
@@ -121,6 +124,7 @@ final class AppServices {
         self.resolveAtmoRsvpDetails = resolveAtmoRsvpDetails
         self.resolveStandardSiteArticle = resolveStandardSiteArticle
         self.resolveLinkPreview = resolveLinkPreview
+        self.resolveQuotedPost = resolveQuotedPost
         self.updatePublicationSubscription = updatePublicationSubscription
         self.updateDocumentRecommend = updateDocumentRecommend
         self.updateEventRsvp = updateEventRsvp

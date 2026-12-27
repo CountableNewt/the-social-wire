@@ -1,3 +1,4 @@
+import ATProtoCore
 import Feeds
 import Foundation
 
@@ -95,6 +96,7 @@ enum SocialServicesFactory {
             }
         )
         let records = SocialRecordWriter(did: did, procedure: pdsPost)
+        let postThreadSource = ATProtoPostThreadSource { try await appViewGet("app.bsky.feed.getPostThread", $0) }
 
         return AppServices(
             timelineSource: ATProtoTimelineSource { try await appViewGet("app.bsky.feed.getTimeline", $0) },
@@ -137,7 +139,7 @@ enum SocialServicesFactory {
                 preferencesUpdate: { body in _ = try await pdsPost("app.bsky.actor.putPreferences", body) },
                 feedRequest: { uri in try await appViewGet("app.bsky.feed.getFeedGenerator", ["feed": uri]) }
             ),
-            postThreadSource: ATProtoPostThreadSource { try await appViewGet("app.bsky.feed.getPostThread", $0) },
+            postThreadSource: postThreadSource,
             postActionSource: MarkdownPostActionSource(
                 sessionDID: { did },
                 procedure: pdsPost,
@@ -206,7 +208,45 @@ enum SocialServicesFactory {
                 }
             },
             resolveStandardSiteArticle: { url in try? await articleCache.article(for: url) },
-            resolveAtmoRsvpDetails: { url in await atmoRsvpCache.enrichedMetadata(for: url) }
+            resolveAtmoRsvpDetails: { url in await atmoRsvpCache.enrichedMetadata(for: url) },
+            resolveQuotedPost: { link in
+                let actorDID: String
+                if link.actor.hasPrefix("did:") {
+                    actorDID = link.actor
+                } else {
+                    guard let data = try? await appViewGet("com.atproto.identity.resolveHandle", ["handle": link.actor]),
+                          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let resolvedDID = object["did"] as? String,
+                          resolvedDID.hasPrefix("did:") else {
+                        return nil
+                    }
+                    actorDID = resolvedDID
+                }
+                guard let uri = try? ATProtoCore.ATURI("at://\(actorDID)/app.bsky.feed.post/\(link.rkey)") else {
+                    return nil
+                }
+                guard let data = try? await appViewGet("app.bsky.feed.getPostThread", [
+                    "uri": uri.description,
+                    "depth": "0",
+                    "parentHeight": "0",
+                ]) else {
+                    return nil
+                }
+                if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let thread = root["thread"] as? [String: Any],
+                   let post = thread["post"] as? [String: Any],
+                   let viewer = post["viewer"] as? [String: Any],
+                   viewer["embeddingDisabled"] as? Bool == true {
+                    return nil
+                }
+                let singlePostSource = ATProtoPostThreadSource { _ in data }
+                guard let thread = try? await singlePostSource.thread(uri: uri),
+                      let post = thread.entries.first(where: \.isFocused)?.post,
+                      post.uri == uri.description else {
+                    return nil
+                }
+                return post
+            }
         )
     }
 

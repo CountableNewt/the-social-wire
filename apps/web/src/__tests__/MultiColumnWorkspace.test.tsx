@@ -300,4 +300,72 @@ describe("MultiColumnWorkspace & SidebarLayoutsTab", () => {
       "reader:subscribed+social:home,social:home,social:notifications,social:home",
     );
   });
+
+  it("horizontally scrolls columns from wheel and Shift+wheel gestures anywhere inside column bodies", async () => {
+    saveSavedLayouts(window.localStorage, viewerDid, [
+      {
+        id: "lay_scroll",
+        name: "Wide Strip",
+        updatedAt: Date.now(),
+        columns: [
+          createColumnWithPane(createPane("social:home"), 500),
+          createColumnWithPane(createPane("social:notifications"), 500),
+          createColumnWithPane(createPane("social:explore"), 500),
+        ],
+      },
+    ]);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SidebarProvider>
+          <MultiColumnLayoutProvider>
+            <TestHarness />
+          </MultiColumnLayoutProvider>
+        </SidebarProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Saved Layouts" }));
+    fireEvent.click(await screen.findByText("Wide Strip"));
+
+    const scrollEl = document.querySelector<HTMLElement>('[data-multicolumn-scroll="true"]')!;
+    Object.defineProperty(scrollEl, "scrollWidth", { configurable: true, value: 1600 });
+    Object.defineProperty(scrollEl, "clientWidth", { configurable: true, value: 800 });
+    scrollEl.scrollLeft = 0;
+
+    const firstColumn = document.querySelector<HTMLElement>("[data-multicolumn-column-id]")!;
+    const bodyTarget = firstColumn.children[1] as HTMLElement;
+
+    // Horizontal trackpad/wheel gesture over the column body scrolls the column strip.
+    fireEvent.wheel(bodyTarget, { deltaX: 180, deltaY: 10 });
+    expect(scrollEl.scrollLeft).toBe(180);
+
+    // Shift + vertical wheel over the column body also scrolls horizontally.
+    fireEvent.wheel(bodyTarget, { deltaX: 0, deltaY: 120, shiftKey: true });
+    expect(scrollEl.scrollLeft).toBe(300);
+
+    // Normal vertical wheel does not move horizontal scroll.
+    fireEvent.wheel(bodyTarget, { deltaX: 0, deltaY: 120 });
+    expect(scrollEl.scrollLeft).toBe(300);
+
+    // Nested horizontally scrollable container consumes the wheel while it has room, then chains when at edge.
+    const nested = document.createElement("div");
+    nested.style.overflowX = "auto";
+    Object.defineProperty(nested, "scrollWidth", { configurable: true, value: 600 });
+    Object.defineProperty(nested, "clientWidth", { configurable: true, value: 300 });
+    nested.scrollLeft = 0;
+    bodyTarget.appendChild(nested);
+
+    fireEvent.wheel(nested, { deltaX: 100, deltaY: 0 });
+    expect(scrollEl.scrollLeft).toBe(300);
+
+    // Once nested scroller reaches its right edge, horizontal scroll chains to the column strip.
+    nested.scrollLeft = 300;
+    fireEvent.wheel(nested, { deltaX: 100, deltaY: 0 });
+    expect(scrollEl.scrollLeft).toBe(400);
+  });
 });

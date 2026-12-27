@@ -5,8 +5,10 @@ import { missingMediaAlt, type ComposerMedia } from "@/lib/composerMedia";
 import { validThreadText } from "@/lib/blueskyThreadClient";
 import { SocialMediaControls } from "@/components/Social/SocialMediaControls";
 import { useComposeLinkPreview } from "@/hooks/useComposeLinkPreview";
+import { useComposeQuotedPost } from "@/hooks/useComposeQuotedPost";
 import type { ComposeLinkPreview } from "@/lib/blueskyExternalEmbed";
 import { SocialComposeLinkCard } from "@/components/Social/SocialComposeLinkCard";
+import { SocialComposerQuotePreview } from "@/components/Social/Composer/SocialComposerQuotePreview";
 import { useRef, useState, type ReactNode } from "react";
 import { XIcon } from "lucide-react";
 import { moderateProfile, type AppBskyActorDefs, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
@@ -23,7 +25,7 @@ import { handlePostComposerShortcut } from "@/lib/postComposerShortcut";
 
 export type BrandComposerDraft = { text: string; setText: (text: string) => void; media?: ComposerMedia; updateMedia: (change: (previous?: ComposerMedia) => ComposerMedia | undefined) => void };
 
-export function BrandPostComposer({ ownerDid, session, moderation, profile, parent, pending, publish, close, assertCurrentActor, inline = false, scheduling, draft, showIdentity = true }: { draft?: BrandComposerDraft; showIdentity?: boolean; scheduling?: { scheduled: boolean; controls: ReactNode; submitLabel: string; pendingLabel: string; valid: boolean }; inline?: boolean; ownerDid: string; session: OAuthSession; moderation: ModerationOpts; profile: AppBskyActorDefs.ProfileViewDetailed | undefined; parent?: AppBskyFeedDefs.PostView; pending: boolean; publish: (text: string, linkPreview?: ComposeLinkPreview, media?: ComposerMedia) => Promise<void>; close: () => void; assertCurrentActor: () => void }) {
+export function BrandPostComposer({ ownerDid, session, moderation, profile, parent, pending, publish, close, assertCurrentActor, inline = false, scheduling, draft, showIdentity = true }: { draft?: BrandComposerDraft; showIdentity?: boolean; scheduling?: { scheduled: boolean; controls: ReactNode; submitLabel: string; pendingLabel: string; valid: boolean }; inline?: boolean; ownerDid: string; session: OAuthSession; moderation: ModerationOpts; profile: AppBskyActorDefs.ProfileViewDetailed | undefined; parent?: AppBskyFeedDefs.PostView; pending: boolean; publish: (text: string, linkPreview?: ComposeLinkPreview, media?: ComposerMedia, quoteTo?: AppBskyFeedDefs.PostView) => Promise<void>; close: () => void; assertCurrentActor: () => void }) {
   const terms = useSocialTerminology();
   const [localText, setLocalText] = useState("");
   const text = draft?.text ?? localText;
@@ -32,7 +34,8 @@ export function BrandPostComposer({ ownerDid, session, moderation, profile, pare
   const [localMedia, setLocalMedia] = useState<ComposerMedia>();
   const media = draft ? draft.media : localMedia;
   const updateMedia = draft?.updateMedia ?? setLocalMedia;
-  const link = useComposeLinkPreview(text, session, !media);
+  const pastedQuote = useComposeQuotedPost(text, session, true, { moderation });
+  const link = useComposeLinkPreview(text, session, !media, undefined, pastedQuote.excludeLinkPreviewUrl);
   const [error, setError] = useState<string>();
   const length = postTextLength(text);
   const profileDecision = profile ? moderateProfile(profile, moderation) : undefined;
@@ -40,7 +43,7 @@ export function BrandPostComposer({ ownerDid, session, moderation, profile, pare
   const nameAllowed = profileDecision && !["filter", "blur", "noOverride"].some(flag => profileDecision.ui("displayName")[flag as "filter" | "blur" | "noOverride"]);
   const [altWarning, setAltWarning] = useState(false);
   const photosDisabled = pending || !!scheduling?.scheduled;
-  const submitDisabled = pending || link.loading || !validThreadText(text, media) || (!!scheduling?.scheduled && !!media) || scheduling?.valid === false;
+  const submitDisabled = pending || link.loading || pastedQuote.loading || !validThreadText(text, media, !!pastedQuote.quote) || (!!scheduling?.scheduled && !!media) || scheduling?.valid === false;
   async function submit(allowMissingAlt = false) {
     if (submitDisabled) return;
     if (!allowMissingAlt && missingMediaAlt(media)) {
@@ -49,7 +52,11 @@ export function BrandPostComposer({ ownerDid, session, moderation, profile, pare
     }
     setAltWarning(false);
     setError(undefined);
-    try { await publish(text, link.preview, media); close(); } catch (failure) { setError(failure instanceof Error ? failure.message : `This ${terms.post} Could Not Be Published.`); }
+    try {
+      const quoteTo = pastedQuote.needsResolution ? await pastedQuote.resolve() : pastedQuote.quote;
+      await publish(text, link.preview, media, quoteTo);
+      close();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : `This ${terms.post} Could Not Be Published.`); }
   }
   const content = <>
     {showIdentity ? <div className="flex items-center gap-2">
@@ -72,6 +79,8 @@ export function BrandPostComposer({ ownerDid, session, moderation, profile, pare
       }}
       onKeyDown={handlePostComposerShortcut} onSubmit={event => { event.preventDefault(); void submit(); }}>
       <SocialMarkdownComposer label={`Delegated ${terms.post} Text`} autoFocus value={text} onChange={setText} disabled={pending} placeholder={`Write a ${terms.post}…`} suggestionActor={{ ownerDid, session, moderation, assertCurrentActor }} />
+      {pastedQuote.loading ? <p role="status" className="text-xs text-muted-foreground">Loading Quoted {terms.post}…</p> : null}
+      {pastedQuote.quote ? <SocialComposerQuotePreview post={pastedQuote.quote} moderation={moderation} onRemove={pastedQuote.remove} disabled={pending} /> : null}
       <SocialMediaControls characterCount={length.graphemes} registerIntake={intake} media={media} update={updateMedia} session={session} disabled={photosDisabled} hasLink={!!link.preview || link.loading} removeLink={link.remove} />
       <SocialComposeLinkCard {...link} disabled={pending} />
       {altWarning && missingMediaAlt(media) ? <div role="alert" className="rounded-xl border p-3 text-sm">

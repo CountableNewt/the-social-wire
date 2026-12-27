@@ -20,6 +20,7 @@ import {
   WIDE_COLUMN_THRESHOLD,
   type MultiColumnColumn,
 } from "@/lib/multiColumn/types";
+import { handleMultiColumnHorizontalWheel } from "@/lib/multiColumn/horizontalScroll";
 import { cn } from "@/lib/utils";
 import { MultiColumnBetweenDropZone } from "./MultiColumnBetweenDropZone";
 import { MultiColumnColumnDropOverlay } from "./MultiColumnColumnDropOverlay";
@@ -63,6 +64,8 @@ export function MultiColumnWorkspace() {
   const [inlineSaving, setInlineSaving] = useState(false);
   const [saveName, setSaveName] = useState("");
 
+  const hasColumns = columns.length > 0;
+
   useEffect(() => {
     const el = viewportRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -72,7 +75,17 @@ export function MultiColumnWorkspace() {
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [isMobile, hasColumns]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      handleMultiColumnHorizontalWheel(el, event);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [isMobile, hasColumns]);
 
   if (columns.length === 0) return null;
 

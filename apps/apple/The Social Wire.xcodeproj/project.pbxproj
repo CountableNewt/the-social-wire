@@ -927,6 +927,7 @@
 		9AA9A26B207EAFB23C7305AA /* PodcastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 139FE8585FC80899E8C381EF /* PodcastTests.swift */; };
 		9AED146A8C96481F7EB1FF96 /* EntryListCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90338A22C0537319DE92857A /* EntryListCard.swift */; };
 		9B2954E8B179F0BD15B7B4F3 /* ComposerLinkPreviewResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94522BC429213485565E7AAB /* ComposerLinkPreviewResolver.swift */; };
+		9B2954E8B179F0BD15B7B4F4 /* BlueskyPostLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94522BC429213485565E7AAC /* BlueskyPostLink.swift */; };
 		9B2FD093270BCE7DAEC5B086 /* CodeSyntaxHighlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEACBCED2ED386B5E8CF8793 /* CodeSyntaxHighlighter.swift */; };
 		9B9425EC83ACAFFEE1A1C233 /* SavedLinkPreviewTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E8A18C029A658690124FF35 /* SavedLinkPreviewTransport.swift */; };
 		9BC89477AC56BC4EDE2CE547 /* SembleCardRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 968B0591F5454823CCD91FD8 /* SembleCardRecord.swift */; };
@@ -1192,6 +1193,7 @@
 		C812359885B0DF6022A73A03 /* SocialWireXRPCMethod.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0958F89CDE3A0E3C95597C5C /* SocialWireXRPCMethod.swift */; };
 		C83E1B275EE0489897809615 /* SembleSaveRetryState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3205153A748B2A9387D545B /* SembleSaveRetryState.swift */; };
 		C851CA4706AA60F561D11A26 /* ComposerLinkPreviewResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94522BC429213485565E7AAB /* ComposerLinkPreviewResolver.swift */; };
+		C851CA4706AA60F561D11A27 /* BlueskyPostLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94522BC429213485565E7AAC /* BlueskyPostLink.swift */; };
 		C87A7D4EA8EAD97AC9B9353C /* AppThemePreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F708DB36D52FFE360811F4 /* AppThemePreference.swift */; };
 		C87EE22F7075E22E4F3A3DCD /* ProfileSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D78E1E07B7F1096CB4916B98 /* ProfileSettingsView.swift */; };
 		C8C0CF3B9BE2488DB6DC6440 /* PodcastLibraryStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 592C54F2532023EA6457F750 /* PodcastLibraryStatusView.swift */; };
@@ -2030,6 +2032,7 @@
 		93BB973BA3B9EB9AC8EA6340 /* FollowsResponse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowsResponse.swift; sourceTree = "<group>"; };
 		93FBBE265E408BF0E38B4A3E /* AccountDisplayNameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDisplayNameView.swift; sourceTree = "<group>"; };
 		94522BC429213485565E7AAB /* ComposerLinkPreviewResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerLinkPreviewResolver.swift; sourceTree = "<group>"; };
+		94522BC429213485565E7AAC /* BlueskyPostLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlueskyPostLink.swift; sourceTree = "<group>"; };
 		9493D53CB65C99BFB3FB0766 /* ComposerImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerImageProcessor.swift; sourceTree = "<group>"; };
 		94D6C105A70D7A289137E0C5 /* LinkDelegatedAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkDelegatedAccountView.swift; sourceTree = "<group>"; };
 		95003E779CC7B334E6189982 /* Route+Title.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Route+Title.swift"; sourceTree = "<group>"; };
@@ -3102,6 +3105,7 @@
 				EEACBCED2ED386B5E8CF8793 /* CodeSyntaxHighlighter.swift */,
 				B673A6ABBC7052D2ADDE0401 /* ComposerAccessoryPreferenceKey.swift */,
 				1E7BAA810EDFD5B9DD6829D1 /* ComposerAltTextView.swift */,
+				94522BC429213485565E7AAC /* BlueskyPostLink.swift */,
 				803F82F9609CD55EDC390D24 /* ComposerCharacterCountView.swift */,
 				9493D53CB65C99BFB3FB0766 /* ComposerImageProcessor.swift */,
 				9A95B710E43CE8BB18F8BF14 /* ComposerLinkPreview.swift */,
@@ -4066,6 +4070,7 @@
 				B37A4FAA1D0509D4FDB6A187 /* ComposerLinkPreview.swift in Sources */,
 				95E0AFD5359587320B09A43E /* ComposerLinkPreviewMetadata.swift in Sources */,
 				9B2954E8B179F0BD15B7B4F3 /* ComposerLinkPreviewResolver.swift in Sources */,
+				9B2954E8B179F0BD15B7B4F4 /* BlueskyPostLink.swift in Sources */,
 				058BED5DA081D807F904CDFC /* ComposerLivePostMenu.swift in Sources */,
 				A16BF9E050485A50ABC7D7D6 /* ComposerReferencedPostView.swift in Sources */,
 				E6A8DF73E810A9500F337BB3 /* ContentCalendarView.swift in Sources */,
@@ -4853,6 +4858,7 @@
 				12999E3D5336C26265C20793 /* ComposerLinkPreview.swift in Sources */,
 				A163CEEFD21E5AF35D218273 /* ComposerLinkPreviewMetadata.swift in Sources */,
 				C851CA4706AA60F561D11A26 /* ComposerLinkPreviewResolver.swift in Sources */,
+				C851CA4706AA60F561D11A27 /* BlueskyPostLink.swift in Sources */,
 				372644C4F7E3C149F2E760DB /* ComposerLivePostMenu.swift in Sources */,
 				E17505CAD91ABD60CB5F175C /* ComposerReferencedPostView.swift in Sources */,
 				79CAB0E983E83224451D4D98 /* ContentCalendarView.swift in Sources */,

@@ -219,7 +219,7 @@ export const BrandAccountViewer = memo(function BrandAccountViewer({ ownerDid, b
     : compose && moderation && connection.session
       ? <BrandPostComposer ownerDid={ownerDid} session={connection.session} moderation={moderation} profile={profile}
           pending={mutation.isPending} assertCurrentActor={connection.assertCurrentActor}
-          publish={(text, linkPreview, media) => mutation.mutateAsync({ kind: "post", text, linkPreview, media })} close={closeComposer} />
+          publish={(text, linkPreview, media, quoteTo) => mutation.mutateAsync({ kind: "post", text, linkPreview, media, quoteTo })} close={closeComposer} />
       : null;
   const activeDialogInteraction = actionDialog ? (brand.interactions[actionDialog.post.uri] ?? actionDialog.post.viewer) : undefined;
   const accountDialog = actionDialog && accounts.length > 0 ? (

@@ -163,6 +163,8 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
   const [mediaProgress, setMediaProgress] = useState<string>();
   const [error, setError] = useState<string>();
   const previewResolvers = useRef(new Map<string, () => Promise<ComposeLinkPreview | undefined>>());
+  const quoteResolvers = useRef(new Map<string, () => Promise<AppBskyFeedDefs.PostView | undefined>>());
+  const [detectedQuotes, setDetectedQuotes] = useState<Record<string, boolean>>({});
   const publication = useRef<ThreadPublication | undefined>(undefined);
   const context = initialActor ? `${mode}:${initialActor}:${post.uri}` : `${mode}:${post.uri}`;
   const draft = useComposerDraft(ownerDid, context, segments, publication, restored => {
@@ -173,7 +175,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
     }
     setCompleted(publication.current?.segments.filter(item => item.result).length ?? 0);
   });
-  const valid = segments.every(segment => (!segment.actorDid || segment.actorDid === ownerDid || accounts.includes(segment.actorDid)) && validThreadText(segment.text, segment.media));
+  const valid = segments.every((segment, index) => (!segment.actorDid || segment.actorDid === ownerDid || accounts.includes(segment.actorDid)) && validThreadText(segment.text, segment.media, (index === 0 && quote) || !!detectedQuotes[segment.id]));
   const thread = segments.length > 1;
   const disabled = pending || locked || !draft.loaded;
 
@@ -212,13 +214,16 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
           const visibility = moderateSocialPost(target, actorModeration).ui("contentList");
           if (visibility.filter || visibility.blur || visibility.noOverride) throw new Error(quote ? `The Quoted ${terms.post} Is Unavailable For This Account.` : "The Reply Target Is Unavailable For This Account.");
         }
-        const previews = await Promise.all(segments.map(segment => previewResolvers.current.get(segment.id)?.()));
+        const [previews, quotes] = await Promise.all([
+          Promise.all(segments.map(segment => previewResolvers.current.get(segment.id)?.())),
+          Promise.all(segments.map(segment => quoteResolvers.current.get(segment.id)?.())),
+        ]);
         assertCurrentAccount();
         publication.current = newThreadPublication(actorDid, segments.map((segment, index) => ({
           ...segment,
           linkPreview: previews[index],
           replyTo: index === 0 && !quote ? target : undefined,
-          quoteTo: index === 0 && quote ? target : undefined,
+          quoteTo: index === 0 && quote ? target : quotes[index],
         })));
       }
       setLocked(true);
@@ -286,6 +291,8 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
             firstLabel={quote ? "Quote Text" : "Reply Text"} firstPlaceholder={quote ? "Add a Comment…" : "Write a Reply…"} preserveFirst
             beforeEditor={index === 0 && !quote ? <SocialComposerReplyTarget post={post} moderation={moderation} /> : undefined}
             afterEditor={index === 0 && quote ? <SocialComposerQuotePreview post={post} moderation={moderation} /> : undefined}
+            hasExplicitQuote={index === 0 && quote}
+            moderation={actorModeration}
             suggestionActor={index === 0 && !personal && oauth ? { ownerDid, session: oauth, moderation: actorModeration, assertCurrentActor: assertCurrentAccount } : undefined}
             text={segment.text} media={segment.media} disabled={disabled} session={index === 0 ? oauth : getOAuthSession()} open
             savedPreview={segment.linkPreview} removedUrl={segment.removedLinkUrl}
@@ -294,7 +301,9 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
             onMove={direction => moveSegment(index, direction)}
             onDelete={() => setSegments(previous => previous.filter(item => item.id !== segment.id))}
             rememberRemovedUrl={removedLinkUrl => updateSegment(segment.id, previous => ({ ...previous, removedLinkUrl }))}
-            registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} />;
+            registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }}
+            registerQuote={resolve => { if (resolve) quoteResolvers.current.set(segment.id, resolve); else quoteResolvers.current.delete(segment.id); }}
+            onDetectedQuoteChange={quoted => setDetectedQuotes(previous => previous[segment.id] === !!quoted ? previous : { ...previous, [segment.id]: !!quoted })} />;
         })}
         <button type="button" disabled={disabled} onClick={() => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous[previous.length - 1].actorDid ?? actorDid }])} className="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45"><Plus aria-hidden="true" className="size-3.5" />Add {terms.post}</button>
         {!locked && <MoveToBlogPrompt contextUrl={socialPostUrl(post.uri)} hasQuote={quote} ownerDid={ownerDid} segments={segments} disabled={disabled}

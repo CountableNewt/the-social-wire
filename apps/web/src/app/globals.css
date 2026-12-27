@@ -986,3 +986,13 @@ html:is([data-theme="sepia"], [data-theme="charcoal"]) {
     0 0 0 4px oklch(from var(--primary) l c h / calc(0.18 * var(--glow-scale))),
     0 16px 42px -12px oklch(from var(--primary) 0.67 calc(c * 1.05) h / calc(0.38 * var(--glow-scale)));
 }
+
+/* Allow horizontal scroll gestures inside column panes to chain to the multi-column strip
+ * while preventing accidental browser back/forward navigation at the strip edges. */
+[data-multicolumn-scroll="true"] {
+  overscroll-behavior-x: contain;
+}
+
+[data-multicolumn-scroll="true"] * {
+  overscroll-behavior-x: auto;
+}

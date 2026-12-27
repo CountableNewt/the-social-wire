@@ -6,8 +6,8 @@ import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { composeLinkUrl, type ComposeLinkPreview } from "@/lib/blueskyExternalEmbed";
 import { fetchComposeLinkPreview } from "@/lib/composeLinkPreviewClient";
 
-export function useComposeLinkPreview(text: string, session: OAuthSession | null | undefined, enabled = true, initialRemovedUrl?: string) {
-  const url = enabled ? composeLinkUrl(text) : undefined;
+export function useComposeLinkPreview(text: string, session: OAuthSession | null | undefined, enabled = true, initialRemovedUrl?: string, excludedUrl?: string) {
+  const url = enabled ? composeLinkUrl(text, excludedUrl) : undefined;
   const [removed, setRemoved] = useState<string | undefined>(initialRemovedUrl);
   const [settledUrl, setSettledUrl] = useState<string>();
   useEffect(() => {
