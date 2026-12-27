@@ -175,7 +175,7 @@ function PostComposerEditor({ post, moderation, mode, ownerDid, initialActor, pe
     }
     setCompleted(publication.current?.segments.filter(item => item.result).length ?? 0);
   });
-  const valid = segments.every((segment, index) => (!segment.actorDid || segment.actorDid === ownerDid || accounts.includes(segment.actorDid)) && validThreadText(segment.text, segment.media, (index === 0 && quote) || !!detectedQuotes[segment.id]));
+  const valid = segments.every(segment => (!segment.actorDid || segment.actorDid === ownerDid || accounts.includes(segment.actorDid)) && validThreadText(segment.text, segment.media, !!detectedQuotes[segment.id]));
   const thread = segments.length > 1;
   const disabled = pending || locked || !draft.loaded;
 
