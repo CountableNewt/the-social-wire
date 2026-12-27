@@ -14,9 +14,13 @@ struct LinkDelegatedAccountView: View {
                 Section {
                     TextField("brand.bsky.social", text: $handle)
                         .textContentType(.username)
+#if os(iOS)
                         .textInputAutocapitalization(.never)
+#endif
                         .autocorrectionDisabled()
+#if os(iOS)
                         .keyboardType(.emailAddress)
+#endif
                         .focused($isFocused)
                         .submitLabel(.go)
                         .onSubmit(authorize)
@@ -30,7 +34,7 @@ struct LinkDelegatedAccountView: View {
                 }
             }
             .navigationTitle("Link Delegated Account")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(model.isLinking)

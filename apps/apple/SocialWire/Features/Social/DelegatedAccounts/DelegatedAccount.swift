@@ -16,10 +16,14 @@ final class DelegatedAccount: Identifiable {
     var did: String { record.did }
     var isSignedIn: Bool { auth.session?.did == record.did }
 
-    init(record: DelegatedAccountRecord, keychain: any OAuthSessionStoring) {
+    init(
+        record: DelegatedAccountRecord,
+        keychain: any OAuthSessionStoring,
+        xrpcTransport: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil
+    ) {
         self.record = record
         auth = ATProtoOAuthService(keychain: NamespacedOAuthSessionStore(base: keychain, namespace: record.slot))
-        xrpc = XRPCClient(auth: auth, resolver: ATProtoResolver())
+        xrpc = XRPCClient(auth: auth, resolver: ATProtoResolver(), transport: xrpcTransport)
     }
 
     /// Publishes, replies, likes, and reposts as this account. Requests are pinned to its DID,
@@ -53,5 +57,22 @@ final class DelegatedAccount: Identifiable {
         } catch {
             // Rows fall back to the DID; a failed profile read must not hide the account.
         }
+    }
+
+    func applySavedProfile(_ record: [String: JSONValue], pdsURL: URL) {
+        guard let current = profile else { return }
+        let avatar: URL? = if let cid = record["avatar"]?.object?["ref"]?.object?["$link"]?.string {
+            {
+                var components = URLComponents(url: pdsURL.appending(path: "xrpc/com.atproto.sync.getBlob"), resolvingAgainstBaseURL: false)
+                components?.queryItems = [URLQueryItem(name: "did", value: current.did), URLQueryItem(name: "cid", value: cid)]
+                return components?.url
+            }()
+        } else { nil }
+        profile = DelegatedAccountProfile(
+            did: current.did,
+            handle: current.handle,
+            displayName: record["displayName"]?.string,
+            avatar: avatar
+        )
     }
 }

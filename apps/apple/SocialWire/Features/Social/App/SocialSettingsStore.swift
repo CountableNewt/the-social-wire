@@ -1,44 +1,25 @@
 import Foundation
 import SwiftData
 
-import CryptoKit
-
+/// Local store for Quill's per-device Social settings (moderation, verification, playback).
+///
+/// Kept separate from the reader's SwiftData container so adding Social settings never
+/// migrates the reader cache. The single row is seeded on creation, matching Quill.
 @MainActor
-final class SocialSettingsStore {
-    private static var current: SocialSettingsStore?
-    let viewer: String
-    let container: ModelContainer
-    let settings: AppSettings
-
-    static func store(for viewer: String) -> SocialSettingsStore {
-        if let current, current.viewer == viewer { return current }
-        let store = SocialSettingsStore(viewer: viewer)
-        current = store
-        return store
-    }
-
-    private init(viewer: String) {
-        self.viewer = viewer
-        // The old single-row database belongs only to the first signed-in viewer.
-        let ownerKey = "SocialSettings.legacyOwner"
-        let defaults = UserDefaults.standard
-        if defaults.string(forKey: ownerKey) == nil { defaults.set(viewer, forKey: ownerKey) }
-        let hash = SHA256.hash(data: Data(viewer.utf8)).map { String(format: "%02x", $0) }.joined()
-        let name = defaults.string(forKey: ownerKey) == viewer ? "SocialSettings" : "SocialSettings-\(hash)"
+enum SocialSettingsStore {
+    static let container: ModelContainer = {
         let schema = Schema([AppSettings.self])
-        let configuration = ModelConfiguration(name, schema: schema, cloudKitDatabase: .none)
+        let configuration = ModelConfiguration("SocialSettings", schema: schema, cloudKitDatabase: .none)
         do {
-            container = try ModelContainer(for: schema, configurations: [configuration])
-            let context = container.mainContext
-            if let row = try context.fetch(FetchDescriptor<AppSettings>()).first {
-                settings = row
-            } else {
-                settings = AppSettings()
-                context.insert(settings)
+            let container = try ModelContainer(for: schema, configurations: [configuration])
+            let context = ModelContext(container)
+            if try context.fetch(FetchDescriptor<AppSettings>()).isEmpty {
+                context.insert(AppSettings())
                 try context.save()
             }
+            return container
         } catch {
             fatalError("Social settings container failed: \(error)")
         }
-    }
+    }()
 }

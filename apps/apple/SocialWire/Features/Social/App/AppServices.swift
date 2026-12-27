@@ -26,6 +26,7 @@ final class AppServices {
     ) async throws -> String?
     typealias ExternalEmbedResolver = @Sendable (TimelineExternalEmbed) async -> TimelineExternalEmbed
     typealias LinkPreviewResolver = @Sendable (_ url: URL) async -> ComposerLinkPreview?
+    typealias QuotedPostResolver = @Sendable (_ link: BlueskyPostLink) async -> TimelinePost?
     typealias LabelerConfigurationUpdate = @Sendable (
         _ includesBluesky: Bool,
         _ additionalDIDs: [String]
@@ -48,6 +49,8 @@ final class AppServices {
     let postManagement: PostManagementStore
     let postPDSRequest: AppViewRequest
     let postPDSProcedure: AppViewProcedure
+    /// Sends `com.atproto.moderation` calls to Bluesky Moderation.
+    let moderationProcedure: AppViewProcedure
     let postActionSource: MarkdownPostActionSource
     let currentProfile: CurrentProfileModel
     let accountBadgeProfiles: AccountBadgeProfileStore
@@ -56,7 +59,10 @@ final class AppServices {
     let notificationBadge: NotificationBadgeModel
     let updateFollow: FollowUpdate
     let resolveExternalEmbed: ExternalEmbedResolver
+    let resolveAtmoRsvpDetails: @Sendable (URL) async -> AtmoRsvpEmbedMetadata?
+    let resolveStandardSiteArticle: @Sendable (URL) async -> StandardSiteSocialEmbed?
     let resolveLinkPreview: LinkPreviewResolver
+    let resolveQuotedPost: QuotedPostResolver
     let updatePublicationSubscription: StandardSiteRecordUpdate
     let updateDocumentRecommend: StandardSiteRecordUpdate
     let updateEventRsvp: EventRsvpUpdate
@@ -86,11 +92,16 @@ final class AppServices {
         updateEventRsvp: @escaping EventRsvpUpdate,
         postManagement: PostManagementStore? = nil,
         postPDSRequest: @escaping AppViewRequest = { _, _ in throw URLError(.unsupportedURL) },
-        postPDSProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) }
+        postPDSProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
+        moderationProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
+        resolveStandardSiteArticle: @escaping @Sendable (URL) async -> StandardSiteSocialEmbed? = { _ in nil },
+        resolveAtmoRsvpDetails: @escaping @Sendable (URL) async -> AtmoRsvpEmbedMetadata? = { _ in nil },
+        resolveQuotedPost: @escaping QuotedPostResolver = { _ in nil }
     ) {
         self.postManagement = postManagement ?? PostManagementStore()
         self.postPDSRequest = postPDSRequest
         self.postPDSProcedure = postPDSProcedure
+        self.moderationProcedure = moderationProcedure
         self.timelineSource = timelineSource
         self.appViewRequest = appViewRequest
         self.appViewProcedure = appViewProcedure
@@ -110,7 +121,10 @@ final class AppServices {
         notificationBadge = NotificationBadgeModel(request: appViewRequest)
         self.updateFollow = updateFollow
         self.resolveExternalEmbed = resolveExternalEmbed
+        self.resolveAtmoRsvpDetails = resolveAtmoRsvpDetails
+        self.resolveStandardSiteArticle = resolveStandardSiteArticle
         self.resolveLinkPreview = resolveLinkPreview
+        self.resolveQuotedPost = resolveQuotedPost
         self.updatePublicationSubscription = updatePublicationSubscription
         self.updateDocumentRecommend = updateDocumentRecommend
         self.updateEventRsvp = updateEventRsvp

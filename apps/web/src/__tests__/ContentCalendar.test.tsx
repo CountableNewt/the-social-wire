@@ -12,6 +12,7 @@ import * as Profiles from "@/lib/brandAccounts/brandAccountPublicProfile";
 import ContentCalendarPage from "@/app/content-calendar/page";
 import type { SkejArticleScheduleSummary, SkejScheduleSummary } from "@/lib/skej/skejSchedulingClient";
 import { localCalendarDate, localDateTimeValue } from "@/components/ContentCalendar/calendarDates";
+import { Toaster } from "@/components/shared/Toaster";
 
 let cache: QueryClient;
 let state: ReturnType<typeof Scheduling.useSkejScheduling>;
@@ -42,7 +43,7 @@ beforeEach(() => {
   for (const [name, value] of Object.entries({ getComputedStyle: window.getComputedStyle.bind(window), requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0), cancelAnimationFrame: clearTimeout })) { const original = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { configurable: true, value }); restores.push(() => { if (original) Object.defineProperty(globalThis, name, original); else Reflect.deleteProperty(globalThis, name); }); }
 });
 afterEach(async () => { await act(async () => { cleanup(); await new Promise(resolve => setTimeout(resolve, 0)); }); cache.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
-function mount() { return render(<QueryClientProvider client={cache}><SidebarProvider><ContentCalendarPage /></SidebarProvider></QueryClientProvider>); }
+function mount() { return render(<QueryClientProvider client={cache}><Toaster /><SidebarProvider><ContentCalendarPage /></SidebarProvider></QueryClientProvider>); }
 function setSchedules(account: typeof state, items: SkejScheduleSummary[]) {
   return { ...account, schedules: { ...account.schedules, data: items } as typeof account.schedules };
 }
@@ -180,7 +181,7 @@ test("removes delegated calendar rows immediately when the account is unlinked",
   const view = mount();
   expect(screen.getByText("Delegated Content")).toBeTruthy();
   spyOn(Accounts, "useBrandAccounts").mockReturnValue([]);
-  view.rerender(<QueryClientProvider client={cache}><SidebarProvider><ContentCalendarPage /></SidebarProvider></QueryClientProvider>);
+  view.rerender(<QueryClientProvider client={cache}><Toaster /><SidebarProvider><ContentCalendarPage /></SidebarProvider></QueryClientProvider>);
   expect(screen.queryByText("Delegated Content")).toBeNull();
 });
 
@@ -225,5 +226,6 @@ test("retrying failed calendar sharing keeps the scheduled content intact", asyn
   expect(screen.getByText(/Sharing status could not be saved on this device/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry Sharing" }));
   await waitFor(() => expect(retry).toHaveBeenCalledWith(entry));
+  await waitFor(() => expect(screen.getAllByRole("alert").some(alert => alert.textContent?.includes("Calendar Sharing Could Not Be Completed"))).toBe(true));
   expect(screen.getByText("Delegated Content")).toBeTruthy(); expect(delegated.schedule).not.toHaveBeenCalled();
 });

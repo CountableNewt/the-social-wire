@@ -216,6 +216,7 @@ export interface PreferencesRecord {
   verification?: VerificationPreferences;
   sidebarExpandedKeys?: string[];
   socialSettings?: Record<string, unknown>;
+  savedFeedPosts?: boolean;
   socialTerminology?: Partial<SocialTerminology>;
   webAppearance?: { theme: ThemePreference; lightSepia?: boolean; darkCharcoal?: boolean; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; lowercaseUi?: boolean; accentColor?: AccentColorPreference; glowIntensity?: number };
   appleAppearance?: { theme: ThemePreference | "sepia" | "charcoal"; glowEnabled?: boolean; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
@@ -298,6 +299,7 @@ export function mergePreferencesRecord(
     ...(previous?.verification ? { verification: previous.verification } : {}),
     ...(previous?.sidebarExpandedKeys ? { sidebarExpandedKeys: previous.sidebarExpandedKeys } : {}),
     ...(previous?.socialSettings ? { socialSettings: previous.socialSettings } : {}),
+    ...(typeof previous?.savedFeedPosts === "boolean" ? { savedFeedPosts: previous.savedFeedPosts } : {}),
     ...(previous?.socialTerminology ? { socialTerminology: previous.socialTerminology } : {}),
     ...(previous?.webAppearance ? { webAppearance: previous.webAppearance } : {}),
     ...(previous?.appleAppearance ? { appleAppearance: previous.appleAppearance } : {}),
@@ -1259,6 +1261,7 @@ export class PDSClient {
       delete record.verification;
       delete record.sidebarExpandedKeys;
       delete record.socialSettings;
+      delete record.savedFeedPosts;
       delete record.socialTerminology;
       const updated = current
         ? await this.records.putRecord({

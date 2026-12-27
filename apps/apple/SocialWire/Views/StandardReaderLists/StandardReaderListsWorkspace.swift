@@ -3,8 +3,10 @@ import SwiftUI
 struct StandardReaderListsWorkspace: View {
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Binding var isProfilePresented: Bool
     @State private var listPage = ""
+    @State private var showingReader = false
     @State private var compactColumn = NavigationSplitViewColumn.sidebar
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     @State private var showingManagement = false
@@ -21,7 +23,22 @@ struct StandardReaderListsWorkspace: View {
 
     var body: some View {
         workspaceColumns
-        .task(id: appModel.viewerDID) { await model.load() }
+        .task(id: appModel.viewerDID) {
+            await model.load()
+            await selectInitialListIfNeeded()
+        }
+        .onChange(of: model.lists.map(\.uri)) { _, _ in
+            Task { await selectInitialListIfNeeded() }
+        }
+        .onChange(of: model.skyreaderList?.id) { _, _ in
+            Task { await selectInitialListIfNeeded() }
+        }
+        .onChange(of: showingReader) { _, showing in
+            if !showing {
+                entryOpenRevision += 1
+                settleDeferredRead()
+            }
+        }
         .sheet(isPresented: $showingManagement) {
             StandardReaderListsManagementView(model: model, publications: availablePublications)
         }
@@ -53,7 +70,7 @@ struct StandardReaderListsWorkspace: View {
             Task { await model.loadFeed() }
         }
         .onChange(of: model.activeID) { _, uri in
-            listPage = uri ?? ""
+            listPage = model.skyreaderSelection == nil ? (uri ?? "") : (model.skyreaderList?.id ?? "")
             settleDeferredRead()
             entryOpenRevision += 1
         }
@@ -75,11 +92,29 @@ struct StandardReaderListsWorkspace: View {
             showingManagement = false
             pendingRemoval = nil
             compactColumn = .sidebar
+            showingReader = false
         }
     }
 
     @ViewBuilder
     private var workspaceColumns: some View {
+        #if os(iOS)
+        if horizontalSizeClass == .regular {
+            NavigationStack {
+                pagedArticles
+                    .navigationTitle(model.activeTitle ?? "Lists")
+                    .toolbar { regularWidthToolbar }
+                    .navigationDestination(isPresented: $showingReader) { readerColumn }
+            }
+        } else {
+            splitWorkspace
+        }
+        #else
+        splitWorkspace
+        #endif
+    }
+
+    private var splitWorkspace: some View {
         NavigationSplitView(preferredCompactColumn: $compactColumn) {
             listsColumn
                 .navigationTitle("Lists")
@@ -94,11 +129,57 @@ struct StandardReaderListsWorkspace: View {
         }
     }
 
+    #if os(iOS)
+    @ToolbarContentBuilder
+    private var regularWidthToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Menu {
+                if let list = model.skyreaderList {
+                    Button(list.title) { Task { await model.selectSkyreader(list.id) } }
+                }
+                ForEach(model.lists) { list in
+                    Button(list.name) { Task { await model.select(list) } }
+                }
+                Button("Manage Lists", systemImage: "plus") { showingManagement = true }
+                    .disabled(!model.signedIn)
+            } label: {
+                Label("Lists", systemImage: "list.bullet")
+            }
+            .accessibilityIdentifier("lists.navigation")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { isProfilePresented = true } label: { ViewerProfileAvatar(size: 30) }
+                .accessibilityLabel("Profile")
+        }
+    }
+    #endif
+
+    private func selectInitialListIfNeeded() async {
+        #if os(iOS)
+        guard horizontalSizeClass == .regular, model.activeID == nil else { return }
+        if let list = model.lists.first {
+            await model.select(list)
+        } else if let list = model.skyreaderList {
+            await model.selectSkyreader(list.id)
+        }
+        #endif
+    }
+
     @ViewBuilder
     private var pagedArticles: some View {
         #if os(iOS)
-        if let selected = model.selectedList {
+        if model.activeID != nil {
             TabView(selection: $listPage) {
+                if let list = model.skyreaderList {
+                    Group {
+                        if listPage == list.id, model.skyreaderSelection != nil {
+                            articlesColumn
+                        } else {
+                            ProgressView("Loading Articles")
+                        }
+                    }
+                    .tag(list.id)
+                }
                 ForEach(model.lists) { list in
                     Group {
                         if list.uri == listPage, list.uri == model.selectedList?.uri {
@@ -111,12 +192,17 @@ struct StandardReaderListsWorkspace: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .onAppear { listPage = selected.uri }
+            .onAppear { listPage = model.selectedList?.uri ?? model.skyreaderList?.id ?? "" }
             .task(id: listPage) {
-                guard let list = model.lists.first(where: { $0.uri == listPage }),
-                      list.uri != model.selectedList?.uri else { return }
-                openedEntryID = nil
-                await model.select(list)
+                if let skyreader = model.skyreaderList, listPage == skyreader.id {
+                    guard model.skyreaderSelection == nil else { return }
+                    openedEntryID = nil
+                    await model.selectSkyreader(skyreader.id)
+                } else if let list = model.lists.first(where: { $0.uri == listPage }),
+                          list.uri != model.selectedList?.uri {
+                    openedEntryID = nil
+                    await model.select(list)
+                }
             }
         } else {
             articlesColumn
@@ -372,6 +458,9 @@ struct StandardReaderListsWorkspace: View {
         deferredReadViewerDID = nil
         openedEntryID = item.entryId
         compactColumn = .detail
+        #if os(iOS)
+        if horizontalSizeClass == .regular { showingReader = true }
+        #endif
         Task {
             guard appModel.viewerDID == viewer else { return }
             if let previous, previous != item.entryId {

@@ -105,10 +105,10 @@ export function ReadArticleFilterBar() {
   const partialRefresh = warning instanceof ReaderRefreshWarning ? warning.publisherWarning : warning;
   const refreshStatus = refresh.isPending
     ? refreshMessage || "Refreshing Publications…"
-    : warning ? warning.statusMessage : refresh.isError ? "Refresh Incomplete — Try Again" : refreshMessage;
+    : warning ? warning.statusMessage : refresh.isError ? "Refresh Incomplete — Try Again" : undefined;
   return (
     <FeedHeader title={feedTitle} subtitle={
-      projectionError && !refreshMessage && !refresh.isError && !refresh.isPending ? <span role="alert" className="text-destructive" title={projectionError.message}>Couldn’t refresh. Try Refresh.</span> : refreshStatus ? <span role="status" aria-live="polite" aria-atomic="true" title={warning?.message} className={cn("hidden sm:inline", refresh.isError && !warning && "text-destructive")}>{refreshStatus}{warning ? <span className="sr-only">. {warning.message}</span> : null}</span> : undefined
+      projectionError && !refresh.isError && !refresh.isPending ? <span role="alert" className="text-destructive" title={projectionError.message}>Couldn’t refresh. Try Refresh.</span> : refreshStatus ? <span role="status" aria-live="polite" aria-atomic="true" title={warning?.message} className={cn("hidden sm:inline", refresh.isError && !warning && "text-destructive")}>{refreshStatus}{warning ? <span className="sr-only">. {warning.message}</span> : null}</span> : undefined
     } mobileStatus={
       refreshStatus ? <span role="status" aria-live="polite" aria-atomic="true" className={refresh.isError && !warning ? "text-destructive" : undefined}>{refreshStatus}{partialRefresh ? <span className="block text-xs">{partialRefresh.hosts.join(", ")}</span> : null}</span> : undefined
     }>
@@ -140,6 +140,7 @@ export function ReadArticleFilterBar() {
           scope={activeFeedScope.gatewayScope}
           displayName={activeFeedScope.displayName}
           disabled={clientHydrated ? markAllReadDisabled : undefined}
+          error={markReadError}
           onMarkAllRead={applyMarkAllRead}
         />
         <ArticleReadFilter value={articleListFilter} onChange={setArticleListFilter} />
@@ -160,7 +161,6 @@ export function ReadArticleFilterBar() {
           />
         </Button>
       </div>
-      {markReadError ? <p role="alert" className="w-full text-xs text-destructive">{markReadError}</p> : null}
     </FeedHeader>
   );
 }

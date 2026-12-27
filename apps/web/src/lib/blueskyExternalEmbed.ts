@@ -7,12 +7,20 @@ import { prepareCardThumb } from "./prepareCardThumb";
 
 export type ComposeLinkPreview = { uri: string; title: string; description: string; image?: string };
 
-export function composeLinkUrl(text: string): string | undefined {
+export function composeLinkUrls(text: string): string[] {
   const rich = compilePostText(text);
+  const urls: string[] = [];
   for (const facet of rich.facets ?? []) {
     for (const feature of facet.features) {
-      if (AppBskyRichtextFacet.isLink(feature) && publicLinkUrl(feature.uri)) return feature.uri;
+      if (AppBskyRichtextFacet.isLink(feature) && publicLinkUrl(feature.uri)) urls.push(feature.uri);
     }
+  }
+  return urls;
+}
+
+export function composeLinkUrl(text: string, excludeUrl?: string): string | undefined {
+  for (const uri of composeLinkUrls(text)) {
+    if (!excludeUrl || publicLinkUrl(uri) !== publicLinkUrl(excludeUrl)) return uri;
   }
 }
 
@@ -26,7 +34,7 @@ export function publicLinkUrl(value: string): string | undefined {
 
 /** Media failures omit the thumbnail; identity checks still prevent a stale-account write. */
 export async function composeExternalEmbed(session: OAuthSession, text: string, preview: ComposeLinkPreview | undefined, assertCurrentAccount?: () => void, attachedURI?: string) {
-  if (!preview || (preview.uri !== attachedURI && preview.uri !== composeLinkUrl(text)) || !publicLinkUrl(preview.uri)) return;
+  if (!preview || (preview.uri !== attachedURI && !composeLinkUrls(text).includes(preview.uri)) || !publicLinkUrl(preview.uri)) return;
   const external: AppBskyEmbedExternal.External = {
     uri: preview.uri,
     title: Array.from(preview.title || new URL(preview.uri).hostname).slice(0, 300).join(""),

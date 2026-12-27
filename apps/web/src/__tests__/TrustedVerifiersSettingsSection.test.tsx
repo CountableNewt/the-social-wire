@@ -6,6 +6,7 @@ import * as Verification from "@/lib/socialVerification";
 import * as Suggestions from "@/hooks/useLoginHandleSuggestions";
 import * as CachedImage from "@/hooks/useCachedImageUrl";
 import { SocialVerificationProvider } from "@/contexts/SocialVerificationContext";
+import { Toaster } from "@/components/shared/Toaster";
 import { TrustedVerifiersSettingsSection } from "@/components/Account/TrustedVerifiersSettingsSection";
 import { ProfileDisplayName } from "@/components/shared/ProfileDisplayName";
 const viewer = "did:plc:abcdefghijklmnopqrstuvwx", other = "did:plc:bcdefghijklmnopqrstuvwxy", issuer = "did:plc:cdefghijklmnopqrstuvwxyz";
@@ -218,4 +219,14 @@ it("keeps the selected badge swatch unobscured and clears selection on reset", (
   expect(blue.classList.contains("aria-pressed:ring-current")).toBe(true);
   fireEvent.click(screen.getByLabelText("Reset Badge Color: Bluesky"));
   expect(blue.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("reports a preference that cannot be saved without adding a message to the page", async () => {
+  const view = render(<><Toaster /><App /></>);
+  const write = spyOn(window.Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage is full."); });
+  restores.push(() => write.mockRestore());
+  fireEvent.click(screen.getByRole("switch", { name: "Bluesky Verification" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Storage is full.");
+  expect(view.container.contains(alert)).toBe(false);
 });

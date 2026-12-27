@@ -25,10 +25,10 @@ export function ForgeRepoBody({ data }: { data: ForgeRepoEmbed }) {
       headerSubtitle={subtitle}
       headerHref={data.href}
       headerRight={
-        <div className="flex items-center gap-1.5">
-          <ForgeStarButton data={data} />
-          {data.cloneUrl ? <ForgeCopyButton value={data.cloneUrl} label="Clone" compact /> : null}
-        </div>
+        <ForgeStarButton
+          data={data}
+          trailing={data.cloneUrl ? <ForgeCopyButton value={data.cloneUrl} label="Clone" compact /> : null}
+        />
       }
       dockLeft={
         data.latestCommit ? (

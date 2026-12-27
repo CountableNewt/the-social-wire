@@ -15,6 +15,7 @@ import type { ArticleDraft } from "@/lib/articles/articleDraftTypes";
 import type { ArticlePublication, PublishedArticle } from "@/lib/articles/articlePublishingTypes";
 import { ArticlesWorkspace } from "@/components/Articles/ArticlesWorkspace";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { Toaster } from "@/components/shared/Toaster";
 const did = "did:plc:abcdefghijklmnopqrstuvwx";
 const publications: ArticlePublication[] = [
   { uri: `at://${did}/site.standard.publication/one`, cid: "first", name: "First Publication", url: "https://first.test", host: "leaflet", record: {} },
@@ -72,7 +73,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); client.clear(); restores.splice(0).reverse().forEach(restore => restore()); });
 async function show(openDraft = true, initialDraftId?: string) {
-  await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><ArticlesWorkspace initialDraftId={initialDraftId} /></SidebarProvider></QueryClientProvider>); });
+  await act(async () => { render(<QueryClientProvider client={client}><Toaster /><SidebarProvider><ArticlesWorkspace initialDraftId={initialDraftId} /></SidebarProvider></QueryClientProvider>); });
   await screen.findByRole("region", { name: initialDraftId ? "Article Editor" : "Article Library" });
   if (openDraft) {
     fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
@@ -88,7 +89,7 @@ describe("article publishing workspace", () => {
   it("opens a requested private draft directly while the library inventory is still loading", async () => {
     loadingDraftInventory = true;
     const publish = publishingSpy();
-    await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><ArticlesWorkspace initialDraftId={seed.id} /></SidebarProvider></QueryClientProvider>); });
+    await act(async () => { render(<QueryClientProvider client={client}><Toaster /><SidebarProvider><ArticlesWorkspace initialDraftId={seed.id} /></SidebarProvider></QueryClientProvider>); });
     expect(await screen.findByLabelText("Article Title")).toBeTruthy();
     expect(selectDraft).toHaveBeenCalledWith(seed.id);
     expect(selectDraft).toHaveBeenCalledTimes(1);
@@ -98,7 +99,7 @@ describe("article publishing workspace", () => {
   });
   it("retries opening a requested draft after a transient selection failure", async () => {
     selectDraft.mockRejectedValueOnce(new Error("Draft Storage Is Temporarily Unavailable"));
-    await act(async () => { render(<QueryClientProvider client={client}><SidebarProvider><ArticlesWorkspace initialDraftId={seed.id} /></SidebarProvider></QueryClientProvider>); });
+    await act(async () => { render(<QueryClientProvider client={client}><Toaster /><SidebarProvider><ArticlesWorkspace initialDraftId={seed.id} /></SidebarProvider></QueryClientProvider>); });
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByLabelText("Article Title")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -604,6 +605,8 @@ describe("article publishing workspace", () => {
     expect(screen.queryByRole("link", { name: "Open Article" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Check Publication" }));
     await waitFor(() => expect(screen.getAllByRole("alert").some(alert => alert.textContent?.includes("Still Unconfirmed"))).toBe(true));
+    // The check outcome is a notification, not a page error offering an unrelated retry.
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(storedDraft.publishingRecordKey).toBe("stable-key");
     expect(storedDraft.publishedUri).toBeUndefined();
     expect(publish).not.toHaveBeenCalled();

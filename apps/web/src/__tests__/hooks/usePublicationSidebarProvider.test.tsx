@@ -3,10 +3,11 @@ import * as PersonalConfiguration from "@/lib/personalConfigurationRepository";
 import * as ReadStateRuntime from "@/lib/pdsReadStateRuntime";
 import { beforeEach, afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { InfiniteQueryObserver, QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import type { ReactNode } from "react";
 
+import { Toaster } from "@/components/shared/Toaster";
 import { PublicationSidebarProvider, useSidebarBootstrap, useSidebarProjection } from "@/contexts/PublicationSidebarContext";
 import { ReadStateProvider, useReadState } from "@/contexts/ReadStateContext";
 import type { EntriesPage } from "@/hooks/useEntries";
@@ -255,6 +256,9 @@ describe("PublicationSidebarProvider", () => {
     unread.mockResolvedValue("estimated");
     await act(async () => { await result.current.refresh.mutateAsync(); });
     expect(result.current.refreshMessage).toBe("Refresh Complete — Unread Counts Estimated");
+    render(<Toaster />);
+    act(() => { void result.current.refresh.mutateAsync(); });
+    expect((await screen.findByRole("group", { name: "Refresh Complete" })).textContent).toContain("Unread counts are estimated.");
   });
 
   it("explains a count timeout without discarding the publisher failure", async () => {

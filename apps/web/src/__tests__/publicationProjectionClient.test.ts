@@ -8,6 +8,50 @@ import {
 } from "@/lib/publicationProjectionClient";
 
 describe("publicationProjectionClient", () => {
+  test("indexes counts once, preserving the first matching alias and record-only publications", () => {
+    const ids = Array.from({ length: 100 }, (_, i) => `at://did:plc:author/site.standard.publication/pub${i}`);
+    const counts: Record<string, number> = Object.fromEntries(ids.map((id, i) => [encodeURIComponent(id), i]));
+    counts[ids[0]] = 200;
+    counts["did:plc:extra"] = 3;
+    counts["did:plc:unavailable"] = -1;
+    let enumerations = 0;
+    const projection: PublicationSidebarProjection = {
+      viewerDid: "did:plc:viewer",
+      folders: [],
+      publicationPrefs: [],
+      allPublicationRows: ids.map(publicationId => ({
+        publicationId,
+        authorDid: "did:plc:author",
+        authorHandle: "author",
+        title: "Publication",
+        discoveredAt: "2026-01-01T00:00:00.000Z",
+        unreadCount: 500,
+        appViewScope: {
+          authorDid: "did:plc:author",
+          publicationAtUri: publicationId,
+          publicationScopeAtUris: [],
+          publicationSiteUrls: [],
+        },
+      })),
+      myPublications: [],
+      subscribedUnfoldered: [],
+      followingTabPublications: [],
+      enrollAuthorDids: [],
+      refreshedAt: "2026-01-01T00:00:00.000Z",
+      unreadCountsByPublicationId: new Proxy(counts, {
+        ownKeys(target) {
+          enumerations += 1;
+          return Reflect.ownKeys(target);
+        },
+      }),
+    };
+    const result = unreadCountsMapFromProjection(projection);
+    expect(result.size).toBe(ids.length + 1);
+    ids.forEach((id, i) => expect(result.get(id)).toBe(i));
+    expect(result.get("did:plc:extra")).toBe(3);
+    expect(enumerations).toBe(1);
+  });
+
   test("appViewScopeFromProjection finds scope by publication id", () => {
     const projection: PublicationSidebarProjection = {
       viewerDid: "did:plc:viewer",

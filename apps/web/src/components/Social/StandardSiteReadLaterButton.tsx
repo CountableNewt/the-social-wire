@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useEntryIsLatrSaved, useSaveReadLaterEntryMutation } from "@/hooks/useLatrSaved";
 import { useAccountPreferences } from "@/hooks/useReadLaterPreferences";
 import type { StandardSiteEmbed } from "@/lib/standardSiteEmbedClient";
+import { toast } from "@/lib/toast";
 
 export function StandardSiteReadLaterButton({ metadata }: { metadata: StandardSiteEmbed }) {
   const { session } = useAuth();
@@ -29,10 +30,11 @@ function SaveArticle({ metadata, ready }: { metadata: StandardSiteEmbed; ready: 
   const cached = useEntryIsLatrSaved(metadata.documentUri, metadata.articleUrl, { cacheOnly: true });
   const save = useSaveReadLaterEntryMutation({ confirmSlowSave: true });
   const submitting = useRef(false);
+  const toastId = `read-later-${metadata.documentUri}`;
   const saved = save.isSuccess || cached;
   const Icon = save.isPending ? LoaderCircle : saved ? Check : Bookmark;
   const disabled = !ready || saved || save.isPending;
-  return <>
+  return (
     <button
       type="button"
       disabled={disabled}
@@ -41,17 +43,20 @@ function SaveArticle({ metadata, ready }: { metadata: StandardSiteEmbed; ready: 
       onClick={() => {
         if (disabled || submitting.current) return;
         submitting.current = true;
+        toast.close(toastId);
         save.mutate({
           entryId: metadata.documentUri,
           url: metadata.articleUrl,
           title: metadata.title,
           excerpt: metadata.description,
-        }, { onError: () => { submitting.current = false; } });
+        }, { onError: () => {
+          submitting.current = false;
+          toast.error("Couldn’t Save to Read Later", { id: toastId, description: "Please try again." });
+        } });
       }}
     >
       <Icon aria-hidden="true" className={save.isPending ? "size-3.5 animate-spin" : "size-3.5"} />
       {save.isPending ? "Saving…" : saved ? "Saved" : "Read Later"}
     </button>
-    {save.isError && !saved && <span role="alert" className="text-xs">Couldn’t save to Read Later. Please try again.</span>}
-  </>;
+  );
 }

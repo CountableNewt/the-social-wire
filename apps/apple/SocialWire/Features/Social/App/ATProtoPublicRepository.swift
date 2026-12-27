@@ -14,14 +14,15 @@ enum ATProtoPublicRepository {
         return did
     }
 
-    static func record(uri: String) async throws -> Data {
+    static func record(uri: String, cid: String? = nil, pds: URL? = nil) async throws -> Data {
         let parts = uri.split(separator: "/", omittingEmptySubsequences: true)
         guard parts.count == 4, parts[0] == "at:",
               let collection = parts.dropFirst(2).first else { throw URLError(.badURL) }
         let repo = String(parts[1])
-        let pds = try await resolvePDS(for: repo)
+        let origin: URL
+        if let pds { origin = pds } else { origin = try await resolvePDS(for: repo) }
         var components = URLComponents(
-            url: pds.appending(path: "xrpc/com.atproto.repo.getRecord"),
+            url: origin.appending(path: "xrpc/com.atproto.repo.getRecord"),
             resolvingAgainstBaseURL: false
         )!
         components.queryItems = [
@@ -29,6 +30,7 @@ enum ATProtoPublicRepository {
             URLQueryItem(name: "collection", value: String(collection)),
             URLQueryItem(name: "rkey", value: String(parts[3])),
         ]
+        if let cid { components.queryItems?.append(URLQueryItem(name: "cid", value: cid)) }
         guard let url = components.url else { throw URLError(.badURL) }
         return try await jsonData(from: url)
     }
@@ -69,7 +71,7 @@ enum ATProtoPublicRepository {
         return try await jsonData(from: url)
     }
 
-    private static func resolvePDS(for did: String) async throws -> URL {
+    static func resolvePDS(for did: String) async throws -> URL {
         let documentURL: URL
 
         if did.wholeMatch(of: /did:plc:[a-z2-7]{24}/) != nil {

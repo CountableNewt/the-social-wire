@@ -2,6 +2,7 @@
 
 import { bridgedPostRecord } from "./bridgedPostRecord";
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
+import { SocialListeningStatus } from "./SocialListeningStatus";
 import { SocialRelationshipBadge } from "./SocialRelationshipBadge";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { CachedImage } from "@/components/shared/CachedImage";
@@ -23,6 +24,9 @@ import { SocialPostEmbed } from "./SocialPostEmbed";
 import { SocialRichText } from "./SocialRichText";
 import { SocialPostCashtagCard } from "./Markets/SocialPostCashtagCard";
 import { SocialReplyLabel } from "./SocialReplyLabel";
+import type { SocialFeedItem } from "@/lib/socialFeedGrouping";
+import { socialFeedHref } from "@/lib/blueskySocialClient";
+import { SocialFeedAvatar } from "./SocialFeedAvatar";
 import { SocialAttributionChip } from "./SocialAttributionChip";
 import { SocialQuoteAttribution } from "./SocialQuoteAttribution";
 import { SocialPostLabels } from "./SocialPostLabels";
@@ -42,15 +46,17 @@ export function SocialPostCard({
   detailedTimestamp = false,
   onOpenPost,
   embedded = false,
+  showListening = true,
   analyticsSurface = "social-feed",
 }: {
-  item: AppBskyFeedDefs.FeedViewPost;
+  item: SocialFeedItem;
   moderation: ModerationOpts;
   onOpen?: () => void;
   actions?: ReactNode;
   detailedTimestamp?: boolean;
   onOpenPost?: (post: AppBskyFeedDefs.PostView) => void;
   embedded?: boolean;
+  showListening?: boolean;
   analyticsSurface?: "social-feed" | "post-viewer" | "messages";
 }) {
   const terms = useSocialTerminology();
@@ -83,13 +89,7 @@ export function SocialPostCard({
     identity.blur || identity.filter || identity.noOverride
       ? "Account"
       : post.author.displayName || post.author.handle;
-  const repost = AppBskyFeedDefs.isReasonRepost(item.reason)
-    ? item.reason.by
-    : undefined;
-  const reposter = repost ? moderateProfile(repost, moderation) : undefined;
-  const reposterIdentity = reposter?.ui("displayName");
-  const reposterList = reposter?.ui("profileList");
-  const showReposter = repost && ![reposterList, reposterIdentity].some(ui => ui?.filter || ui?.blur || ui?.noOverride);
+  const reposts = item.repostedBy ?? (AppBskyFeedDefs.isReasonRepost(item.reason) ? [item.reason.by] : []);
   const quotedRecord: AppBskyEmbedRecord.View["record"] | undefined = AppBskyEmbedRecord.isView(post.embed)
     ? post.embed.record
     : AppBskyEmbedRecordWithMedia.isView(post.embed)
@@ -108,8 +108,21 @@ export function SocialPostCard({
         const target = event.target;
         if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, input, video, audio') && !window.getSelection()?.toString()) { event.stopPropagation(); onOpen(); }
       } : undefined}>
-      {repost ? (
-        <SocialAttributionChip reason="repost" label={showReposter ? "Reposted by" : "Reposted by an account"} moderation={moderation} author={showReposter ? repost : undefined} />
+      {item.sourceFeed || reposts.length > 0 ? (
+        <div className="flex min-w-0 flex-wrap gap-1.5">
+          {item.sourceFeed && (
+            <a href={socialFeedHref(item.sourceFeed)} aria-label={`From Feed: ${item.sourceFeed.name}`}
+              className="inline-flex max-w-full items-center gap-1.5 self-start rounded-2xl border border-yellow-300 bg-yellow-100 px-2 py-1 text-xs text-yellow-950 hover:underline dark:border-yellow-700 dark:bg-yellow-950 dark:text-yellow-200">
+              <SocialFeedAvatar feed={item.sourceFeed} compact />
+              <span className="truncate">{item.sourceFeed.name}</span>
+            </a>
+          )}
+          {reposts.map(repost => {
+            const profile = moderateProfile(repost, moderation);
+            if ([profile.ui("profileList"), profile.ui("displayName")].some(ui => ui.filter || ui.blur || ui.noOverride)) return null;
+            return <SocialAttributionChip key={repost.did} reason="repost" label="Reposted by" moderation={moderation} author={repost} />;
+          })}
+        </div>
       ) : null}
       {reply ? (
         <SocialReplyLabel reply={reply} moderation={moderation} onOpenPost={onOpenPost} />
@@ -135,12 +148,15 @@ export function SocialPostCard({
             />
           )}</SocialProfileLink>
           <div className="flex min-w-0 flex-col items-start">
-            <SocialProfileLink
-              actor={post.author.did}
-              className="block max-w-full truncate text-sm font-semibold hover:underline"
-            >
-              <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
-            </SocialProfileLink>
+            <div className="flex max-w-full items-start gap-1.5">
+              <SocialProfileLink
+                actor={post.author.did}
+                className="block max-w-full truncate text-sm font-semibold hover:underline"
+              >
+                <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
+              </SocialProfileLink>
+              {showListening && !detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} compact /> : null}
+            </div>
             {!identity.blur && !identity.filter && !identity.noOverride ? (
               <div className="flex max-w-full items-center gap-1.5">
                 <SocialProfileLink actor={post.author.did} className="block max-w-full truncate text-xs text-muted-foreground hover:underline">
@@ -153,14 +169,15 @@ export function SocialPostCard({
         </div>
         {!detailedTimestamp ? <SocialPostTimestamp timestamp={timestamp} /> : null}
       </div>
+      {showListening && detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} className="self-start" /> : null}
       <SocialPostLabels post={post} moderation={moderation} />
       <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={displayRecord} markdown={displayRecord === record.value} cashtags /></div>
       <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
         <SocialContentWarning decision={media} label="Media">
-          <SocialPostEmbed recordEmbed={record.value.embed} authorDid={post.author.did} videoTitle={record.value.text} videoAuthor={name} embed={post.embed} moderation={moderation} onOpenPost={onOpenPost} />
+          <SocialPostEmbed recordEmbed={record.value.embed} authorDid={post.author.did} videoTitle={displayRecord.text} videoAuthor={name} embed={post.embed} moderation={moderation} onOpenPost={onOpenPost} />
         </SocialContentWarning>
-      }</div> : <div data-social-feed-section="cashtags" className="min-w-0 empty:hidden"><SocialPostCashtagCard text={record.value.text} /></div>}
+      }</div> : <div data-social-feed-section="cashtags" className="min-w-0 empty:hidden"><SocialPostCashtagCard text={displayRecord.text} /></div>}
       {detailedTimestamp && !Number.isNaN(date.getTime()) ? (
         <time className="text-xs text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString()}</time>
       ) : null}

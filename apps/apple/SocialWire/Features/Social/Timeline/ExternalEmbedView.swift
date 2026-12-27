@@ -6,6 +6,7 @@ struct ExternalEmbedView: View {
     @State private var resolved: TimelineExternalEmbed?
     @State private var repository: (url: URL, metadata: TangledRepositoryMetadata)?
     @State private var forgeDetail: (url: URL, metadata: ForgeDetailMetadata)?
+    @State private var article: (url: URL, metadata: StandardSiteSocialEmbed)?
 
     private var embed: TimelineExternalEmbed {
         guard let resolved, resolved.uri == source.uri else { return source }
@@ -15,7 +16,6 @@ struct ExternalEmbedView: View {
     }
 
     @Environment(AppServices.self) private var services
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var subscriptionURI: String?
     @State private var recommendURI: String?
     @State private var isUpdatingSubscription = false
@@ -52,6 +52,13 @@ struct ExternalEmbedView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(embed.title.isEmpty ? "Animated GIF" : embed.title)
                 .accessibilityHint("Opens the full-screen image viewer")
+            } else if let player = ExternalMediaURL.youtubePlayer(embed.uri) {
+                ExternalMediaEmbedView(player: .youtube(player), destination: embed.uri, title: embed.title,
+                                       description: embed.description, thumbnail: embed.thumbnailURL)
+            } else if SocialWireAPIEnvironment.streamplaceEnabled,
+                      let player = ExternalMediaURL.streamplacePlaylist(embed.uri) {
+                ExternalMediaEmbedView(player: .stream(player), destination: embed.uri, title: embed.title,
+                                       description: embed.description, thumbnail: embed.thumbnailURL)
             } else if let atmoRsvp = embed.atmoRsvp {
                 AtmoRsvpEmbedView(
                     metadata: atmoRsvp,
@@ -65,6 +72,15 @@ struct ExternalEmbedView: View {
                 TangledRepositoryEmbedView(metadata: repository.metadata, destination: embed.uri)
             } else if let tangledString = embed.tangledString {
                 TangledStringEmbedView(metadata: tangledString, destination: embed.uri)
+            } else if let article, article.url == embed.uri {
+                ArticleModerationGate(id: article.metadata.documentUri, labels: article.metadata.contentLabels) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        StandardSiteArticleCardView(article: article.metadata, thumbnailURL: embed.thumbnailURL)
+                        if let metadata = embed.standardSite {
+                            standardSiteActionRow(metadata)
+                        }
+                    }
+                }
             } else {
                 standardEmbed
             }
@@ -76,6 +92,18 @@ struct ExternalEmbedView: View {
             resolved = updated
             subscriptionURI = updated.standardSite?.viewerSubscriptionURI
             recommendURI = updated.standardSite?.viewerRecommendURI
+        }
+        .task(id: source.uri) {
+            article = nil
+            guard source.animatedGIFURL == nil, ExternalMediaURL.youtubePlayer(source.uri) == nil,
+                  ExternalMediaURL.streamplacePlaylist(source.uri) == nil,
+                  TangledStringMetadataCache.reference(source.uri) == nil,
+                  TangledRepositoryCache.reference(source.uri) == nil,
+                  ForgeDetailCache.reference(source.uri) == nil,
+                  source.uri.host?.lowercased() != "atmo.rsvp" else { return }
+            let result = await services.resolveStandardSiteArticle(source.uri)
+            guard !Task.isCancelled else { return }
+            article = result.map { (source.uri, $0) }
         }
         .task(id: source.uri) {
             repository = nil
@@ -100,7 +128,7 @@ struct ExternalEmbedView: View {
         .accessibilityHint(
             gifMediaURL == nil ? "Opens the linked article" : "Opens the full-screen image viewer"
         )
-        .fullScreenCover(isPresented: $showsGIFViewer) {
+        .socialMediaViewer(isPresented: $showsGIFViewer) {
             if let gifMediaURL {
                 FullScreenImageViewer(
                     images: [TimelineImage(
@@ -112,6 +140,11 @@ struct ExternalEmbedView: View {
                 )
             }
         }
+    }
+
+    private var cardColors: PublicationCardColors? {
+        guard let article, article.url == embed.uri, let theme = article.metadata.theme else { return nil }
+        return PublicationCardColors(background: theme.background, foreground: theme.foreground)
     }
 
     private var standardEmbed: some View {
@@ -132,16 +165,23 @@ struct ExternalEmbedView: View {
                     if let siteName = embed.displaySiteName {
                         Text(siteName)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(cardColors?.foreground ?? .secondary)
                             .lineLimit(1)
                     }
 
                     Text(embed.title)
                         .font(.headline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(cardColors?.foreground ?? .primary)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
 
+                    if !embed.description.isEmpty {
+                        Text(embed.description)
+                            .font(.subheadline)
+                            .foregroundStyle(cardColors?.foreground ?? .secondary)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -150,59 +190,57 @@ struct ExternalEmbedView: View {
                 .contentShape(.rect)
 
                 if let metadata = embed.standardSite {
-                    HStack(spacing: 8) {
-                    AsyncImage(url: metadata.logoURL) { image in image.resizable().scaledToFill() }
-                        placeholder: { Image(systemName: "newspaper.fill") }
-                        .frame(width: 28, height: 28)
-                        .clipShape(.rect(cornerRadius: 6))
-                    Text(metadata.publicationName)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                    Text("•")
-                        .foregroundStyle(.tertiary)
-                    HStack(spacing: 4) {
-                        AsyncImage(url: metadata.authorAvatarURL) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            Image(systemName: "person.circle.fill")
-                                .foregroundStyle(.gray)
-                        }
-                        .frame(width: 18, height: 18)
-                        .clipShape(.circle)
-
-                        Text("by \(metadata.authorName ?? "Author")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    }
-                    .frame(height: 28)
+                    publicationByline(metadata)
                 }
             }
             .padding(10)
-            .background(.fill.quaternary, in: .rect(cornerRadius: 12))
+            .foregroundStyle(cardColors?.foreground ?? .primary)
+            .background {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(cardColors?.background ?? PublicationCardColors.defaultBackground)
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: 12).stroke(.separator, lineWidth: 0.5)
             }
             .clipShape(.rect(cornerRadius: 12))
 
             if let metadata = embed.standardSite {
-                if dynamicTypeSize.isAccessibilitySize {
-                    ScrollView(.horizontal) {
-                        standardSiteActionRow(metadata)
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize)
-                } else {
-                    standardSiteActionRow(metadata)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .clipped()
-                }
+                standardSiteActionRow(metadata)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sensoryFeedback(.selection, trigger: actionFeedback)
+    }
+
+    private func publicationByline(_ metadata: StandardSiteEmbedMetadata) -> some View {
+        HStack(spacing: 8) {
+            AsyncImage(url: metadata.logoURL) { image in image.resizable().scaledToFill() }
+                placeholder: { Image(systemName: "newspaper.fill") }
+                .frame(width: 28, height: 28)
+                .clipShape(.rect(cornerRadius: 6))
+            Text(metadata.publicationName)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+            Text("•")
+                .foregroundStyle(cardColors?.foreground ?? .secondary)
+            HStack(spacing: 4) {
+                AsyncImage(url: metadata.authorAvatarURL) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Image(systemName: "person.circle.fill")
+                        .foregroundStyle(.gray)
+                }
+                .frame(width: 18, height: 18)
+                .clipShape(.circle)
+
+                Text("by \(metadata.authorName ?? "Author")")
+                    .font(.caption)
+                    .foregroundStyle(cardColors?.foreground ?? .secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: 28)
     }
 
     private var gifMediaURL: URL? {
@@ -215,6 +253,8 @@ struct ExternalEmbedView: View {
 
     private func standardSiteActionRow(_ metadata: StandardSiteEmbedMetadata) -> some View {
         HStack(spacing: 6) {
+            ScrollView(.horizontal) {
+            HStack(spacing: 6) {
             Link(destination: embed.uri) {
                 HStack(spacing: 4) {
                     Text("Read Article")
@@ -227,13 +267,18 @@ struct ExternalEmbedView: View {
 
             Link(destination: metadata.publicationURL) {
                 HStack(spacing: 4) {
-                    Text("View Publication")
+                    Text("Open Publication")
                         .lineLimit(1)
                         .minimumScaleFactor(0.72)
                         .allowsTightening(true)
                     Image(systemName: "arrow.up.forward.app")
                 }
             }
+
+            }
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
 
             Menu {
                 Button {
@@ -256,14 +301,11 @@ struct ExternalEmbedView: View {
                 }
                 .disabled(isUpdatingRecommend || metadata.documentURI.isEmpty)
             } label: {
-                HStack(spacing: 4) {
-                    Text("More")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
-                        .allowsTightening(true)
-                    Image(systemName: "ellipsis")
-                }
+                Image(systemName: "ellipsis")
+                    .frame(minWidth: 24, minHeight: 24)
             }
+            .accessibilityLabel("More")
+            .fixedSize()
         }
         .buttonStyle(ThemeChipButtonStyle())
         .frame(height: 34)

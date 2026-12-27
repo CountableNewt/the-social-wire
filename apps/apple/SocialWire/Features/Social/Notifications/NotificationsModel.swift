@@ -28,10 +28,12 @@ final class NotificationsModel {
 
             let text: String?
             let subject: Subject?
+            let createdAt: Date?
 
-            init(text: String?, subject: Subject? = nil) {
+            init(text: String?, subject: Subject? = nil, createdAt: Date? = nil) {
                 self.text = text
                 self.subject = subject
+                self.createdAt = createdAt
             }
 
             init(from decoder: any Decoder) throws {
@@ -39,20 +41,42 @@ final class NotificationsModel {
                 text = try? container.decodeIfPresent(String.self, forKey: .text)
                 // Follow and block records use a DID string subject; only strong references carry a URI.
                 subject = try? container.decodeIfPresent(Subject.self, forKey: .subject)
+                createdAt = try? container.decodeIfPresent(Date.self, forKey: .createdAt)
             }
 
             private enum CodingKeys: String, CodingKey {
-                case text, subject
+                case text, subject, createdAt
             }
         }
 
         let uri: String
+        let cid: String?
         let author: Author
         let reason: String
         let reasonSubject: String?
         let record: Record
         var isRead: Bool
         let indexedAt: Date
+
+        init(
+            uri: String,
+            cid: String? = nil,
+            author: Author,
+            reason: String,
+            reasonSubject: String?,
+            record: Record,
+            isRead: Bool,
+            indexedAt: Date
+        ) {
+            self.uri = uri
+            self.cid = cid
+            self.author = author
+            self.reason = reason
+            self.reasonSubject = reasonSubject
+            self.record = record
+            self.isRead = isRead
+            self.indexedAt = indexedAt
+        }
 
         var id: String { "\(reason):\(uri)" }
     }
@@ -72,8 +96,10 @@ final class NotificationsModel {
 
     struct PostPreview: Sendable {
         let uri: String
+        let cid: String?
         let author: NotificationItem.Author
         let text: String
+        let createdAt: Date?
         let images: [TimelineImage]
         let externalEmbed: TimelineExternalEmbed?
     }
@@ -257,10 +283,51 @@ final class NotificationsModel {
               let post = response.posts.first else { return }
         postPreviews[uri] = PostPreview(
             uri: post.uri,
+            cid: post.cid,
             author: post.author,
             text: post.record.text ?? "",
+            createdAt: post.record.createdAt,
             images: post.embed?.timelineImages ?? [],
             externalEmbed: post.embed?.timelineExternalEmbed
+        )
+    }
+
+    func actionPost(for notification: NotificationItem) -> TimelinePost? {
+        if let uri = postURI(for: notification),
+           let preview = postPreviews[uri],
+           let cid = preview.cid, !cid.isEmpty {
+            return TimelinePost(
+                uri: preview.uri,
+                cid: cid,
+                author: TimelineAuthor(
+                    did: preview.author.did,
+                    handle: preview.author.handle,
+                    displayName: preview.author.displayName,
+                    avatarURL: preview.author.avatar
+                ),
+                text: preview.text,
+                createdAt: preview.createdAt ?? notification.indexedAt
+            )
+        }
+        let directPostReasons = ["reply", "quote", "mention", "subscribed-post"]
+        guard directPostReasons.contains(notification.reason),
+              notification.uri.contains("/app.bsky.feed.post/"),
+              let cid = notification.cid ?? postPreviews[notification.uri]?.cid,
+              !cid.isEmpty else {
+            return nil
+        }
+        let preview = postPreviews[notification.uri]
+        return TimelinePost(
+            uri: notification.uri,
+            cid: cid,
+            author: TimelineAuthor(
+                did: notification.author.did,
+                handle: notification.author.handle,
+                displayName: notification.author.displayName,
+                avatarURL: notification.author.avatar
+            ),
+            text: notification.record.text ?? preview?.text ?? "",
+            createdAt: notification.record.createdAt ?? preview?.createdAt ?? notification.indexedAt
         )
     }
 
@@ -356,6 +423,7 @@ private extension NotificationsModel {
     struct PostsResponse: Decodable {
         struct Post: Decodable {
             let uri: String
+            let cid: String?
             let author: NotificationItem.Author
             let record: NotificationItem.Record
             let embed: Embed?
@@ -446,7 +514,17 @@ private extension NotificationsModel {
 private extension JSONEncoder {
     static var notificationEncoder: JSONEncoder {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            // Round the cutoff up to a millisecond so formatting never leaves the
+            // notification just beyond the server's seen timestamp.
+            let milliseconds = (date.timeIntervalSince1970 * 1_000).rounded(.up)
+            let cutoff = Date(timeIntervalSince1970: milliseconds / 1_000 + 0.0001)
+            try container.encode(cutoff.formatted(.iso8601
+                .year().month().day().dateSeparator(.dash)
+                .time(includingFractionalSeconds: true).timeSeparator(.colon)
+                .timeZone(separator: .colon)))
+        }
         return encoder
     }
 }

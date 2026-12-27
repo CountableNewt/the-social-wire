@@ -127,6 +127,17 @@ struct SocialModerationSnapshot: Sendable {
         return definition.style != .silent && visibility == .warn && (!definition.adult || adultContentEnabled)
     }
 
+    /// Return only active labels that actually caused a warning, respecting negations.
+    func warningLabels(_ labels: [Label], authorDID: String) -> [Label] {
+        let negated = Set(labels.filter(\.negated).map { $0.source + ":" + $0.value })
+        var seen = Set<String>()
+        return labels.filter { label in
+            let key = label.source + ":" + label.value
+            return !label.negated && !negated.contains(key) && seen.insert(key).inserted
+                && decision(labels: [label], authorDID: authorDID) == .warn
+        }
+    }
+
     private static func visibility(_ value: String?) -> SocialModerationDecision? {
         switch value {
         case "ignore": .show

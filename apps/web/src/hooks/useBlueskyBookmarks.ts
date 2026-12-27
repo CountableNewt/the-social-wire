@@ -26,7 +26,7 @@ export function useBlueskyBookmarks(moderation?: ModerationOpts) {
   });
 }
 
-export function useBlueskyBookmark(post: AppBskyFeedDefs.PostView, moderation: ModerationOpts) {
+export function useBlueskyBookmark(post: AppBskyFeedDefs.PostView, moderation: ModerationOpts, onActionError?: (error: Error) => void) {
   const { session, getOAuthSession, oauthSessionReloadSeq } = useAuth();
   const client = useQueryClient();
   const requirePermissions = useForegroundFeaturePermissions();
@@ -51,6 +51,6 @@ export function useBlueskyBookmark(post: AppBskyFeedDefs.PostView, moderation: M
   });
   return { saved: state.data, isPending: mutation.isPending, error: mutation.error, toggle: () => {
     if (busy.current || !session || moderation.userDid !== session.did) return;
-    busy.current = true; mutation.mutate({ did: session.did, saved: !state.data });
+    busy.current = true; mutation.mutate({ did: session.did, saved: !state.data }, { onError: onActionError });
   } };
 }

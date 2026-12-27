@@ -94,6 +94,10 @@ const webRequestScopes = "repo:app.thesocialwire.readState?action=create&action=
 	"rpc:app.bsky.graph.getListMutes?aud=* " +
 	"rpc:app.bsky.graph.getListBlocks?aud=* " +
 	"rpc:app.bsky.graph.getList?aud=* " +
+	"rpc:app.bsky.graph.muteActor?aud=* " +
+	"rpc:app.bsky.graph.unmuteActor?aud=* " +
+	"rpc:app.bsky.graph.muteThread?aud=* " +
+	"rpc:app.bsky.graph.unmuteThread?aud=* " +
 	"repo:app.bsky.actor.profile?action=create&action=update " +
 	"repo:app.bsky.feed.post?action=create&action=delete " +
 	"repo:app.bsky.graph.list?action=create&action=update&action=delete " +

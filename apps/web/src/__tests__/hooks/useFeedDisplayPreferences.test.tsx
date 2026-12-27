@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+import { Toaster } from "@/components/shared/Toaster";
 import * as AuthHook from "@/hooks/useAuth";
 import * as PDSHook from "@/hooks/usePDSClient";
 import * as SyncPreferencesClient from "@/lib/syncPreferencesClient";
@@ -48,7 +49,7 @@ const upsertPreferences = mock<PDSClient["upsertPreferences"]>();
 const fetchPreferences = mock<typeof SyncPreferencesClient.fetchSyncPreferences>();
 
 function wrapper({ children }: { children: ReactNode }) {
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}><Toaster />{children}</QueryClientProvider>;
 }
 
 function useSettingsAndSidebar() {
@@ -362,6 +363,7 @@ describe("feed display preference persistence", () => {
 
       const error = new Error("PDS write failed");
       await act(async () => request.reject(error));
+      expect((await screen.findByRole("alert")).textContent).toContain("PDS write failed");
       await waitFor(() => {
         expect(result.current.settings.error).toBe(error);
         expect(result.current.settings.preferences[field]).toBe(true);

@@ -5,8 +5,11 @@ import SwiftUI
 /// Only posts already delivered by this feed appear here; opening the thread
 /// supplies the rest of the conversation without changing feed membership.
 struct TimelineThreadGroupView: View {
+    @Environment(\.socialTerms) private var terms
     let group: TimelineThreadGroup
     let index: Int
+    var sourceFeed: PinnedFeed?
+    var reposters: [TimelineAuthor]?
 
     @Environment(\.routeNavigator) private var navigator
     @ScaledMetric(relativeTo: .body) private var avatarSize = 44.0
@@ -23,7 +26,7 @@ struct TimelineThreadGroupView: View {
                 HStack(spacing: 6) {
                     Label("Thread", systemImage: "bubble.left.and.bubble.right")
                     if group.posts.count > 1 {
-                        Text("· \(group.posts.count) Posts")
+                        Text("· \(group.posts.count) \(terms.posts)")
                     }
                 }
                 .font(.caption.weight(.medium))
@@ -50,7 +53,9 @@ struct TimelineThreadGroupView: View {
                 TimelinePostRow(
                     post: post,
                     showsReplyAttribution: index == 0
-                        || post.replyParentURI != group.posts[index - 1].uri
+                        || post.replyParentURI != group.posts[index - 1].uri,
+                    sourceFeed: sourceFeed,
+                    reposters: reposters
                 )
             }
             .backgroundPreferenceValue(ThreadAvatarBoundsKey.self) { anchors in
@@ -83,7 +88,7 @@ struct TimelineThreadGroupView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.tint)
                 .padding(.leading, avatarSize + 10)
-                .accessibilityHint("Opens the full conversation, including posts outside this feed")
+                .accessibilityHint("Opens the full conversation, including \(terms.posts.lowercased()) outside this feed")
             }
         }
         .padding(.top, index == 0 && isConversation ? 6 : 0)

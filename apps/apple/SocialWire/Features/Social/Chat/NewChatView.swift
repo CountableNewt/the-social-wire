@@ -48,7 +48,9 @@ struct NewChatView: View {
                 }
             }
             .searchable(text: $search, prompt: "Search People")
+#if os(iOS)
             .textInputAutocapitalization(.never)
+#endif
             .autocorrectionDisabled()
             .onChange(of: search) { _, value in typeahead.search(value) }
             .roundedNavigationTitle("New Conversation")

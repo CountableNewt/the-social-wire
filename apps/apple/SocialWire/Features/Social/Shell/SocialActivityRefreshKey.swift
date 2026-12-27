@@ -2,4 +2,5 @@
 struct SocialActivityRefreshKey: Equatable {
     let viewerDID: String?
     let isActive: Bool
+    var proxy: String = ContentProviderPreferences.blueskyProxy
 }

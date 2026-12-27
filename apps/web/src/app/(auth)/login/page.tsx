@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import iconSrc from "@/app/icon.png";
 import { Button } from "@/components/ui/button";
 import { LoginHandleTypeahead } from "@/components/LoginHandleTypeahead";
+import { signInErrorMessage } from "@/lib/signInErrorMessage";
 
 export default function LoginPage() {
   const { signIn } = useAuth();
@@ -21,7 +22,7 @@ export default function LoginPage() {
       await signIn(handle.trim());
       // signIn redirects to PDS; if it returns, something is wrong
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-in failed. Check your handle and try again.");
+      setError(signInErrorMessage(err, "Sign-in failed. Check your handle and try again."));
       setIsPending(false);
     }
   }
@@ -63,7 +64,7 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <p className="text-sm text-destructive">{error}</p>
+            <p role="alert" className="text-sm text-destructive">{error}</p>
           )}
 
           <Button

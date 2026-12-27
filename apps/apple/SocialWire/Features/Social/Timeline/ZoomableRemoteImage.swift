@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct ZoomableRemoteImage: View {
+    @Environment(\.socialTerms) private var terms
     let image: TimelineImage
     var isActive = true
     var onSingleTap: () -> Void = {}
@@ -73,7 +74,7 @@ struct ZoomableRemoteImage: View {
             }
         }
         .onDisappear { onZoomChanged(false) }
-        .accessibilityLabel(image.altText.isEmpty ? "Post Image" : image.altText)
+        .accessibilityLabel(image.altText.isEmpty ? "\(terms.post.rawValue) Image" : image.altText)
         .accessibilityHint(transform.scale > 1 ? "Drag to explore the zoomed image. Double-tap to zoom out." : "Pinch or double-tap to zoom in.")
     }
 

@@ -2,8 +2,7 @@ import { Agent, ChatBskyConvoDefs, RichText } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { createAuthenticatedAppViewAgent, socialErrorMessage } from "@/lib/blueskySocialClient";
 import { getAtprotoNetwork } from "@/lib/atprotoNetwork";
-
-export const BLUESKY_CHAT_MODERATION_DID = "did:plc:ar7c4by46qjdydhdevvrndac";
+import { blockAccount, sendModerationReport, socialReportingAvailable, unblockAccount } from "@/lib/socialAccountModerationClient";
 
 export const LOCAL_CHAT_UNAVAILABLE = "This local ATProto stack has no chat service configured. Messages require a chat.bsky service; local accounts are never sent to the public Bluesky chat service.";
 
@@ -96,37 +95,21 @@ export async function performBlueskyChatAction(session: OAuthSession, viewerDid:
       return (await convo[action.kind]({ convoId: action.convoId, messageId: action.messageId, value: action.value })).data;
     case "block":
     case "unblock": {
-      if (!/^did:(plc:[a-z2-7]{24}|web:[^\s/?#]+)$/.test(action.subjectDid) || action.subjectDid === viewerDid) throw new Error("Select a valid account to block.");
-      const pds = new Agent(session);
-      if (action.kind === "block") {
-        return (await pds.com.atproto.repo.createRecord({ repo: viewerDid, collection: "app.bsky.graph.block", record: { $type: "app.bsky.graph.block", subject: action.subjectDid, createdAt: new Date().toISOString() } })).data;
-      }
-      // A freshly created block may not have reached the AppView replica yet.
-      // Use its PDS-returned URI when the caller has it, otherwise discover it.
-      const blocking = action.blockingUri ?? (await createAuthenticatedAppViewAgent(session).app.bsky.actor.getProfile({ actor: action.subjectDid })).data.viewer?.blocking;
-      assertViewer?.();
-      if (!blocking) return { unblocked: true };
-      const match = /^at:\/\/([^/]+)\/app\.bsky\.graph\.block\/([^/?#]+)$/.exec(blocking);
-      if (!match || match[1] !== viewerDid) throw new Error("The block record does not belong to your account.");
-      return (await pds.com.atproto.repo.deleteRecord({ repo: viewerDid, collection: "app.bsky.graph.block", rkey: match[2] })).data;
+      return action.kind === "block"
+        ? await blockAccount(session, action.subjectDid)
+        : await unblockAccount(session, action.subjectDid, action.blockingUri, assertViewer);
     }
     case "accept": return (await convo.acceptConvo({ convoId: action.convoId })).data;
     case "leave": return (await convo.leaveConvo({ convoId: action.convoId })).data;
     case "report": {
       if (!/^did:(plc:[a-z2-7]{24}|web:[^\s/?#]+)$/.test(action.senderDid)) throw new Error("Select a valid message sender.");
       if (action.messageId !== undefined && !action.messageId.trim()) throw new Error("Select a message.");
-      if (!/^(com\.atproto\.moderation|tools\.ozone\.report)\.defs#reason[A-Z][a-zA-Z]+$/.test(action.reasonType)) throw new Error("Select a valid report reason.");
-      const reason = action.reason?.trim();
-      if (reason && [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(reason)].length > 2000) throw new Error("Report details must be at most 2,000 characters.");
-      const network = getAtprotoNetwork();
       // Reports go to a labeler, even though their subjects are private chat refs.
-      // Baseline Bluesky reporting is unavailable on isolated local networks.
-      const labelerDid = network.chatServiceDid === "did:web:api.bsky.chat" && network.appLabelers === undefined ? BLUESKY_CHAT_MODERATION_DID : undefined;
-      if (!labelerDid) throw new Error("This ATProto network has no chat moderation service configured.");
+      if (!socialReportingAvailable()) throw new Error("This ATProto network has no chat moderation service configured.");
       const subject = action.messageId
         ? { $type: "chat.bsky.convo.defs#messageRef", did: action.senderDid, convoId: action.convoId, messageId: action.messageId }
         : { $type: "chat.bsky.convo.defs#convoRef", did: action.senderDid, convoId: action.convoId };
-      return (await new Agent(session).withProxy("atproto_labeler", labelerDid).com.atproto.moderation.createReport({ reasonType: action.reasonType, ...(reason ? { reason } : {}), subject })).data;
+      return await sendModerationReport(session, { reasonType: action.reasonType, reason: action.reason, subject });
     }
     case "mute": return (await convo.muteConvo({ convoId: action.convoId })).data;
     case "unmute": return (await convo.unmuteConvo({ convoId: action.convoId })).data;

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SocialContentWarningDisclosure: View {
     let isRevealed: Bool
+    var title: LocalizedStringKey = "Content Warning"
+    var labelNames: [String] = []
     let action: () -> Void
 
     var body: some View {
@@ -13,9 +15,14 @@ struct SocialContentWarningDisclosure: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Content Warning")
+                    Text(title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
+                    if !labelNames.isEmpty {
+                        Text(labelNames.formatted(.list(type: .and)))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                     Text(isRevealed ? "Hide Content" : "Show Content")
                         .font(.subheadline)
                         .foregroundStyle(.tint)
@@ -35,7 +42,9 @@ struct SocialContentWarningDisclosure: View {
             .contentShape(.rect(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isRevealed ? "Hide Content" : "Show Content")
-        .accessibilityHint("Content Warning")
+        .padding(.vertical, 8)
+        .accessibilityLabel(title)
+        .accessibilityValue(labelNames.isEmpty ? Text("") : Text(labelNames.formatted(.list(type: .and))))
+        .accessibilityHint(isRevealed ? "Hide Content" : "Show Content")
     }
 }

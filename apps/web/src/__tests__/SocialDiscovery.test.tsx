@@ -9,6 +9,7 @@ import * as Navigation from "next/navigation";
 import * as Catalog from "@/lib/blueskySocialClient";
 import * as Client from "@/lib/blueskySocialDiscoveryClient";
 import * as ExploreDiscovery from "@/lib/socialExploreDiscoveryClient";
+import { Toaster } from "@/components/shared/Toaster";
 import * as Interactive from "@/components/Social/InteractiveSocialPost";
 import { SocialExplore } from "@/components/Social/SocialExplore";
 import { SocialNotifications } from "@/components/Social/SocialNotifications";
@@ -26,7 +27,7 @@ let viewer: string | null;
 let oauthDid: string | null;
 let queryClient: QueryClient;
 const replaceRoute = mock(() => {});
-function Wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={queryClient}><SidebarProvider>{children}</SidebarProvider></QueryClientProvider>; }
+function Wrapper({ children }: { children: ReactNode }) { return <QueryClientProvider client={queryClient}><SidebarProvider><Toaster />{children}</SidebarProvider></QueryClientProvider>; }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 function restoreSpy<T extends { mockRestore(): void }>(spy: T) { restores.push(() => spy.mockRestore()); return spy; }
 // Control only the dwell timers; React Query and Testing Library keep real timers.
@@ -226,7 +227,7 @@ it("notification mark-seen failure retains unread rows and allows another attemp
   render(<SocialNotifications />, { wrapper: Wrapper });
   await screen.findByText("unread-post");
   fireEvent.click(screen.getByRole("button", { name: "Mark All As Read" }));
-  await screen.findByText("Notifications could not be loaded. Please retry.");
+  expect((await screen.findByRole("alert")).textContent).toContain("Could Not Mark Notifications As Read");
   expect(screen.getByText("Unread")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Mark All As Read" }));
   await waitFor(() => expect(mark).toHaveBeenCalledTimes(2));
@@ -295,7 +296,7 @@ it("retains notification unread state when automatic upstream seen fails", async
   await screen.findByText("auto-failure");
   await waitFor(() => expect(clock.pending).toBe(1));
   await clock.advance(2_000);
-  await screen.findByText("Notifications could not be loaded. Please retry.");
+  expect((await screen.findByRole("alert")).textContent).toContain("Could Not Mark Notifications As Read");
   expect(screen.getByText("Unread")).toBeTruthy();
   expect(screen.getByText("1 Unread")).toBeTruthy();
   await clock.advance(2_000);

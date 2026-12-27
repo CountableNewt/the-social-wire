@@ -7,6 +7,7 @@ import {
 } from "@/components/shared/appViewportStyles";
 import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/AppSidebar/AppSidebar";
+import { SocialHomeAccountProvider } from "@/contexts/SocialHomeAccountContext";
 import { useAuth } from "@/hooks/useAuth";
 import { SocialFeeds } from "@/components/Social/SocialFeeds";
 import { appChromePaddingClassName } from "@/components/shared/appChromeStyles";
@@ -52,15 +53,19 @@ export default function SocialLayout({ children }: { children: React.ReactNode }
         />
       </Suspense>
       <SidebarInset className={`flex min-h-0 flex-1 flex-col overflow-hidden ${appMobileNavigationPaddingClasses}`}>
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">{children}</main>
-          {showFeeds ? <aside aria-label="Social Feed Sidebar" className={`hidden min-h-0 w-72 shrink-0 overflow-hidden ${appChromePaddingClassName} lg:flex lg:flex-col`}>
-            <div className={`${floatingSidebarClassName} flex min-h-0 w-full flex-1 flex-col self-stretch overflow-hidden`}>
-              <h2 className="mb-2 shrink-0 px-2 text-sm font-semibold">Feeds</h2>
-              <div className="min-h-0 overflow-y-auto overscroll-contain"><Suspense fallback={null}><SocialFeeds /></Suspense></div>
+        <Suspense fallback={null}>
+          <SocialHomeAccountProvider>
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+              <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">{children}</main>
+              {showFeeds ? <aside aria-label="Social Feed Sidebar" className={`hidden min-h-0 w-72 shrink-0 overflow-hidden ${appChromePaddingClassName} lg:flex lg:flex-col`}>
+                <div className={`${floatingSidebarClassName} flex min-h-0 w-full flex-1 flex-col self-stretch overflow-hidden`}>
+                  <h2 className="mb-2 shrink-0 px-2 text-sm font-semibold">Feeds</h2>
+                  <div className="min-h-0 overflow-y-auto overscroll-contain"><Suspense fallback={null}><SocialFeeds /></Suspense></div>
+                </div>
+              </aside> : null}
             </div>
-          </aside> : null}
-        </div>
+          </SocialHomeAccountProvider>
+        </Suspense>
       </SidebarInset>
     </SidebarProvider>
   );

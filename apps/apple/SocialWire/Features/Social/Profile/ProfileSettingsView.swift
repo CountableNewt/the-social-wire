@@ -14,6 +14,9 @@ struct ProfileSettingsView: View {
                 VideoPlaybackSettingsSection()
                 AccessibilitySettingsSection()
             }
+#if os(macOS)
+            .frame(minWidth: 480, minHeight: 440)
+#endif
             .roundedNavigationTitle("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

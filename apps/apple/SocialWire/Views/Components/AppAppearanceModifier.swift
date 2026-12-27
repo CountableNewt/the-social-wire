@@ -1,9 +1,5 @@
 import SwiftUI
 
-extension EnvironmentValues {
-    @Entry var themeCanvasColor: Color? = nil
-}
-
 struct AppAppearanceModifier: ViewModifier {
     @AppStorage(AppAccentColor.storageKey) private var accentRaw = AppAccentColor.indigo.rawValue
     @AppStorage("the-social-wire.theme.v1") private var themeRaw = AppThemePreference.system.rawValue
@@ -15,8 +11,6 @@ struct AppAppearanceModifier: ViewModifier {
             .tint(accent.color)
             .accentColor(accent.color)
             .environment(\.appAccentColor, accent.color)
-            .environment(\.themeCanvasColor, theme.canvas)
-            .environment(\.backgroundStyle, theme.canvas.map { AnyShapeStyle($0) })
             .preferredColorScheme(theme.colorScheme)
             .fontDesign(font.design)
             .fontWeight(boldText ? .bold : nil)
@@ -35,21 +29,7 @@ struct AppAppearanceModifier: ViewModifier {
     }
 }
 
-private struct ThemeCanvasModifier: ViewModifier {
-    @Environment(\.themeCanvasColor) private var canvas
-
-    func body(content: Content) -> some View {
-        content
-            .scrollContentBackground(canvas == nil ? .automatic : .hidden)
-            .background(canvas ?? .clear)
-    }
-}
-
 extension View {
-    func themeCanvas() -> some View {
-        modifier(ThemeCanvasModifier())
-    }
-
     func appAppearance() -> some View {
         modifier(AppAppearanceModifier())
     }

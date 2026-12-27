@@ -2,6 +2,10 @@ import SwiftUI
 
 struct ProfileView: View {
     @Environment(SocialWireAppModel.self) private var appModel
+#if os(macOS)
+    @Environment(SocialEnvironment.self) private var social: SocialEnvironment?
+    @State private var showsSocialProfile = false
+#endif
     @Environment(\.dismiss) private var dismiss
     @State private var showPurgeIndexedDataConfirm = false
     @State private var showPublicReadHistoryConfirm = false
@@ -57,8 +61,29 @@ struct ProfileView: View {
                 }
             }
 
-#if os(iOS)
             ProfileToolsSection()
+#if os(macOS)
+            Section {
+                if let social {
+                    Button("Social Profile", systemImage: "at") { showsSocialProfile = true }
+                        .sheet(isPresented: $showsSocialProfile) {
+                            CurrentProfileView()
+                                .socialEnvironment(social)
+                                .frame(minWidth: 540, idealWidth: 700, minHeight: 500, idealHeight: 680)
+                        }
+                }
+                NavigationLink {
+                    PrivateArticleDraftsView()
+                } label: {
+                    Label("Articles", systemImage: "square.and.pencil")
+                }
+                NavigationLink {
+                    AnalyticsView()
+                } label: {
+                    Label("Analytics", systemImage: "chart.xyaxis.line")
+                }
+                .accessibilityIdentifier("profile-analytics")
+            }
 #endif
 
             Section {

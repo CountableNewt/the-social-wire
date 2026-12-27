@@ -1,4 +1,5 @@
 import { SpacePermission } from "@atproto/oauth-scopes";
+import { LATR_MIGRATION_CLEANUP_REPO_OAUTH_SCOPES } from "latr-packages/gateway-client";
 import personalSpaceSchema from "../../../../packages/lexicons/app/thesocialwire/personal.json";
 import { SPACES_MIGRATION_REPO_SCOPES } from "./spaceMigrationOAuthScopes";
 import { normalizeAppEnv, readAppEnvRaw } from "@/lib/appEnv";
@@ -101,7 +102,9 @@ export function atprotoScopesForNetwork(scopes: string, network = getAtprotoNetw
   // The isolated sandbox has no video service. Preserve the publisher's
   // network boundary before applying the independent chat-reporting boundary.
   const isolated = isIsolatedAtprotoNetwork(network);
-  const supported = isolated ? scopes.split(" ").filter(scope => !["blob:video/mp4", "rpc:com.atproto.repo.uploadBlob?aud=*", "rpc:app.bsky.video.getUploadLimits?aud=*"].includes(scope)).join(" ") : scopes;
+  // It also starts without pre-migration L@tr records, so their delete-only
+  // cleanup grants would only spend the 4 KiB authorization URL budget.
+  const supported = isolated ? scopes.split(" ").filter(scope => !["blob:video/mp4", "rpc:com.atproto.repo.uploadBlob?aud=*", "rpc:app.bsky.video.getUploadLimits?aud=*"].includes(scope) && !(LATR_MIGRATION_CLEANUP_REPO_OAUTH_SCOPES as readonly string[]).includes(scope)).join(" ") : scopes;
   const reporting = network.chatServiceDid === CHAT_SERVICE_DID && network.appLabelers === undefined
     ? supported
     : supported.split(" ").filter(scope => scope !== "rpc:com.atproto.moderation.createReport?aud=did:plc:ar7c4by46qjdydhdevvrndac%23atproto_labeler").join(" ");

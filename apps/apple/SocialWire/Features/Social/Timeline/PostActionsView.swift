@@ -2,18 +2,60 @@ import Feeds
 import SwiftUI
 
 struct PostActionsView: View {
+    @Environment(\.socialTerms) private var terms
     @State private var model: PostActionsModel
     @State private var viewerDID: String?
     @State private var accountCreatedAt: Date?
+    @State private var accountAction: SocialPostAccountAction?
     @State private var confirmsDelete = false
     @State private var editsPost = false
     @State private var managementPending = false
     @State private var managementError: String?
+    @State private var moderation = SocialModerationMenuModel()
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(AppServices.self) private var services
+    @Environment(SocialEnvironment.self) private var social
+    @Environment(DelegatedAccountsModel.self) private var delegatedAccounts
 
     init(post: TimelinePost) {
         model = PostActionsModel(post: post)
+    }
+
+    private var managedDelegatedAccount: DelegatedAccount? {
+        guard DelegatedAccountsModel.isEnabled else { return nil }
+        return delegatedAccounts.accounts.first { $0.did == model.post.author.did }
+    }
+
+    private var canManagePost: Bool {
+        viewerDID == model.post.author.did
+            || appModel.viewerDID == model.post.author.did
+            || managedDelegatedAccount != nil
+    }
+
+    private func resolveManagementServices() async throws -> AppServices {
+        let authorDID = model.post.author.did
+        if viewerDID == authorDID { return services }
+        if appModel.viewerDID == authorDID { return social.services }
+        guard let account = managedDelegatedAccount,
+              appModel.viewerDID == delegatedAccounts.ownerDID,
+              delegatedAccounts.isCurrent(account) else {
+            throw DelegatedAccountError.accountChanged
+        }
+        await account.restoreSession()
+        guard appModel.viewerDID == delegatedAccounts.ownerDID,
+              delegatedAccounts.isCurrent(account) else {
+            throw DelegatedAccountError.accountChanged
+        }
+        guard account.isSignedIn else {
+            throw DelegatedAccountError.sessionUnavailable
+        }
+        return SocialServicesFactory.make(
+            xrpc: account.xrpc,
+            viewerDID: account.did,
+            appViewService: appModel.socialProxy,
+            articleEmbed: { _ in nil },
+            linkPreview: { _ in nil }
+        )
     }
 
     var body: some View {
@@ -24,6 +66,9 @@ struct PostActionsView: View {
                 actionLabel("Reply", systemImage: "bubble", count: model.post.replyCount)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                Button("Reply As Account…") { accountAction = .reply }
+            }
 
             Menu {
                 Button {
@@ -39,7 +84,7 @@ struct PostActionsView: View {
                 Button {
                     model.isQuotePresented = true
                 } label: {
-                    Label("Quote Post", systemImage: "quote.bubble")
+                    Label("Quote \(terms.post.rawValue)", systemImage: "quote.bubble")
                 }
             } label: {
                 actionLabel(
@@ -50,6 +95,10 @@ struct PostActionsView: View {
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                Button("Repost As Account…") { accountAction = .repost }
+                Button("Quote As Account…") { accountAction = .quote }
+            }
 
             Button {
                 Task { await model.toggleLike(using: services.postActionSource) }
@@ -63,13 +112,23 @@ struct PostActionsView: View {
             }
             .disabled(model.isUpdatingLike)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contextMenu {
+                Button("Like As Account…") { accountAction = .like }
+            }
 
             Menu {
-                if viewerDID == model.post.author.did {
+                Button("Bookmark", systemImage: "bookmark") { accountAction = .bookmark }
+                Menu("Act As Account", systemImage: "person.2") {
+                    Button("Like") { accountAction = .like }
+                    Button("Repost") { accountAction = .repost }
+                    Button("Reply") { accountAction = .reply }
+                    Button("Quote") { accountAction = .quote }
+                }
+                if canManagePost {
                     if PostManagementClient.canEdit(createdAt: model.post.createdAt, updatedAt: services.postManagement.edits[model.post.uri]?.updatedAt, accountCreatedAt: accountCreatedAt) {
-                        Button("Edit Post", systemImage: "pencil") { editsPost = true }
+                        Button("Edit \(terms.post.rawValue)", systemImage: "pencil") { editsPost = true }
                     }
-                    Button("Delete Post", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                    Button("Delete \(terms.post.rawValue)", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                         .disabled(managementPending)
                 }
                 Button {
@@ -86,43 +145,78 @@ struct PostActionsView: View {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                 }
+
+                if let viewerDID {
+                    Section {
+                        SocialThreadMuteButton(rootURI: model.post.replyRootURI ?? model.post.uri, model: moderation)
+                        if viewerDID != model.post.author.did {
+                            SocialAccountModerationItems(
+                                did: model.post.author.did,
+                                handle: model.post.author.handle,
+                                post: .post(uri: model.post.uri, cid: model.post.cid),
+                                model: moderation
+                            )
+                        }
+                    }
+                }
             } label: {
                 Label("More", systemImage: "ellipsis")
                     .labelStyle(.iconOnly)
             }
             .frame(width: 28, alignment: .trailing)
         }
-        .task {
+        .task(id: "\(model.post.uri):\(delegatedAccounts.accounts.map(\.did).joined(separator: ","))") {
             viewerDID = try? await services.currentAccountDID()
-            guard viewerDID == model.post.author.did else { return }
+            guard canManagePost else { return }
             accountCreatedAt = await services.postManagement.accountCreatedAt(did: model.post.author.did, request: services.appViewRequest)
         }
-        .confirmationDialog("Delete Post?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-            Button("Delete Post", role: .destructive) {
+        .confirmationDialog("Delete \(terms.post.rawValue)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Delete \(terms.post.rawValue)", role: .destructive) {
                 Task {
-                    guard let viewerDID, !managementPending else { return }
+                    guard canManagePost, !managementPending else { return }
                     managementPending = true
                     defer { managementPending = false }
                     do {
-                        try await PostManagementClient(did: viewerDID, query: services.postPDSRequest, procedure: services.postPDSProcedure).delete(model.post)
+                        let managementServices = try await resolveManagementServices()
+                        try await PostManagementClient(
+                            did: model.post.author.did,
+                            query: managementServices.postPDSRequest,
+                            procedure: managementServices.postPDSProcedure
+                        ).delete(model.post)
                         services.postManagement.markDeleted(model.post.uri)
+                        social.markPostDeleted(model.post.uri)
                         model.didPublishReply()
                     } catch { managementError = error.localizedDescription }
                 }
             }
             Button("Cancel", role: .cancel) { }
         } message: { Text("This permanently deletes your post.") }
-        .alert("Post Could Not Be Changed", isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
-            Button("Sign In Again") {
-                Task { _ = await appModel.reauthorizeSocialSession() }
+        .alert("\(terms.post.rawValue) Could Not Be Changed", isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
+            if let account = managedDelegatedAccount, model.post.author.did != appModel.viewerDID {
+                Button("Reauthorize Account") {
+                    Task { _ = await delegatedAccounts.reauthorize(account) }
+                }
+            } else {
+                Button("Sign In Again") {
+                    Task { _ = await appModel.reauthorizeSocialSession() }
+                }
             }
             Button("OK", role: .cancel) { managementError = nil }
         } message: { Text(managementError ?? "") }
+        .sheet(item: $accountAction) { action in
+            PostActionAccountSheet(post: model.post, action: action, onPersonalUpdate: model.refreshEngagement)
+        }
         .sheet(isPresented: $editsPost) {
-            if let viewerDID {
-                PostEditView(post: model.post, viewerDID: viewerDID, accountCreatedAt: accountCreatedAt)
+            if canManagePost {
+                PostEditView(
+                    post: model.post,
+                    viewerDID: model.post.author.did,
+                    accountCreatedAt: accountCreatedAt,
+                    delegatedAccount: model.post.author.did == appModel.viewerDID ? nil : managedDelegatedAccount
+                )
             }
         }
+        .socialModerationDialogs(moderation)
         .disabled(services.postManagement.deleted.contains(model.post.uri))
         .onChange(of: services.postManagement.edits[model.post.uri]?.updatedAt, initial: true) { _, value in
             if value != nil, let edit = services.postManagement.edits[model.post.uri] { model.didEditPost(edit) }

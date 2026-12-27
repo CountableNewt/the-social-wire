@@ -27,6 +27,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { toast } from "@/lib/toast";
 import { socialHttpsUrl } from "./socialUrls";
 import {
   clampImageTransform,
@@ -106,7 +107,6 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext, onS
   const [fitted, setFitted] = useState<ImageSize>();
   const [blob, setBlob] = useState<Blob>();
   const [busy, setBusy] = useState<"save" | "copy" | null>(null);
-  const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   useLayoutEffect(() => { viewportRef.current?.focus({ preventScroll: true }); }, []);
 
@@ -243,7 +243,6 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext, onS
   async function mediaAction(action: "save" | "copy") {
     setBusy(action);
     setError(undefined);
-    setMessage(undefined);
     const signal = abortRef.current?.signal;
     try {
       const original = blob ?? (await fetchSocialImageBlob(source, signal));
@@ -252,8 +251,9 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext, onS
       else await copySocialImageBlob(original, signal);
       if (!signal?.aborted) {
         setBlob(original);
-        setMessage(
-          action === "save" ? "Image download started." : "Image copied.",
+        toast.success(
+          action === "save" ? "Image Download Started" : "Image Copied",
+          { id: "social-image-action" },
         );
       }
     } catch (cause) {
@@ -366,10 +366,6 @@ function SocialImageDialogContent({ image, index, total, onPrevious, onNext, onS
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
-          </p>
-        ) : message ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {message}
           </p>
         ) : null}
     </>

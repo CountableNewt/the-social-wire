@@ -15,6 +15,7 @@ import type { ReaderNavigationFeed } from "@/lib/feedPreferences";
 import type { PublicationTab } from "./appSidebarConstants";
 import { SidebarCountBadge } from "./SidebarCountBadge";
 import { SidebarReadBulkMenuWrap } from "./SidebarReadBulkMenuWrap";
+import { useMultiColumnLayoutOptional } from "@/contexts/MultiColumnLayoutContext";
 
 export function PublicationTabs({
   topics,
@@ -39,6 +40,7 @@ export function PublicationTabs({
   subscribedPublications?: DiscoveredPublication[];
   followingPublications?: DiscoveredPublication[];
 }) {
+  const multiColumn = useMultiColumnLayoutOptional();
   if (
     !topics && visibleFeeds &&
     !(["subscribed", "following"] as const).some((feed) => visibleFeeds.has(feed))
@@ -62,9 +64,16 @@ export function PublicationTabs({
               <SidebarMenuButton
                 type="button"
                 role="tab"
-                aria-selected={activeTab === "subscribed"}
-                isActive={activeTab === "subscribed"}
-                onClick={() => onTabChange("subscribed")}
+                aria-selected={!multiColumn?.isMultiColumnActive && activeTab === "subscribed"}
+                isActive={!multiColumn?.isMultiColumnActive && activeTab === "subscribed"}
+                onPointerDown={(event) => {
+                  multiColumn?.startSectionDrag(event, "reader:subscribed", "Subscribed");
+                }}
+                onClick={() => {
+                  if (multiColumn?.wasJustDragging()) return;
+                  multiColumn?.exitMultiColumn();
+                  onTabChange("subscribed");
+                }}
                 title={showSubscribedUnreadCount && subscribedUnread == null ? "Unread Count Not Yet Available" : undefined}
               >
                 <Newspaper />
@@ -86,9 +95,16 @@ export function PublicationTabs({
               <SidebarMenuButton
                 type="button"
                 role="tab"
-                aria-selected={activeTab === "following"}
-                isActive={activeTab === "following"}
-                onClick={() => onTabChange("following")}
+                aria-selected={!multiColumn?.isMultiColumnActive && activeTab === "following"}
+                isActive={!multiColumn?.isMultiColumnActive && activeTab === "following"}
+                onPointerDown={(event) => {
+                  multiColumn?.startSectionDrag(event, "reader:following", "Following");
+                }}
+                onClick={() => {
+                  if (multiColumn?.wasJustDragging()) return;
+                  multiColumn?.exitMultiColumn();
+                  onTabChange("following");
+                }}
                 title={showFollowingUnreadCount && followingUnread == null ? "Unread Count Not Yet Available" : undefined}
               >
                 <Users />

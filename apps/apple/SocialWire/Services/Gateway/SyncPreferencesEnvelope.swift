@@ -10,4 +10,9 @@ struct SyncPreferencesEnvelope: Codable, Sendable {
     var space: String? = nil
     var uri: String? = nil
     var cleanupPending: Bool? = nil
+
+    func isPrivatePreferences(for viewer: String) -> Bool {
+        let expected = "at:space/\(viewer)/app.thesocialwire.personal/self"
+        return space == expected && uri == "\(expected)/\(viewer)/app.thesocialwire.preferences/self"
+    }
 }

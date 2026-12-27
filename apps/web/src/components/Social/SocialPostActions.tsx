@@ -11,10 +11,12 @@ import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import { useBlueskyBookmark } from "@/hooks/useBlueskyBookmarks";
 import { useBlueskyPostEngagement } from "@/hooks/useBlueskyPostEngagement";
 import { socialErrorMessage } from "@/lib/blueskySocialClient";
+import { toast } from "@/lib/toast";
 import { formatSocialEngagementCount } from "@/lib/formatSocialEngagementCount";
 import { SocialReplyButton } from "./SocialReplyButton";
 import { SocialPostMenu } from "./SocialPostMenu";
 import { SocialRepostButton } from "./SocialRepostButton";
+import { socialActionError } from "./socialActionError";
 import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
 
 export function SocialPostActions({ post: source, moderation }: { post: AppBskyFeedDefs.PostView; moderation: ModerationOpts }) {
@@ -24,8 +26,19 @@ export function SocialPostActions({ post: source, moderation }: { post: AppBskyF
 
 function ManagedSocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.PostView; moderation: ModerationOpts }) {
   const terms = useSocialTerminology();
-  const { engagement, toggleLike, toggleRepost, isPending, error } = useBlueskyPostEngagement(post, moderation);
-  const bookmark = useBlueskyBookmark(post, moderation);
+  const toastId = `post-action-${post.uri}`;
+  function reportError(error: Error, kind: "like" | "repost" | "bookmark") {
+    const title = kind === "like" ? "Could Not Update Like" : kind === "repost" ? "Could Not Update Repost" : "Could Not Update Bookmark";
+    toast.error(title, { id: toastId, description: socialActionError(socialErrorMessage(error)) });
+  }
+  const { engagement, isPending, ...engagementActions } = useBlueskyPostEngagement(post, moderation, reportError);
+  const bookmarkState = useBlueskyBookmark(post, moderation, error => reportError(error, "bookmark"));
+  function retrying(toggle: () => void) {
+    return () => { toast.close(toastId); toggle(); };
+  }
+  const toggleLike = retrying(engagementActions.toggleLike);
+  const toggleRepost = retrying(engagementActions.toggleRepost);
+  const bookmark = { ...bookmarkState, toggle: retrying(bookmarkState.toggle) };
   const { session } = useAuth();
   const ownerDid = session?.did === moderation.userDid ? session?.did ?? "" : "";
   const accounts = useBrandAccounts(ownerDid);
@@ -49,7 +62,7 @@ function ManagedSocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.
         <SocialRepostButton post={post} moderation={moderation} className={`${button} hover:bg-green-500/15 ${engagement.repost ? "text-green-600 dark:text-green-400" : ""}`} reposted={!!engagement.repost} repostCount={engagement.repostCount} pending={isPending} onRepost={toggleRepost} />
         <button data-social-action="like" className={`${button} hover:bg-pink-500/15 ${engagement.like ? "text-rose-600 dark:text-rose-400" : ""}`} title={`${engagement.likeCount} Likes`} aria-label={`Like (${engagement.likeCount})`} aria-pressed={!!engagement.like} disabled={isPending} onClick={toggleLike}><Heart className={`size-4 ${engagement.like ? "fill-current" : ""}`} /><span>{formatSocialEngagementCount(engagement.likeCount)}</span></button>
       </div>
-      <SocialPostMenu uri={post.uri} post={post} moderation={moderation} bookmark={bookmark} className={`${button} hover:bg-accent`} />
+      <SocialPostMenu uri={post.uri} post={post} moderation={moderation} bookmark={bookmark} onActAs={ownerDid && accounts.length > 0 ? setAction : undefined} className={`${button} hover:bg-accent`} />
     </div>
     {action && ownerDid && accounts.length > 0 ? <SocialActionAccountDialog
       action={action} ownerDid={ownerDid} accounts={accounts} post={post}
@@ -61,9 +74,5 @@ function ManagedSocialPostActions({ post, moderation }: { post: AppBskyFeedDefs.
     /> : null}
     {composer && ownerDid ? <SocialPostComposeDialog mode={composer.mode} initialActor={composer.actor}
       post={post} moderation={moderation} onClose={() => setComposer(undefined)} /> : null}
-    {error ? <p role="alert" className="mt-2 text-xs text-destructive">{socialErrorMessage(error)}</p> : null}
-
-    {bookmark.error ? <p role="alert" className="mt-2 text-xs text-destructive">{socialErrorMessage(bookmark.error)}</p> : null}
-
   </div>;
 }

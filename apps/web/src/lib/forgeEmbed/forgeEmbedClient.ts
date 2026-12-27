@@ -5,6 +5,7 @@ import { fetchKnotlessEmbed } from "./knotlessEmbedFetcher";
 import { fetchTangledEmbed } from "./tangledEmbedFetcher";
 
 export { forgeEmbedReference } from "./forgeReference";
+export { fetchTangledRepoLanguages } from "./tangledEmbedFetcher";
 export type {
   ForgeCommitEmbed,
   ForgeDiffLine,

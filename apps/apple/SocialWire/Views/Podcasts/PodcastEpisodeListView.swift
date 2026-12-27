@@ -4,7 +4,7 @@ import SwiftUI
 struct PodcastEpisodeListView: View {
     let library: PodcastLibraryModel
     let destination: PodcastDestination
-    @Binding var selection: PodcastEpisode?
+    let onSelect: (PodcastEpisode) -> Void
     @State private var confirmUnsubscribe = false
     @State private var removed = 0
 
@@ -24,7 +24,19 @@ struct PodcastEpisodeListView: View {
         return false
     }
 
+    private var isFeed: Bool { destination == .feed }
+
     private var rows: [Row] {
+        if isFeed {
+            var seen = Set<String>()
+            return library.subscriptions.flatMap { subscription in
+                (library.episodes[subscription.rkey]?.episodes ?? []).map {
+                    Row(episode: $0, showTitle: library.title(for: subscription))
+                }
+            }
+            .filter { seen.insert($0.id).inserted }
+            .sorted { $0.episode.publishedAt > $1.episode.publishedAt }
+        }
         if isQueue { return library.queuedEpisodes.map { Row(episode: $0.episode, showTitle: $0.showTitle) } }
         guard let subscription else { return [] }
         let title = library.title(for: subscription)
@@ -36,7 +48,8 @@ struct PodcastEpisodeListView: View {
     }
 
     private var title: String {
-        subscription.map(library.title(for:)) ?? "Up Next"
+        if isFeed { return String(localized: "Podcasts") }
+        return subscription.map(library.title(for:)) ?? String(localized: "Up Next")
     }
 
     var body: some View {
@@ -44,8 +57,15 @@ struct PodcastEpisodeListView: View {
             .overlay { overlay }
             .navigationTitle(title)
             .toolbar { toolbar }
-            .task(id: subscription?.rkey) { await loadIfNeeded() }
-            .refreshable { if let subscription { await library.loadEpisodes(for: subscription) } }
+            .task(id: library.subscriptions.map(\.rkey)) { await loadIfNeeded() }
+            .refreshable {
+                if isFeed {
+                    await library.load()
+                    await loadFeed(refresh: true)
+                } else if let subscription {
+                    await library.loadEpisodes(for: subscription)
+                }
+            }
             .sensoryFeedback(.success, trigger: removed)
             .confirmationDialog("Unsubscribe From \(title)?", isPresented: $confirmUnsubscribe, titleVisibility: .visible) {
                 Button("Unsubscribe", role: .destructive) { unsubscribe() }
@@ -60,7 +80,7 @@ struct PodcastEpisodeListView: View {
     }
 
     private var list: some View {
-        List(selection: $selection) {
+        List {
             ForEach(rows) { row in
                 episodeRow(row)
             }
@@ -72,8 +92,24 @@ struct PodcastEpisodeListView: View {
     private func episodeRow(_ row: Row) -> some View {
         let queued = library.isQueued(row.episode)
         let playing = library.player.episode?.id == row.episode.id && library.player.isPlaying
-        return PodcastEpisodeRow(episode: row.episode, progress: library.progress[row.episode.id], isPlaying: playing)
-            .tag(row.episode)
+        return Button {
+            onSelect(row.episode)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    if isFeed { Text(row.showTitle).font(.caption).foregroundStyle(.secondary) }
+                    PodcastEpisodeRow(episode: row.episode, progress: library.progress[row.episode.id], isPlaying: playing)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+            .buttonStyle(.plain)
             .swipeActions(edge: .leading) {
                 Button(queued ? "Remove From Up Next" : "Add To Up Next", systemImage: queued ? "text.badge.minus" : "text.badge.plus") {
                     toggleQueue(row)
@@ -87,7 +123,14 @@ struct PodcastEpisodeListView: View {
 
     @ViewBuilder
     private var loadMoreButton: some View {
-        if let subscription, let state, state.cursor != nil {
+        if isFeed {
+            ForEach(library.subscriptions.filter { library.episodes[$0.rkey]?.cursor != nil }) { subscription in
+                Button("More From \(library.title(for: subscription))") {
+                    Task { await library.loadEpisodes(for: subscription, more: true) }
+                }
+                .disabled(library.episodes[subscription.rkey]?.isLoading == true)
+            }
+        } else if let subscription, let state, state.cursor != nil {
             Button(state.isLoading ? "Loading…" : "Load More Episodes") {
                 Task { await library.loadEpisodes(for: subscription, more: true) }
             }
@@ -98,7 +141,13 @@ struct PodcastEpisodeListView: View {
     @ViewBuilder
     private var overlay: some View {
         if rows.isEmpty {
-            if state?.isLoading == true {
+            if isFeed, library.subscriptions.contains(where: { library.episodes[$0.rkey] == nil || library.episodes[$0.rkey]?.isLoading == true }) {
+                ProgressView("Loading Episodes")
+            } else if isFeed, let failure = library.subscriptions.compactMap({ library.episodes[$0.rkey]?.error }).first {
+                ContentUnavailableView("Episodes Unavailable", systemImage: "exclamationmark.triangle", description: Text(failure))
+            } else if isFeed {
+                ContentUnavailableView("No Episodes", systemImage: "headphones")
+            } else if state?.isLoading == true {
                 ProgressView()
             } else if let failure = state?.error {
                 ContentUnavailableView("Episodes Unavailable", systemImage: "exclamationmark.triangle", description: Text(failure))
@@ -116,12 +165,25 @@ struct PodcastEpisodeListView: View {
                     Button("Unsubscribe", systemImage: "minus.circle", role: .destructive) { confirmUnsubscribe = true }
                 }
             }
-        } else if isQueue, !rows.isEmpty {
+        }
+#if os(iOS)
+        if isQueue, !rows.isEmpty {
             ToolbarItem(placement: .primaryAction) { EditButton() }
+        }
+#endif
+    }
+
+    private func loadFeed(refresh: Bool = false) async {
+        for subscription in library.subscriptions {
+            guard !Task.isCancelled else { return }
+            if refresh || library.episodes[subscription.rkey] == nil {
+                await library.loadEpisodes(for: subscription)
+            }
         }
     }
 
     private func loadIfNeeded() async {
+        if isFeed { await loadFeed(); return }
         if let subscription, library.episodes[subscription.rkey] == nil {
             await library.loadEpisodes(for: subscription)
         }

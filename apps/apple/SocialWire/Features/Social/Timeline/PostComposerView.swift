@@ -5,6 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PostComposerView: View {
+    @Environment(\.socialTerms) private var terms
     @Environment(AppServices.self) private var services
     @Environment(DelegatedAccountsModel.self) private var delegatedAccounts
     @Environment(LivePostModel.self) private var livePosts
@@ -23,9 +24,10 @@ struct PostComposerView: View {
 
     init(
         context: PostComposerModel.Context = .post,
+        postingAccountDID: String? = nil,
         onPosted: @escaping () -> Void = {}
     ) {
-        _model = State(initialValue: PostComposerModel(context: context))
+        _model = State(initialValue: PostComposerModel(context: context, postingAccountDID: postingAccountDID))
         self.onPosted = onPosted
     }
 
@@ -43,13 +45,19 @@ struct PostComposerView: View {
                             }
 
                             ForEach(Array(model.drafts.enumerated()), id: \.element.id) { index, draft in
-                                draftComposer(draft)
+                                draftComposer(draft) { target in
+                                    Task { @MainActor in
+                                        await Task.yield()
+                                        proxy.scrollTo(target, anchor: .bottom)
+                                    }
+                                }
                                     .disabled(model.isSending || index < model.publishedCount)
                                     .id(draft.id)
                             }
                         }
                         .padding()
                     }
+                    .safeAreaPadding(.bottom, focusedDraftID == nil ? 0 : 76)
                     .onChange(of: focusedDraftID) { _, id in
                         if let id {
                             model.activate(id)
@@ -61,14 +69,14 @@ struct PostComposerView: View {
                     }
                 }
 
-                Spacer(minLength: 0)
-
-                attachmentBar
-                    .disabled(model.isSending)
-                    .padding()
+                if focusedDraftID == nil {
+                    attachmentBar
+                        .disabled(model.isSending)
+                        .padding()
+                }
             }
             .roundedNavigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -90,13 +98,24 @@ struct PostComposerView: View {
                             Task {
                                 await model.send(
                                     using: postingSource,
-                                    requiringAltText: requiresAltText
+                                    requiringAltText: requiresAltText,
+                                    quotedPostResolver: services.resolveQuotedPost
                                 )
                             }
                         }
                         .disabled(!model.canPost(requiringAltText: requiresAltText) || model.isSending)
                     }
                 }
+            }
+        }
+#if os(macOS)
+        .frame(minWidth: 500, idealWidth: 620, minHeight: 350, idealHeight: 480)
+#endif
+        .overlayPreferenceValue(ComposerAccessoryPreferenceKey.self, alignment: .bottom) { accessory in
+            if let accessory {
+                accessory
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
             }
         }
         .sheet(item: $attachmentForAltText) { attachment in
@@ -139,7 +158,7 @@ struct PostComposerView: View {
             Text(model.errorMessage ?? "")
         }
         .interactiveDismissDisabled(model.isSending || livePosts.isWorking)
-        .alert("Live Post Failed", isPresented: Binding(
+        .alert("Live \(terms.post.rawValue) Failed", isPresented: Binding(
             get: { livePosts.errorMessage != nil && liveEvent != nil },
             set: { if !$0 { livePosts.errorMessage = nil } }
         )) {
@@ -152,15 +171,15 @@ struct PostComposerView: View {
 
     private var navigationTitle: LocalizedStringResource {
         switch model.context {
-        case .post: "New Post"
+        case .post: "New \(terms.post.rawValue)"
         case .reply: "Reply"
-        case .quote: "Quote Post"
+        case .quote: "Quote \(terms.post.rawValue)"
         }
     }
 
     private var contextTitle: LocalizedStringResource {
         switch model.context {
-        case .post: "Post"
+        case .post: "\(terms.post.rawValue)"
         case .reply: "Replying To"
         case .quote: "Quoting"
         }
@@ -249,11 +268,10 @@ struct PostComposerView: View {
                     .contentShape(.rect)
             }
             .accessibilityLabel("Choose GIF")
-            Button("Add Post", systemImage: "plus.circle") {
+            Button("Add \(terms.post.rawValue)", systemImage: "plus.circle") {
                 model.addDraft()
                 focusedDraftID = model.activeDraftID
             }
-            Spacer()
             if model.isSending {
                 ProgressView()
                 Text("Publishing")
@@ -284,14 +302,17 @@ struct PostComposerView: View {
     }
 
     @ViewBuilder
-    private func draftComposer(_ draft: PostComposerModel.Draft) -> some View {
+    private func draftComposer(
+        _ draft: PostComposerModel.Draft,
+        reveal: @escaping (String) -> Void
+    ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ComposerAccountMenu(selectedDID: Binding(
                 get: { draft.postingAccountDID },
                 set: { model.setPostingAccount($0, for: draft.id) }
             ))
             MentionComposerField(
-                prompt: draft.id == model.drafts.first?.id ? firstPrompt : "Add another post",
+                prompt: draft.id == model.drafts.first?.id ? firstPrompt : "Add another \(terms.post.rawValue.lowercased())",
                 text: Binding(
                     get: { model.text(for: draft.id) },
                     set: { model.updateText($0, for: draft.id) }
@@ -299,19 +320,48 @@ struct PostComposerView: View {
                 resolvedMentions: model.mentions(for: draft.id),
                 focus: $focusedDraftID,
                 draftID: draft.id,
-                accentColor: selectedThemeColor
+                accentColor: selectedThemeColor,
+                accessory: AnyView(attachmentBar.disabled(model.isSending)),
+                showSuggestions: { reveal("suggestions-\(draft.id)") }
             ) { handle, did in
                 model.setMention(handle: handle, did: did, for: draft.id)
             }
+            .id("suggestions-\(draft.id)")
             .simultaneousGesture(
                 TapGesture().onEnded { model.activate(draft.id) }
             )
             .task(id: draft.text) {
-                await model.resolveLinkPreview(for: draft.id, using: services.resolveLinkPreview)
+                await model.resolveLinkPreview(
+                    for: draft.id,
+                    using: services.resolveLinkPreview,
+                    quotedPostResolver: services.resolveQuotedPost
+                )
+            }
+
+            if let quotedPost = model.quotedPost(for: draft.id) {
+                ComposerReferencedPostView(title: "Quoting", post: quotedPost)
+                    .id("quote-\(draft.id)")
+                    .onAppear {
+                        if focusedDraftID == draft.id { reveal("quote-\(draft.id)") }
+                    }
+                Button("Remove Quote", systemImage: "xmark.circle") {
+                    model.removeQuotedPost(for: draft.id)
+                }
+                .font(.subheadline)
+                .buttonStyle(.borderless)
             }
 
             if let linkPreview = model.linkPreview(for: draft.id) {
                 ExternalEmbedView(embed: linkPreview)
+                    .id("preview-\(draft.id)")
+                    .onAppear {
+                        if focusedDraftID == draft.id { reveal("preview-\(draft.id)") }
+                    }
+                Button("Remove Link Preview", systemImage: "xmark.circle") {
+                    model.removeLinkPreview(for: draft.id)
+                }
+                .font(.subheadline)
+                .buttonStyle(.borderless)
             }
 
             if !draft.attachments.isEmpty {
@@ -361,7 +411,7 @@ struct PostComposerView: View {
 
     private var composerErrorTitle: LocalizedStringKey {
         model.errorMessage?.contains("publish") == true
-            ? "Couldn’t Publish Post"
+            ? "Couldn’t Publish \(terms.post.rawValue)"
             : "Couldn’t Add Attachment"
     }
 

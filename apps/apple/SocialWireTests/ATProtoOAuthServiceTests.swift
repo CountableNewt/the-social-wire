@@ -88,9 +88,9 @@ struct ATProtoOAuthServiceTests {
         }
     }
 
-    @Test("Sign-in requests the complete native catalog supported by the selected account’s PDS")
+    @Test("Sign-in requests active native scopes supported by the selected account’s PDS")
     func sharedSignInScopeRequest() {
-        let catalog = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " "))
+        let catalog = Set(ATProtoOAuthService.scopes.split(separator: " "))
         for supported in [true, false] {
             let scopes = ATProtoOAuthService.personalSpaceAwareScopes(ATProtoOAuthService.scopes, supported: supported)
             let request = ATProtoOAuthService.parRequestFields(codeChallenge: "challenge", state: "state", loginHint: "did:plc:brand", requestedScopes: scopes)
@@ -192,7 +192,12 @@ struct ATProtoOAuthServiceTests {
     @Test("Initial consent requests the complete catalog including L@tr content and mutations")
     func fullConsentPolicy() {
         let initial = Set(ATProtoOAuthService.scopes.split(separator: " ").map(String.init))
-        #expect(initial == Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init)))
+        if SocialWireAPIEnvironment.podcastsEnabled {
+            #expect(initial == Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init)))
+            #expect(initial.contains(PersonalSpaceClient.podcastScope))
+        } else {
+            #expect(initial == Set(ATProtoOAuthService.removingPodcastPermissions(from: ATProtoOAuthService.featureScopeCatalog).split(separator: " ").map(String.init)))
+        }
         #expect(initial.contains("atproto"))
         #expect(initial.contains("repo:network.cosmik.connection?action=create&action=update&action=delete"))
         #expect(!initial.contains("blob:*/*"))
@@ -247,6 +252,10 @@ struct ATProtoOAuthServiceTests {
             "app.bsky.graph.getListMutes",
             "app.bsky.graph.getListBlocks",
             "app.bsky.graph.getList",
+            "app.bsky.graph.muteActor",
+            "app.bsky.graph.unmuteActor",
+            "app.bsky.graph.muteThread",
+            "app.bsky.graph.unmuteThread",
         ].map { "rpc:\($0)\(audience)" }
         let actual = Set(ATProtoOAuthService.featureScopeCatalog.split(separator: " ").map(String.init))
         #expect(expected.allSatisfy(actual.contains))

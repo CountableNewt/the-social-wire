@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct ThreadPostRow: View {
+    @Environment(\.socialTerms) private var terms
     let entry: ThreadEntry
     let threadPosition: (position: Int, total: Int)?
 
@@ -11,9 +12,9 @@ struct ThreadPostRow: View {
     var body: some View {
         let post = entry.post
 
-        SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
+        SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels, explainsWithheldAuthor: true) {
         if services.postManagement.deleted.contains(post.uri) {
-            Label("Post Deleted", systemImage: "trash").foregroundStyle(.secondary)
+            Label("\(terms.post.rawValue) Deleted", systemImage: "trash").foregroundStyle(.secondary)
         } else {
         HStack(alignment: .top, spacing: 8) {
             if entry.depth > 0 {
@@ -39,10 +40,15 @@ struct ThreadPostRow: View {
                                 .foregroundStyle(.tertiary)
                                 .lineLimit(1)
                             }
-                            Text(verbatim: "@\(post.author.handle)")
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                            HStack(spacing: 5) {
+                                Text(verbatim: "@\(post.author.handle)")
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                if services.postManagement.mutualDIDs.contains(post.author.did) {
+                                    FollowBadge(isFollowing: true)
+                                }
+                            }
                         }
                         .font(.subheadline)
 
@@ -51,7 +57,14 @@ struct ThreadPostRow: View {
                             moderationLabels: post.labels
                         )
 
-                        RichPostTextView(text: services.postManagement.edits[post.uri]?.text ?? post.text, facets: services.postManagement.edits[post.uri]?.facets ?? post.facets)
+                        let edit = services.postManagement.edits[post.uri]
+                        let extendedBody = edit == nil ? services.postManagement.extendedBodies[post.uri] : nil
+                        RichPostTextView(
+                            text: edit?.text ?? post.text,
+                            facets: edit?.facets ?? post.facets,
+                            embeddedURL: post.externalEmbed?.uri,
+                            extendedBody: extendedBody
+                        )
                             .font(.body)
                             .textSelection(.enabled)
                             .padding(.trailing, threadPosition == nil ? 0 : 58)
@@ -71,11 +84,19 @@ struct ThreadPostRow: View {
 
                 if let edit = services.postManagement.edits[post.uri] { PostEditHistoryButton(edit: edit) }
 
-                CashtagCardsView(text: post.text, facets: post.facets)
+                CashtagCardsView(
+                    text: services.postManagement.edits[post.uri]?.text ?? services.postManagement.extendedBodies[post.uri]?.plainText ?? post.text,
+                    facets: services.postManagement.edits[post.uri]?.facets ?? post.facets
+                )
+                .padding(.leading, avatarSize + 10)
 
                 VStack(alignment: .leading, spacing: 8) {
                     if !post.images.isEmpty {
                         PostImagesView(images: post.images)
+                    }
+
+                    if let video = post.video {
+                        TimelineVideoView(video: video)
                     }
 
                     if let externalEmbed = post.externalEmbed {

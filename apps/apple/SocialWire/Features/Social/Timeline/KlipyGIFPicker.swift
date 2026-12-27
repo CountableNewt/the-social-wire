@@ -53,7 +53,7 @@ struct KlipyGIFPicker: View {
                     .background(.bar)
             }
             .navigationTitle("GIFs")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .searchable(text: $query, prompt: "Search KLIPY")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

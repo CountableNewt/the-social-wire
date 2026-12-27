@@ -12,6 +12,7 @@ import {
   type PodcastOutline,
 } from "@/lib/podcasts/opml";
 import { listPodcastSubscriptions } from "@/lib/podcasts/spaceState";
+import { toast } from "@/lib/toast";
 
 type Review = ReturnType<typeof parsePodcastOpml>;
 
@@ -96,12 +97,17 @@ export function PodcastOpmlSettings() {
         feeds: asPrivate ? chosen.map(feed => ({ ...feed, privateFeed: true })) : chosen,
         onProgress: report,
       });
-      setStatus(`${result.imported} imported · ${result.skipped} already subscribed · ${result.failed.size} ${result.rateLimited ? "remaining" : "failed"}`);
+      const summary = `${result.imported} imported · ${result.skipped} already subscribed · ${result.failed.size} ${result.rateLimited ? "remaining" : "failed"}`;
       setSelected(result.failed);
       if (result.failed.size) {
+        setStatus(summary);
         setError(result.rateLimited ? "Rate limit reached. Retry the remaining feeds later."
           : result.limitReached ? `Your library can hold up to ${MAX_PUBLIC_PODCASTS} public podcasts.` : "Failed feeds remain selected for retry.");
-      } else setReview(undefined);
+      } else {
+        setStatus("");
+        setReview(undefined);
+        if (!controller.signal.aborted) toast.success("Import Complete", { id: "podcast-opml-import", description: summary });
+      }
     } catch {
       setStatus("");
       setError("Import stopped. Already saved podcasts will be skipped when you retry.");

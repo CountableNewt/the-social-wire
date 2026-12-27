@@ -3,22 +3,17 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(\.dismiss) private var dismiss
-#if os(iOS)
     @Environment(SocialEnvironment.self) private var social: SocialEnvironment?
-#endif
 
     /// When pushed from **Profile**, use the navigation back button instead of **Done**.
     var showsDoneButton: Bool = true
     @AppStorage(AppAccentColor.storageKey) private var accentRaw = AppAccentColor.indigo.rawValue
-    @AppStorage("the-social-wire.glow.v1") private var glowEnabled = true
     @AppStorage("the-social-wire.theme.v1") private var themeRaw = AppThemePreference.system.rawValue
     @AppStorage("the-social-wire.font.v1") private var fontRaw = AppFontPreference.rounded.rawValue
     @AppStorage("the-social-wire.bold-text.v1") private var boldText = false
     @State private var isSavingArticlePreferences = false
     @State private var pendingReadLaterProvider = "latr-link"
-#if os(iOS)
     @State private var showsSocialSettings = false
-#endif
 
     var body: some View {
         Form {
@@ -35,21 +30,21 @@ struct SettingsView: View {
                 }
             }
 
+            Section("App Navigation") {
+                NavigationLink {
+                    NativeTabSettingsView()
+                } label: {
+                    Label("Customize Tabs", systemImage: "slider.horizontal.3")
+                }
+            }
+
             Section("Appearance") {
                 Picker("Theme", selection: $themeRaw) {
-                    Text("System").tag(AppThemePreference.system.rawValue)
-                    Section("Light") {
-                        ForEach([AppThemePreference.light, .sepia]) { theme in
-                            Text(theme.title).tag(theme.rawValue)
-                        }
-                    }
-                    Section("Dark") {
-                        ForEach([AppThemePreference.dark, .charcoal]) { theme in
-                            Text(theme.title).tag(theme.rawValue)
-                        }
+                    ForEach(AppThemePreference.allCases) { theme in
+                        Text(theme.title).tag(theme.rawValue)
                     }
                 }
-                Picker("Accent Color", selection: $accentRaw) {
+                Picker("Theme Color", selection: $accentRaw) {
                     ForEach(AppAccentColor.allCases) { accent in
                         Label {
                             Text(accent.title)
@@ -62,7 +57,6 @@ struct SettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("settings-theme-color")
-                Toggle("Accent Glow", isOn: $glowEnabled)
                 Picker("Typography", selection: $fontRaw) {
                     ForEach(AppFontPreference.allCases) { font in
                         Text(font.title).tag(font.rawValue)
@@ -70,8 +64,22 @@ struct SettingsView: View {
                 }
                 Toggle("Bold Text", isOn: $boldText)
             }
-            .onChange(of: [themeRaw, fontRaw, accentRaw, String(boldText), String(glowEnabled)]) { _, _ in
+            .onChange(of: [themeRaw, fontRaw, accentRaw, String(boldText)]) { _, _ in
                 Task { await appModel.synchronizeAppleAppearance() }
+            }
+
+            if let social = social ?? appModel.currentSocialEnvironment() {
+                Section {
+                    Toggle("Saved Feed Posts", isOn: Binding(
+                        get: { social.savedFeedPosts },
+                        set: { social.savedFeedPosts = $0 }
+                    ))
+                } header: {
+                    Text("Following")
+                } footer: {
+                    Text("Mix posts from your saved feeds into Following.")
+                }
+                SocialTerminologySection(social: social)
             }
 
             Section("Articles") {
@@ -188,9 +196,9 @@ struct SettingsView: View {
                     }
                 }
             } header: {
-                Text("Feed Tabs")
+                Text("News Feeds")
             } footer: {
-                Text("Choose which feeds appear as tabs. Use Open On Launch to choose your starting destination. Read Later is always available.")
+                Text("Choose which feeds appear within News. Use Customize Tabs to organize the app navigation and Open On Launch to choose your starting destination.")
             }
 
             Section("Feed Display") {
@@ -220,40 +228,45 @@ struct SettingsView: View {
                         )
                     )
                 }
-#if os(iOS)
-                if SocialWireAPIEnvironment.podcastsEnabled {
-                    Toggle("Podcasts", isOn: Binding(
-                        get: { appModel.feedPreferences.showPodcasts },
-                        set: { visible in Task { await appModel.setPodcastsVisible(visible) } }
-                    ))
-                    .disabled(appModel.isSavingDiscoveryFeedVisibility)
-                }
-#endif
             }
 
-            Section("Account") {
-#if os(iOS)
-                if DelegatedAccountsModel.isEnabled, let social {
+            Section {
+                let activeSocial = social ?? appModel.currentSocialEnvironment()
+                if DelegatedAccountsModel.isEnabled, let activeSocial {
                     NavigationLink {
                         DelegatedAccountsView()
-                            .socialEnvironment(social)
+                            .socialEnvironment(activeSocial)
                     } label: {
                         Label("Delegated Accounts", systemImage: "person.2")
                     }
                     .accessibilityIdentifier("settings-delegated-accounts")
+
+                    Toggle(
+                        isOn: Binding(
+                            get: { activeSocial.showsHomeAccountSwitcher },
+                            set: { activeSocial.showsHomeAccountSwitcher = $0 }
+                        )
+                    ) {
+                        Label("Home Account Switcher", systemImage: "arrow.left.arrow.right")
+                    }
+                    .accessibilityIdentifier("settings-home-account-switcher")
                 }
-#endif
-#if os(iOS)
-                if social != nil {
+                if activeSocial != nil { MacAppViewPicker() }
+                if activeSocial != nil {
                     Button("Social Settings", systemImage: "hand.raised") { showsSocialSettings = true }
                 }
-#endif
                 NavigationLink {
                     ProfileView()
                 } label: {
                     Label("Account Details", systemImage: "person.crop.circle")
                 }
                 LabeledContent("DID", value: appModel.viewerDID ?? "")
+            } header: {
+                Text("Account")
+            } footer: {
+                if DelegatedAccountsModel.isEnabled, (social ?? appModel.currentSocialEnvironment()) != nil {
+                    Text("Show a quick account switcher on the Social Home tab when delegated accounts are linked.")
+                }
             }
 
             Section("Help") {
@@ -264,15 +277,12 @@ struct SettingsView: View {
                 }
             }
         }
-        .themeCanvas()
         .navigationTitle("Settings")
-#if os(iOS)
         .sheet(isPresented: $showsSocialSettings) {
-            if let social {
-                ProfileSettingsView().socialEnvironment(social)
+            if let activeSocial = social ?? appModel.currentSocialEnvironment() {
+                ProfileSettingsView().socialEnvironment(activeSocial)
             }
         }
-#endif
         .task {
             appModel.loadPrimaryTabPreferences()
             pendingReadLaterProvider = appModel.isSembleReadLaterEnabled ? "semble" : "latr-link"

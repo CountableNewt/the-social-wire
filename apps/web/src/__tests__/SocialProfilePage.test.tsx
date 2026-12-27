@@ -1,6 +1,6 @@
 import { grantedOAuthSessionFixture } from "./oauthSessionFixture";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ModerationOpts } from "@atproto/api";
 import * as Moderation from "@atproto/api";
@@ -14,6 +14,7 @@ import * as Bio from "@/lib/profileBioFacets";
 import * as ProfileLinkClient from "@/lib/profileLinks";
 import * as TealClient from "@/lib/tealListeningStatus";
 import * as Atproto from "@/lib/atprotoClient";
+import { Toaster } from "@/components/shared/Toaster";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import ProfilePage from "@/app/social/profile/page";
 import { socialProfilePageHref } from "@/lib/socialProfileNavigation";
@@ -75,7 +76,7 @@ describe("other-user profile page", () => {
           locales: [{ lang: "en", name: "Trusted", description: "Trusted source" }],
         }, profileValue.did)],
       };
-      const mutate = mock(() => {});
+      const mutate = mock((value: unknown, options?: { onError?: (error: Error) => void }) => { void value; void options; });
       const hook = spyOn(Settings, "useSocialModerationSettings").mockReturnValue({
         settings: { data: { moderation, labelers: membership === "preview" ? [] : [service] } },
         lookup: { data: service }, change: { mutate },
@@ -89,7 +90,7 @@ describe("other-user profile page", () => {
       if (membership === "preview") {
         expect(button("Show Badge").hasAttribute("disabled")).toBe(true);
         fireEvent.click(button("Subscribe"));
-        expect(mutate).toHaveBeenCalledWith({ type: "subscribe", did: profileValue.did });
+        expect(mutate).toHaveBeenCalledWith({ type: "subscribe", did: profileValue.did }, expect.anything());
       } else if (membership === "active") {
         fireEvent.click(button("Unsubscribe"));
         fireEvent.click(button("Cancel"));
@@ -100,7 +101,10 @@ describe("other-user profile page", () => {
       } else {
         expect(screen.queryByRole("button", { name: "Unsubscribe" })).toBeNull();
         fireEvent.click(button("Off"));
-        expect(mutate).toHaveBeenCalledWith({ type: "label", did: profileValue.did, label: "trusted", visibility: "ignore" });
+        expect(mutate).toHaveBeenCalledWith({ type: "label", did: profileValue.did, label: "trusted", visibility: "ignore" }, expect.anything());
+        render(<Toaster />);
+        act(() => mutate.mock.calls[0]?.[1]?.onError?.(new Error("offline")));
+        expect(screen.getByRole("alert").textContent).toContain("Could Not Update Labeler Settings");
       }
       fireEvent.click(button("Posts"));
       expect(screen.queryByText("Labeler Settings")).toBeNull();

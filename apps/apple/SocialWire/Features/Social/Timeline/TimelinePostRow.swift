@@ -5,6 +5,8 @@ import SwiftUI
 struct TimelinePostRow: View {
     let post: TimelinePost
     var showsReplyAttribution = true
+    var sourceFeed: PinnedFeed?
+    var reposters: [TimelineAuthor]?
 
     @Environment(AppServices.self) private var services
     @Environment(\.routeNavigator) private var navigator
@@ -20,7 +22,9 @@ struct TimelinePostRow: View {
                     threadPosition: threadPositions.position(for: post.uri),
                     onOpenThread: openThreadAction,
                     showsReplyAttribution: showsReplyAttribution,
-                    isModeratedByParent: true
+                    isModeratedByParent: true,
+                    sourceFeed: sourceFeed,
+                    reposters: reposters
                 )
 
                 PostActionsView(post: post)

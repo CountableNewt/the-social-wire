@@ -3,7 +3,13 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { socialTerminology, type SocialTerminology } from "@/lib/socialTerminology";
 
-type Snapshot = { choices: SocialTerminology; pending: Partial<SocialTerminology> };
+// Both Social settings share one queued patch so an offline change to either survives a reload.
+type Snapshot = {
+  choices: SocialTerminology;
+  pending: Partial<SocialTerminology>;
+  savedFeedPosts: boolean;
+  pendingFeedPosts?: boolean;
+};
 const changed = "social-terminology-change";
 const sessionOnly = new Map<string, string>();
 
@@ -26,9 +32,11 @@ function parse(raw: string | null): Snapshot {
     const data = raw && JSON.parse(raw);
     const choices = socialTerminology(data?.choices);
     const pending = Object.fromEntries(Object.entries(choices).filter(([key, term]) => data?.pending?.[key] === term));
-    return { choices, pending };
+    const savedFeedPosts = data?.savedFeedPosts !== false;
+    const pendingFeedPosts = data?.pendingFeedPosts === savedFeedPosts ? savedFeedPosts : undefined;
+    return { choices, pending, savedFeedPosts, pendingFeedPosts };
   } catch {
-    return { choices: socialTerminology(), pending: {} };
+    return { choices: socialTerminology(), pending: {}, savedFeedPosts: true };
   }
 }
 
@@ -52,11 +60,14 @@ export function useTerminologyCache(did?: string) {
     update(change: Partial<SocialTerminology>) {
       const current = parse(read(key));
       const choices = socialTerminology({ ...current.choices, ...change });
-      store(key, { choices, pending: { ...current.pending, ...change } });
+      store(key, { ...current, choices, pending: { ...current.pending, ...change } });
+    },
+    setSavedFeedPosts(enabled: boolean) {
+      store(key, { ...parse(read(key)), savedFeedPosts: enabled, pendingFeedPosts: enabled });
     },
     isCurrent: () => raw === read(key),
-    accept(remote: Partial<SocialTerminology>) {
-      if (raw === read(key)) store(key, { choices: socialTerminology(remote), pending: {} });
+    accept(remote: Partial<SocialTerminology>, savedFeedPosts = true) {
+      if (raw === read(key)) store(key, { choices: socialTerminology(remote), pending: {}, savedFeedPosts });
     },
   }), [key, raw]);
 }

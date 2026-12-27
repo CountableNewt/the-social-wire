@@ -37,11 +37,17 @@ struct PodcastClipEditorView: View {
                 } else {
                     Section {
                         LabeledContent("Start") {
-                            TextField("0:00", text: $start).multilineTextAlignment(.trailing).keyboardType(.numbersAndPunctuation)
+                            TextField("0:00", text: $start).multilineTextAlignment(.trailing)
+#if os(iOS)
+                            .keyboardType(.numbersAndPunctuation)
+#endif
                         }
                         Button("Use Current Time For Start") { start = PodcastTime.format(library.player.position) }
                         LabeledContent("End") {
-                            TextField("0:30", text: $end).multilineTextAlignment(.trailing).keyboardType(.numbersAndPunctuation)
+                            TextField("0:30", text: $end).multilineTextAlignment(.trailing)
+#if os(iOS)
+                            .keyboardType(.numbersAndPunctuation)
+#endif
                         }
                         Button("Use Current Time For End") { end = PodcastTime.format(library.player.position) }
                     } footer: { Text("Clips can be up to ten minutes long and are made on this device.") }
@@ -58,7 +64,7 @@ struct PodcastClipEditorView: View {
                 }
             }
             .navigationTitle("Create Clip")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(shareURL == nil ? "Cancel" : "Done") { dismiss() } } }
             .sensoryFeedback(.success, trigger: published)
             .onAppear {

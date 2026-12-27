@@ -10,6 +10,7 @@ import * as Navigation from "next/navigation";
 import * as Catalog from "@/hooks/useBlueskySocialCatalog";
 import * as Client from "@/lib/blueskyBookmarksClient";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { Toaster } from "@/components/shared/Toaster";
 import { SocialBookmarks } from "@/components/Social/SocialBookmarks";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 const did = "did:plc:viewer";
@@ -36,7 +37,7 @@ beforeEach(() => {
  restores.push(() => auth.mockRestore(), () => catalog.mockRestore(), () => router.mockRestore(), () => path.mockRestore(), () => search.mockRestore());
 });
 afterEach(() => { cleanup(); queryClient.clear(); restores.splice(0).reverse().forEach(fn => fn()); });
-async function show() { await act(async () => { render(<QueryClientProvider client={queryClient}><SidebarProvider><SocialBookmarks /></SidebarProvider></QueryClientProvider>); }); }
+async function show() { await act(async () => { render(<QueryClientProvider client={queryClient}><SidebarProvider><Toaster /><SocialBookmarks /></SidebarProvider></QueryClientProvider>); }); }
 describe("Social Bookmarks Workspace", () => {
  it("renders bookmarked posts and removes them only after a successful server write", async () => {
   const read = spyOn(Client, "getBlueskyBookmarks").mockResolvedValue({ bookmarks: [{ subject: { uri: post.uri, cid: post.cid }, item: post }] });
@@ -58,7 +59,7 @@ describe("Social Bookmarks Workspace", () => {
   await waitFor(() => expect(screen.getByText("My Saved Social Post")).toBeTruthy());
   fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Bookmark" }));
-  await screen.findByText(SCOPE_RECOVERY_MESSAGE);
+  expect((await screen.findByRole("alert")).textContent).toContain(SCOPE_RECOVERY_MESSAGE);
   expect(screen.queryByRole("button", { name: "Allow Social Permissions" })).toBeNull();
   expect(write).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "More Post Actions" }));

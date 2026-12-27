@@ -25,9 +25,9 @@ extension AppTab {
     }
 
 
-    var emptyStateTitle: LocalizedStringResource {
+    func emptyStateTitle(terms: SocialTerminology) -> LocalizedStringResource {
         switch self {
-        case .home: "No Posts Yet"
+        case .home: "No \(terms.posts) Yet"
         case .search: "Explore Bluesky"
         case .notifications: "No Notifications"
         case .chat: "No Conversations"
@@ -35,13 +35,13 @@ extension AppTab {
         }
     }
 
-    var emptyStateDescription: LocalizedStringResource {
+    func emptyStateDescription(terms: SocialTerminology) -> LocalizedStringResource {
         switch self {
-        case .home: "Posts from the people and feeds you follow will appear here."
+        case .home: "\(terms.posts) from the people and feeds you follow will appear here."
         case .search: "Find people, follow trends, and discover new feeds."
-        case .notifications: "Likes, reposts, replies, and new followers will appear here."
+        case .notifications: "Likes, reposts, replies, and new \(terms.followers.lowercased()) will appear here."
         case .chat: "Conversations you start or receive will appear here."
-        case .profile: "Your posts, replies, and likes will appear here."
+        case .profile: "Your \(terms.posts.lowercased()), replies, and likes will appear here."
         }
     }
 }

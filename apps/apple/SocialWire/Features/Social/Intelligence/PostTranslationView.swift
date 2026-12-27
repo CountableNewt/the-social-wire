@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PostTranslationView: View {
+    @Environment(\.socialTerms) private var terms
     let text: String
 
     @State private var translation: String?
@@ -29,8 +30,8 @@ struct PostTranslationView: View {
                     }
                 }
             }
-            .roundedNavigationTitle("Translate Post")
-            .navigationBarTitleDisplayMode(.inline)
+            .roundedNavigationTitle("Translate \(terms.post.rawValue)")
+            .platformInlineNavigationTitle()
         }
         .task {
             do {

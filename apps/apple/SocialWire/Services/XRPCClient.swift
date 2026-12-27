@@ -496,14 +496,14 @@ final class XRPCClient {
         try auth.requireScopes(["repo:\(collection)?action=update"])
     }
 
-    static let spacePreferenceKeys = ["feedPositions", "verification", "socialSettings", "sidebarExpandedKeys"]
-
     static func publicRecordBody<Record: Encodable>(collection: String, record: Record) throws -> AnyEncodable {
         guard [PDSRecordService.preferences, PDSRecordService.legacyPreferences].contains(collection) else {
             return AnyEncodable(record)
         }
         var fields = try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(record))
-        for key in Self.spacePreferenceKeys { fields.removeValue(forKey: key) }
+        fields.removeValue(forKey: "feedPositions")
+        fields.removeValue(forKey: "socialTerminology")
+        fields.removeValue(forKey: "savedFeedPosts")
         return AnyEncodable(fields)
     }
 
@@ -528,7 +528,9 @@ final class XRPCClient {
             if collection == PDSRecordService.preferences, rkey == "self", let fields = value.object {
                 if try await personal.updatePrivatePreferences({ current in
                     var record = fields
-                    for key in Self.spacePreferenceKeys { record[key] = current?[key] }
+                    record["feedPositions"] = current?["feedPositions"]
+                    record["socialTerminology"] = current?["socialTerminology"]
+                    record["savedFeedPosts"] = current?["savedFeedPosts"]
                     // Web owns sidebar visibility and may have updated it since the native preference read.
                     if let current {
                         record["showToolsSection"] = current["showToolsSection"]
@@ -580,6 +582,8 @@ final class XRPCClient {
         var record = record
         if [PDSRecordService.preferences, PDSRecordService.legacyPreferences].contains(collection) {
             record.removeValue(forKey: "feedPositions")
+            record.removeValue(forKey: "socialTerminology")
+            record.removeValue(forKey: "savedFeedPosts")
         }
         func readback() async throws -> StrongRef? {
             let existing: RepoRecord<[String: JSONValue]>? = try await authorizedRepoGetRecord(

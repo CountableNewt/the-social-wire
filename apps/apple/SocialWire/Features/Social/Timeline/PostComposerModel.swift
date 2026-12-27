@@ -1,7 +1,6 @@
 import Feeds
 import Foundation
 import Observation
-import UIKit
 
 @MainActor
 @Observable
@@ -42,6 +41,10 @@ final class PostComposerModel {
         var attachments: [Attachment] = []
         var linkPreview: TimelineExternalEmbed?
         var externalAttachment: PostExternalAttachment?
+        var dismissedPreviewURL: URL?
+        var quotedPost: TimelinePost?
+        var quotedPostSource: String?
+        var dismissedQuoteSource: String?
     }
 
     private(set) var drafts: [Draft]
@@ -53,8 +56,9 @@ final class PostComposerModel {
     private(set) var didPost = false
     var errorMessage: String?
 
-    init(context: Context = .post) {
-        let draft = Draft()
+    init(context: Context = .post, postingAccountDID: String? = nil) {
+        var draft = Draft()
+        draft.postingAccountDID = postingAccountDID
         drafts = [draft]
         activeDraftID = draft.id
         self.context = context
@@ -73,7 +77,9 @@ final class PostComposerModel {
             let hasContent = !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !draft.attachments.isEmpty
             let isEmptyQuote: Bool
-            if index == 0, !hasContent, case .quote = context {
+            if !hasContent && draft.quotedPost != nil {
+                isEmptyQuote = true
+            } else if index == 0, !hasContent, case .quote = context {
                 isEmptyQuote = true
             } else {
                 isEmptyQuote = false
@@ -99,10 +105,45 @@ final class PostComposerModel {
         drafts.first { $0.id == draftID }?.linkPreview
     }
 
+    func quotedPost(for draftID: UUID) -> TimelinePost? {
+        drafts.first { $0.id == draftID }?.quotedPost
+    }
+
     func updateText(_ text: String, for draftID: UUID) {
         guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
         drafts[index].text = text
-        if externalURL(in: text) != drafts[index].externalAttachment?.uri {
+        let quoteLink = allowsInlineQuote(for: index) ? BlueskyPostLink.first(in: text) : nil
+        if quoteLink?.rawValue != drafts[index].dismissedQuoteSource {
+            drafts[index].dismissedQuoteSource = nil
+        }
+        let excludedURL = quoteLink?.url
+        let url = externalURL(in: text, excluding: excludedURL)
+        if url != drafts[index].dismissedPreviewURL {
+            drafts[index].dismissedPreviewURL = nil
+        }
+        if url != drafts[index].externalAttachment?.uri {
+            drafts[index].linkPreview = nil
+            drafts[index].externalAttachment = nil
+        }
+    }
+
+    func removeLinkPreview(for draftID: UUID) {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
+        let quoteURL = allowsInlineQuote(for: index) ? BlueskyPostLink.first(in: drafts[index].text)?.url : nil
+        drafts[index].dismissedPreviewURL = drafts[index].externalAttachment?.uri
+            ?? externalURL(in: drafts[index].text, excluding: quoteURL)
+        drafts[index].linkPreview = nil
+        drafts[index].externalAttachment = nil
+    }
+
+    func removeQuotedPost(for draftID: UUID) {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
+        let quoteLink = BlueskyPostLink.first(in: drafts[index].text)
+        let source = quoteLink?.rawValue ?? drafts[index].quotedPostSource
+        drafts[index].dismissedQuoteSource = source
+        drafts[index].quotedPost = nil
+        drafts[index].quotedPostSource = nil
+        if let sourceURL = quoteLink?.url, drafts[index].externalAttachment?.uri == sourceURL {
             drafts[index].linkPreview = nil
             drafts[index].externalAttachment = nil
         }
@@ -138,14 +179,12 @@ final class PostComposerModel {
             errorMessage = "You can attach up to 10 images."
             return
         }
-        let image = UIImage(data: data)
-        let width = max(1, Int((image?.size.width ?? 1) * (image?.scale ?? 1)))
-        let height = max(1, Int((image?.size.height ?? 1) * (image?.scale ?? 1)))
+        let size = ComposerImageProcessor.pixelDimensions(of: data)
         drafts[index].attachments.append(Attachment(
             data: data,
             mimeType: mimeType,
-            width: width,
-            height: height,
+            width: size?.width ?? 1,
+            height: size?.height ?? 1,
             altText: altText
         ))
         drafts[index].linkPreview = nil
@@ -158,16 +197,15 @@ final class PostComposerModel {
             errorMessage = "A GIF needs its own post. Add another post or remove the existing attachments first."
             return
         }
-        guard let preview = UIImage(data: previewData),
-              let thumbnailData = preview.jpegData(compressionQuality: 0.8),
-              thumbnailData.count <= ComposerImageProcessor.maximumByteCount else {
+        guard let preview = ComposerImageProcessor.pixelDimensions(of: previewData),
+              let thumbnail = ComposerImageProcessor.prepareCardThumbnail(previewData, mimeType: "image/gif") else {
             errorMessage = "The Social Wire couldn’t prepare that GIF’s preview."
             return
         }
         let width = gif.width.flatMap { $0 > 0 ? $0 : nil }
-            ?? max(1, Int(preview.size.width * preview.scale))
+            ?? preview.width
         let height = gif.height.flatMap { $0 > 0 ? $0 : nil }
-            ?? max(1, Int(preview.size.height * preview.scale))
+            ?? preview.height
         var resolvedGIF = gif
         resolvedGIF.width = width
         resolvedGIF.height = height
@@ -179,7 +217,7 @@ final class PostComposerModel {
             altText: gif.description,
             sourceURL: resolvedGIF.externalURL,
             sourceTitle: gif.description.isEmpty ? gif.title : gif.description,
-            thumbnailData: thumbnailData
+            thumbnailData: thumbnail.data
         ))
         drafts[index].linkPreview = nil
         drafts[index].externalAttachment = nil
@@ -215,36 +253,97 @@ final class PostComposerModel {
         }
     }
 
-    func resolveLinkPreview(for draftID: UUID, using resolver: AppServices.LinkPreviewResolver) async {
-        guard let index = drafts.firstIndex(where: { $0.id == draftID }),
-              drafts[index].attachments.isEmpty,
-              let url = externalURL(in: drafts[index].text) else {
+    func resolveLinkPreview(
+        for draftID: UUID,
+        using resolver: AppServices.LinkPreviewResolver,
+        quotedPostResolver: AppServices.QuotedPostResolver? = nil
+    ) async {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
+
+        var excludedLinkURL: URL?
+        if allowsInlineQuote(for: index), let quoteLink = BlueskyPostLink.first(in: drafts[index].text) {
+            if drafts[index].dismissedQuoteSource == quoteLink.rawValue {
+                excludedLinkURL = quoteLink.url
+            } else if drafts[index].quotedPostSource == quoteLink.rawValue && drafts[index].quotedPost != nil {
+                excludedLinkURL = quoteLink.url
+            } else if let quotedPostResolver {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                let resolvedPost = await quotedPostResolver(quoteLink)
+                guard !Task.isCancelled,
+                      let currentIndex = drafts.firstIndex(where: { $0.id == draftID }),
+                      drafts[currentIndex].dismissedQuoteSource != quoteLink.rawValue,
+                      BlueskyPostLink.first(in: drafts[currentIndex].text)?.rawValue == quoteLink.rawValue else {
+                    return
+                }
+                if let resolvedPost {
+                    drafts[currentIndex].quotedPost = resolvedPost
+                    drafts[currentIndex].quotedPostSource = quoteLink.rawValue
+                    if let quoteURL = quoteLink.url, drafts[currentIndex].externalAttachment?.uri == quoteURL {
+                        drafts[currentIndex].linkPreview = nil
+                        drafts[currentIndex].externalAttachment = nil
+                    }
+                    excludedLinkURL = quoteLink.url
+                }
+            }
+        }
+
+        guard let currentIndex = drafts.firstIndex(where: { $0.id == draftID }),
+              drafts[currentIndex].attachments.isEmpty,
+              let url = externalURL(in: drafts[currentIndex].text, excluding: excludedLinkURL) else {
             return
         }
-        if drafts[index].externalAttachment?.uri == url { return }
+        if drafts[currentIndex].externalAttachment?.uri == url || drafts[currentIndex].dismissedPreviewURL == url { return }
 
         try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled,
               let preview = await resolver(url),
-              let currentIndex = drafts.firstIndex(where: { $0.id == draftID }),
-              drafts[currentIndex].attachments.isEmpty,
-              externalURL(in: drafts[currentIndex].text) == url else { return }
-        drafts[currentIndex].linkPreview = preview.embed
-        drafts[currentIndex].externalAttachment = preview.attachment
+              let latestIndex = drafts.firstIndex(where: { $0.id == draftID }),
+              drafts[latestIndex].attachments.isEmpty,
+              drafts[latestIndex].dismissedPreviewURL != url,
+              externalURL(in: drafts[latestIndex].text, excluding: excludedLinkURL) == url else { return }
+        drafts[latestIndex].linkPreview = preview.embed
+        drafts[latestIndex].externalAttachment = preview.attachment
     }
 
-    func send(using sourceForAccount: (String?) throws -> MarkdownPostActionSource, requiringAltText: Bool = false) async {
+    func send(
+        using sourceForAccount: (String?) throws -> MarkdownPostActionSource,
+        requiringAltText: Bool = false,
+        quotedPostResolver: AppServices.QuotedPostResolver? = nil
+    ) async {
         guard canPost(requiringAltText: requiringAltText), !isSending else { return }
         isSending = true
         defer { isSending = false }
         do {
+            if let quotedPostResolver {
+                for index in drafts.indices where index >= publishedCount && allowsInlineQuote(for: index) {
+                    guard let quoteLink = BlueskyPostLink.first(in: drafts[index].text),
+                          drafts[index].dismissedQuoteSource != quoteLink.rawValue,
+                          drafts[index].quotedPostSource != quoteLink.rawValue || drafts[index].quotedPost == nil else {
+                        continue
+                    }
+                    if let resolvedPost = await quotedPostResolver(quoteLink) {
+                        drafts[index].quotedPost = resolvedPost
+                        drafts[index].quotedPostSource = quoteLink.rawValue
+                        if let quoteURL = quoteLink.url, drafts[index].externalAttachment?.uri == quoteURL {
+                            drafts[index].linkPreview = nil
+                            drafts[index].externalAttachment = nil
+                        }
+                    }
+                }
+            }
             let records = threadDrafts
             let accounts = drafts.map(\.postingAccountDID)
             // Resolve every remaining author before making the first write.
             let sources = try accounts.dropFirst(publishedCount).map(sourceForAccount)
             for source in sources {
                 let nextContext = replyToPublishedPost.map(Context.reply) ?? context
-                replyToPublishedPost = try await source.publish(records[publishedCount], context: nextContext)
+                let inlineQuote = allowsInlineQuote(for: publishedCount) ? drafts[publishedCount].quotedPost : nil
+                replyToPublishedPost = try await source.publish(
+                    records[publishedCount],
+                    context: nextContext,
+                    inlineQuote: inlineQuote
+                )
                 publishedCount += 1
             }
             didPost = true
@@ -286,11 +385,23 @@ final class PostComposerModel {
         }
     }
 
-    private func externalURL(in text: String) -> URL? {
-        guard let expression = try? NSRegularExpression(pattern: #"https?:\/\/[^\s<>`]+"#),
-              let match = expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-              let range = Range(match.range, in: text) else { return nil }
-        let value = text[range].trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?)]}"))
-        return URL(string: value)
+    private func allowsInlineQuote(for index: Int) -> Bool {
+        if index == 0, case .quote = context {
+            return false
+        }
+        return true
+    }
+
+    private func externalURL(in text: String, excluding excludedURL: URL? = nil) -> URL? {
+        guard let expression = try? NSRegularExpression(pattern: #"https?:\/\/[^\s<>`]+"#) else { return nil }
+        let matches = expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        for match in matches {
+            guard let range = Range(match.range, in: text) else { continue }
+            let value = text[range].trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?)]}"))
+            guard let url = URL(string: value) else { continue }
+            if let excludedURL, url == excludedURL { continue }
+            return url
+        }
+        return nil
     }
 }

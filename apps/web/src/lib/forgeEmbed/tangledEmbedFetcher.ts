@@ -31,6 +31,7 @@ const TANGLED_API_ORIGIN = "https://api.tangled.org";
 const TANGLED_WEB_ORIGIN = "https://tangled.org";
 const MAX_REPO_PAGES = 3;
 const MAX_PREVIEW_LINES = 8;
+const LANGUAGES_TIMEOUT_MS = 15_000;
 
 type TangledRepoItem = {
   uri?: unknown;
@@ -84,11 +85,11 @@ async function listActorRepos(ownerDid: string, signal?: AbortSignal, targetName
   return collected;
 }
 
-async function resolveTangledRepoRecord(
+async function findTangledRepo(
   ownerDid: string,
   repoName: string,
   signal?: AbortSignal,
-): Promise<{ repoDid: string; repoUri: string; detail: TangledRepoItem }> {
+): Promise<{ repoDid: string; repoUri: string; match: TangledRepoItem }> {
   const target = repoName.toLowerCase();
   const items = await listActorRepos(ownerDid, signal, target);
   const match = items.find(
@@ -96,13 +97,30 @@ async function resolveTangledRepoRecord(
   );
   const repoUri = safeString(match?.uri);
   const repoDid = repoUri ? repoDidFromManifestUri(repoUri) : undefined;
-  if (!repoUri || !repoDid) {
+  if (!match || !repoUri || !repoDid) {
     throw new Error("Tangled repository not found.");
   }
+  return { repoDid, repoUri, match };
+}
+
+async function fetchTangledRepoDetail(
+  repoUri: string,
+  match: TangledRepoItem,
+  signal?: AbortSignal,
+): Promise<TangledRepoItem> {
   const detail = (await bobbin("org.tangled.repo.getRepo", { repo: repoUri }, signal).catch(
     () => match,
   )) as TangledRepoItem;
-  return { repoDid, repoUri, detail: detail ?? match! };
+  return detail ?? match;
+}
+
+async function resolveTangledRepoRecord(
+  ownerDid: string,
+  repoName: string,
+  signal?: AbortSignal,
+): Promise<{ repoDid: string; repoUri: string; detail: TangledRepoItem }> {
+  const { repoDid, repoUri, match } = await findTangledRepo(ownerDid, repoName, signal);
+  return { repoDid, repoUri, detail: await fetchTangledRepoDetail(repoUri, match, signal) };
 }
 
 async function fetchRepoTotalCount(
@@ -154,13 +172,13 @@ async function resolveHandleLabel(actor: string, did: string, signal?: AbortSign
   return profile?.handle ?? actor;
 }
 
-async function fetchTangledRepoLanguages(
-  knotHost: string | undefined,
-  repoDid: string,
-  branch: string | undefined,
+/** Knots can take a minute to answer this, so it loads after the card and gives up early. */
+export async function fetchTangledRepoLanguages(
+  repo: Pick<ForgeRepoEmbed, "knot" | "repoDid" | "defaultBranch">,
   signal?: AbortSignal,
 ): Promise<ForgeLanguageShare[]> {
-  if (!knotHost) return [];
+  const { knot: knotHost, repoDid, defaultBranch: branch } = repo;
+  if (!knotHost || !repoDid) return [];
   const rawBase = knotHost.includes("://") ? knotHost : `https://${knotHost}`;
   const base = safeHttpsUrl(rawBase);
   if (!base) return [];
@@ -169,7 +187,11 @@ async function fetchTangledRepoLanguages(
     const params: Record<string, string> = { repo: repoDid };
     if (branch) params.ref = branch;
     url.search = new URLSearchParams(params).toString();
-    const res = (await fetchPublicJson(url, signal)) as {
+    const timeout = AbortSignal.timeout(LANGUAGES_TIMEOUT_MS);
+    const res = (await fetchPublicJson(
+      url,
+      signal ? AbortSignal.any([signal, timeout]) : timeout,
+    )) as {
       languages?: unknown;
       totalSize?: unknown;
     };
@@ -185,19 +207,18 @@ async function fetchTangledRepo(
   signal?: AbortSignal,
 ): Promise<ForgeRepoEmbed> {
   const ownerDid = await resolveActorDid(ref.actor, signal);
-  const [{ repoDid, repoUri, detail }, ownerProfile] = await Promise.all([
-    resolveTangledRepoRecord(ownerDid, ref.repo, signal),
-    fetchBskyPublicProfile(ownerDid, signal),
+  const ownerProfilePromise = fetchBskyPublicProfile(ownerDid, signal);
+  const { repoDid, repoUri, match } = await findTangledRepo(ownerDid, ref.repo, signal);
+  const [ownerProfile, detail, stars, openIssues, openPulls] = await Promise.all([
+    ownerProfilePromise,
+    fetchTangledRepoDetail(repoUri, match, signal),
+    fetchRepoTotalCount("org.tangled.feed.listStars", repoDid, signal),
+    fetchRepoTotalCount("org.tangled.repo.listIssues", repoDid, signal),
+    fetchRepoTotalCount("org.tangled.repo.listPulls", repoDid, signal),
   ]);
   const ownerHandle = isDid(ref.actor) ? ownerProfile?.handle ?? ref.actor : ref.actor;
   const knotHost = safeString(detail.knot);
   const branchRef = ref.branch ?? safeString(detail.defaultBranch);
-  const [stars, openIssues, openPulls, languages] = await Promise.all([
-    fetchRepoTotalCount("org.tangled.feed.listStars", repoDid, signal),
-    fetchRepoTotalCount("org.tangled.repo.listIssues", repoDid, signal),
-    fetchRepoTotalCount("org.tangled.repo.listPulls", repoDid, signal),
-    fetchTangledRepoLanguages(knotHost, repoDid, branchRef, signal),
-  ]);
   const value = detail.value ?? {};
   const name = safeString(value.declaration?.name) ?? ref.repo;
   return {
@@ -205,6 +226,7 @@ async function fetchTangledRepo(
     kind: "repo",
     href,
     repoUri,
+    repoDid,
     ownerHandle,
     ownerDid,
     ownerAvatarUrl: ownerProfile?.avatar,
@@ -215,7 +237,7 @@ async function fetchTangledRepo(
     spindle: normalizeSpindleLabel(value.spindle),
     website: safeHttpsUrl(value.website),
     topics: normalizeTopics(value.topics),
-    languages,
+    languages: [],
     stars,
     openIssues,
     openPulls,

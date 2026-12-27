@@ -253,8 +253,8 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth, cached *Sideb
 	group, groupCtx = errgroup.WithContext(ctx)
 	group.SetLimit(25)
 	type found struct {
-		author  string
-		records []atproto.RepoRecord
+		author string
+		rows   []Row
 	}
 	foundRows := make([]found, len(authors))
 	index := 0
@@ -269,7 +269,12 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth, cached *Sideb
 					records, err = s.repo.ListAllRecords(groupCtx, nil, did, collection, 100, 3)
 				}
 				if err == nil {
-					foundRows[slot].records = append(foundRows[slot].records, records...)
+					for _, record := range records {
+						if _, ok := atproto.ParseRecordURI(record.URI); ok {
+							row := resolvedStandardRow(groupCtx, record, sidebar.RefreshedAt, s.repo.Resolver().ResolvePDSBase)
+							foundRows[slot].rows = append(foundRows[slot].rows, row)
+						}
+					}
 				}
 			}
 			return groupCtx.Err()
@@ -279,7 +284,7 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth, cached *Sideb
 		return nil, err
 	}
 	for _, result := range foundRows {
-		if len(result.records) == 0 && result.author != auth.DID {
+		if len(result.rows) == 0 && result.author != auth.DID {
 			var indexed bool
 			err := s.db.Reader().QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM content_items WHERE author_did=? AND expires_at > ?)",
 				result.author, sidebar.RefreshedAt).Scan(&indexed)
@@ -292,10 +297,8 @@ func (s *Service) discover(ctx context.Context, auth *reqctx.Auth, cached *Sideb
 					Scope: Scope{result.author, nil, []string{}, []string{}}}
 			}
 		}
-		for _, record := range result.records {
-			if _, ok := atproto.ParseRecordURI(record.URI); ok {
-				rows[record.URI] = standardRow(record, sidebar.RefreshedAt)
-			}
+		for _, row := range result.rows {
+			rows[row.PublicationID] = row
 		}
 	}
 	restorePublicationTitles(rows, cached)
@@ -393,6 +396,10 @@ func str(values map[string]any, key string) string {
 }
 
 func standardRow(record atproto.RepoRecord, now string) Row {
+	return resolvedStandardRow(context.Background(), record, now, nil)
+}
+
+func resolvedStandardRow(ctx context.Context, record atproto.RepoRecord, now string, pds func(context.Context, string) (string, error)) Row {
 	at, _ := atproto.ParseRecordURI(record.URI)
 	title := str(record.Value, "title")
 	if title == "" {
@@ -414,8 +421,8 @@ func standardRow(record atproto.RepoRecord, now string) Row {
 	slices.Sort(atURIs)
 	icon := ""
 	for _, field := range []string{"icon", "iconUrl", "iconImage", "iconImageUrl", "avatar", "avatarUrl", "logo", "logoUrl", "favicon"} {
-		if value, err := url.Parse(str(record.Value, field)); err == nil && value.Scheme == "https" && value.Hostname() != "" {
-			icon = value.String()
+		icon = atproto.PublicationIconURL(ctx, at.Repo, record.Value[field], pds)
+		if icon != "" {
 			break
 		}
 	}

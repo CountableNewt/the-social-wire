@@ -1,3 +1,4 @@
+import Navigation
 import SwiftUI
 import SwiftData
 
@@ -28,21 +29,51 @@ struct SocialWireApp: App {
             SocialWireMacCommands(appModel: appModel)
         }
 
-        WindowGroup("RSS Story", for: String.self) { $entryID in
-            NavigationStack {
-                if let entryID,
-                   let entry = appModel.selectedEntry,
-                   entry.entryId == entryID {
-                    EntryDetailView(entry: entry)
-                } else {
-                    ContentUnavailableView("Article Unavailable", systemImage: "doc.text")
-                }
+        WindowGroup("Publishing", for: MacPublishingTool.self) { $tool in
+            if let tool, tool.isAvailable, appModel.loginMigration.status == .ready, let social = appModel.currentSocialEnvironment() {
+                tool.workspace(for: social.viewerDID)
+                    .navigationTitle(tool.rawValue)
+                    .environment(appModel)
+                    .socialEnvironment(social)
+                    .id(ObjectIdentifier(social))
+                    .frame(minWidth: 680, minHeight: 480)
+                    .appAppearance()
+            } else {
+                SignInRequiredView()
             }
-            .environment(appModel)
-            .modelContainer(Self.readerModelContainer)
-            .appAppearance()
-            .frame(minWidth: 620, minHeight: 520)
         }
+        .defaultSize(width: 960, height: 680)
+        .restorationBehavior(.disabled)
+
+        WindowGroup("Social", id: DetachedRouteView.windowID, for: Route.self) { $route in
+            if let route, appModel.loginMigration.status == .ready, let social = appModel.currentSocialEnvironment() {
+                DetachedRouteView(route: route)
+                    .environment(appModel)
+                    .socialEnvironment(social)
+                    .id(ObjectIdentifier(social))
+                    .frame(minWidth: 440, minHeight: 380)
+                    .appAppearance()
+            } else {
+                SignInRequiredView()
+            }
+        }
+        .restorationBehavior(.disabled)
+
+        WindowGroup("RSS Story", id: "rss-story", for: String.self) { $entryID in
+            DetachedArticleWindow(entryID: entryID)
+                .environment(appModel)
+                .modelContainer(Self.readerModelContainer)
+                .appAppearance()
+                .frame(minWidth: 620, minHeight: 520)
+        }
+
+        WindowGroup("Live Stream", id: "stream-player", for: String.self) { $did in
+            MacStreamMiniPlayer(did: did)
+        }
+        .windowLevel(.floating)
+        .defaultSize(width: 480, height: 270)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
 
         Window("Feedback", id: "feedback") {
             NavigationStack {
@@ -57,6 +88,7 @@ struct SocialWireApp: App {
         Settings {
             NavigationStack {
                 SettingsView(showsDoneButton: false)
+                    .environment(appModel.currentSocialEnvironment())
             }
             .environment(appModel)
             .modelContainer(Self.readerModelContainer)

@@ -39,7 +39,6 @@ import { normalizeAtRepoParam } from "@/lib/atprotoClient";
 import {
   refreshPublicationSidebar,
   sidebarPublicationRows,
-  unreadCountsMapFromProjection,
   type PublicationSidebarProjection,
 } from "@/lib/publicationProjectionClient";
 import { PDS_READ_STATE_SYNC_EVENT } from "@/lib/pdsReadStateRuntime";
@@ -56,6 +55,9 @@ import { refreshReaderFeeds } from "@/lib/refreshReaderFeeds";
 import { readerRefreshRows, readerRefreshSelectors, readerRefreshSourcesKey, refreshPublicationSources } from "@/lib/refreshPublicationSources";
 import { fetchAppViewUnreadCounts } from "@/lib/thinAppViewClient";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
+import { toast } from "@/lib/toast";
+
+const REFRESH_TOAST = "refresh-publications";
 
 export type SidebarBootstrapState = {
   streamSelectedPublicationId: string | null;
@@ -420,8 +422,8 @@ function PublicationSidebarProviderInner({
   }, [mergedProjection]);
 
   const unreadCountsByPublicationId = useMemo(
-    () => unreadCountsMapFromProjection(mergedProjection ?? undefined),
-    [mergedProjection]
+    () => projectionState?.unreadCountsByPublicationId ?? new Map<string, number>(),
+    [projectionState]
   );
 
   const folders = projectionState?.folders ?? [];
@@ -467,6 +469,7 @@ function PublicationSidebarProviderInner({
         };
         const readRevision = readFeedRefreshRevision(qc, oauth);
         setRefreshMessage("Checking Publications…");
+        toast.close(REFRESH_TOAST);
         // Remember the operation's starting rows too: an old Unread row can
         // disappear during one paint and resurface later without being new.
         const startingArticleIds = new Set(qc.getQueryCache().findAll({
@@ -610,6 +613,7 @@ function PublicationSidebarProviderInner({
           const newArticleCount = newArticleIds.size;
           const articleStatus = newArticleCount > 0 ? `${newArticleCount} New ${newArticleCount === 1 ? "Article" : "Articles"} Loaded` : "Refresh Complete";
           setRefreshMessage(countAccuracy === "estimated" ? `${articleStatus} — Unread Counts Estimated` : articleStatus);
+          toast.success(articleStatus, { id: REFRESH_TOAST, description: countAccuracy === "estimated" ? "Unread counts are estimated." : undefined });
         } finally {
           // POST failure, cancellation, and account changes own the seed too.
           // Its helper drains any in-flight paint before this refresh settles.

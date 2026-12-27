@@ -1,5 +1,5 @@
 {
-  "originHash" : "77e9161c6b068f02231420e966e9d68c97aa7712ed712d8dc81cc5781462b836",
+  "originHash" : "e7adfc5deae990447b506ce5d7a0a7ab390c94295b9242f3e52026fc0819e5ea",
   "pins" : [
     {
       "identity" : "latr-kit",
@@ -26,6 +26,15 @@
       "state" : {
         "revision" : "95ba0316a9b733e92bb6b071255ff46263bbe7dc",
         "version" : "3.15.1"
+      }
+    },
+    {
+      "identity" : "swift-secp256k1",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/21-DOT-DEV/swift-secp256k1.git",
+      "state" : {
+        "revision" : "ba04e9db3567bf345af7334b8e9be5727a73cc42",
+        "version" : "0.25.1"
       }
     }
   ],

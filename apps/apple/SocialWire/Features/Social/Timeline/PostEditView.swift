@@ -2,11 +2,15 @@ import Feeds
 import SwiftUI
 
 struct PostEditView: View {
+    @Environment(\.socialTerms) private var terms
     let post: TimelinePost
     let viewerDID: String
     let accountCreatedAt: Date?
+    var delegatedAccount: DelegatedAccount? = nil
     @Environment(SocialWireAppModel.self) private var appModel
     @Environment(AppServices.self) private var services
+    @Environment(SocialEnvironment.self) private var social
+    @Environment(DelegatedAccountsModel.self) private var delegatedAccounts
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var editorID = UUID()
@@ -21,7 +25,7 @@ struct PostEditView: View {
         NavigationStack {
             Form {
                 Section {
-                    MentionComposerField(prompt: "Post Text", text: $text, resolvedMentions: mentions, focus: $focusedID, draftID: editorID) { handle, did in
+                    MentionComposerField(prompt: "\(terms.post.rawValue) Text", text: $text, resolvedMentions: mentions, focus: $focusedID, draftID: editorID) { handle, did in
                         mentions[handle] = did
                     }
                     Text("\(text.count)/300").font(.caption).foregroundStyle(.secondary)
@@ -32,11 +36,15 @@ struct PostEditView: View {
                 }
                 if let error { Section {
                     Text(error).foregroundStyle(.red)
-                    Button("Sign In Again") { Task { _ = await appModel.reauthorizeSocialSession() } }
+                    if let account = delegatedAccount {
+                        Button("Reauthorize Account") { Task { _ = await delegatedAccounts.reauthorize(account) } }
+                    } else {
+                        Button("Sign In Again") { Task { _ = await appModel.reauthorizeSocialSession() } }
+                    }
                 } }
             }
-            .navigationTitle("Edit Post")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Edit \(terms.post.rawValue)")
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(pending) }
                 ToolbarItem(placement: .confirmationAction) {
@@ -54,14 +62,47 @@ struct PostEditView: View {
         }
     }
 
+    private func resolveManagementServices() async throws -> AppServices {
+        if let account = delegatedAccount {
+            guard appModel.viewerDID == delegatedAccounts.ownerDID,
+                  delegatedAccounts.isCurrent(account) else {
+                throw DelegatedAccountError.accountChanged
+            }
+            await account.restoreSession()
+            guard appModel.viewerDID == delegatedAccounts.ownerDID,
+                  delegatedAccounts.isCurrent(account) else {
+                throw DelegatedAccountError.accountChanged
+            }
+            guard account.isSignedIn else {
+                throw DelegatedAccountError.sessionUnavailable
+            }
+            return SocialServicesFactory.make(
+                xrpc: account.xrpc,
+                viewerDID: account.did,
+                appViewService: appModel.socialProxy,
+                articleEmbed: { _ in nil },
+                linkPreview: { _ in nil }
+            )
+        }
+        if viewerDID == appModel.viewerDID { return social.services }
+        return services
+    }
+
     private func save() async {
         guard !pending else { return }
         pending = true
         defer { pending = false }
         do {
-            let client = PostManagementClient(did: viewerDID, query: services.postPDSRequest, procedure: services.postPDSProcedure, appViewQuery: services.appViewRequest)
+            let managementServices = try await resolveManagementServices()
+            let client = PostManagementClient(
+                did: viewerDID,
+                query: managementServices.postPDSRequest,
+                procedure: managementServices.postPDSProcedure,
+                appViewQuery: managementServices.appViewRequest
+            )
             let edit = try await client.edit(post, text: text, accountCreatedAt: accountCreatedAt)
             services.postManagement.markEdited(post.uri, edit: edit)
+            social.markPostEdited(post.uri, edit: edit)
             succeeded = true
             dismiss()
         } catch { self.error = error.localizedDescription }

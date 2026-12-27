@@ -22,6 +22,7 @@ import {
   useSaveHttpsReadLaterMutation,
 } from "@/hooks/useLatrSaved";
 import { parseLatrTagInput } from "@/lib/latrTags";
+import { toast } from "@/lib/toast";
 
 type TagOperation = {
   kind: "rename" | "delete";
@@ -106,6 +107,14 @@ export function SavedLinksTagToolbar({
             onSelectTag(
               operation.kind === "rename" ? operation.replacement.trim() : null
             );
+          }
+          if (page.ok && !nextCursor) {
+            toast.success("Operation Complete", {
+              id: "manage-tags",
+              description: `${operation.kind === "rename" ? "Rename" : "Delete"} “${operation.tag}”: scanned ${operation.scanned + page.scanned}; matched ${operation.matched + page.matched}; updated ${operation.updated + page.updated}.`,
+            });
+            setOperation(null);
+            return;
           }
           setOperation((current) =>
             current
@@ -267,24 +276,20 @@ export function SavedLinksTagToolbar({
                   The last batch completed only partially. Progress is preserved; Resume will continue from the last safe cursor.
                 </p>
               ) : null}
-              {!operation.cursor && operation.scanned > 0 && !operation.incomplete ? (
-                <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">Operation Complete</p>
-              ) : (
-                <Button
-                  type="button"
-                  variant={operation.kind === "delete" ? "destructive" : "default"}
-                  disabled={operationMutation.isPending || (operation.kind === "rename" && !operation.replacement.trim())}
-                  onClick={runOperation}
-                >
-                  {operationMutation.isPending
-                    ? "Working…"
-                    : operation.cursor || operation.incomplete || operationMutation.error
-                      ? "Resume"
-                      : operation.kind === "rename"
-                        ? "Rename Tag"
-                        : "Delete Tag"}
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant={operation.kind === "delete" ? "destructive" : "default"}
+                disabled={operationMutation.isPending || (operation.kind === "rename" && !operation.replacement.trim())}
+                onClick={runOperation}
+              >
+                {operationMutation.isPending
+                  ? "Working…"
+                  : operation.cursor || operation.incomplete || operationMutation.error
+                    ? "Resume"
+                    : operation.kind === "rename"
+                      ? "Rename Tag"
+                      : "Delete Tag"}
+              </Button>
             </div>
           ) : null}
           <DialogFooter>

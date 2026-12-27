@@ -21,6 +21,7 @@ import {
   SEMBLE_REPO_OAUTH_SCOPES,
   STANDARD_SITE_SOCIAL_PERMISSION_SCOPE,
   BLUESKY_MODERATION_RPC_SCOPES,
+  BLUESKY_MUTE_RPC_SCOPES,
 } from "@/lib/atprotoOAuthScopes";
 import {
   USER_INPUT_BLOB_OAUTH_SCOPE,
@@ -204,6 +205,12 @@ describe("atprotoOAuthScopes", () => {
       "rpc:app.bsky.graph.getListBlocks?aud=*",
       "rpc:app.bsky.graph.getList?aud=*",
     ]);
+    expect(BLUESKY_MUTE_RPC_SCOPES).toEqual([
+      "rpc:app.bsky.graph.muteActor?aud=*",
+      "rpc:app.bsky.graph.unmuteActor?aud=*",
+      "rpc:app.bsky.graph.muteThread?aud=*",
+      "rpc:app.bsky.graph.unmuteThread?aud=*",
+    ]);
   });
 
   it("grants only implemented Semble writes and no collection administration", () => {
@@ -225,7 +232,10 @@ it("declares both installed and new native clients during the scope transition",
   expect(scopeArray).toBeDefined();
   const nativeScopes = [...scopeArray!.matchAll(/^\s*"([^"\n]+)"/gm)].map(match => match[1]);
   expect(nativeScopes.join(" ")).toBe(AT_PROTO_OAUTH_SCOPES);
-  expect(native).toContain("static let scopes = featureScopeCatalog");
+  expect(native).toContain("static var scopes: String");
+  expect(native).toContain("SocialWireAPIEnvironment.podcastsEnabled");
+  expect(native).toContain("? featureScopeCatalog");
+  expect(native).toContain(": removingPodcastPermissions(from: featureScopeCatalog)");
   const legacyScopes = readFileSync(join(import.meta.dir, "../../../../services/appview/internal/edge/legacy_ios_scopes.txt"), "utf8").trim().split(/\s+/);
   expect(legacyScopes).toHaveLength(93);
   expect(legacyScopes).toContain("blob:*/*");

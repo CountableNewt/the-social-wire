@@ -36,6 +36,7 @@ struct ArticleToolbar: View {
                 .buttonStyle(.bordered)
 
                 if let url = entry.canonicalURL {
+                    SendToArticleDraftButton(url: url)
                     ShareLink(item: url) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }

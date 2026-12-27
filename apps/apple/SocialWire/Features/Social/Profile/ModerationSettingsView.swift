@@ -25,6 +25,24 @@ struct ModerationSettingsView: View {
                 }
 
                 Section {
+                    ForEach([ModeratedAccountList.muted, .blocked], id: \.self) { list in
+                        NavigationLink {
+                            ModeratedAccountsView(list: list)
+                        } label: {
+                            Label {
+                                Text(list.title)
+                            } icon: {
+                                Image(systemName: list.systemImage)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Accounts")
+                } footer: {
+                    Text("Mutes are private. Blocks are public. Both apply across Bluesky.")
+                }
+
+                Section {
                     if contentPreferences.isLoading {
                         ProgressView("Loading Content Preferences…")
                     } else if let error = contentPreferences.errorMessage {
@@ -77,7 +95,9 @@ struct ModerationSettingsView: View {
 
                 Section("Add Labeler") {
                     TextField("Search Accounts", text: $search)
+#if os(iOS)
                         .textInputAutocapitalization(.never)
+#endif
                         .autocorrectionDisabled()
                     ForEach(typeahead.results.filter {
                         !labelerDIDs.contains($0.did) && !activeLabelerDIDs.contains($0.did)
@@ -114,6 +134,9 @@ struct ModerationSettingsView: View {
                 await contentPreferences.load(services: services)
                 await loadActiveLabelers()
             }
+#if os(macOS)
+            .frame(minWidth: 480, minHeight: 440)
+#endif
             .roundedNavigationTitle("Moderation")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

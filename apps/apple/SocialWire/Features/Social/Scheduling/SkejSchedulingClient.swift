@@ -55,6 +55,10 @@ struct SkejSchedulingClient {
         return try await mutate("at.skej.schedule.create", body: ["accountDid": .string(viewerDID), "record": .object(record)])
     }
 
+    func createArticleSchedule(_ record: [String: JSONValue]) async throws -> SkejScheduleSummary {
+        try await mutate("at.skej.schedule.create", body: ["accountDid": .string(viewerDID), "record": .object(record)])
+    }
+
     func reschedule(_ item: SkejScheduleSummary, to date: Date) async throws -> SkejScheduleSummary {
         guard item.status.isEditable, item.isValid(for: viewerDID) else { throw SkejSchedulingError.notEditable }
         let scheduled = try SkejScheduleTime.validate(date)

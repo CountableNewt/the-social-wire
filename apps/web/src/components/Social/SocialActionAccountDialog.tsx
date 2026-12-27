@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { AppBskyFeedDefs } from "@atproto/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
 import { useBrandAccountSession } from "@/hooks/useBrandAccounts";
+import { getStoredOAuthDid } from "@/lib/auth";
 import { getBlueskySocialCatalog } from "@/lib/blueskySocialClient";
 import { getBlueskyPostThread, setBlueskyPostEngagement } from "@/lib/blueskyPostClient";
 import { setBlueskyBookmark } from "@/lib/blueskyBookmarksClient";
@@ -26,6 +28,10 @@ type Props = {
   ownerDid: string;
   accounts: string[];
   post: AppBskyFeedDefs.PostView;
+  /** The actor currently driving the post card's inline state (`onPersonal`/`personalActive`). Defaults to `ownerDid`. Pass `null` when no inline state is available for the action. */
+  currentActorDid?: string | null;
+  /** Initial account selected in the picker. Defaults to `currentActorDid ?? ownerDid`. */
+  initialActorDid?: string;
   personalActive: boolean;
   personalPending: boolean;
   onPersonal: () => void;
@@ -33,29 +39,59 @@ type Props = {
   onClose: () => void;
 };
 
-export function SocialActionAccountDialog({ action, ownerDid, accounts, post, personalActive, personalPending, onPersonal, onCompose, onClose }: Props) {
-  const [actor, setActor] = useState(ownerDid);
-  const personal = actor === ownerDid;
+export function SocialActionAccountDialog({
+  action,
+  ownerDid,
+  accounts,
+  post,
+  currentActorDid,
+  initialActorDid,
+  personalActive,
+  personalPending,
+  onPersonal,
+  onCompose,
+  onClose,
+}: Props) {
+  const inlineActorDid = currentActorDid === undefined ? ownerDid : currentActorDid;
+  const [actor, setActor] = useState(initialActorDid ?? inlineActorDid ?? ownerDid);
+  const { getOAuthSession } = useAuth();
+  const isCurrentViewer = inlineActorDid !== null && actor === inlineActorDid;
+  const isPersonal = actor === ownerDid;
   const compose = action === "reply" || action === "quote";
-  const delegated = !personal && !compose && accounts.includes(actor);
-  const connection = useBrandAccountSession(ownerDid, actor, delegated);
-  const { session, assertCurrentActor } = connection;
+  const needsBrandSession = !isPersonal && !isCurrentViewer && !compose && accounts.includes(actor);
+  const needsTargetFetch = !isCurrentViewer && !compose && (isPersonal || accounts.includes(actor));
+  const connection = useBrandAccountSession(ownerDid, actor, needsBrandSession);
+  const personalSession = isPersonal && needsTargetFetch ? getOAuthSession() : undefined;
+  const session = isPersonal ? personalSession : connection.session;
   const cache = useQueryClient();
-  const key = ["brandAccounts", ownerDid, actor, connection.generation];
-  // A personal viewer record cannot tell us whether the delegate would undo an action.
+  const key = isPersonal
+    ? ["blueskySocial", ownerDid]
+    : ["brandAccounts", ownerDid, actor, connection.generation];
+
+  function assertActor() {
+    if (isPersonal) {
+      if (!session || session.did !== ownerDid || getStoredOAuthDid() !== ownerDid || getOAuthSession() !== session) {
+        throw new Error("Account Unavailable.");
+      }
+      return;
+    }
+    connection.assertCurrentActor();
+  }
+
+  // The current viewer's record cannot tell us whether another account would undo an action.
   const target = useQuery({
     queryKey: [...key, "actionTarget", post.uri, post.cid],
-    enabled: delegated && !!session,
+    enabled: needsTargetFetch && !!session,
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       if (!session) throw new Error("Account Unavailable.");
-      assertCurrentActor();
+      assertActor();
       const { moderation } = await getBlueskySocialCatalog(session, signal, { includeFeeds: false });
-      assertCurrentActor();
+      assertActor();
       const { thread } = await getBlueskyPostThread({ session, moderation, uri: post.uri, depth: 0, parentHeight: 0, signal });
-      assertCurrentActor();
+      assertActor();
       if (!AppBskyFeedDefs.isThreadViewPost(thread) || thread.post.uri !== post.uri || thread.post.cid !== post.cid)
         throw new Error("This Post Changed or Is Unavailable.");
       const visibility = moderateSocialPost(thread.post, moderation).ui("contentList");
@@ -67,7 +103,7 @@ export function SocialActionAccountDialog({ action, ownerDid, accounts, post, pe
     retry: false,
     mutationFn: async () => {
       if (!session || !target.data || action === "reply" || action === "quote") throw new Error("Account Unavailable.");
-      assertCurrentActor();
+      assertActor();
       const { moderation, viewer } = target.data;
       const subject = { session, moderation, uri: post.uri, cid: post.cid };
       if (action === "bookmark") await setBlueskyBookmark({ ...subject, saved: !viewer?.bookmarked });
@@ -75,22 +111,27 @@ export function SocialActionAccountDialog({ action, ownerDid, accounts, post, pe
     },
     onSuccess: () => {
       onClose();
-      void cache.invalidateQueries({ queryKey: ["brandAccounts", ownerDid, actor], refetchType: "none" });
+      if (isPersonal) {
+        void cache.invalidateQueries({ queryKey: ["blueskySocial", ownerDid], refetchType: "none" });
+      } else {
+        void cache.invalidateQueries({ queryKey: ["brandAccounts", ownerDid, actor], refetchType: "none" });
+      }
     },
   });
   const viewer = target.data?.viewer;
-  const active = personal ? personalActive : action === "bookmark" ? viewer?.bookmarked :
+  const active = isCurrentViewer ? personalActive : action === "bookmark" ? viewer?.bookmarked :
     action === "like" || action === "repost" ? viewer?.[action] : false;
   const error = mutation.isError ? "This action could not be completed. Check the selected account’s permissions and try again."
-    : delegated && (connection.error || target.isError) ? "This post is unavailable for the selected account. Try another account or reopen the post."
+    : needsTargetFetch && ((needsBrandSession && connection.error) || (isPersonal && !session) || target.isError) ? "This post is unavailable for the selected account. Try another account or reopen the post."
     : undefined;
-  const disabled = personal ? personalPending : !accounts.includes(actor) ||
+  const allowedActor = isPersonal || accounts.includes(actor);
+  const disabled = isCurrentViewer ? personalPending : !allowedActor ||
     (!compose && (!session || !target.isSuccess || target.isFetching || mutation.isPending));
 
   function confirm() {
     if (disabled) return;
     if (action === "reply" || action === "quote") onCompose(action, actor);
-    else if (personal) onPersonal();
+    else if (isCurrentViewer) onPersonal();
     else return mutation.mutate();
     onClose();
   }
@@ -102,7 +143,7 @@ export function SocialActionAccountDialog({ action, ownerDid, accounts, post, pe
       <SocialComposeAccountPicker label="Act As" ownerDid={ownerDid} accounts={accounts} actorDid={actor}
         disabled={mutation.isPending} onChange={did => { mutation.reset(); setActor(did); }} />
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> :
-        delegated && !target.data ? <p role="status">Loading Account…</p> : null}
+        needsTargetFetch && !target.data ? <p role="status">Loading Account…</p> : null}
       <div className="flex justify-end gap-2">
         <DialogClose disabled={mutation.isPending} className="px-3 text-sm">Cancel</DialogClose>
         <Button disabled={disabled} onClick={confirm}>{labels[action][active ? 1 : 0]}</Button>

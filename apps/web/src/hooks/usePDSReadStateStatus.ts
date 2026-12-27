@@ -20,11 +20,15 @@ export function usePDSReadStateStatus() {
     viewer?: string; sessionRevision: number; pending: boolean; message: string; failed?: boolean;
   }>();
   useEffect(() => () => { validationRun.current = undefined; }, [viewer, oauthSessionReloadSeq]);
-  const validate = useCallback(async () => {
+  /** `onSettled` receives the outcome only while the account that asked is still current. */
+  const validate = useCallback(async (onSettled?: (result: { message: string; failed: boolean }) => void) => {
     const oauth = getOAuthSession();
     if (!viewer || validationRun.current) return;
-    const signInAgain = () => setValidation({ viewer, sessionRevision: oauthSessionReloadSeq, pending: false, failed: true,
-        message: "Sign in again to validate read history sync. Pending changes remain on this device." });
+    const signInAgain = () => {
+      const message = "Sign in again to validate read history sync. Pending changes remain on this device.";
+      setValidation({ viewer, sessionRevision: oauthSessionReloadSeq, pending: false, failed: true, message });
+      onSettled?.({ message, failed: true });
+    };
     if (!oauth || oauth.did !== viewer) {
       signInAgain();
       return;
@@ -34,7 +38,9 @@ export function usePDSReadStateStatus() {
     const current = () => validationRun.current === run && getOAuthSession() === oauth;
     const stage = { checking: "Checking read history authority…", reading: "Verifying records on your PDS…", confirming: "Confirming the AppView projection…" };
     const update = (message: string, pending: boolean, failed = false) => {
-      if (current()) setValidation({ viewer, sessionRevision: oauthSessionReloadSeq, pending, message, failed });
+      if (!current()) return;
+      setValidation({ viewer, sessionRevision: oauthSessionReloadSeq, pending, message, failed });
+      if (!pending) onSettled?.({ message, failed });
     };
     let phase: keyof typeof stage = "checking";
     update(stage[phase], true);

@@ -1,3 +1,4 @@
+import ATProtoCore
 import Feeds
 import Foundation
 
@@ -11,6 +12,7 @@ import Foundation
 enum SocialServicesFactory {
     static let appViewService = "did:web:api.bsky.app#bsky_appview"
     static let chatService = "did:web:api.bsky.chat#bsky_chat"
+    static let moderationService = "\(AppServices.requiredLabelerDID)#atproto_labeler"
 
     /// Select one provider per visible link. The timeline and thread can return their base posts immediately.
     nonisolated static func resolveExternalEmbed(
@@ -22,7 +24,10 @@ enum SocialServicesFactory {
         guard embed.standardSite == nil, embed.tangledString == nil, embed.atmoRsvp == nil,
               embed.animatedGIFURL == nil, embed.uri.scheme?.lowercased() == "https" else { return embed }
         let url = embed.uri
-        if TangledRepositoryCache.reference(url) != nil || ForgeDetailCache.reference(url) != nil { return embed }
+        if TangledRepositoryCache.reference(url) != nil || ForgeDetailCache.reference(url) != nil ||
+            ExternalMediaURL.youtubePlayer(url) != nil || ExternalMediaURL.streamplacePlaylist(url) != nil {
+            return embed
+        }
         let path = url.pathComponents
         let host = url.host?.lowercased()
         if TangledStringMetadataCache.reference(url) != nil {
@@ -39,6 +44,7 @@ enum SocialServicesFactory {
     static func make(
         xrpc: XRPCClient,
         viewerDID: String,
+        appViewService: String = SocialServicesFactory.appViewService,
         articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup,
         linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?
     ) -> AppServices {
@@ -70,8 +76,9 @@ enum SocialServicesFactory {
                 try await xrpc.socialServicePostData(method: method, service: appViewService, body: body, expectedViewer: did)
             }
         }
+        let articleCache = StandardSiteArticleCache(lookup: articleEmbed)
         let standardSiteCache = StandardSiteMetadataCache(classify: { url in
-            await StandardSiteMetadataModel.classify(articleURL: url, article: articleEmbed) { actor in
+            await StandardSiteMetadataModel.classify(articleURL: url, article: { try await articleCache.article(for: $0) }) { actor in
                 try await appViewGet("app.bsky.actor.getProfile", ["actor": actor])
             }
         }) { collection, cursor in
@@ -89,6 +96,7 @@ enum SocialServicesFactory {
             }
         )
         let records = SocialRecordWriter(did: did, procedure: pdsPost)
+        let postThreadSource = ATProtoPostThreadSource { try await appViewGet("app.bsky.feed.getPostThread", $0) }
 
         return AppServices(
             timelineSource: ATProtoTimelineSource { try await appViewGet("app.bsky.feed.getTimeline", $0) },
@@ -131,7 +139,7 @@ enum SocialServicesFactory {
                 preferencesUpdate: { body in _ = try await pdsPost("app.bsky.actor.putPreferences", body) },
                 feedRequest: { uri in try await appViewGet("app.bsky.feed.getFeedGenerator", ["feed": uri]) }
             ),
-            postThreadSource: ATProtoPostThreadSource { try await appViewGet("app.bsky.feed.getPostThread", $0) },
+            postThreadSource: postThreadSource,
             postActionSource: MarkdownPostActionSource(
                 sessionDID: { did },
                 procedure: pdsPost,
@@ -193,7 +201,52 @@ enum SocialServicesFactory {
             },
             postManagement: postManagement,
             postPDSRequest: pdsGet,
-            postPDSProcedure: pdsPost
+            postPDSProcedure: pdsPost,
+            moderationProcedure: { method, body in
+                try await mapScopeErrors {
+                    try await xrpc.socialServicePostData(method: method, service: moderationService, body: body, expectedViewer: did)
+                }
+            },
+            resolveStandardSiteArticle: { url in try? await articleCache.article(for: url) },
+            resolveAtmoRsvpDetails: { url in await atmoRsvpCache.enrichedMetadata(for: url) },
+            resolveQuotedPost: { link in
+                let actorDID: String
+                if link.actor.hasPrefix("did:") {
+                    actorDID = link.actor
+                } else {
+                    guard let data = try? await appViewGet("com.atproto.identity.resolveHandle", ["handle": link.actor]),
+                          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let resolvedDID = object["did"] as? String,
+                          resolvedDID.hasPrefix("did:") else {
+                        return nil
+                    }
+                    actorDID = resolvedDID
+                }
+                guard let uri = try? ATProtoCore.ATURI("at://\(actorDID)/app.bsky.feed.post/\(link.rkey)") else {
+                    return nil
+                }
+                guard let data = try? await appViewGet("app.bsky.feed.getPostThread", [
+                    "uri": uri.description,
+                    "depth": "0",
+                    "parentHeight": "0",
+                ]) else {
+                    return nil
+                }
+                if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let thread = root["thread"] as? [String: Any],
+                   let post = thread["post"] as? [String: Any],
+                   let viewer = post["viewer"] as? [String: Any],
+                   viewer["embeddingDisabled"] as? Bool == true {
+                    return nil
+                }
+                let singlePostSource = ATProtoPostThreadSource { _ in data }
+                guard let thread = try? await singlePostSource.thread(uri: uri),
+                      let post = thread.entries.first(where: \.isFocused)?.post,
+                      post.uri == uri.description else {
+                    return nil
+                }
+                return post
+            }
         )
     }
 

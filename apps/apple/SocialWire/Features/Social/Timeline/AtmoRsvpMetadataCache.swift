@@ -34,6 +34,25 @@ actor AtmoRsvpMetadataCache {
         }
         let eventURI = "at://\(did)/community.lexicon.calendar.event/\(reference.rkey)"
         guard let event = await event(uri: eventURI) else { return nil }
+        AtmoTicketColor.record(event.accentColor, for: eventURI)
+        return AtmoRsvpEmbedMetadata(
+            eventURI: eventURI,
+            eventCID: event.cid,
+            name: event.name,
+            description: event.description,
+            startsAt: event.startsAt,
+            endsAt: event.endsAt,
+            location: event.location,
+            mutualAttendees: [],
+            responseCount: event.responseCount,
+            viewerStatus: nil,
+            viewerRkey: nil
+        )
+    }
+
+    func enrichedMetadata(for url: URL) async -> AtmoRsvpEmbedMetadata? {
+        guard let event = await metadata(for: url) else { return nil }
+        let eventURI = event.eventURI
         let viewerDID = try? await sessionDID()
         async let followed = loadFollowedDIDs(viewerDID: viewerDID)
         async let eventAttendees = attendees(eventURI: eventURI)
@@ -47,7 +66,7 @@ actor AtmoRsvpMetadataCache {
         let mutualAttendees = await eventAttendees.filter { followedDIDs.contains($0.did) }
         return AtmoRsvpEmbedMetadata(
             eventURI: eventURI,
-            eventCID: event.cid,
+            eventCID: event.eventCID,
             name: event.name,
             description: event.description,
             startsAt: event.startsAt,
@@ -164,6 +183,7 @@ actor AtmoRsvpMetadataCache {
             startsAt: date(value["startsAt"]),
             endsAt: date(value["endsAt"]),
             location: location(value["locations"]),
+            accentColor: (value["theme"] as? [String: Any])?["accentColor"] as? String,
             attendees: attendees,
             responseCount: object["rsvpsCount"] as? Int ?? attendees.count
         )
@@ -250,6 +270,7 @@ actor AtmoRsvpMetadataCache {
         let startsAt: Date?
         let endsAt: Date?
         let location: String?
+        let accentColor: String?
         let attendees: [AtmoRsvpAttendee]
         let responseCount: Int
     }

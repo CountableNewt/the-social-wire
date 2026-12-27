@@ -22,6 +22,9 @@ import {
   setSelectedAppView,
   type AppViewConfig,
 } from "@/lib/appViewSelection";
+import { toast } from "@/lib/toast";
+
+const REAUTH_TOAST = "appview-reauthorize";
 
 function reloadApp() {
   window.location.reload();
@@ -46,7 +49,6 @@ export function SocialAppViewSwitcher({
   const [formError, setFormError] = useState<string | null>(null);
   const [needsReauth, setNeedsReauth] = useState(false);
   const [reauthorizing, setReauthorizing] = useState(false);
-  const [reauthError, setReauthError] = useState<string | null>(null);
 
   const sessionDid = auth?.session?.did;
   const reloadSeq = auth?.oauthSessionReloadSeq ?? 0;
@@ -83,7 +85,7 @@ export function SocialAppViewSwitcher({
   };
 
   const applyPreset = (preset: AppViewConfig) => {
-    setReauthError(null);
+    toast.close(REAUTH_TOAST);
     selectAppView(preset);
   };
 
@@ -103,7 +105,7 @@ export function SocialAppViewSwitcher({
         publicAppView: publicUrlInput || undefined,
         label: labelInput || undefined,
       });
-      setReauthError(null);
+      toast.close(REAUTH_TOAST);
       setCustomOpen(false);
       selectAppView(parsed);
     } catch (error) {
@@ -114,11 +116,11 @@ export function SocialAppViewSwitcher({
   const handleReauthorize = async () => {
     if (!auth || !sessionDid) return;
     setReauthorizing(true);
-    setReauthError(null);
+    toast.close(REAUTH_TOAST);
     try {
       await auth.signIn(sessionDid);
     } catch (error) {
-      setReauthError(error instanceof Error ? error.message : "Could not start re-authorization.");
+      toast.error("Could Not Start Re-Authorization", { id: REAUTH_TOAST, description: error instanceof Error ? error.message : undefined });
       setReauthorizing(false);
     }
   };
@@ -188,7 +190,6 @@ export function SocialAppViewSwitcher({
           <p className="text-muted-foreground">
             Your current sign-in only authorizes Bluesky&apos;s AppView. Re-authorize to load authenticated feeds from {appView.label}.
           </p>
-          {reauthError ? <p role="alert" className="text-destructive">{reauthError}</p> : null}
           <div className="flex flex-wrap gap-1.5">
             <Button type="button" size="sm" disabled={reauthorizing} onClick={() => { void handleReauthorize(); }}>
               {reauthorizing ? "Redirecting…" : "Re-Authorize"}

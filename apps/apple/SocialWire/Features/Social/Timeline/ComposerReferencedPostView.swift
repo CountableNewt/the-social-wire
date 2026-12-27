@@ -2,6 +2,7 @@ import Feeds
 import SwiftUI
 
 struct ComposerReferencedPostView: View {
+    @Environment(\.socialTerms) private var terms
     let title: LocalizedStringResource
     let post: TimelinePost
 
@@ -24,7 +25,7 @@ struct ComposerReferencedPostView: View {
                         .font(.subheadline)
                         .lineLimit(2)
                 }
-                Button(isExpanded ? "Show Less" : "Show Post", systemImage: isExpanded ? "chevron.up" : "chevron.down") {
+                Button(isExpanded ? "Show Less" : "Show \(terms.post.rawValue)", systemImage: isExpanded ? "chevron.up" : "chevron.down") {
                     isExpanded.toggle()
                 }
                 .font(.caption)

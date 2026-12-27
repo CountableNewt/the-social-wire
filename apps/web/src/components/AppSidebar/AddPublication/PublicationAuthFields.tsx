@@ -9,6 +9,7 @@ import {
 import { ActorTypeaheadInput } from "@/components/ActorTypeaheadInput";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
+import { signInErrorMessage } from "@/lib/signInErrorMessage";
 import { Loader2 } from "lucide-react";
 
 export interface PublicationAuthFieldsProps {
@@ -41,9 +42,7 @@ export function PublicationAuthFields({
     try {
       await signIn(h);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Authorization failed. Try again."
-      );
+      setError(signInErrorMessage(err, "Authorization failed. Try again."));
       setBusy(false);
     }
   }

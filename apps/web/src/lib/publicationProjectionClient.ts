@@ -206,6 +206,7 @@ async function markAllReadOrdered(oauthSession: OAuthSession, scope: GatewayMark
 
 export type GatewayMarkAllReadResponse = {
   pendingSync?: boolean;
+  /** Only subjects the server included in its frozen selection. */
   validatedEntryIds?: string[];
   marked: number;
   confirmedAt: string;
@@ -240,42 +241,29 @@ export function unreadCountsMapFromProjection(
   const map = new Map<string, number>();
   if (!projection) return map;
 
-  const applyCount = (publicationId: string, count: number | undefined) => {
-    if (count == null || count < 0) return;
-    map.set(publicationId, count);
-  };
-
-  const recordCount = (
-    publicationId: string
-  ): number | undefined => {
-    const record = projection.unreadCountsByPublicationId;
-    if (!record) return undefined;
-    const target = normalizeAtRepoParam(publicationId);
-    for (const [key, count] of Object.entries(record)) {
-      if (normalizeAtRepoParam(key) === target) return count;
-    }
-    return undefined;
-  };
-
-  for (const row of sidebarPublicationRows(projection)) {
-    const embedded = row.unreadCount;
-    const fromRecord = recordCount(row.publicationId);
-    // Prefer the projection record map — it carries optimistic deltas and tab-sync refreshes.
-    applyCount(row.publicationId, fromRecord ?? embedded);
+  // Preserve first-alias precedence without scanning the full record for each row.
+  const records = Object.entries(projection.unreadCountsByPublicationId ?? {});
+  const byId = new Map<string, number>();
+  for (const [id, count] of records) {
+    const key = normalizeAtRepoParam(id);
+    if (!byId.has(key)) byId.set(key, count);
   }
 
-  if (projection.unreadCountsByPublicationId) {
-    for (const [publicationId, count] of Object.entries(
-      projection.unreadCountsByPublicationId
-    )) {
-      const target = normalizeAtRepoParam(publicationId);
-      const alreadyStored = [...map.keys()].some(
-        (key) => normalizeAtRepoParam(key) === target
-      );
-      if (!alreadyStored) {
-        applyCount(publicationId, count);
-      }
-    }
+  const stored = new Set<string>();
+  for (const row of sidebarPublicationRows(projection)) {
+    const key = normalizeAtRepoParam(row.publicationId);
+    // Prefer the projection record map — it carries optimistic deltas and tab-sync refreshes.
+    const count = byId.get(key) ?? row.unreadCount;
+    if (count == null || count < 0) continue;
+    map.set(row.publicationId, count);
+    stored.add(key);
+  }
+
+  for (const [id, count] of records) {
+    const key = normalizeAtRepoParam(id);
+    if (stored.has(key) || count == null || count < 0) continue;
+    map.set(id, count);
+    stored.add(key);
   }
 
   return map;

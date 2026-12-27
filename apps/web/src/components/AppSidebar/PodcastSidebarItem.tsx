@@ -5,14 +5,30 @@ import { PodcastMiniPlayer } from "@/components/Podcasts/PodcastMiniPlayer";
 import { useOptionalPodcastPlayer } from "@/components/Podcasts/PodcastPlayerProvider";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { SidebarMenuAction, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { useMultiColumnLayoutOptional } from "@/contexts/MultiColumnLayoutContext";
 import { useClientHydrated } from "@/hooks/useClientHydrated";
 
 export function PodcastSidebarItem({ active, onNavigate }: { active: boolean; onNavigate: () => void }) {
   const player = useOptionalPodcastPlayer();
+  const multiColumn = useMultiColumnLayoutOptional();
   const hydrated = useClientHydrated();
   const episode = hydrated ? player?.nowPlaying?.episode : undefined;
-  const destination = <SidebarMenuButton type="button" tooltip={episode ? undefined : "Podcasts"}
-    size={episode ? "lg" : "default"} isActive={active} aria-current={active ? "page" : undefined} onClick={onNavigate}>
+  const selected = !multiColumn?.isMultiColumnActive && active;
+  const destination = <SidebarMenuButton
+    type="button"
+    tooltip={episode ? undefined : "Podcasts"}
+    size={episode ? "lg" : "default"}
+    isActive={selected}
+    aria-current={selected ? "page" : undefined}
+    onPointerDown={(event) => {
+      multiColumn?.startSectionDrag(event, "media:podcasts", "Podcasts");
+    }}
+    onClick={() => {
+      if (multiColumn?.wasJustDragging()) return;
+      multiColumn?.exitMultiColumn();
+      onNavigate();
+    }}
+  >
     <Headphones aria-hidden="true" />
     <span className="flex min-w-0 flex-col">
       <span>Podcasts</span>

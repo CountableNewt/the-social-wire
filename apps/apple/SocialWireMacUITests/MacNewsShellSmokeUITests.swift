@@ -5,22 +5,26 @@ final class MacNewsShellSmokeUITests: XCTestCase {
     func testAdaptiveDestinationsAndFeedbackCommand() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-news-shell", "--ui-testing-shell-routing", "--ui-testing-topics-lists", "--ui-testing-reset-tabs"]
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         app.launch()
 
         XCTAssertTrue(content(for: "library", in: app).waitForExistence(timeout: 5))
-        for (title, destination) in [("Read Later", "saved"), ("News", "library"), ("Topics", "finance"), ("Lists", "standardLists")] {
+        for (title, destination) in [("Read Later", "saved"), ("News", "library"), ("Lists", "standardLists")] {
             selectRoot(title, in: app)
-            XCTAssertTrue(content(for: destination, in: app).waitForExistence(timeout: 5), title)
+            let target = destination == "standardLists" ? app.descendants(matching: .any)["lists.navigation"].firstMatch : content(for: destination, in: app)
+            XCTAssertTrue(target.waitForExistence(timeout: 5), title)
         }
         XCTAssertFalse(app.buttons["news-customize-sections"].exists)
-        XCTAssertFalse(app.buttons["news-social-timeline"].exists)
+        for title in ["Social", "DMs", "Streams", "Podcasts"] {
+            XCTAssertTrue(app.staticTexts[title].firstMatch.isHittable, title)
+        }
         selectRoot("Read Later", in: app)
 
-        for label in ["Read Later", "Archive"] {
-            let picker = app.buttons["news-feed-picker"].firstMatch
+        for label in ["Archive", "Read Later"] {
+            let picker = app.menuButtons["news-feed-picker"].firstMatch
             XCTAssertTrue(picker.waitForExistence(timeout: 3))
             picker.click()
-            let destination = app.menuItems[label].firstMatch
+            let destination = picker.menuItems[label].firstMatch
             XCTAssertTrue(destination.waitForExistence(timeout: 3), "Missing \(label) destination")
             destination.click()
             XCTAssertTrue(content(for: "saved", in: app).waitForExistence(timeout: 3))
@@ -29,8 +33,11 @@ final class MacNewsShellSmokeUITests: XCTestCase {
         selectRoot("News", in: app)
         app.buttons["fixture-select-publication"].click()
         XCTAssertTrue(content(for: "library", in: app).waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["A Short Headline"].firstMatch.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Add"].waitForExistence(timeout: 3))
+        let headline = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "A Short Headline", "A Short Headline")
+        ).firstMatch
+        XCTAssertTrue(headline.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.menuButtons["Add"].waitForExistence(timeout: 3))
 
         let helpMenu = app.menuBars.menuBarItems["Help"]
         XCTAssertTrue(helpMenu.waitForExistence(timeout: 2))
@@ -39,6 +46,7 @@ final class MacNewsShellSmokeUITests: XCTestCase {
         XCTAssertTrue(feedback.waitForExistence(timeout: 2))
         feedback.click()
         XCTAssertTrue(app.staticTexts["Send Feedback"].waitForExistence(timeout: 3))
+        app.typeKey("w", modifierFlags: .command)
     }
 
     func testReadAgeMenuStreamsCountsAndCapsAtOneWeek() {
@@ -46,39 +54,32 @@ final class MacNewsShellSmokeUITests: XCTestCase {
         app.launchArguments = [
             "--ui-testing-news-shell", "--ui-testing-read-age", "--ui-testing-read-age-stream",
         ]
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         app.launch()
-        let markRead = app.buttons["feed-mark-all-read"]
+        if !app.windows.firstMatch.waitForExistence(timeout: 2) { app.typeKey("n", modifierFlags: .command) }
+        let markRead = app.descendants(matching: .any)["feed-mark-all-read"].firstMatch
         XCTAssertTrue(markRead.waitForExistence(timeout: 5))
-        markRead.rightClick()
-        let firstDay = app.menuItems["mark-read-age-1"]
+        markRead.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).click()
+        let firstDay = markRead.menuItems["1 Day (6+)"].firstMatch
         XCTAssertTrue(firstDay.waitForExistence(timeout: 2))
         XCTAssertFalse(firstDay.isEnabled)
-        let week = app.menuItems["mark-read-age-7"]
+        // macOS snapshots a menu when it opens. Reopen once the stream has finished.
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["Counts Loaded"].waitForExistence(timeout: 10))
+        markRead.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).click()
+        let week = markRead.menuItems["1 Week (1)"].firstMatch
         XCTAssertTrue(week.waitForExistence(timeout: 10))
         XCTAssertTrue(week.isEnabled)
-        XCTAssertFalse(app.menuItems["mark-read-age-8"].exists)
+        XCTAssertFalse(markRead.menuItems["8 Days (1)"].exists)
         week.click()
         XCTAssertTrue(app.staticTexts["Mark Older Stories As Read?"].waitForExistence(timeout: 3))
         app.buttons["Cancel"].click()
     }
 
     private func selectRoot(_ title: String, in app: XCUIApplication) {
-        let radio = app.radioButtons[title].firstMatch
-        if radio.exists && radio.isHittable { radio.click(); return }
-        let tab = app.tabBars.buttons[title].firstMatch
-        if tab.exists && tab.isHittable { tab.click(); return }
-        if let button = app.buttons.matching(identifier: title).allElementsBoundByIndex.first(where: { $0.isHittable }) {
-            button.click()
-            return
-        }
-        for label in ["ToggleSidebar", "ToggleSideBar", "Toggle sidebar", "Show Sidebar"] {
-            let toggle = app.buttons[label].firstMatch
-            if toggle.exists && toggle.isHittable { toggle.click(); break }
-        }
-        let button = app.buttons[title].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "Missing native \(title) destination")
-        XCTAssertTrue(button.isHittable)
-        button.click()
+        let row = app.staticTexts[title].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Missing native \(title) destination")
+        row.click()
     }
 
     private func content(for tab: String, in app: XCUIApplication) -> XCUIElement {

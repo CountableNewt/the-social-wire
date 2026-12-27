@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as ProfileLinks from "@/lib/profileLinks";
 import * as TealClient from "@/lib/tealListeningStatus";
@@ -54,6 +54,13 @@ describe("tealListeningStatus parser and loader", () => {
     expect(parsed?.trackName).toBe("Crawling Towards the Light");
     expect(parsed?.artists).toEqual(["Strange Changes"]);
     expect(parsed?.url).toBeUndefined();
+  });
+
+  it("rejects future tracks and malformed explicit expiry instead of assuming active playback", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    const item = { trackName: "Not Playing" };
+    expect(TealClient.parseTealListeningStatus({ time: now + 1_000, item }, undefined, now)).toBeNull();
+    expect(TealClient.parseTealListeningStatus({ time: now, expiry: "invalid", item }, undefined, now)).toBeNull();
   });
 
   it("returns null for expired status records", () => {
@@ -154,6 +161,24 @@ describe("ProfileTealListeningChip", () => {
     const chip = await screen.findByRole("status", { name: "Listening to Nude by Radiohead on teal.fm" });
     expect(chip.textContent).toContain("Nude");
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("hides both sizes at expiry, including on a fresh mount with cached data", async () => {
+    const now = Date.now();
+    const name = "Listening to Ephemeral on teal.fm";
+    const key = ["actorTealListeningStatus", actorDid];
+    cache.setQueryData(key, { trackName: "Ephemeral", artists: [], startedAt: now, expiresAt: now + 200 });
+    const view = render(<QueryClientProvider client={cache}>
+      <ProfileTealListeningChip did={actorDid} />
+      <ProfileTealListeningChip did={actorDid} compact />
+    </QueryClientProvider>);
+    expect(screen.getAllByLabelText(name)).toHaveLength(2);
+    await waitFor(() => expect(screen.queryAllByLabelText(name)).toHaveLength(0));
+    view.unmount();
+    render(<QueryClientProvider client={cache}>
+      <ProfileTealListeningChip did={actorDid} active={false} />
+    </QueryClientProvider>);
+    expect(screen.queryByLabelText(name)).toBeNull();
   });
 
   it("renders nothing when the user is not actively listening", async () => {

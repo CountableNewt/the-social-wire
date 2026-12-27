@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Starts a Bluesky live post: each update publishes as the next post in one thread.
 struct NewLivePostView: View {
+    @Environment(\.socialTerms) private var terms
     @Environment(LivePostModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
@@ -17,7 +18,9 @@ struct NewLivePostView: View {
                     TextField("Title", text: $title)
                         .focused($isFocused)
                     TextField("Tags", text: $tags)
+#if os(iOS)
                         .textInputAutocapitalization(.never)
+#endif
                         .autocorrectionDisabled()
                 } footer: {
                     Text("Separate tags with spaces or commas. The title and tags are added to every update.")
@@ -45,8 +48,8 @@ struct NewLivePostView: View {
                     Section { Text(error).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle("New Live Post")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("New Live \(terms.post.rawValue)")
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(model.isWorking)

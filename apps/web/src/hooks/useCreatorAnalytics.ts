@@ -86,5 +86,5 @@ export function useCreatorAnalytics(days: number, accountDid?: string) {
       }
     },
   });
-  return { blueskyQuery, publicationQuery, refresh, collect: () => refresh.mutateAsync({ did: owner!, actingDid: actor!, period: days }) };
+  return { blueskyQuery, publicationQuery, refresh, collect: (options?: { onError?: (error: Error) => void }) => refresh.mutateAsync({ did: owner!, actingDid: actor!, period: days }, options) };
 }

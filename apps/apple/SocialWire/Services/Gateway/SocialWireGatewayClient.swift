@@ -31,6 +31,19 @@ final class SocialWireGatewayClient {
         self.transport = transport
     }
 
+    func marketChart(ticker: String, range: String, expectedViewer: String) async throws -> MarketChart? {
+        let result = try await authorizedRequest(
+            method: "GET", path: "/xrpc/app.thesocialwire.market.getChart",
+            query: ["ticker": ticker, "range": range], body: nil, contentType: nil,
+            expectedViewer: expectedViewer
+        )
+        if result.statusCode == 404 { return nil }
+        guard (200..<300).contains(result.statusCode) else {
+            throw SocialWireError.badResponse("Market chart could not be loaded.")
+        }
+        return try JSONDecoder().decode(MarketChart.self, from: result.body)
+    }
+
     func analyticsSummary(days: Int, refresh: Bool = false, expectedViewer: String) async throws -> CreatorAnalyticsSummary {
         try await analyticsResponse(path: refresh ? "/v1/analytics/refresh" : "/v1/analytics/summary",
                                     query: ["days": String(days), "limit": "50"],

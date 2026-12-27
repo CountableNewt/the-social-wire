@@ -53,11 +53,13 @@ struct ComposerAltTextView: View {
                 } header: {
                     Text("Alt Text")
                 } footer: {
-                    Text("Describe the important visual details for people who can’t see the photo.")
+                    Text(allowsGeneration
+                         ? "Describe the important visual details for people who can’t see the photo. Generated text stays on this device until you publish the post."
+                         : "Describe the important visual details for people who can’t see the photo.")
                 }
             }
             .navigationTitle("Photo Description")
-            .navigationBarTitleDisplayMode(.inline)
+            .platformInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

@@ -42,12 +42,11 @@ export async function createBlueskyPost(args: BlueskyPostInput): Promise<{ uri: 
 }
 
 export async function prepareBlueskyPost(args: BlueskyPostInput): Promise<AppBskyFeedPost.Record> {
-  if (!compilePostText(args.text).text.trim() && !mediaHasContent(args.media)) throw new Error("Write Something Or Add Media Before Posting.");
+  if (!compilePostText(args.text).text.trim() && !mediaHasContent(args.media) && !args.quoteTo) throw new Error("Write Something Or Add Media Before Posting.");
   if (!mediaReady(args.media)) throw new Error("Finish Preparing Attachments Before Posting");
   if (args.media && args.linkPreview) throw new Error("Choose Media Or A Link Preview");
   const length = postTextLength(args.text);
   if (length.graphemes > 300 || length.bytes > 3000) throw new Error("Posts must contain at most 300 characters and 3,000 UTF-8 bytes.");
-  if (args.replyTo && args.quoteTo) throw new Error("Choose either a reply or a quote post.");
   const reply = args.replyTo ? replyReferences(args.replyTo) : undefined;
   const quote = args.quoteTo ? quoteEmbed(args.quoteTo) : undefined;
   args.assertCurrentAccount?.();

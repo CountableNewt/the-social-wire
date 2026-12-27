@@ -1,5 +1,6 @@
 "use client";
 
+import type { AppBskyFeedDefs } from "@atproto/api";
 import type { ArticlePublishInput } from "@/lib/articles/articlePublishingTypes";
 import { listArticlePublications } from "@/lib/articles/articlePublishingClient";
 import { prepareScheduledArticle } from "@/lib/articles/articleSchedulingPreparation";
@@ -105,7 +106,7 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
   const schedules = useQuery({ queryKey: [...key, "schedules"], enabled: enabled && options.includeSchedules !== false && readiness.data?.connected === true, retry: false, staleTime: 15_000,
     queryFn: async ({ signal }) => listSkejSchedules(await requireActor(), signal) });
   const mutation = useMutation({
-    mutationFn: async (action: { kind: "create"; text: string; scheduledAt: string; linkPreview?: ComposeLinkPreview } | { kind: "article"; input: ArticlePublishInput; scheduledAt: string } | { kind: "cancel"; item: SkejScheduleSummary } | { kind: "reschedule"; item: SkejScheduleSummary; scheduledAt: string }) => {
+    mutationFn: async (action: { kind: "create"; text: string; scheduledAt: string; linkPreview?: ComposeLinkPreview; quoteTo?: AppBskyFeedDefs.PostView } | { kind: "article"; input: ArticlePublishInput; scheduledAt: string } | { kind: "cancel"; item: SkejScheduleSummary } | { kind: "reschedule"; item: SkejScheduleSummary; scheduledAt: string }) => {
       if (writing.current) throw new Error("A Scheduling Request Is Already in Progress.");
       writing.current = true;
       let articleSubmitted = false;
@@ -129,7 +130,7 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
           return created;
         }
         if (action.kind === "create") {
-          const created = await createSkejSchedule(actor, action.text, action.scheduledAt, action.linkPreview);
+          const created = await createSkejSchedule(actor, action.text, action.scheduledAt, action.linkPreview, action.quoteTo);
           if (actorDid !== ownerDid) await shareMutation.mutateAsync({ item: created }).catch(() => undefined);
           return created;
         }
@@ -148,7 +149,7 @@ export function useSkejScheduling(ownerDid: string, actorDid: string, options: {
   operatorConnect.searchParams.set("accountDid", ownerDid);
   return { readiness, operatorReadiness, schedules, sharing: sharing.data, sharingStorageAvailable, calendarSharingStatus: (scheduleUri: string) => client.getQueryData<Record<string, CalendarSharingState>>(sharingKey)?.[scheduleUri]?.status, shareToOperator: (item: SkejScheduleSummary) => shareMutation.mutateAsync({ item }), shareCalendarHold: (item: SkejScheduleSummary) => shareMutation.mutateAsync({ item, asActor: true }), connectUrl: connect.href, operatorConnectUrl: operatorConnect.href, pending: mutation.isPending || shareMutation.isPending,
     scheduleArticle: (input: ArticlePublishInput, scheduledAt: string) => mutation.mutateAsync({ kind: "article", input, scheduledAt }),
-    schedule: (text: string, scheduledAt: string, linkPreview?: ComposeLinkPreview) => mutation.mutateAsync({ kind: "create", text, scheduledAt, linkPreview }),
+    schedule: (text: string, scheduledAt: string, linkPreview?: ComposeLinkPreview, quoteTo?: AppBskyFeedDefs.PostView) => mutation.mutateAsync({ kind: "create", text, scheduledAt, linkPreview, quoteTo }),
     cancel: async (item: SkejScheduleSummary) => { await mutation.mutateAsync({ kind: "cancel", item }); },
     reschedule: async (item: SkejScheduleSummary, scheduledAt: string) => { await mutation.mutateAsync({ kind: "reschedule", item, scheduledAt }); },
   };

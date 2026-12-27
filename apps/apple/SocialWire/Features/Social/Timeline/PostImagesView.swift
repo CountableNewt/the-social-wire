@@ -14,7 +14,7 @@ struct PostImagesView: View {
         PhotoCollectionView(items: images, fullWidthAspectRatio: imageAspectRatio) { image in
             imageTile(image)
         }
-        .fullScreenCover(isPresented: fullScreenViewerBinding) {
+        .socialMediaViewer(isPresented: fullScreenViewerBinding) {
             if let selectedImageID {
                 FullScreenImageViewer(
                     images: images,
