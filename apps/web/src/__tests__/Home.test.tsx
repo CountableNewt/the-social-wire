@@ -15,8 +15,12 @@ describe("Landing page feature availability", () => {
       "Publications & Read Later",
       "Themed Publication Cards",
       "Social, Events & Live Streams",
-      "Projects & Multi-Column",
+      "Rich Tangled Embeds",
+      "Multi-Column & Saved Layouts",
     ]);
+
+    expect(cards[3]?.textContent).not.toContain("Saved Layouts");
+    expect(cards[4]?.textContent).not.toContain("Tangled");
 
     const bodyText = document.body.textContent ?? "";
     expect(bodyText).toMatch(/Atmosphere/i);
