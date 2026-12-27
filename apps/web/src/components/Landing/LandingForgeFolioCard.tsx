@@ -1,4 +1,12 @@
 import { ExternalLink, GitBranch, GitCommitHorizontal, Star } from "lucide-react";
+import { ForgeLanguageBar } from "@/components/Social/ForgeEmbed/ForgeLanguageBar";
+import type { ForgeLanguageShare } from "@/lib/forgeEmbed/forgeEmbedTypes";
+
+const LANDING_REPO_LANGUAGES: ForgeLanguageShare[] = [
+  { name: "TypeScript", percentage: 54 },
+  { name: "Go", percentage: 28 },
+  { name: "Swift", percentage: 18 },
+];
 
 function TangledMark() {
   return (
@@ -64,27 +72,7 @@ export function LandingForgeFolioCard() {
               natively whenever a Tangled link is shared in your feed.
             </p>
 
-            <div className="space-y-1.5">
-              <div className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full">
-                <span className="w-[54%] bg-primary" />
-                <span className="w-[28%] bg-sky-400" />
-                <span className="w-[18%] bg-amber-400" />
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-primary" />
-                  TypeScript 54%
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-sky-400" />
-                  Go 28%
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-amber-400" />
-                  Swift 18%
-                </span>
-              </div>
-            </div>
+            <ForgeLanguageBar languages={LANDING_REPO_LANGUAGES} />
           </div>
 
           <div className="forge-dock flex items-center justify-between gap-2 px-3.5 py-2">
