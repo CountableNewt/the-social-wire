@@ -14,10 +14,13 @@ import {
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  canDropOnColumn,
+  canInsertColumnAt,
   cloneColumns,
   createColumnWithPane,
   createMultiColumnId,
   createPane,
+  dropPaneAtColumnIndex,
   dropPaneIntoColumns,
   isMultiColumnConfiguration,
   removePaneFromColumns,
@@ -35,12 +38,14 @@ import {
   type MultiColumnColumn,
   type MultiColumnDragPayload,
   type MultiColumnDragSession,
+  type MultiColumnDropTarget,
   type MultiColumnSectionId,
   type PaneAccountScope,
   type SavedColumnLayout,
 } from "@/lib/multiColumn/types";
 
 const DRAG_ACTIVATION_PX = 6;
+const COLUMN_SEAM_HIT_PX = 20;
 
 export interface MultiColumnLayoutContextValue {
   savedLayouts: SavedColumnLayout[];
@@ -86,11 +91,101 @@ const MultiColumnLayoutContext =
 function hitTestDropZone(
   clientX: number,
   clientY: number,
-): MultiColumnDragSession["hoverTarget"] {
+  columns: readonly MultiColumnColumn[],
+  payload: MultiColumnDragPayload,
+): MultiColumnDropTarget | null {
   if (typeof document === "undefined") return null;
-  const targets = document.querySelectorAll<HTMLElement>("[data-multicolumn-drop-id]");
-  for (const el of targets) {
-    const rect = el.getBoundingClientRect();
+
+  // Multi-column desktop workspace: full-column targets, between-column seams, and full end skeleton.
+  const scrollContainer = document.querySelector<HTMLElement>(
+    '[data-multicolumn-scroll="true"]',
+  );
+  if (scrollContainer) {
+    const scrollRect = scrollContainer.getBoundingClientRect();
+    if (
+      clientX < scrollRect.left ||
+      clientX > scrollRect.right ||
+      clientY < scrollRect.top ||
+      clientY > scrollRect.bottom
+    ) {
+      return null;
+    }
+
+    const colEls = Array.from(
+      scrollContainer.querySelectorAll<HTMLElement>("[data-multicolumn-column-id]"),
+    );
+    const colRects = colEls.map((el) => ({
+      columnId: el.dataset.multicolumnColumnId ?? "",
+      rect: el.getBoundingClientRect(),
+    }));
+
+    if (colRects.length > 0) {
+      const endIndex = columns.length;
+      const lastRect = colRects[colRects.length - 1].rect;
+      const endEl = scrollContainer.querySelector<HTMLElement>(
+        '[data-multicolumn-end-drop="true"]',
+      );
+      const endRect = endEl?.getBoundingClientRect();
+
+      // 1. End drop zone: anywhere past the last column (or right edge of last column / over skeleton)
+      const overEndArea =
+        (endRect &&
+          endRect.width > 0 &&
+          clientX >= endRect.left &&
+          clientX <= endRect.right) ||
+        clientX >= lastRect.right - COLUMN_SEAM_HIT_PX;
+      if (overEndArea && canInsertColumnAt(columns, payload, endIndex)) {
+        return { kind: "end" };
+      }
+
+      // 2. Leading edge before column 0
+      const firstRect = colRects[0].rect;
+      if (
+        firstRect.left >= scrollRect.left - COLUMN_SEAM_HIT_PX &&
+        clientX <= firstRect.left + COLUMN_SEAM_HIT_PX &&
+        canInsertColumnAt(columns, payload, 0)
+      ) {
+        return { kind: "between", index: 0 };
+      }
+
+      // 3. Seams between adjacent columns
+      for (let i = 1; i < colRects.length; i += 1) {
+        const prevRect = colRects[i - 1].rect;
+        const nextRect = colRects[i].rect;
+        if (
+          clientX >= prevRect.right - COLUMN_SEAM_HIT_PX &&
+          clientX <= nextRect.left + COLUMN_SEAM_HIT_PX &&
+          canInsertColumnAt(columns, payload, i)
+        ) {
+          return { kind: "between", index: i };
+        }
+      }
+
+      // 4. Full-column drop target ("Stack as Tab")
+      for (const { columnId, rect } of colRects) {
+        if (
+          columnId &&
+          rect.width > 0 &&
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top &&
+          clientY <= rect.bottom &&
+          canDropOnColumn(columns, payload, columnId)
+        ) {
+          return { kind: "column", columnId };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // Solo single-view promotion target (SidebarInset)
+  const soloEl = document.querySelector<HTMLElement>(
+    '[data-multicolumn-drop-id="solo"]',
+  );
+  if (soloEl) {
+    const rect = soloEl.getBoundingClientRect();
     if (
       clientX >= rect.left &&
       clientX <= rect.right &&
@@ -98,14 +193,13 @@ function hitTestDropZone(
       clientY <= rect.bottom &&
       rect.width > 0
     ) {
-      const columnId = el.dataset.multicolumnDropId;
-      if (!columnId) continue;
       const ratio = (clientX - rect.left) / rect.width;
       const zone: DropZone =
         ratio < 0.31 ? "left" : ratio > 0.69 ? "right" : "middle";
-      return { columnId, zone };
+      return { kind: "solo", zone };
     }
   }
+
   return null;
 }
 
@@ -185,43 +279,58 @@ export function MultiColumnLayoutProvider({ children }: { children: ReactNode })
   const commitDrop = useCallback(
     (
       payload: MultiColumnDragPayload,
-      target: NonNullable<MultiColumnDragSession["hoverTarget"]>,
+      target: MultiColumnDropTarget,
     ) => {
       const current = stateRef.current;
       let baseColumns = current.columns;
-      let resolvedTargetId: string | null =
-        target.columnId === "solo" ? null : target.columnId;
-
-      // Promoting from normal single-page view into multi-column with zero setup!
-      if (!isMultiColumnConfiguration(baseColumns) && current.activeSavedLayoutId === null) {
-        const currentParams =
-          typeof window !== "undefined"
-            ? new URLSearchParams(window.location.search)
-            : null;
-        const currentSection = sectionIdFromRoute(
-          current.pathname,
-          currentParams,
-        );
-        const soloPane = createPane(currentSection);
-        const soloColumn = createColumnWithPane(soloPane, DEFAULT_COLUMN_WIDTH);
-        baseColumns = [soloColumn];
-        resolvedTargetId = soloColumn.id;
-      }
 
       const source =
         payload.kind === "pane"
           ? ({ kind: "existing", paneId: payload.paneId } as const)
           : ({ kind: "new", pane: createPane(payload.section) } as const);
 
-      const result = dropPaneIntoColumns(
-        baseColumns,
-        source,
-        resolvedTargetId,
-        target.zone,
-      );
+      let result;
+      if (target.kind === "solo") {
+        // Promoting from normal single-page view into multi-column with zero setup!
+        let resolvedTargetId: string | null = null;
+        if (
+          !isMultiColumnConfiguration(baseColumns) &&
+          current.activeSavedLayoutId === null
+        ) {
+          const currentParams =
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search)
+              : null;
+          const currentSection = sectionIdFromRoute(
+            current.pathname,
+            currentParams,
+          );
+          const soloPane = createPane(currentSection);
+          const soloColumn = createColumnWithPane(soloPane, DEFAULT_COLUMN_WIDTH);
+          baseColumns = [soloColumn];
+          resolvedTargetId = soloColumn.id;
+        }
+        result = dropPaneIntoColumns(
+          baseColumns,
+          source,
+          resolvedTargetId,
+          target.zone,
+        );
+      } else if (target.kind === "column") {
+        result = dropPaneIntoColumns(
+          baseColumns,
+          source,
+          target.columnId,
+          "middle",
+        );
+      } else if (target.kind === "between") {
+        result = dropPaneAtColumnIndex(baseColumns, source, target.index);
+      } else {
+        result = dropPaneAtColumnIndex(baseColumns, source, baseColumns.length);
+      }
 
       if (result.rejectedReason === "max-columns") {
-        showStatus("Maximum of 10 columns reached. Drop in the center of a column to stack as a tab.");
+        showStatus("Maximum of 10 columns reached. Drop over a column to stack as a tab.");
         return;
       }
       if (result.rejectedReason === "noop") {
@@ -256,7 +365,12 @@ export function MultiColumnLayoutProvider({ children }: { children: ReactNode })
           activated = true;
         }
         moveEvent.preventDefault();
-        latestHover = hitTestDropZone(moveEvent.clientX, moveEvent.clientY);
+        latestHover = hitTestDropZone(
+          moveEvent.clientX,
+          moveEvent.clientY,
+          stateRef.current.columns,
+          payload,
+        );
         setDragSession({
           payload,
           clientX: moveEvent.clientX,

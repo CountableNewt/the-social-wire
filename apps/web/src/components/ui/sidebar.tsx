@@ -490,7 +490,7 @@ function SidebarInset({ className, children, ...props }: React.ComponentProps<"m
   const active = !!multiColumn?.isMultiColumnActive
   const dragSession = multiColumn?.dragSession ?? null
   const soloHoverZone =
-    !active && dragSession?.hoverTarget?.columnId === "solo"
+    !active && dragSession?.hoverTarget?.kind === "solo"
       ? dragSession.hoverTarget.zone
       : null
 

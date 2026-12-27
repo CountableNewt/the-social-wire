@@ -6,6 +6,7 @@ import {
   MIN_COLUMN_WIDTH,
   type DropZone,
   type MultiColumnColumn,
+  type MultiColumnDragPayload,
   type MultiColumnPane,
   type MultiColumnSectionId,
   type PaneAccountScope,
@@ -119,8 +120,11 @@ export function dropPaneIntoColumns(
       };
     }
 
-    // Dropping a lone-tab column onto itself is a no-op
-    if (found.column.id === targetColumnId && found.column.tabs.length === 1) {
+    // Dropping a lone-tab column onto itself, or stacking a tab onto its own column, is a no-op
+    if (
+      found.column.id === targetColumnId &&
+      (found.column.tabs.length === 1 || zone === "middle")
+    ) {
       return {
         columns: nextColumns,
         focusedColumnId: found.column.id,
@@ -188,6 +192,131 @@ function insertPane(
         : targetIndex + 1;
   columns.splice(insertAt, 0, newColumn);
   return { columns, focusedColumnId: newColumn.id };
+}
+
+/**
+ * Whether dropping `payload` onto `columnId` (stacking as a tab) is a meaningful action.
+ */
+export function canDropOnColumn(
+  columns: readonly MultiColumnColumn[],
+  payload: MultiColumnDragPayload,
+  columnId: string,
+): boolean {
+  if (payload.kind !== "pane") return true;
+  const found = findPaneLocation(columns, payload.paneId);
+  return !found || found.column.id !== columnId;
+}
+
+/**
+ * Whether inserting a new column (or reordering an existing pane into its own column)
+ * at `insertIndex` (0 = before first, 1..n-1 = between columns, n = end) is allowed.
+ */
+export function canInsertColumnAt(
+  columns: readonly MultiColumnColumn[],
+  payload: MultiColumnDragPayload,
+  insertIndex: number,
+): boolean {
+  if (payload.kind === "section") {
+    return columns.length < MAX_COLUMNS;
+  }
+  const found = findPaneLocation(columns, payload.paneId);
+  if (!found) return false;
+  if (found.column.tabs.length === 1) {
+    return (
+      insertIndex !== found.columnIndex &&
+      insertIndex !== found.columnIndex + 1
+    );
+  }
+  return columns.length < MAX_COLUMNS;
+}
+
+/**
+ * Inserts a new pane or moves an existing pane as its own column at `insertIndex`
+ * (0 = before first column, 1..columns.length-1 = between columns, columns.length = end).
+ */
+export function dropPaneAtColumnIndex(
+  columns: readonly MultiColumnColumn[],
+  source:
+    | { kind: "new"; pane: MultiColumnPane }
+    | { kind: "existing"; paneId: string },
+  insertIndex: number,
+): DropResult {
+  const nextColumns: MultiColumnColumn[] = columns.map((col) => ({
+    ...col,
+    tabs: [...col.tabs],
+  }));
+  const clampedIndex = Math.max(0, Math.min(nextColumns.length, insertIndex));
+
+  if (source.kind === "existing") {
+    const found = findPaneLocation(nextColumns, source.paneId);
+    if (!found) {
+      return {
+        columns: nextColumns,
+        focusedColumnId: nextColumns[0]?.id ?? null,
+        rejectedReason: "noop",
+      };
+    }
+
+    const isLoneTab = found.column.tabs.length === 1;
+    if (
+      isLoneTab &&
+      (clampedIndex === found.columnIndex ||
+        clampedIndex === found.columnIndex + 1)
+    ) {
+      return {
+        columns: nextColumns,
+        focusedColumnId: found.column.id,
+        rejectedReason: "noop",
+      };
+    }
+
+    if (!isLoneTab && nextColumns.length >= MAX_COLUMNS) {
+      return {
+        columns: nextColumns,
+        focusedColumnId: found.column.id,
+        rejectedReason: "max-columns",
+      };
+    }
+
+    const [movedPane] = found.column.tabs.splice(found.tabIndex, 1);
+    let adjustedIndex = clampedIndex;
+
+    if (isLoneTab) {
+      nextColumns.splice(found.columnIndex, 1);
+      if (found.columnIndex < adjustedIndex) {
+        adjustedIndex -= 1;
+      }
+      const movedColumn: MultiColumnColumn = {
+        ...found.column,
+        selectedPaneId: movedPane.id,
+        tabs: [movedPane],
+      };
+      nextColumns.splice(adjustedIndex, 0, movedColumn);
+      return { columns: nextColumns, focusedColumnId: movedColumn.id };
+    }
+
+    if (found.column.selectedPaneId === movedPane.id) {
+      found.column.selectedPaneId =
+        found.column.tabs[
+          Math.min(found.tabIndex, found.column.tabs.length - 1)
+        ].id;
+    }
+    const newColumn = createColumnWithPane(movedPane);
+    nextColumns.splice(adjustedIndex, 0, newColumn);
+    return { columns: nextColumns, focusedColumnId: newColumn.id };
+  }
+
+  if (nextColumns.length >= MAX_COLUMNS) {
+    return {
+      columns: nextColumns,
+      focusedColumnId: nextColumns[nextColumns.length - 1]?.id ?? null,
+      rejectedReason: "max-columns",
+    };
+  }
+
+  const newColumn = createColumnWithPane(source.pane);
+  nextColumns.splice(clampedIndex, 0, newColumn);
+  return { columns: nextColumns, focusedColumnId: newColumn.id };
 }
 
 export function removePaneFromColumns(

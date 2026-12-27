@@ -37,6 +37,12 @@ export type PaneAccountScope = "personal" | "all" | (string & {});
 
 export type DropZone = "left" | "middle" | "right";
 
+export type MultiColumnDropTarget =
+  | { kind: "solo"; zone: DropZone }
+  | { kind: "column"; columnId: string }
+  | { kind: "between"; index: number }
+  | { kind: "end" };
+
 export interface MultiColumnPane {
   id: string;
   section: MultiColumnSectionId;
@@ -77,8 +83,5 @@ export interface MultiColumnDragSession {
   payload: MultiColumnDragPayload;
   clientX: number;
   clientY: number;
-  hoverTarget: {
-    columnId: string | "solo";
-    zone: DropZone;
-  } | null;
+  hoverTarget: MultiColumnDropTarget | null;
 }

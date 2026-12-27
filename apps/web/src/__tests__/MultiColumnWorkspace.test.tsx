@@ -95,8 +95,20 @@ function TestHarness() {
   return (
     <div>
       <SidebarLayoutsTab />
+      <button
+        type="button"
+        data-testid="drag-home-source"
+        onPointerDown={(event) => layout.startSectionDrag(event, "social:home", "Home")}
+      >
+        Drag Home
+      </button>
       <div data-testid="active-flag">{layout.isMultiColumnActive ? "multi" : "single"}</div>
       <div data-testid="col-count">{layout.columns.length}</div>
+      <div data-testid="col-sections">
+        {layout.columns
+          .map((col) => col.tabs.map((tab) => tab.section).join("+"))
+          .join(",")}
+      </div>
       <div data-testid="first-width">{layout.columns[0]?.width ?? 0}</div>
       {layout.isMultiColumnActive ? <MultiColumnWorkspace /> : null}
     </div>
@@ -176,5 +188,116 @@ describe("MultiColumnWorkspace & SidebarLayoutsTab", () => {
     expect(document.querySelector('[data-multicolumn-workspace="desktop"]')).not.toBeNull();
     expect(screen.getByTestId("col-count").textContent).toBe("2");
     expect(screen.getByTestId("first-width").textContent).toBe(String(WIDE_COLUMN_WIDTH));
+  });
+
+  it("shows full column drop overlays, inserts between columns, and shows a full skeleton at the end", async () => {
+    const colA = createColumnWithPane(createPane("reader:subscribed"), 400);
+    const colB = createColumnWithPane(createPane("social:notifications"), 400);
+    saveSavedLayouts(window.localStorage, viewerDid, [
+      {
+        id: "lay_drop",
+        name: "Two Columns",
+        updatedAt: Date.now(),
+        columns: [colA, colB],
+      },
+    ]);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SidebarProvider>
+          <MultiColumnLayoutProvider>
+            <TestHarness />
+          </MultiColumnLayoutProvider>
+        </SidebarProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Saved Layouts" }));
+    fireEvent.click(await screen.findByText("Two Columns"));
+
+    const mockRect = (left: number, width: number): DOMRect =>
+      ({
+        left,
+        right: left + width,
+        top: 60,
+        bottom: 760,
+        width,
+        height: 700,
+        x: left,
+        y: 60,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    const scrollEl = document.querySelector<HTMLElement>('[data-multicolumn-scroll="true"]')!;
+    scrollEl.getBoundingClientRect = () => mockRect(200, 1800);
+
+    const mockColumnRects = () => {
+      const colEls = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-multicolumn-column-id]"),
+      );
+      colEls.forEach((el, idx) => {
+        el.getBoundingClientRect = () => mockRect(200 + idx * 408, 400);
+      });
+      const endEl = document.querySelector<HTMLElement>('[data-multicolumn-end-drop="true"]');
+      if (endEl) {
+        endEl.getBoundingClientRect = () => mockRect(200 + colEls.length * 408, 400);
+      }
+    };
+
+    const dragSource = screen.getByTestId("drag-home-source");
+
+    // 1. Drag over the middle of column 0 -> full column overlay lights up, drop stacks as tab
+    mockColumnRects();
+    fireEvent.pointerDown(dragSource, { button: 0, pointerType: "mouse", clientX: 50, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: 400, clientY: 300 });
+    mockColumnRects();
+    fireEvent.pointerMove(window, { clientX: 400, clientY: 305 });
+
+    const colOverlays = document.querySelectorAll('[data-multicolumn-drop-overlay="column"]');
+    expect(colOverlays).toHaveLength(2);
+    expect(colOverlays[0].getAttribute("data-drop-lit")).toBe("true");
+    expect(document.querySelector('[data-multicolumn-end-drop="true"]')).not.toBeNull();
+    fireEvent.pointerUp(window, { clientX: 400, clientY: 305 });
+
+    expect(screen.getByTestId("col-count").textContent).toBe("2");
+    expect(screen.getByTestId("col-sections").textContent).toBe(
+      "reader:subscribed+social:home,social:notifications",
+    );
+
+    // 2. Drag between column 0 (200..600) and column 1 (608..1008) -> between zone lights up, drop inserts between
+    mockColumnRects();
+    fireEvent.pointerDown(dragSource, { button: 0, pointerType: "mouse", clientX: 50, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: 604, clientY: 300 });
+    mockColumnRects();
+    fireEvent.pointerMove(window, { clientX: 604, clientY: 305 });
+
+    const betweenZone = document.querySelector('[data-multicolumn-between-index="1"]');
+    expect(betweenZone?.getAttribute("data-drop-lit")).toBe("true");
+    fireEvent.pointerUp(window, { clientX: 604, clientY: 305 });
+
+    expect(screen.getByTestId("col-count").textContent).toBe("3");
+    expect(screen.getByTestId("col-sections").textContent).toBe(
+      "reader:subscribed+social:home,social:home,social:notifications",
+    );
+
+    // 3. Drag past the last column -> full skeleton at end lights up, drop appends at end
+    mockColumnRects();
+    fireEvent.pointerDown(dragSource, { button: 0, pointerType: "mouse", clientX: 50, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: 1550, clientY: 300 });
+    mockColumnRects();
+    fireEvent.pointerMove(window, { clientX: 1550, clientY: 305 });
+
+    const endSkeleton = document.querySelector('[data-multicolumn-end-drop="true"]');
+    expect(endSkeleton?.getAttribute("data-drop-lit")).toBe("true");
+    fireEvent.pointerUp(window, { clientX: 1550, clientY: 305 });
+
+    expect(screen.getByTestId("col-count").textContent).toBe("4");
+    expect(screen.getByTestId("col-sections").textContent).toBe(
+      "reader:subscribed+social:home,social:home,social:notifications,social:home",
+    );
   });
 });
