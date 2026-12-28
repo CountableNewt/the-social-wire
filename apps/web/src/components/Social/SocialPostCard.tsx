@@ -119,7 +119,7 @@ export function SocialPostCard({
         <div className="flex min-w-0 flex-wrap gap-1.5">
           {item.sourceFeed && (
             <a href={socialFeedHref(item.sourceFeed)} aria-label={`From Feed: ${item.sourceFeed.name}`}
-              className="inline-flex max-w-full items-center gap-1.5 self-start rounded-2xl border border-yellow-300 bg-yellow-100 px-2 py-1 text-xs text-yellow-950 hover:underline dark:border-yellow-700 dark:bg-yellow-950 dark:text-yellow-200">
+              className="inline-flex max-w-full items-center gap-1.5 self-start rounded-2xl border social-attribution-chip px-2 py-1 text-xs [--action-hue:100] [--action-light-fill:0.955_0.075] [--action-dark-fill:0.36_0.09] hover:underline">
               <SocialFeedAvatar feed={item.sourceFeed} compact />
               <span className="truncate">{item.sourceFeed.name}</span>
             </a>
