@@ -4,21 +4,24 @@ import SwiftUI
 struct AccountLabelsView: View {
     let author: TimelineAuthor
     let moderationLabels: [TimelineLabel]
+    var excludingShinyLabel = false
 
     @Environment(AppServices.self) private var services
     @State private var isShowingAllLabels = false
 
     private let visibleBadgeLimit = 2
 
-    init(author: TimelineAuthor, moderationLabels: [TimelineLabel] = []) {
+    init(author: TimelineAuthor, moderationLabels: [TimelineLabel] = [], excludingShinyLabel: Bool = false) {
         self.author = author
         self.moderationLabels = moderationLabels
+        self.excludingShinyLabel = excludingShinyLabel
     }
 
     private var badges: [AccountBadgeItem] {
         var seen = Set<String>()
         return (author.labels + moderationLabels).compactMap {
             guard $0.value != "bot", !$0.isNegation,
+                  !(excludingShinyLabel && ShinyPostLabel.isShiny($0)),
                   services.moderation.snapshot?.showsBadge(source: $0.source, value: $0.value) != false else { return nil }
             guard seen.insert($0.id).inserted else { return nil }
             return AccountBadgeItem(

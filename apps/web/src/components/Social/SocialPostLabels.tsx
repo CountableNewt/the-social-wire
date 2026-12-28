@@ -1,30 +1,32 @@
 "use client";
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { AppBskyFeedDefs } from "@atproto/api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { localizedSocialLabel } from "@/lib/socialModerationClient";
-import { socialPostLabels } from "@/lib/socialPostLabels";
+import { socialPostLabels, type SocialPostLabel } from "@/lib/socialPostLabels";
 import type { SocialModerationOpts } from "@/lib/socialModerationTypes";
 import { isDevDebugUiEnabled } from "@/lib/appEnv";
 import { SocialLabelerAvatar } from "./SocialLabelerAvatar";
 
-export function SocialPostLabels({ post, moderation }: { post: AppBskyFeedDefs.PostView; moderation: SocialModerationOpts }) {
+export function SocialPostLabelsDialog({
+  labels,
+  open,
+  onOpenChange,
+  children,
+}: {
+  labels: readonly SocialPostLabel[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
   const terms = useSocialTerminology();
-  const [open, setOpen] = useState(false);
-  const labels = socialPostLabels(post, moderation);
-  if (!labels.length) return null;
   const languages = typeof navigator === "undefined" ? ["en"] : navigator.languages;
   const showDid = isDevDebugUiEnabled();
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <div className="flex flex-wrap gap-2">
-      {labels.slice(0, 2).map(label => <button key={label.key} type="button" className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs text-muted-foreground hover:bg-muted" onClick={event => { event.stopPropagation(); setOpen(true); }}>
-        <SocialLabelerAvatar avatar={label.avatar} />{localizedSocialLabel(label.definition, languages).name}
-      </button>)}
-      {labels.length > 2 ? <button type="button" className="rounded-full border px-2 py-1 text-xs text-muted-foreground hover:bg-muted" onClick={event => { event.stopPropagation(); setOpen(true); }}>+{labels.length - 2} {labels.length === 3 ? "Label" : "Labels"}</button> : null}
-    </div>
+  return <Dialog open={open} onOpenChange={onOpenChange}>
+    {children}
     <DialogContent className="sm:max-w-lg">
       <DialogTitle>{terms.post} Labels</DialogTitle>
       <DialogDescription>Labels applied to this {terms.post} or its author.</DialogDescription>
@@ -48,4 +50,28 @@ export function SocialPostLabels({ post, moderation }: { post: AppBskyFeedDefs.P
       <Link href="/me/settings#social-moderation" className="text-sm text-primary hover:underline">Manage Labelers</Link>
     </DialogContent>
   </Dialog>;
+}
+
+export function SocialPostLabels({
+  post,
+  moderation,
+  excludeKeys,
+}: {
+  post: AppBskyFeedDefs.PostView;
+  moderation: SocialModerationOpts;
+  excludeKeys?: ReadonlySet<string>;
+}) {
+  const [open, setOpen] = useState(false);
+  const allLabels = socialPostLabels(post, moderation);
+  const visibleLabels = excludeKeys?.size ? allLabels.filter(label => !excludeKeys.has(label.key)) : allLabels;
+  if (!visibleLabels.length) return null;
+  const languages = typeof navigator === "undefined" ? ["en"] : navigator.languages;
+  return <SocialPostLabelsDialog labels={allLabels} open={open} onOpenChange={setOpen}>
+    <div className="flex flex-wrap gap-2">
+      {visibleLabels.slice(0, 2).map(label => <button key={label.key} type="button" className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs text-muted-foreground hover:bg-muted" onClick={event => { event.stopPropagation(); setOpen(true); }}>
+        <SocialLabelerAvatar avatar={label.avatar} />{localizedSocialLabel(label.definition, languages).name}
+      </button>)}
+      {visibleLabels.length > 2 ? <button type="button" className="rounded-full border px-2 py-1 text-xs text-muted-foreground hover:bg-muted" onClick={event => { event.stopPropagation(); setOpen(true); }}>+{visibleLabels.length - 2} {visibleLabels.length === 3 ? "Label" : "Labels"}</button> : null}
+    </div>
+  </SocialPostLabelsDialog>;
 }

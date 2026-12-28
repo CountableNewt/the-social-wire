@@ -9,6 +9,7 @@ struct TimelinePostCardView: View {
     var onOpenThread: (() -> Void)? = nil
     var showsReplyAttribution = true
     var isModeratedByParent = false
+    var isShiny = false
     var sourceFeed: PinnedFeed?
     var reposters: [TimelineAuthor]?
     @ScaledMetric(relativeTo: .body) private var avatarSize = 44.0
@@ -77,6 +78,10 @@ struct TimelinePostCardView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 AccountDisplayNameView(author: post.author)
+                                if isShiny {
+                                    Spacer(minLength: 4)
+                                    ShinyCornerSparklesView()
+                                }
                                 Text(
                                     post.createdAt,
                                     format: .relative(presentation: .named, unitsStyle: .abbreviated)
@@ -98,7 +103,8 @@ struct TimelinePostCardView: View {
 
                         AccountLabelsView(
                             author: post.author,
-                            moderationLabels: post.labels
+                            moderationLabels: post.labels,
+                            excludingShinyLabel: isShiny
                         )
 
                         let edit = services.postManagement.edits[post.uri]

@@ -30,7 +30,10 @@ import { SocialFeedAvatar } from "./SocialFeedAvatar";
 import { SocialAttributionChip } from "./SocialAttributionChip";
 import { SocialQuoteAttribution } from "./SocialQuoteAttribution";
 import { SocialPostLabels } from "./SocialPostLabels";
+import { SocialShinyPostFolio } from "./SocialShinyPostFolio";
+import { SocialShinyCornerSparkles } from "./SocialShinySparkles";
 import { SocialPostTimestamp } from "./SocialPostTimestamp";
+import { shinyPostLabel } from "@/lib/socialPostLabels";
 import { socialHttpsUrl, socialPostUrl } from "./socialUrls";
 import { SocialProfileLink } from "./SocialProfileLink";
 import { socialReplyMetadata } from "@/lib/socialReplyMetadata";
@@ -101,9 +104,13 @@ export function SocialPostCard({
     quotedPost.success && AppBskyFeedPost.isRecord(quotedPost.value.value);
   const timestamp = Number.isNaN(Date.parse(record.value.createdAt)) ? post.indexedAt : record.value.createdAt;
   const date = new Date(timestamp);
-  return (
-    <SocialContentWarning key={warningKey} decision={content} label="Post">
-    <article data-analytics-subject={post.uri} data-analytics-surface={analyticsSurface} className={`flex min-w-0 shrink-0 flex-col gap-3 text-card-foreground ${onOpen ? "cursor-pointer" : ""} ${embedded ? "" : "rounded-2xl border bg-card p-4"}`}
+  const shinyLabel = shinyPostLabel(post, moderation);
+  const excludedLabelKeys = shinyLabel ? new Set([shinyLabel.key]) : undefined;
+  const cardSurfaceClass = shinyLabel
+    ? "shiny-folio-sheet rounded-2xl border p-4"
+    : embedded ? "" : "rounded-2xl border bg-card p-4";
+  const article = (
+    <article data-analytics-subject={post.uri} data-analytics-surface={analyticsSurface} className={`flex min-w-0 shrink-0 flex-col gap-3 text-card-foreground ${onOpen ? "cursor-pointer" : ""} ${cardSurfaceClass}`}
       onClick={onOpen ? event => {
         const target = event.target;
         if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('a, button, input, video, audio') && !window.getSelection()?.toString()) { event.stopPropagation(); onOpen(); }
@@ -167,10 +174,21 @@ export function SocialPostCard({
             ) : null}
           </div>
         </div>
-        {!detailedTimestamp ? <SocialPostTimestamp timestamp={timestamp} /> : null}
+        {!detailedTimestamp ? (
+          shinyLabel ? (
+            <div className="ml-auto flex shrink-0 items-start gap-1.5 self-start">
+              <SocialShinyCornerSparkles />
+              <SocialPostTimestamp timestamp={timestamp} />
+            </div>
+          ) : (
+            <SocialPostTimestamp timestamp={timestamp} />
+          )
+        ) : shinyLabel ? (
+          <SocialShinyCornerSparkles className="ml-auto self-start" />
+        ) : null}
       </div>
       {showListening && detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} className="self-start" /> : null}
-      <SocialPostLabels post={post} moderation={moderation} />
+      <SocialPostLabels post={post} moderation={moderation} excludeKeys={excludedLabelKeys} />
       <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={displayRecord} markdown={displayRecord === record.value} cashtags /></div>
       <SocialPostEditHistory record={post.record} />
       {post.embed ? <div data-social-feed-section="embed" className="min-w-0">{
@@ -184,6 +202,14 @@ export function SocialPostCard({
       {href ? <a href={href} aria-label={`Open ${terms.post}`} onClick={onOpen ? event => { event.preventDefault(); onOpen(); } : undefined} className="sr-only focus:not-sr-only focus:rounded focus:px-2 focus:text-primary">Open {terms.post}</a> : null}
       {actions ? <div data-social-feed-section="actions" className="min-w-0">{actions}</div> : null}
     </article>
+  );
+  return (
+    <SocialContentWarning key={warningKey} decision={content} label="Post">
+      {shinyLabel ? (
+        <SocialShinyPostFolio post={post} moderation={moderation} shinyLabel={shinyLabel}>
+          {article}
+        </SocialShinyPostFolio>
+      ) : article}
     </SocialContentWarning>
   );
 }

@@ -15,29 +15,45 @@ struct TimelinePostRow: View {
 
     var body: some View {
         if !services.postManagement.deleted.contains(post.uri) {
+            let shinyLabel = ShinyPostLabel.activeLabel(in: post.labels, moderation: services.moderation.snapshot)
             SocialModerationGate(uri: post.uri, author: post.author, labels: post.labels) {
-            VStack(alignment: .leading, spacing: 8) {
-                TimelinePostCardView(
-                    post: post,
-                    threadPosition: threadPositions.position(for: post.uri),
-                    onOpenThread: openThreadAction,
-                    showsReplyAttribution: showsReplyAttribution,
-                    isModeratedByParent: true,
-                    sourceFeed: sourceFeed,
-                    reposters: reposters
-                )
+                if let shinyLabel {
+                    ShinyPostFolioView(post: post, shinyLabel: shinyLabel) {
+                        rowContent(isShiny: true)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .task(id: post.uri) {
+                        await threadPositions.load(for: post)
+                    }
+                } else {
+                    rowContent(isShiny: false)
+                        .padding(.vertical, 6)
+                        .accessibilityElement(children: .contain)
+                        .task(id: post.uri) {
+                            await threadPositions.load(for: post)
+                        }
+                }
+            }
+        }
+    }
 
-                PostActionsView(post: post)
-                    .padding(.leading, avatarSize + 10)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
-            }
-            .padding(.vertical, 6)
-            .accessibilityElement(children: .contain)
-            .task(id: post.uri) {
-                await threadPositions.load(for: post)
-            }
-            }
+    private func rowContent(isShiny: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TimelinePostCardView(
+                post: post,
+                threadPosition: threadPositions.position(for: post.uri),
+                onOpenThread: openThreadAction,
+                showsReplyAttribution: showsReplyAttribution,
+                isModeratedByParent: true,
+                isShiny: isShiny,
+                sourceFeed: sourceFeed,
+                reposters: reposters
+            )
+
+            PostActionsView(post: post)
+                .padding(.leading, avatarSize + 10)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
         }
     }
 
