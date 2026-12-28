@@ -1045,7 +1045,7 @@ html:is([data-theme="sepia"], [data-theme="charcoal"]) {
 /* Keep relationship badge contrast while preserving each action's hue. */
 @layer components {
   .social-attribution-chip {
-    background-color: oklch(0.955 0.032 var(--action-hue));
+    background-color: oklch(var(--action-light-fill, 0.955 0.032) var(--action-hue));
     border-color: oklch(0.68 0.12 var(--action-hue) / 0.48);
     color: oklch(0.38 0.145 var(--action-hue));
   }
