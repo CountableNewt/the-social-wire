@@ -111,6 +111,10 @@ func TestGroupedTelemetryRetainedDriverHasConstantWireCost(t *testing.T) {
 						t.Fatal(err)
 					}
 					defer db.Close()
+					// The writer connects lazily; measure a warm instance's batch cost.
+					if err := db.Writer().PingContext(t.Context()); err != nil {
+						t.Fatal(err)
+					}
 					store := NewStore(db, "dev", nil)
 					signals := []Signal{}
 					for range n {

@@ -142,7 +142,7 @@ type tursoRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f tursoRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestOpenTursoUsesSinglePoolSeparateCredentialsAndVerifiedForeignKeys(t *testing.T) {
+func TestOpenTursoUsesSeparatePoolsSeparateCredentialsAndVerifiedForeignKeys(t *testing.T) {
 	for _, test := range []struct{ scheme, foreignKeys string }{{"turso", "1"}, {"libsql", "1"}, {"https", "1"}, {"libsql", "0"}} {
 		t.Run(test.scheme+"/"+test.foreignKeys, func(t *testing.T) {
 			foreignKeys := test.foreignKeys
@@ -210,8 +210,11 @@ func TestOpenTursoUsesSinglePoolSeparateCredentialsAndVerifiedForeignKeys(t *tes
 				t.Fatal(err)
 			}
 			defer db.Close()
-			if !db.IsRemote() || db.Reader() != db.Writer() || db.Path != "" {
-				t.Fatal("remote store retained a local file/read pool")
+			if !db.IsRemote() || db.Path != "" {
+				t.Fatal("remote store retained a local file")
+			}
+			if db.Reader() == db.Writer() || db.Writer().Stats().MaxOpenConnections != 1 {
+				t.Fatal("queued writers can occupy the read pool")
 			}
 			if len(queries) < 3 || queries[0] != "PRAGMA foreign_keys=ON; SELECT 1" || queries[1] != "PRAGMA foreign_keys" {
 				t.Fatalf("FK setup missing: %v", queries)
