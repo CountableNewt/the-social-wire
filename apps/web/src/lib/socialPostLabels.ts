@@ -3,7 +3,14 @@ import { safeSocialFeedAvatarUrl } from "@/lib/blueskySocialClient";
 import { socialLabelVisibility } from "@/lib/socialModerationClient";
 import type { SocialModerationOpts } from "@/lib/socialModerationTypes";
 
+export const SHINY_POSTS_LABELER_DID = "did:plc:lr5smbne6sydt7gjymthx3ld";
+export const SHINY_POST_LABEL_VALUE = "shiny";
+
 export type SocialPostLabel = { key: string; source: string; self: boolean; avatar?: string; displayName?: string; handle?: string; definition: InterpretedLabelValueDefinition };
+
+export function isShinyPostLabel(label: SocialPostLabel): boolean {
+  return !label.self && label.source === SHINY_POSTS_LABELER_DID && label.definition.identifier === SHINY_POST_LABEL_VALUE;
+}
 
 type LabelSubjectProfile = AppBskyActorDefs.ProfileViewBasic | AppBskyActorDefs.ProfileView | AppBskyActorDefs.ProfileViewDetailed;
 
@@ -49,6 +56,11 @@ function resolveSocialLabels(
 /** Display only active labels with definitions from a subscribed service or the SDK. */
 export function socialPostLabels(post: AppBskyFeedDefs.PostView, moderation: SocialModerationOpts, now = Date.now()): SocialPostLabel[] {
   return resolveSocialLabels([...(post.labels ?? []), ...(post.author.labels ?? [])], post.author, moderation, now);
+}
+
+/** Return the active Shiny Posts! label applied to this post, if subscribed and visible. */
+export function shinyPostLabel(post: AppBskyFeedDefs.PostView, moderation: SocialModerationOpts, now = Date.now()): SocialPostLabel | undefined {
+  return resolveSocialLabels(post.labels ?? [], post.author, moderation, now).find(isShinyPostLabel);
 }
 
 /** Display active profile labels with definitions from a subscribed service or the SDK. */

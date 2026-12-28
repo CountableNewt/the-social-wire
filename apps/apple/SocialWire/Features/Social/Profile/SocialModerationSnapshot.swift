@@ -121,6 +121,10 @@ struct SocialModerationSnapshot: Sendable {
         return result
     }
 
+    func isSubscribed(to labelerDID: String) -> Bool {
+        activeLabelers.contains(labelerDID)
+    }
+
     func showsBadge(source: String, value: String) -> Bool {
         guard let definition = definitions[source]?[value] else { return true }
         let visibility = scoped[source]?[value] ?? global[value] ?? definition.visibility
