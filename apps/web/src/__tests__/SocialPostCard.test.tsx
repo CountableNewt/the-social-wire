@@ -195,7 +195,11 @@ describe("Social Post Rendering", () => {
     const element = document.createElement("div");
     element.innerHTML = card(value);
     const chip = element.querySelector('a[aria-label="From Feed: Science"]')!;
-    expect(chip.className).toContain("bg-yellow-100");
+    expect(Array.from(chip.classList)).toEqual(expect.arrayContaining([
+      "social-attribution-chip", "[--action-hue:100]", "[--action-light-fill:0.955_0.075]", "[--action-dark-fill:0.36_0.09]",
+    ]));
+    expect(chip.className).not.toContain("dark:bg-yellow-950");
+    expect(chip.className).not.toContain("dark:border-yellow-700");
     expect(chip.textContent).toBe("Science");
     expect(chip.getAttribute("href")).toBe(`/social?feed=${encodeURIComponent(sourceFeed.uri)}`);
     expect(chip.querySelector("img")?.getAttribute("src")).toBe(sourceFeed.avatar);
