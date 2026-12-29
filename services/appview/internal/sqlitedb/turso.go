@@ -42,19 +42,26 @@ func openTursoWithIdlePolicy(ctx context.Context, endpoint, token string, client
 	protectedClient.Transport = &tursoTransport{origin: parsed.Host, next: transport}
 	protectedClient.CheckRedirect = func(*http.Request, []*http.Request) error { return ErrRemoteDatabase }
 	connector := turso.NewConnector(parsed.String(), token).WithHTTPClient(&protectedClient).WithSessionRetention()
-	pool := sql.OpenDB(&tursoConnector{connector: connector, maxIdle: maxIdle, now: now})
-	pool.SetMaxOpenConns(tursoPoolSize)
-	pool.SetMaxIdleConns(tursoPoolSize)
-	pool.SetConnMaxIdleTime(time.Minute)
-	// ResetSession checks backend idle time synchronously before reuse, including
-	// after a serverless freeze. Keep active sessions warm across requests;
-	// total lifetime is only a longer fallback, not the idle-expiry policy.
-	pool.SetConnMaxLifetime(5 * time.Minute)
-	if err := pool.PingContext(ctx); err != nil {
-		_ = pool.Close()
+	openPool := func(size int) *sql.DB {
+		pool := sql.OpenDB(&tursoConnector{connector: connector, maxIdle: maxIdle, now: now})
+		pool.SetMaxOpenConns(size)
+		pool.SetMaxIdleConns(size)
+		pool.SetConnMaxIdleTime(time.Minute)
+		// ResetSession checks backend idle time synchronously before reuse, including
+		// after a serverless freeze. Keep active sessions warm across requests;
+		// total lifetime is only a longer fallback, not the idle-expiry policy.
+		pool.SetConnMaxLifetime(5 * time.Minute)
+		return pool
+	}
+	read := openPool(tursoPoolSize)
+	if err := read.PingContext(ctx); err != nil {
+		_ = read.Close()
 		return nil, remoteError(err)
 	}
-	return &DB{write: pool, read: pool, remote: true}, nil
+	// Turso admits one writer at a time. As with local SQLite, extra writers wait
+	// in this process, where they cannot occupy the connections reads need. The
+	// writer connects on first use.
+	return &DB{write: openPool(1), read: read, remote: true}, nil
 }
 
 // Keep credentials on the explicitly configured origin. Protocol routing that

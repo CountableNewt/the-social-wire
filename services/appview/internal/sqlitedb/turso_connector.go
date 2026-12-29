@@ -62,6 +62,7 @@ type remoteSession interface {
 type tursoConnection struct {
 	remoteSession
 	readOnly     bool
+	writing      bool
 	broken       bool
 	maxIdle      time.Duration
 	now          func() time.Time
@@ -86,11 +87,33 @@ func (c *tursoConnection) BeginTx(ctx context.Context, options driver.TxOptions)
 	defer c.markActivity()
 	// Control statements use the same bounded pipeline path as initialization.
 	// The official driver refreshes autocommit state after the sequence.
-	if _, err := c.remoteSession.ExecContext(ctx, query+"; SELECT 1", nil); err != nil {
+	control, cancel := ctx, context.CancelFunc(func() {})
+	if !options.ReadOnly {
+		control, cancel = settle(ctx, beginSettleGrace)
+	}
+	defer cancel()
+	if _, err := c.remoteSession.ExecContext(control, query+"; SELECT 1", nil); err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		return nil, remoteError(err)
 	}
-	c.readOnly = options.ReadOnly
-	return &tursoTransaction{connection: c, ctx: ctx}, nil
+	c.readOnly, c.writing = options.ReadOnly, !options.ReadOnly
+	transaction := &tursoTransaction{connection: c, ctx: ctx}
+	if err := ctx.Err(); err != nil {
+		_ = transaction.Rollback()
+		return nil, remoteError(err)
+	}
+	return transaction, nil
+}
+
+// statementContext keeps a canceled caller from abandoning a request while this
+// connection holds the write lock; database/sql rolls back once it returns.
+func (c *tursoConnection) statementContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if !c.writing {
+		return ctx, func() {}
+	}
+	return settle(ctx, statementSettleGrace)
 }
 
 func (c *tursoConnection) allow(ctx context.Context, query string) error {
@@ -127,7 +150,9 @@ func (c *tursoConnection) ExecContext(ctx context.Context, query string, args []
 	if err := c.allow(ctx, query); err != nil {
 		return nil, err
 	}
-	result, err := c.remoteSession.ExecContext(ctx, query, args)
+	statement, cancel := c.statementContext(ctx)
+	defer cancel()
+	result, err := c.remoteSession.ExecContext(statement, query, args)
 	c.markActivity()
 	return result, remoteError(err)
 }
@@ -137,7 +162,9 @@ func (c *tursoConnection) QueryContext(ctx context.Context, query string, args [
 	}
 	// The official driver buffers remote rows before returning. Iteration and
 	// Rows.Close perform no network activity, so they must not renew backend idle time.
-	rows, err := c.remoteSession.QueryContext(ctx, query, args)
+	statement, cancel := c.statementContext(ctx)
+	defer cancel()
+	rows, err := c.remoteSession.QueryContext(statement, query, args)
 	c.markActivity()
 	return rows, remoteError(err)
 }
@@ -148,7 +175,9 @@ func (c *tursoConnection) PrepareContext(ctx context.Context, query string) (dri
 	if err := c.allow(ctx, query); err != nil {
 		return nil, err
 	}
-	statement, err := c.remoteSession.PrepareContext(ctx, query)
+	settled, cancel := c.statementContext(ctx)
+	defer cancel()
+	statement, err := c.remoteSession.PrepareContext(settled, query)
 	c.markActivity()
 	if err != nil {
 		return nil, remoteError(err)
@@ -196,9 +225,11 @@ type tursoTransaction struct {
 }
 
 func (t *tursoTransaction) Commit() error {
-	_, err := t.connection.remoteSession.ExecContext(t.ctx, "COMMIT; SELECT 1", nil)
+	ctx, cancel := t.connection.statementContext(t.ctx)
+	defer cancel()
+	_, err := t.connection.remoteSession.ExecContext(ctx, "COMMIT; SELECT 1", nil)
 	t.connection.markActivity()
-	t.connection.readOnly = false
+	t.connection.readOnly, t.connection.writing = false, false
 	if err != nil {
 		// The commit outcome is unknown. Invalidate, do not replay the write or
 		// return ErrBadConn (which can instruct database/sql to retry it).
@@ -212,7 +243,7 @@ func (t *tursoTransaction) Rollback() error {
 	defer cancel()
 	_, err := t.connection.remoteSession.ExecContext(ctx, "ROLLBACK; SELECT 1", nil)
 	t.connection.markActivity()
-	t.connection.readOnly = false
+	t.connection.readOnly, t.connection.writing = false, false
 	if err != nil {
 		t.connection.broken = true
 		_ = t.connection.remoteSession.Close()
