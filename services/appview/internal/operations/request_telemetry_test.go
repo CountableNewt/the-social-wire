@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/httpx"
 )
@@ -45,4 +47,40 @@ func TestRequestTelemetryDoesNotExportAfterRequestCancellation(t *testing.T) {
 	if exports != 0 {
 		t.Fatal("canceled request spawned telemetry export")
 	}
+}
+
+func TestRequestTelemetryPausesAfterExportTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		exports, stalled := 0, true
+		template := NewTelemetryBufferWithExporter(TelemetryBufferOptions{}, func(ctx context.Context, _ []Signal) error {
+			exports++
+			if stalled {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			return nil
+		})
+		handler := RequestTelemetry(template)(func(_ http.ResponseWriter, r *http.Request) error {
+			telemetryFor(r.Context(), template).Enqueue(Metric("sample", 1, nil))
+			return nil
+		})
+		serve := func() time.Duration {
+			started := time.Now()
+			if err := handler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/sample", nil)); err != nil {
+				t.Fatal(err)
+			}
+			return time.Since(started)
+		}
+		if elapsed := serve(); elapsed != 2*time.Second || exports != 1 {
+			t.Fatalf("stalled flush was not bounded: %s exports=%d", elapsed, exports)
+		}
+		stalled = false
+		if elapsed := serve(); elapsed != 0 || exports != 1 {
+			t.Fatalf("contended store was written again: %s exports=%d", elapsed, exports)
+		}
+		time.Sleep(telemetryPause)
+		if serve(); exports != 2 {
+			t.Fatalf("export did not resume: exports=%d", exports)
+		}
+	})
 }

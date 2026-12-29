@@ -84,8 +84,8 @@ func dsn(path string, readOnly bool) string {
 // Writer returns the single-connection pool for statements that modify data.
 func (db *DB) Writer() *sql.DB { return db.write }
 
-// Reader returns the read-intent pool. Remote stores share a pool with Writer;
-// use Read for an enforced read-only transaction and consistent snapshot.
+// Reader returns the read-intent pool. Remote stores do not enforce read-only
+// access on it; use Read for an enforced read-only transaction and consistent snapshot.
 func (db *DB) Reader() *sql.DB { return db.read }
 
 // Write runs fn inside an immediate write transaction, committing when fn returns nil.
@@ -118,11 +118,15 @@ func runTx(ctx context.Context, pool *sql.DB, options *sql.TxOptions, fn func(*s
 	return tx.Commit()
 }
 
-// Ping verifies both pools can reach the file.
+// Ping verifies the store is reachable. A remote writer shares the reader's
+// endpoint and credentials, so readiness never waits behind a queued write.
 func (db *DB) Ping(ctx context.Context) error {
 	var one int
 	if err := db.read.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil {
 		return err
+	}
+	if db.remote {
+		return nil
 	}
 	return db.write.PingContext(ctx)
 }
