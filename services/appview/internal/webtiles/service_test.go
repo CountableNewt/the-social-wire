@@ -142,7 +142,7 @@ func TestParseManifestRecordValidation(t *testing.T) {
 		"tile": map[string]any{
 			"name": "Bad",
 			"resources": map[string]any{
-				"/":                            map[string]any{"src": map[string]any{"ref": map[string]any{"$link": htmlCID}, "size": float64(10)}},
+				"/":                              map[string]any{"src": map[string]any{"ref": map[string]any{"$link": htmlCID}, "size": float64(10)}},
 				"/.well-known/web-tiles/link.js": map[string]any{"src": map[string]any{"ref": map[string]any{"$link": htmlCID}, "size": float64(10)}},
 			},
 		},

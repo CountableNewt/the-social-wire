@@ -156,16 +156,16 @@ func ValidateResourcePath(raw string) bool {
 // allowedResourceHeaders lists HTTP headers permitted by the DASL Web Tiles
 // specification (speculation-rules and unknown headers are dropped).
 var allowedResourceHeaders = map[string]bool{
-	"content-type":          true,
-	"content-disposition":   true,
-	"content-language":      true,
+	"content-type":            true,
+	"content-disposition":     true,
+	"content-language":        true,
 	"content-security-policy": true,
-	"link":                  true,
-	"permissions-policy":    true,
-	"referrer-policy":       true,
-	"sourcemap":             true,
-	"supports-loading-mode": true,
-	"x-content-type-options": true,
+	"link":                    true,
+	"permissions-policy":      true,
+	"referrer-policy":         true,
+	"sourcemap":               true,
+	"supports-loading-mode":   true,
+	"x-content-type-options":  true,
 }
 
 func sanitizeHeaderValue(raw string) (string, bool) {
