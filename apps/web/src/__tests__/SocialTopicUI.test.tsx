@@ -60,18 +60,27 @@ describe("SocialPostTopicBadge", () => {
 
 describe("SocialTopicRoutePage", () => {
   it("renders the topic summary, published feed controls, and empty state", () => {
-    const previousMatchMedia = window.matchMedia;
-    window.matchMedia = (() => ({
-      matches: false,
-      media: "",
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
-    restores.push(() => { window.matchMedia = previousMatchMedia; });
+    if (typeof window.matchMedia !== "function") {
+      const previousDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: () => ({
+          matches: false,
+          media: "",
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }),
+      });
+      restores.push(() => {
+        if (previousDescriptor) Object.defineProperty(window, "matchMedia", previousDescriptor);
+        else delete (window as { matchMedia?: unknown }).matchMedia;
+      });
+    }
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     restores.push(() => queryClient.clear());
     const paramsSpy = spyOn(NextNavigation, "useSearchParams").mockReturnValue(
