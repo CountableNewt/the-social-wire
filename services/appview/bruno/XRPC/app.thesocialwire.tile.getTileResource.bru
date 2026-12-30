@@ -1,0 +1,16 @@
+meta {
+  name: Get Web Tile Resource Blob
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.tile.getTileResource?did=did%3Aplc%3Aizttpdp3l6vss5crelt5kcux&cid={{webTileResourceCid}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+}

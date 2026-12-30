@@ -5,13 +5,23 @@ import type { AppBskyEmbedExternal } from "@atproto/api";
 import { socialHttpsUrl } from "./socialUrls";
 import { atmoRsvpEventReference } from "@/lib/atmoRsvpEmbedClient";
 import { forgeEmbedReference } from "@/lib/forgeEmbed/forgeEmbedClient";
+import { webTileReferenceFromExternal } from "@/lib/webTileReference";
 import { SocialStandardSiteEmbed } from "./SocialStandardSiteEmbed";
 import { SocialAtmoRsvpEmbed } from "./SocialAtmoRsvpEmbed";
 import { SocialForgeEmbed } from "./ForgeEmbed/SocialForgeEmbed";
+import { SocialWebTileEmbed } from "./SocialWebTileEmbed";
 import { SocialFeedViewportContext } from "./SocialFeedViewportContext";
 import { SocialFeedViewportBoundary } from "./SocialFeedViewportBoundary";
 
-export const SocialExternalEmbed = memo(function SocialExternalEmbed({ external, href }: { external: AppBskyEmbedExternal.ViewExternal; href: string }) {
+export const SocialExternalEmbed = memo(function SocialExternalEmbed({
+  external,
+  href,
+  recordEmbed,
+}: {
+  external: AppBskyEmbedExternal.ViewExternal;
+  href: string;
+  recordEmbed?: unknown;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const viewport = useContext(SocialFeedViewportContext);
   const [nearby, setNearby] = useState(false);
@@ -43,11 +53,14 @@ export const SocialExternalEmbed = memo(function SocialExternalEmbed({ external,
       <p className="text-xs text-muted-foreground">{new URL(href).hostname}</p>
     </div>
   </a>;
-  const enhanced = atmoRsvpEventReference(href)
-    ? <SocialAtmoRsvpEmbed key={href} external={external} href={href} fallback={fallback} />
-    : forgeEmbedReference(href)
-      ? <SocialForgeEmbed key={href} external={external} href={href} fallback={fallback} />
-      : <SocialStandardSiteEmbed key={href} external={external} href={href} fallback={fallback} />;
+  const tileRef = webTileReferenceFromExternal(href, recordEmbed);
+  const enhanced = tileRef
+    ? <SocialWebTileEmbed key={tileRef.uri} tileRef={tileRef} external={external} href={href} fallback={fallback} />
+    : atmoRsvpEventReference(href)
+      ? <SocialAtmoRsvpEmbed key={href} external={external} href={href} fallback={fallback} />
+      : forgeEmbedReference(href)
+        ? <SocialForgeEmbed key={href} external={external} href={href} fallback={fallback} />
+        : <SocialStandardSiteEmbed key={href} external={external} href={href} fallback={fallback} />;
   const content = <div ref={container}>{nearby ? enhanced : fallback}</div>;
   // The near-viewport switch can immediately reveal already-cached metadata.
   return viewport ? <SocialFeedViewportBoundary {...viewport}>{content}</SocialFeedViewportBoundary> : content;

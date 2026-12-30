@@ -22,7 +22,8 @@ enum SocialServicesFactory {
         event: @Sendable (URL) async -> AtmoRsvpEmbedMetadata?
     ) async -> TimelineExternalEmbed {
         guard embed.standardSite == nil, embed.tangledString == nil, embed.atmoRsvp == nil,
-              embed.animatedGIFURL == nil, embed.uri.scheme?.lowercased() == "https" else { return embed }
+              WebTileReference.parse(embed.uri.absoluteString) == nil, embed.animatedGIFURL == nil,
+              embed.uri.scheme?.lowercased() == "https" else { return embed }
         let url = embed.uri
         if TangledRepositoryCache.reference(url) != nil || ForgeDetailCache.reference(url) != nil ||
             ExternalMediaURL.youtubePlayer(url) != nil || ExternalMediaURL.streamplacePlaylist(url) != nil {
@@ -46,7 +47,9 @@ enum SocialServicesFactory {
         viewerDID: String,
         appViewService: String = SocialServicesFactory.appViewService,
         articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup,
-        linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?
+        linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?,
+        webTileLookup: @escaping WebTileCache.TileLookup = { _ in nil },
+        webTileResourceLookup: @escaping WebTileCache.ResourceLookup = { _, _ in throw URLError(.unsupportedURL) }
     ) -> AppServices {
         let did = viewerDID
         let pdsGet: @Sendable (String, [String: String]) async throws -> Data = { method, query in
@@ -77,6 +80,7 @@ enum SocialServicesFactory {
             }
         }
         let articleCache = StandardSiteArticleCache(lookup: articleEmbed)
+        let webTileCache = WebTileCache(lookupTile: webTileLookup, lookupResource: webTileResourceLookup)
         let standardSiteCache = StandardSiteMetadataCache(classify: { url in
             await StandardSiteMetadataModel.classify(articleURL: url, article: { try await articleCache.article(for: $0) }) { actor in
                 try await appViewGet("app.bsky.actor.getProfile", ["actor": actor])
@@ -208,6 +212,8 @@ enum SocialServicesFactory {
                 }
             },
             resolveStandardSiteArticle: { url in try? await articleCache.article(for: url) },
+            resolveWebTile: { ref in await webTileCache.metadata(for: ref) },
+            loadWebTileResource: { did, cid in await webTileCache.resource(did: did, cid: cid) },
             resolveAtmoRsvpDetails: { url in await atmoRsvpCache.enrichedMetadata(for: url) },
             resolveQuotedPost: { link in
                 let actorDID: String

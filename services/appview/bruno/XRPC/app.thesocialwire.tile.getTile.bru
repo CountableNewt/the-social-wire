@@ -1,0 +1,16 @@
+meta {
+  name: Get Web Tile Manifest
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.tile.getTile?uri=at%3A%2F%2Fdid%3Aplc%3Aizttpdp3l6vss5crelt5kcux%2Fing.dasl.masl%2F3mcjwwoqjqs2v
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+}
