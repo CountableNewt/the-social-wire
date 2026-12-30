@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as ProfileLinks from "@/lib/profileLinks";
 import * as TealClient from "@/lib/tealListeningStatus";
@@ -179,6 +179,57 @@ describe("ProfileTealListeningChip", () => {
       <ProfileTealListeningChip did={actorDid} active={false} />
     </QueryClientProvider>);
     expect(screen.queryByLabelText(name)).toBeNull();
+  });
+
+  it("renders floating music notes, Open Track link, and progress bar in the compact popover", async () => {
+    const restores: (() => void)[] = [];
+    for (const [name, value] of Object.entries({
+      getComputedStyle: window.getComputedStyle.bind(window),
+      PointerEvent: window.MouseEvent,
+      requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+      cancelAnimationFrame: clearTimeout,
+    })) {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+      Object.defineProperty(globalThis, name, { configurable: true, value });
+      restores.push(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
+    }
+    const now = Date.now();
+    spyOn(TealClient, "loadTealListeningStatus").mockResolvedValue({
+      trackName: "Teardrop",
+      artists: ["Massive Attack"],
+      releaseName: "Mezzanine",
+      url: "https://music.example/teardrop",
+      startedAt: now - 150_000,
+      expiresAt: now + 150_000,
+    });
+    try {
+      render(
+        <QueryClientProvider client={cache}>
+          <ProfileTealListeningChip did={actorDid} />
+          <ProfileTealListeningChip did={actorDid} compact />
+        </QueryClientProvider>,
+      );
+      const pill = await screen.findByRole("link", { name: "Listening to Teardrop by Massive Attack on teal.fm" });
+      expect(pill.querySelectorAll(".teal-float-note-1, .teal-float-note-2")).toHaveLength(2);
+      const badge = await screen.findByRole("button", { name: "Listening to Teardrop by Massive Attack on teal.fm" });
+      expect(badge.querySelectorAll(".teal-float-note-1, .teal-float-note-2")).toHaveLength(2);
+      fireEvent.focus(badge);
+      const tooltip = await screen.findByRole("tooltip");
+      expect(tooltip.textContent).toContain("Now Playing");
+      expect(tooltip.textContent).toContain("teal.fm");
+      expect(tooltip.textContent).toContain("Teardrop");
+      expect(tooltip.textContent).toContain("Massive Attack");
+      expect(tooltip.textContent).toContain("Mezzanine");
+      const trackLink = screen.getByRole("link", { name: /Open Track/i });
+      expect(trackLink.getAttribute("href")).toBe("https://music.example/teardrop");
+      const progress = screen.getByTestId("teal-listening-progress");
+      const widthPct = Number.parseFloat(progress.style.width);
+      expect(widthPct).toBeGreaterThanOrEqual(45);
+      expect(widthPct).toBeLessThanOrEqual(55);
+    } finally {
+      cleanup();
+      restores.forEach(restore => restore());
+    }
   });
 
   it("renders nothing when the user is not actively listening", async () => {
