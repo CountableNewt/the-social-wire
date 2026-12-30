@@ -122,6 +122,12 @@ func (s *service) fetchPrivateRSSBatch(ctx context.Context, private []publicatio
 	if fetch == nil {
 		fetch = ingest.ReadPrivateRSS
 	}
+	if s.privateFeeds != nil {
+		source, viewer := fetch, reqctx.ViewerDID(ctx)
+		fetch = func(ctx context.Context, feed string) ([]thinstore.IndexedContentItem, error) {
+			return s.privateFeeds.read(ctx, viewer, feed, source)
+		}
+	}
 	for i, row := range private {
 		group.Go(func() error {
 			if workerCtx.Err() != nil {

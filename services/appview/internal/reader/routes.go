@@ -25,6 +25,7 @@ type EnrollFunc func(context.Context, *reqctx.Auth, thinstore.EnrollRequest) (in
 
 type service struct {
 	readPrivateRSS    func(context.Context, string) ([]thinstore.IndexedContentItem, error)
+	privateFeeds      *privateFeedCache
 	spaceReader       spaceReaderFactory
 	db                *sqlitedb.DB
 	publications      *publications.Service
@@ -55,7 +56,7 @@ type Options struct {
 // Register serves reader routes and returns the read-state readiness gate for
 // other routes that serve the viewer's projection, such as the sidebar.
 func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Service, enroll EnrollFunc, options Options) httpx.Middleware {
-	s := &service{db: db, publications: publications, enroll: enroll, verifyEntry: options.VerifyEntry, refreshScope: options.RefreshScope, prepareRefresh: options.PrepareRefresh,
+	s := &service{db: db, publications: publications, privateFeeds: newPrivateFeedCache(), enroll: enroll, verifyEntry: options.VerifyEntry, refreshScope: options.RefreshScope, prepareRefresh: options.PrepareRefresh,
 		durableRecovery: options.DurableRecovery, confirmationSlots: make(chan struct{}, 4), recoverySlots: make(chan struct{}, 2), verifiedChunks: readstate.NewDefaultVerifiedRecordCache()}
 	group.Get("/v1/auth/session", authenticated(authenticatedSession))
 	// Feed timeouts can also occur during configuration and subscription lookup,
@@ -63,6 +64,9 @@ func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Se
 	feed := traceFeed(s.requireReadState(authenticated(s.feed)))
 	group.Get("/v1/appview/feed", feed)
 	group.Get("/xrpc/app.thesocialwire.appview.getFeed", feed)
+	// Trace outside the readiness gate so its authorization time is included.
+	group.Post("/xrpc/app.thesocialwire.appview.prepareReadState", traceReadState("prepare", s.requireReadState(authenticated(s.prepareReadState))))
+	group.Post("/xrpc/app.thesocialwire.appview.confirmSpaceReadState", traceReadState("confirm-space", s.requireReadState(authenticated(s.confirmSpaceReadState))))
 	group = group.Use(s.requireReadState)
 	if options.Bootstrap != nil {
 		s.bootstrapHooks = []func([]thinstore.PublicationScope){options.Bootstrap}
@@ -102,10 +106,8 @@ func Register(group *httpx.Group, db *sqlitedb.DB, publications *publications.Se
 	group.Post("/xrpc/app.thesocialwire.appview.markReadBefore", authenticated(s.markReadBefore))
 	group.Get("/xrpc/app.thesocialwire.appview.getReadStateStatus", authenticated(s.readStateStatus))
 	group.Post("/xrpc/app.thesocialwire.appview.exportReadState", authenticated(s.exportReadState))
-	group.Post("/xrpc/app.thesocialwire.appview.prepareReadState", authenticated(s.prepareReadState))
 	group.Post("/xrpc/app.thesocialwire.appview.confirmReadState", authenticated(s.confirmReadState))
 	group.Post("/xrpc/app.thesocialwire.appview.beginSpaceReadState", authenticated(s.beginSpaceReadState))
-	group.Post("/xrpc/app.thesocialwire.appview.confirmSpaceReadState", authenticated(s.confirmSpaceReadState))
 	return s.requireReadState
 }
 
