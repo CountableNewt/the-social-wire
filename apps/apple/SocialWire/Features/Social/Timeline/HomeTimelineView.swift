@@ -149,7 +149,10 @@ struct HomeTimelineView: View {
                 rejectsFeedTaps = false
             }
             .sheet(isPresented: $showsComposer) {
-                PostComposerView(postingAccountDID: activeDelegatedContext?.account.did) {
+                PostComposerView(
+                    postingAccountDID: activeDelegatedContext?.account.did,
+                    startedFromFeedURI: selectedItem.feed?.uri.description
+                ) {
                     Task { await activeFeeds.timeline(for: selectedItem).refresh() }
                 }
             }

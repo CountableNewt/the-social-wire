@@ -5,27 +5,37 @@ import { moderateFeedGenerator, type ModerationOpts } from "@atproto/api";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/shared/Avatar";
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
+import { Flame } from "lucide-react";
 import { useSocialExploreDiscovery } from "@/hooks/useSocialExploreDiscovery";
 import { safeSocialFeedAvatarUrl, socialFeedHref, type SocialFeed } from "@/lib/blueskySocialClient";
+import { socialTopicHref } from "@/lib/euroskyTopics/topicTag";
 import { socialTrendingSearch } from "@/lib/socialExploreDiscoveryClient";
 import { socialDiscoveryErrorMessage } from "@/lib/blueskySocialDiscoveryClient";
 import { toast } from "@/lib/toast";
 import { socialActionError } from "./socialActionError";
 
 export function SocialExploreDiscovery({ moderation, savedFeeds, search, enabled }: { moderation?: ModerationOpts; savedFeeds: SocialFeed[]; search: (query: string) => void; enabled: boolean }) {
-  const { topics, feeds, save } = useSocialExploreDiscovery(moderation, enabled);
+  const { topics, euroskyTopics, feeds, save } = useSocialExploreDiscovery(moderation, enabled);
   if (!enabled) return null;
   const visibleFeeds = !feeds.isError && moderation ? (feeds.data ?? []).filter(feed => {
     const decision = moderateFeedGenerator(feed, moderation);
     return (["contentList", "contentView", "profileList", "displayName"] as const).every(context => { const ui = decision.ui(context); return !ui.filter && !ui.blur && !ui.noOverride; });
   }) : [];
   const topicRows = !topics.isError ? Array.from(new Map([...(topics.data?.topics ?? []), ...(topics.data?.suggested ?? [])].map(topic => [socialTrendingSearch(topic), topic])).values()).slice(0, 10) : [];
+  const euroskyTopicRows = euroskyTopics && !euroskyTopics.isError ? (euroskyTopics.data?.trends ?? []).slice(0, 10) : [];
   function addFeed(uri: string) {
     const id = `saved-feed-${uri}`;
     toast.close(id);
     save.mutate(uri, { onError: error => { toast.error("Could Not Add Feed", { id, description: socialActionError(socialDiscoveryErrorMessage(error, "Explore")) }); } });
   }
   return <>
+    {euroskyTopics ? <section aria-labelledby="explore-eurosky-topics" className={`${floatingGlassClasses} flex flex-col gap-3 p-3 sm:p-4`}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="explore-eurosky-topics" className="text-lg font-semibold">Topics</h2>
+        <span className="text-xs text-muted-foreground">via mu.social</span>
+      </div>
+      {euroskyTopics.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading topics…</p> : euroskyTopics.isError ? <div role="alert" className="flex flex-col items-start gap-2"><p className="text-sm text-muted-foreground">Could not load topics right now.</p><Button variant="outline" onClick={() => { void euroskyTopics.refetch(); }}>Retry Explore Topics</Button></div> : euroskyTopicRows.length ? <ul aria-label="Topics" className="flex flex-col divide-y divide-border">{euroskyTopicRows.map(trend => <li key={trend.topic} className="py-1"><Link href={socialTopicHref(trend.displayName)} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"><span className="flex min-w-0 flex-col gap-0.5"><span className="flex items-center gap-1.5 font-medium"><span className="truncate">{trend.displayName}</span>{trend.status === "hot" ? <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"><Flame aria-hidden="true" className="size-3" />Hot</span> : null}</span><span className="text-xs text-muted-foreground">{trend.postCount.toLocaleString()} {trend.postCount === 1 ? "post" : "posts"} · {trend.authorCount.toLocaleString()} {trend.authorCount === 1 ? "person" : "people"} in the last hour</span></span></Link></li>)}</ul> : <p className="text-sm text-muted-foreground">No active topics to show right now.</p>}
+    </section> : null}
     <section aria-labelledby="explore-trending" className={`${floatingGlassClasses} flex flex-col gap-3 p-3 sm:p-4`}>
       <h2 id="explore-trending" className="text-lg font-semibold">Trending Topics</h2>
       {topics.isPending ? <p role="status" className="text-sm text-muted-foreground">Loading trending topics…</p> : topics.isError ? <div role="alert"><p className="text-sm text-muted-foreground">{socialDiscoveryErrorMessage(topics.error, "Explore")}</p><Button variant="outline" onClick={() => { void topics.refetch(); }}>Retry Topics</Button></div> : topicRows.length ? <ul aria-label="Trending Topics" className="flex flex-col divide-y divide-border">{topicRows.map(topic => <li key={socialTrendingSearch(topic)} className="py-1"><Button variant="ghost" className="h-auto w-full flex-col items-start gap-1 whitespace-normal break-words rounded-lg px-3 py-2 text-left" onClick={() => search(socialTrendingSearch(topic))}><span className="font-medium">{topic.displayName || topic.topic}</span>{topic.description?.trim() ? <span className="whitespace-pre-wrap text-sm font-normal text-muted-foreground">{topic.description.trim()}</span> : null}</Button></li>)}</ul> : <p className="text-sm text-muted-foreground">No trending topics to show right now.</p>}

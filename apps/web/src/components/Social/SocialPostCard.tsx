@@ -40,6 +40,7 @@ import { socialReplyMetadata } from "@/lib/socialReplyMetadata";
 import { isSocialInteractionHidden } from "@/lib/socialInteractionModeration";
 import { useManagedSocialPost } from "@/hooks/useManagedSocialPost";
 import { SocialPostEditHistory } from "./SocialPostEditHistory";
+import { SocialPostTopicBadge } from "./SocialPostTopicBadge";
 
 export function SocialPostCard({
   item,
@@ -155,13 +156,14 @@ export function SocialPostCard({
             />
           )}</SocialProfileLink>
           <div className="flex min-w-0 flex-col items-start">
-            <div className="flex max-w-full items-start gap-1.5">
+            <div className="flex max-w-full flex-wrap items-start gap-x-1.5 gap-y-1">
               <SocialProfileLink
                 actor={post.author.did}
                 className="block max-w-full truncate text-sm font-semibold hover:underline"
               >
                 <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
               </SocialProfileLink>
+              <SocialPostTopicBadge record={record.value} disabled={embedded} />
               {showListening && !detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} compact /> : null}
             </div>
             {!identity.blur && !identity.filter && !identity.noOverride ? (

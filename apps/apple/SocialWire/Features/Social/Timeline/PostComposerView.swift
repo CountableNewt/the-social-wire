@@ -25,9 +25,16 @@ struct PostComposerView: View {
     init(
         context: PostComposerModel.Context = .post,
         postingAccountDID: String? = nil,
+        initialTopic: String? = nil,
+        startedFromFeedURI: String? = nil,
         onPosted: @escaping () -> Void = {}
     ) {
-        _model = State(initialValue: PostComposerModel(context: context, postingAccountDID: postingAccountDID))
+        _model = State(initialValue: PostComposerModel(
+            context: context,
+            postingAccountDID: postingAccountDID,
+            initialTopic: initialTopic,
+            startedFromFeedURI: startedFromFeedURI
+        ))
         self.onPosted = onPosted
     }
 
@@ -129,6 +136,7 @@ struct PostComposerView: View {
         .task {
             await Task.yield()
             focusedDraftID = model.drafts.first?.id
+            await model.resolveFeedTopic()
         }
         .onChange(of: photoItems) { _, items in
             Task { await importPhotos(items) }
@@ -311,6 +319,14 @@ struct PostComposerView: View {
                 get: { draft.postingAccountDID },
                 set: { model.setPostingAccount($0, for: draft.id) }
             ))
+            if draft.id == model.drafts.first?.id, model.allowsTopic, liveEvent == nil {
+                ComposerTopicFieldView(
+                    topic: model.topicDraft,
+                    onChange: { model.setTopic($0) },
+                    onKnownSpelling: { model.applyKnownTopicSpelling($0) },
+                    onDone: { focusedDraftID = draft.id }
+                )
+            }
             MentionComposerField(
                 prompt: draft.id == model.drafts.first?.id ? firstPrompt : "Add another \(terms.post.rawValue.lowercased())",
                 text: Binding(

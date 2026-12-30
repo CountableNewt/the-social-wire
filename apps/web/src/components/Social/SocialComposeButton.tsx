@@ -1,10 +1,20 @@
 "use client";
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Plus, SquarePen, XIcon } from "lucide-react";
 import type { AppBskyDraftDefs, AppBskyFeedDefs } from "@atproto/api";
 import { useQueryClient } from "@tanstack/react-query";
+import { useEuroskyTopicOfFeed } from "@/hooks/useEuroskyTopics";
+import {
+  chosenTopicDraft,
+  followFirstPostHashtag,
+  NEW_EUROSKY_TOPIC_DRAFT,
+  withKnownTopicSpelling,
+  withStartingTopic,
+  type EuroskyTopicDraft,
+} from "@/lib/euroskyTopics/topicDraft";
+import { SocialComposerTopicField } from "./Composer/SocialComposerTopicField";
 import { useSkejScheduling } from "@/hooks/useSkejScheduling";
 import { scheduledInstant } from "@/components/ContentCalendar/calendarDates";
 import { ScheduleTimingControls } from "./ScheduleTimingControls";
@@ -36,6 +46,8 @@ const COMPOSE_TOAST_ID = "social-compose";
 
 type SocialComposeButtonProps = {
   initialDraft?: AppBskyDraftDefs.DraftView;
+  initialTopic?: string;
+  startedFromFeed?: string;
   defaultActorDid?: string;
   autoOpen?: boolean;
   hideTrigger?: boolean;
@@ -48,7 +60,7 @@ export function SocialComposeButton(props: SocialComposeButtonProps = {}) {
   return session ? <SocialAccountComposeButton key={`${session.did}:${props.initialDraft?.id ?? "new"}`} {...props} /> : null;
 }
 
-function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = false, hideTrigger = false, onClose, onDraftChanged }: SocialComposeButtonProps) {
+function SocialAccountComposeButton({ initialDraft, initialTopic, startedFromFeed, defaultActorDid, autoOpen = false, hideTrigger = false, onClose, onDraftChanged }: SocialComposeButtonProps) {
   const terms = useSocialTerminology();
   const { session, getOAuthSession } = useAuth();
   const cache = useQueryClient();
@@ -64,6 +76,18 @@ function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = 
   const [mode, setMode] = useState<"now" | "schedule">("now");
   const [scheduledAt, setScheduledAt] = useState("");
   const [segments, setSegments] = useState<ThreadSegment[]>([{ id: "first", text: "" }]);
+  const [topicDraft, setTopicDraft] = useState<EuroskyTopicDraft>(() =>
+    initialTopic ? withStartingTopic(NEW_EUROSKY_TOPIC_DRAFT, initialTopic) : NEW_EUROSKY_TOPIC_DRAFT,
+  );
+  const feedTopic = useEuroskyTopicOfFeed(startedFromFeed, open && !initialTopic);
+  useEffect(() => {
+    if (open && feedTopic.data?.displayName) {
+      setTopicDraft(previous => withStartingTopic(previous, feedTopic.data!.displayName));
+    }
+  }, [open, feedTopic.data?.displayName]);
+  const handleKnownTopicSpelling = useCallback((displayName: string) => {
+    setTopicDraft(previous => withKnownTopicSpelling(previous, displayName));
+  }, []);
   const previewResolvers = useRef(new Map<string, () => Promise<ComposeLinkPreview | undefined>>());
   const quoteResolvers = useRef(new Map<string, () => Promise<AppBskyFeedDefs.PostView | undefined>>());
   const [detectedQuotes, setDetectedQuotes] = useState<Record<string, boolean>>({});
@@ -84,6 +108,7 @@ function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = 
     publicationRef: publication,
     restore: restored => {
       setSegments(restored);
+      setTopicDraft(previous => followFirstPostHashtag(previous, restored[0]?.text ?? ""));
       setLocked(!!publication.current?.segments.some(item => item.attempted));
       setCompleted(publication.current?.segments.filter(item => item.result).length ?? 0);
     },
@@ -96,7 +121,7 @@ function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = 
     setActorDrafts(previous => ({ ...previous, [did]: "" }));
     setActorMedia(previous => ({ ...previous, [did]: undefined }));
   }
-  function resetDraft() { setAltWarning(false); setRemovedPreviews({}); setDetectedQuotes({}); setLocked(false); setDiscardRequested(false); setMode("now"); setScheduledAt(""); setSegments([{ id: "first", text: "" }]); publication.current = undefined; publishedRef.current = false; setPublished(false); setCompleted(0); }
+  function resetDraft() { setAltWarning(false); setRemovedPreviews({}); setDetectedQuotes({}); setLocked(false); setDiscardRequested(false); setMode("now"); setScheduledAt(""); setSegments([{ id: "first", text: "" }]); setTopicDraft(initialTopic ? withStartingTopic(NEW_EUROSKY_TOPIC_DRAFT, initialTopic) : NEW_EUROSKY_TOPIC_DRAFT); publication.current = undefined; publishedRef.current = false; setPublished(false); setCompleted(0); }
   function moveSegment(index: number, direction: -1 | 1) {
     setSegments(previous => { const next = [...previous]; [next[index], next[index + direction]] = [next[index + direction], next[index]]; return next; });
   }
@@ -152,6 +177,7 @@ function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = 
       closeAttempt.current++;
       setClosingDraft(false); setCloseSaveFailed(false); setError(undefined);
       setSelectedDraft(undefined);
+      setTopicDraft(initialTopic ? withStartingTopic(NEW_EUROSKY_TOPIC_DRAFT, initialTopic) : NEW_EUROSKY_TOPIC_DRAFT);
       setSelectedActor(defaultActorDid && accounts.includes(defaultActorDid) ? defaultActorDid : session?.did); toast.close(COMPOSE_TOAST_ID);
       setOpen(true);
       return;
@@ -231,6 +257,7 @@ function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = 
       const linkPreview = previews[0];
       const quoteTo = quotes[0];
       assertCurrentAccount();
+      const rootTopic = topicDraft.value.trim() || undefined;
       if (mode === "schedule") {
         const instant = scheduledInstant(scheduledAt);
         if (!instant || !scheduler.readiness.data?.connected) throw new Error("Scheduling Is Not Ready.");
@@ -238,13 +265,13 @@ function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = 
         else await scheduler.schedule(snapshot[0].text, instant, linkPreview);
         assertCurrentAccount();
       } else if (segments.length > 1 || snapshot[0].actorDid && snapshot[0].actorDid !== did) {
-        publication.current ??= newThreadPublication(did, snapshot.map((segment, index) => ({ ...segment, linkPreview: previews[index], quoteTo: quotes[index] })));
+        publication.current ??= newThreadPublication(did, snapshot.map((segment, index) => ({ ...segment, linkPreview: previews[index], quoteTo: quotes[index], topic: index === 0 ? rootTopic : undefined })));
         setLocked(true);
         await publishBlueskyThread({ session: oauth, publication: publication.current, resolveActor: createThreadActorResolver(did, getOAuthSession, assertCurrentAccount), assertCurrentAccount, onProgress: setCompleted, onMediaProgress: setMediaProgress, checkpoint: draft.checkpoint });
       } else {
-        publication.current ??= newThreadPublication(did, [{ ...snapshot[0], linkPreview, quoteTo }]);
+        publication.current ??= newThreadPublication(did, [{ ...snapshot[0], linkPreview, quoteTo, topic: rootTopic }]);
         setLocked(true);
-        await createBlueskyPost({ session: oauth, text: snapshot[0].text, linkPreview, quoteTo, media: snapshot[0].media, assertCurrentAccount, publication: publication.current, checkpoint: draft.checkpoint, onMediaProgress: setMediaProgress });
+        await createBlueskyPost({ session: oauth, text: snapshot[0].text, linkPreview, quoteTo, topic: rootTopic, media: snapshot[0].media, assertCurrentAccount, publication: publication.current, checkpoint: draft.checkpoint, onMediaProgress: setMediaProgress });
       }
       if (currentDid.current !== did) return;
       publishedRef.current = true; setPublished(true);
@@ -317,10 +344,11 @@ function SocialAccountComposeButton({ initialDraft, defaultActorDid, autoOpen = 
           setMode("now");
         }} addPostDisabled={!draft.loaded || draft.completed || !!unsupportedDraftSettings || pending || closingDraft || locked} addPostLabel={socialDraftHasContent(segments) ? "Add to Personal Draft as Thread" : `Add ${terms.post}`} /> : <form key={session.did} className="flex min-w-0 flex-col gap-3" onKeyDown={event => handlePostComposerShortcut(event, { onAddSegment: !(pending || closingDraft || locked || !draft.loaded || mode === "schedule") ? () => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous.at(-1)?.actorDid ?? session.did }]) : undefined })} onSubmit={event => { event.preventDefault(); void publish(); }}>
           {segments.map((segment, index) => <SocialThreadActorSegment key={segment.id} ownerDid={session.did} actorDid={segment.actorDid ?? session.did}
+            beforeEditor={index === 0 && mode === "now" ? <SocialComposerTopicField topic={topicDraft} disabled={pending || closingDraft || locked || !draft.loaded} onChange={value => setTopicDraft(chosenTopicDraft(value))} onKnownSpelling={handleKnownTopicSpelling} /> : undefined}
             draftPicker={index === 0 ? <SocialDraftPicker currentId={draft.cloudId ?? activeDraft?.id} disabled={pending || closingDraft || locked || !draft.loaded || draft.completed || published || draft.hasConflict} onSelect={switchDraft} /> : null}
             accountPicker={threadEditor ? <SocialComposeAccountPicker ownerDid={session.did} accounts={accounts}
               actorDid={segment.actorDid ?? session.did} label={`${terms.post} ${index + 1} As`} disabled={pending || closingDraft || locked || !draft.loaded}
-              onChange={did => { setMode("now"); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, actorDid: did } : item)); setError(undefined); }} /> : undefined} savedPreview={segment.linkPreview} text={segment.text} index={index} total={segments.length} disabled={pending || closingDraft || locked || !draft.loaded} mediaDisabled={mode === "schedule"} media={segment.media} updateMedia={change => setSegments(previous => previous.map(item => item.id === segment.id ? replaceSocialDraftMedia(item, change(item.media)) : item))} session={getOAuthSession()} open={open} onChange={value => setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, text: value } : item))} onMove={direction => moveSegment(index, direction)} onDelete={() => setSegments(previous => previous.filter(item => item.id !== segment.id))} removedUrl={removedPreviews[segment.id] ?? segment.removedLinkUrl} rememberRemovedUrl={url => { setRemovedPreviews(previous => ({ ...previous, [segment.id]: url })); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, removedLinkUrl: url } : item)); }} registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} registerQuote={resolve => { if (resolve) quoteResolvers.current.set(segment.id, resolve); else quoteResolvers.current.delete(segment.id); }} onDetectedQuoteChange={post => setDetectedQuotes(previous => previous[segment.id] === !!post ? previous : { ...previous, [segment.id]: !!post })} />)}
+              onChange={did => { setMode("now"); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, actorDid: did } : item)); setError(undefined); }} /> : undefined} savedPreview={segment.linkPreview} text={segment.text} index={index} total={segments.length} disabled={pending || closingDraft || locked || !draft.loaded} mediaDisabled={mode === "schedule"} media={segment.media} updateMedia={change => setSegments(previous => previous.map(item => item.id === segment.id ? replaceSocialDraftMedia(item, change(item.media)) : item))} session={getOAuthSession()} open={open} onChange={value => { setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, text: value } : item)); if (index === 0) setTopicDraft(previous => followFirstPostHashtag(previous, value)); }} onMove={direction => moveSegment(index, direction)} onDelete={() => setSegments(previous => previous.filter(item => item.id !== segment.id))} removedUrl={removedPreviews[segment.id] ?? segment.removedLinkUrl} rememberRemovedUrl={url => { setRemovedPreviews(previous => ({ ...previous, [segment.id]: url })); setSegments(previous => previous.map(item => item.id === segment.id ? { ...item, removedLinkUrl: url } : item)); }} registerPreview={resolve => { if (resolve) previewResolvers.current.set(segment.id, resolve); else previewResolvers.current.delete(segment.id); }} registerQuote={resolve => { if (resolve) quoteResolvers.current.set(segment.id, resolve); else quoteResolvers.current.delete(segment.id); }} onDetectedQuoteChange={post => setDetectedQuotes(previous => previous[segment.id] === !!post ? previous : { ...previous, [segment.id]: !!post })} />)}
           <div className="@container/timing flex flex-wrap items-center justify-between gap-2">
             <button type="button" disabled={pending || closingDraft || locked || !draft.loaded || mode === "schedule"} onClick={() => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous.at(-1)?.actorDid ?? session.did }])} className="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs @max-[18rem]/timing:px-1 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-45"><Plus aria-hidden="true" className="size-3.5" />Add {terms.post}</button>
             {segments.length === 1 && (!segments[0].actorDid || segments[0].actorDid === session.did) ? <ScheduleTimingControls inline mode={mode} value={scheduledAt} disabled={pending || closingDraft || locked || !draft.loaded} onModeChange={setMode} onChange={setScheduledAt} /> : null}

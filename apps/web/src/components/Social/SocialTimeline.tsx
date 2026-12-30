@@ -221,6 +221,6 @@ function SocialTimelineContent() {
         {timeline.hasNextPage ? <Button variant="outline" disabled={timeline.isFetchingNextPage || timeline.isRefreshing} onClick={() => { void timeline.fetchNextPage(); }}>{timeline.isFetchingNextPage ? "Loading…" : "Load More"}</Button> : null}
       </div> : null}
     </div>
-    <SocialComposeButton key={activeDid} defaultActorDid={activeDid} />
+    <SocialComposeButton key={activeDid} defaultActorDid={activeDid} startedFromFeed={feed.kind === "feed" ? feed.uri : undefined} />
   </div>;
 }
