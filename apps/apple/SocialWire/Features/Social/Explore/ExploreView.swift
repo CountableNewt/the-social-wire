@@ -39,7 +39,7 @@ struct ExploreView: View {
                 navigator?(.feed(feed.uri))
             }
         }
-        .searchable(text: $query, prompt: "Search People and Feeds")
+        .searchable(text: $query, prompt: "Search Topics, People, and Feeds")
         .onChange(of: query) { _, value in
             model.search(value, using: services.appViewRequest)
         }
@@ -53,7 +53,7 @@ struct ExploreView: View {
 
     @ViewBuilder
     private var discoveryContent: some View {
-        if model.isLoading, model.trends.isEmpty, model.suggestedFeeds.isEmpty {
+        if model.isLoading, model.euroskyTopics.isEmpty, model.trends.isEmpty, model.suggestedFeeds.isEmpty {
             Section {
                 HStack {
                     Spacer()
@@ -64,6 +64,7 @@ struct ExploreView: View {
         }
 
         if let errorMessage = model.errorMessage,
+           model.euroskyTopics.isEmpty,
            model.trends.isEmpty,
            model.suggestedFeeds.isEmpty {
             Section {
@@ -72,6 +73,19 @@ struct ExploreView: View {
                     systemImage: "wifi.exclamationmark",
                     description: Text(errorMessage)
                 )
+            }
+        }
+
+        if !model.euroskyTopics.isEmpty {
+            Section("Topics") {
+                ForEach(model.euroskyTopics) { topic in
+                    Button {
+                        navigator?(.hashtag(EuroskyTopicTag.routePayload(for: topic.displayName)))
+                    } label: {
+                        euroskyTopicTrendRow(topic)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
 
@@ -114,6 +128,19 @@ struct ExploreView: View {
             }
         }
 
+        if !model.matchingTopics.isEmpty {
+            Section("Topics") {
+                ForEach(model.matchingTopics) { topic in
+                    Button {
+                        navigator?(.hashtag(EuroskyTopicTag.routePayload(for: topic.displayName)))
+                    } label: {
+                        euroskyTopicSearchRow(topic)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+
         if !model.actors.isEmpty {
             Section("People") {
                 ForEach(model.actors) { actor in
@@ -140,11 +167,54 @@ struct ExploreView: View {
             }
         }
 
-        if !model.isSearching, model.actors.isEmpty, model.matchingFeeds.isEmpty {
+        if !model.isSearching, model.matchingTopics.isEmpty, model.actors.isEmpty, model.matchingFeeds.isEmpty {
             Section {
                 ContentUnavailableView.search(text: query)
             }
         }
+    }
+
+    private func euroskyTopicTrendRow(_ topic: EuroskyTrendView) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: topic.isHot ? "flame.fill" : "number")
+                .foregroundStyle(.tint)
+                .frame(width: 28)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: topic.displayName)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(
+                    "\(topic.postCount.formatted()) \(topic.postCount == 1 ? "post" : "posts") · \(topic.authorCount.formatted()) \(topic.authorCount == 1 ? "person" : "people") in the last hour"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+        }
+        .contentShape(.rect)
+    }
+
+    private func euroskyTopicSearchRow(_ topic: EuroskyTopicView) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "number")
+                .foregroundStyle(.tint)
+                .frame(width: 28)
+
+            Text(verbatim: topic.displayName)
+                .font(.headline)
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 8)
+
+            if topic.postCount > 0 {
+                Text(topic.postCount, format: .number.notation(.compactName))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(.rect)
     }
 
     private func trendRow(_ trend: ExploreModel.Trend) -> some View {

@@ -75,19 +75,61 @@ struct TimelinePostCardView: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     threadNavigationArea {
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                AccountDisplayNameView(author: post.author)
-                                if isShiny {
-                                    Spacer(minLength: 4)
-                                    ShinyCornerSparklesView()
+                        let rootTopic = (post.replyParentURI == nil && post.replyRootURI == nil)
+                            ? services.postManagement.topics[post.uri]
+                            : nil
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let rootTopic {
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(alignment: .center, spacing: 5) {
+                                        AccountDisplayNameView(author: post.author)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                        PostTopicBadgeView(topic: rootTopic)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                        if isShiny {
+                                            Spacer(minLength: 4)
+                                            ShinyCornerSparklesView()
+                                        }
+                                        Text(
+                                            post.createdAt,
+                                            format: .relative(presentation: .named, unitsStyle: .abbreviated)
+                                        )
+                                        .foregroundStyle(.tertiary)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                            AccountDisplayNameView(author: post.author)
+                                            if isShiny {
+                                                Spacer(minLength: 4)
+                                                ShinyCornerSparklesView()
+                                            }
+                                            Text(
+                                                post.createdAt,
+                                                format: .relative(presentation: .named, unitsStyle: .abbreviated)
+                                            )
+                                            .foregroundStyle(.tertiary)
+                                            .lineLimit(1)
+                                        }
+                                        PostTopicBadgeView(topic: rootTopic)
+                                    }
                                 }
-                                Text(
-                                    post.createdAt,
-                                    format: .relative(presentation: .named, unitsStyle: .abbreviated)
-                                )
-                                .foregroundStyle(.tertiary)
-                                .lineLimit(1)
+                            } else {
+                                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                    AccountDisplayNameView(author: post.author)
+                                    if isShiny {
+                                        Spacer(minLength: 4)
+                                        ShinyCornerSparklesView()
+                                    }
+                                    Text(
+                                        post.createdAt,
+                                        format: .relative(presentation: .named, unitsStyle: .abbreviated)
+                                    )
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                                }
                             }
                             HStack(spacing: 5) {
                                 Text(verbatim: "@\(post.author.handle)")

@@ -46,12 +46,17 @@ struct RouteDestinationView: View {
         case let .profile(actor):
             SocialProfileView(actor: actor.description)
         case let .hashtag(topic):
-            FeedRouteView(
-                timeline: trendingTimeline(topic: topic),
-                stockTicker: CashtagTickerDetector.tickerTopic(in: topic)
-            )
+            if let euroskyTopic = EuroskyTopicTag.topicFromRoutePayload(topic) {
+                EuroskyTopicRouteView(topic: euroskyTopic)
+                    .toolbar { routeToolbar }
+            } else {
+                FeedRouteView(
+                    timeline: trendingTimeline(topic: topic),
+                    stockTicker: CashtagTickerDetector.tickerTopic(in: topic)
+                )
                 .roundedNavigationTitle(topicTitle(topic))
                 .toolbar { routeToolbar }
+            }
         default:
             ContentUnavailableView(
                 route.title(terms: terms),

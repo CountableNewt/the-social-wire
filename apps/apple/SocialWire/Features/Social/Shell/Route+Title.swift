@@ -8,7 +8,12 @@ extension Route {
         case .profile: "Profile"
         case .feed: "Feed"
         case .list: "List"
-        case let .hashtag(tag): "#\(tag)"
+        case let .hashtag(tag):
+            if let topic = EuroskyTopicTag.topicFromRoutePayload(tag) {
+                "\(topic)"
+            } else {
+                "#\(tag)"
+            }
         case .conversation: "Chat"
         case .likedBy: "Liked By"
         case .repostedBy: "Reposted By"

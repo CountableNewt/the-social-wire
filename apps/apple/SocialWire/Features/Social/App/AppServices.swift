@@ -7,6 +7,7 @@ import Observation
 final class AppServices {
     nonisolated static let requiredLabelerDID = "did:plc:ar7c4by46qjdydhdevvrndac"
     typealias AppViewRequest = @Sendable (_ nsid: String, _ parameters: [String: String]) async throws -> Data
+    typealias PostsByURIsRequest = @Sendable (_ uris: [String]) async throws -> Data
     typealias AppViewProcedure = @Sendable (_ nsid: String, _ body: Data) async throws -> Data
     typealias ChatProcedure = @Sendable (_ nsid: String, _ body: Data) async throws -> Data
     typealias FeedTimelineSourceFactory = @MainActor (PinnedFeed) -> any TimelineSource
@@ -35,6 +36,7 @@ final class AppServices {
 
     let timelineSource: any TimelineSource
     let appViewRequest: AppViewRequest
+    let fetchPostsByURIs: PostsByURIsRequest
     let appViewProcedure: AppViewProcedure
     let chatRequest: AppViewRequest
     let chatProcedure: ChatProcedure
@@ -100,7 +102,8 @@ final class AppServices {
         resolveWebTile: @escaping @Sendable (WebTileReference) async -> WebTileSocialMetadata? = { _ in nil },
         loadWebTileResource: @escaping @Sendable (_ did: String, _ cid: String) async -> Data? = { _, _ in nil },
         resolveAtmoRsvpDetails: @escaping @Sendable (URL) async -> AtmoRsvpEmbedMetadata? = { _ in nil },
-        resolveQuotedPost: @escaping QuotedPostResolver = { _ in nil }
+        resolveQuotedPost: @escaping QuotedPostResolver = { _ in nil },
+        fetchPostsByURIs: PostsByURIsRequest? = nil
     ) {
         self.postManagement = postManagement ?? PostManagementStore()
         self.postPDSRequest = postPDSRequest
@@ -108,6 +111,17 @@ final class AppServices {
         self.moderationProcedure = moderationProcedure
         self.timelineSource = timelineSource
         self.appViewRequest = appViewRequest
+        self.fetchPostsByURIs = fetchPostsByURIs ?? { uris in
+            var allPosts: [[String: Any]] = []
+            for uri in uris {
+                let data = try await appViewRequest("app.bsky.feed.getPosts", ["uris": uri])
+                if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let posts = root["posts"] as? [[String: Any]] {
+                    allPosts.append(contentsOf: posts)
+                }
+            }
+            return try JSONSerialization.data(withJSONObject: ["posts": allPosts])
+        }
         self.appViewProcedure = appViewProcedure
         self.chatRequest = chatRequest
         self.chatProcedure = chatProcedure

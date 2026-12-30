@@ -117,7 +117,11 @@ final class XRPCClient {
     /// Raw XRPC envelopes let Quill's shared sources decode their own lexicon models while
     /// keeping signing, service proxying, nonce recovery, and account ownership here.
     func socialServiceGetData(method: String, service: String, query: [String: String] = [:], labelers: [String] = [], expectedViewer: String) async throws -> Data {
-        try await socialRequestData(method: method, service: service, query: query, labelers: labelers, expectedViewer: expectedViewer)
+        try await socialRequestData(method: method, service: service, queryItems: query.map { URLQueryItem(name: $0.key, value: $0.value) }, labelers: labelers, expectedViewer: expectedViewer)
+    }
+
+    func socialServiceGetData(method: String, service: String, queryItems: [URLQueryItem], labelers: [String] = [], expectedViewer: String) async throws -> Data {
+        try await socialRequestData(method: method, service: service, queryItems: queryItems, labelers: labelers, expectedViewer: expectedViewer)
     }
 
     func socialServicePostData(method: String, service: String, body: Data, expectedViewer: String) async throws -> Data {
@@ -149,7 +153,7 @@ final class XRPCClient {
         return try checkedSocialData(data, response: http, method: method)
     }
 
-    private func socialRequestData(method: String, service: String? = nil, query: [String: String] = [:], labelers: [String] = [],
+    private func socialRequestData(method: String, service: String? = nil, query: [String: String] = [:], queryItems: [URLQueryItem]? = nil, labelers: [String] = [],
                                    body: Data? = nil, contentType: String = "application/json",
                                    expectedViewer: String) async throws -> Data {
         try requireSocialViewer(expectedViewer)
@@ -172,7 +176,8 @@ final class XRPCClient {
         }
         let session = try await auth.validSession()
         guard session.did == expectedViewer else { throw ReadStateSyncFailure.accountChanged }
-        var request = URLRequest(url: try xrpcURL(base: session.pdsURL, method: method, query: query.mapValues(Optional.some)))
+        let items = queryItems ?? query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var request = URLRequest(url: try xrpcURL(base: session.pdsURL, method: method, queryItems: items))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let service { request.setValue(service, forHTTPHeaderField: "atproto-proxy") }
         if !labelers.isEmpty { request.setValue(labelers.joined(separator: ", "), forHTTPHeaderField: "atproto-accept-labelers") }
@@ -660,10 +665,14 @@ final class XRPCClient {
     }
 
     private func xrpcURL(base: URL, method: String, query: [String: String?] = [:]) throws -> URL {
-        var components = URLComponents(url: base.appending(path: "xrpc/\(method)"), resolvingAgainstBaseURL: false)
-        components?.queryItems = query.compactMap { key, value in
+        try xrpcURL(base: base, method: method, queryItems: query.compactMap { key, value in
             value.map { URLQueryItem(name: key, value: $0) }
-        }
+        })
+    }
+
+    private func xrpcURL(base: URL, method: String, queryItems: [URLQueryItem]) throws -> URL {
+        var components = URLComponents(url: base.appending(path: "xrpc/\(method)"), resolvingAgainstBaseURL: false)
+        components?.queryItems = queryItems.isEmpty ? nil : queryItems
         guard let url = components?.url else { throw SocialWireError.invalidURL }
         return url
     }

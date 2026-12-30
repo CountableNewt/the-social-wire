@@ -2,6 +2,7 @@
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
 import { SocialModerationRecovery } from "./SocialModerationRecovery";
+import Link from "next/link";
 import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { moderateProfile } from "@atproto/api";
@@ -14,6 +15,8 @@ import { useKeyboardShortcutHandlers } from "@/contexts/KeyboardShortcutsContext
 import { useAuth } from "@/hooks/useAuth";
 import { useBlueskySocialCatalog } from "@/hooks/useBlueskySocialCatalog";
 import { useSocialExplore } from "@/hooks/useSocialDiscovery";
+import { useEuroskyTopicSearch } from "@/hooks/useEuroskyTopics";
+import { socialTopicHref } from "@/lib/euroskyTopics/topicTag";
 import { socialDiscoveryErrorMessage } from "@/lib/blueskySocialDiscoveryClient";
 import { InteractiveSocialPost } from "./InteractiveSocialPost";
 import { SocialExploreDiscovery } from "./SocialExploreDiscovery";
@@ -57,6 +60,7 @@ function SocialExploreViewer() {
   const moderation = !catalog.isError && availableModeration?.userDid === session?.did ? availableModeration : undefined;
   const postResults = useSocialExplore(query, "posts", query ? moderation : undefined);
   const peopleResults = useSocialExplore(query, "people", moderation);
+  const topicResults = useEuroskyTopicSearch(query, !!query, 8);
   const queryClient = useQueryClient();
   const error = catalog.isError ? socialDiscoveryErrorMessage(catalog.error, "Explore") : undefined;
   const seen = new Set<string>();
@@ -107,6 +111,42 @@ function SocialExploreViewer() {
           </form>
         </section>
         <SocialExploreDiscovery moderation={moderation} savedFeeds={catalog.data?.feeds ?? []} enabled={!query} search={value => { setDraft(value); search(value); }} />
+        {query ? (
+          <section aria-label="Topics" className={`${floatingGlassClasses} flex flex-col gap-3 p-3 sm:p-4`}>
+            <h2 className="text-lg font-semibold">Topics</h2>
+            {topicResults.isPending ? (
+              <p role="status" className="text-sm text-muted-foreground">Searching topics…</p>
+            ) : topicResults.isError ? (
+              <div role="alert" className="flex flex-col items-start gap-2">
+                <p className="text-sm text-muted-foreground">Could not search topics right now.</p>
+                <Button variant="outline" onClick={() => { void topicResults.refetch(); }}>Retry Topics</Button>
+              </div>
+            ) : (topicResults.data?.length ?? 0) > 0 ? (
+              <ul aria-label="Matching Topics" className="flex flex-col divide-y divide-border">
+                {topicResults.data!.map(topic => (
+                  <li key={topic.topic} className="py-1">
+                    <Link
+                      href={socialTopicHref(topic.displayName)}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <span className="truncate font-medium">{topic.displayName}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {topic.postCount.toLocaleString()} {topic.postCount === 1 ? "post" : "posts"}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
+                <span>No matching topics yet.</span>
+                <Link className="text-foreground underline underline-offset-4" href={socialTopicHref(query)}>
+                  Open “{query}”
+                </Link>
+              </div>
+            )}
+          </section>
+        ) : null}
         {error ? <section aria-label="Explore Unavailable" className={`${floatingGlassClasses} p-3 sm:p-4`}>
           <div role="alert" className="flex flex-col items-start gap-3 py-4">
             <h2 className="text-lg font-semibold">Explore Unavailable</h2><p className="text-sm text-muted-foreground">{error}</p>
