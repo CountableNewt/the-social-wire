@@ -44,7 +44,7 @@ func (s *Service) hydratePreviews(ctx context.Context, did string, record schedu
 func (s *Service) preview(ctx context.Context, did, target string) json.RawMessage {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	page, base, err := previewResource(ctx, target, "text/html", 256<<10)
+	page, base, err := previewResource(ctx, target, "text/html", 2<<20, true)
 	if err != nil {
 		return nil
 	}
@@ -52,7 +52,7 @@ func (s *Service) preview(ctx context.Context, did, target string) json.RawMessa
 	if image == "" {
 		return nil
 	}
-	body, _, err := previewResource(ctx, image, "image/*", 1_000_000)
+	body, _, err := previewResource(ctx, image, "image/*", 1_000_000, false)
 	if err != nil {
 		return nil
 	}
@@ -81,7 +81,7 @@ func (s *Service) preview(ctx context.Context, did, target string) json.RawMessa
 	return result.Blob
 }
 
-func previewResource(ctx context.Context, target, accept string, limit int64) ([]byte, *url.URL, error) {
+func previewResource(ctx context.Context, target, accept string, limit int64, allowTruncate bool) ([]byte, *url.URL, error) {
 	invalid := errors.New("scheduling preview resource unavailable")
 	for range 4 {
 		endpoint, err := url.Parse(target)
@@ -101,9 +101,13 @@ func previewResource(ctx context.Context, target, accept string, limit int64) ([
 			}
 			target = next.String()
 		case http.StatusOK:
-			body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+			readLimit := limit + 1
+			if allowTruncate {
+				readLimit = limit
+			}
+			body, err := io.ReadAll(io.LimitReader(response.Body, readLimit))
 			response.Body.Close()
-			if err != nil || int64(len(body)) > limit {
+			if err != nil || (!allowTruncate && int64(len(body)) > limit) {
 				return nil, nil, invalid
 			}
 			return body, endpoint, nil
