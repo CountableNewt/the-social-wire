@@ -187,6 +187,14 @@ export const MULTI_COLUMN_SECTIONS: Record<
     supportsAllAccounts: false,
     defaultAccountScope: "personal",
   },
+  "media:minis": {
+    id: "media:minis",
+    label: "Minis",
+    href: "/media/minis",
+    supportsAccountScope: false,
+    supportsAllAccounts: false,
+    defaultAccountScope: "personal",
+  },
 };
 
 export function isMultiColumnSectionId(
@@ -231,6 +239,7 @@ export function sectionIdFromRoute(
   if (pathname === "/analytics" || pathname.startsWith("/analytics/")) return "tools:analytics";
   if (pathname === "/podcasts" || pathname.startsWith("/podcasts/")) return "media:podcasts";
   if (pathname === "/media/streams" || pathname.startsWith("/media/streams/")) return "media:streams";
+  if (pathname === "/media/minis" || pathname.startsWith("/media/minis/")) return "media:minis";
   if (pathname === "/read" || pathname.startsWith("/read/")) {
     return searchParams?.get("feed") === "following"
       ? "reader:following"

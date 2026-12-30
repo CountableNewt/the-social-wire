@@ -101,6 +101,7 @@ const PodcastLibrary = dynamic(
     import("@/components/Podcasts/PodcastLibrary").then((m) => m.PodcastLibrary),
 );
 const StreamsPage = dynamic(() => import("@/app/media/streams/page"));
+const MinisPage = dynamic(() => import("@/app/media/minis/page"));
 
 function parseStoredFeedTarget(raw?: string): SocialFeed {
   if (!raw) return SOCIAL_FOLLOWING_FEED;
@@ -384,6 +385,12 @@ export function MultiColumnPaneContent({
       return (
         <Suspense fallback={null}>
           <StreamsPage />
+        </Suspense>
+      );
+    case "media:minis":
+      return (
+        <Suspense fallback={null}>
+          <MinisPage />
         </Suspense>
       );
   }

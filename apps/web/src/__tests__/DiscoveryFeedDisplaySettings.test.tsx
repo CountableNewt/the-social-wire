@@ -33,6 +33,8 @@ describe("discovery feed display settings", () => {
     expect(screen.getByRole("switch", { name: "Show Podcasts" })).toBeTruthy();
     toggle("Streams");
     expect(setNavigationVisible).toHaveBeenCalledWith("media:streams", false);
+    toggle("Minis");
+    expect(setNavigationVisible).toHaveBeenCalledWith("media:minis", false);
     toggle("Social Section");
     expect(setDiscoveryFeedVisible).toHaveBeenCalledWith("social", false);
     expand("Social");

@@ -117,4 +117,30 @@ struct WebTileTests {
         #expect(extracted.uri == "at://did:plc:izttpdp3l6vss5crelt5kcux/ing.dasl.masl/3mcjwwoqjqs2v")
         #expect(extracted.cid == "bafyreitilecid")
     }
+
+    @Test("Decodes Minis directory pages and exposes Minis section in NativeTabLayout")
+    func decodesMinisDirectoryAndLayout() throws {
+        let json = """
+        {
+          "cursor": "page-2",
+          "tiles": [
+            {
+              "uri": "at://did:plc:fivmz34azxgjafrk6ogns7k5/ing.dasl.masl/3n3mp4jg26k2v",
+              "did": "did:plc:fivmz34azxgjafrk6ogns7k5",
+              "handle": "mu.social",
+              "rkey": "3n3mp4jg26k2v",
+              "name": "mu advent",
+              "description": "An advent calendar",
+              "categories": ["games"],
+              "fallbackUrl": "https://appmosphe.re/@mu.social/3n3mp4jg26k2v"
+            }
+          ]
+        }
+        """
+        let page = try JSONDecoder().decode(WebTileDirectoryPage.self, from: Data(json.utf8))
+        #expect(page.cursor == "page-2")
+        #expect(page.tiles.count == 1)
+        #expect(page.tiles[0].name == "mu advent")
+        #expect(NativeTabLayout.defaultOrder.contains(.minis))
+    }
 }

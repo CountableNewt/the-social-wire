@@ -7,6 +7,7 @@ enum SocialWireXRPCMethod {
     static let getLinkPreview = prefix + "app.thesocialwire.publication.getLinkPreview"
     static let getTile = prefix + "app.thesocialwire.tile.getTile"
     static let getTileResource = prefix + "app.thesocialwire.tile.getTileResource"
+    static let listTiles = prefix + "app.thesocialwire.tile.listTiles"
     static let refreshSidebar = prefix + "app.thesocialwire.publication.refreshSidebar"
     static let resolvePublication = prefix + "app.thesocialwire.publication.resolvePublication"
     static let getFeed = prefix + "app.thesocialwire.appview.getFeed"

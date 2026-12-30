@@ -2,7 +2,7 @@
 
 import { articleTopics, type TopicNavigation } from "@/lib/articleTopics";
 import { floatingGlassClasses } from "@/components/shared/floatingChromeStyles";
-import { Archive, Bookmark, List, MessagesSquare, MoreHorizontal, Newspaper, Users, TvMinimalPlay, Headphones } from "lucide-react";
+import { Archive, Bookmark, Boxes, List, MessagesSquare, MoreHorizontal, Newspaper, Users, TvMinimalPlay, Headphones } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -37,6 +37,8 @@ export function MobileFeedNavigation({
   topics,
   onOpenStreams,
   streamsActive = false,
+  onOpenMinis,
+  minisActive = false,
   onOpenPodcasts,
   podcastsActive = false,
   listsActive = false,
@@ -48,20 +50,22 @@ export function MobileFeedNavigation({
   topics?: TopicNavigation;
   onOpenStreams?: () => void;
   streamsActive?: boolean;
+  onOpenMinis?: () => void;
+  minisActive?: boolean;
   onOpenPodcasts?: () => void;
   podcastsActive?: boolean;
   onOpenLists?: () => void;
   listsActive?: boolean;
 }) {
   const items = FEED_ITEMS.filter(({ feed }) => visibleFeeds.has(feed));
-  if (items.length === 0 && !onOpenLists && !onOpenStreams && !topics && !onOpenPodcasts) return null;
+  if (items.length === 0 && !onOpenLists && !onOpenStreams && !onOpenMinis && !topics && !onOpenPodcasts) return null;
   const orderedItems = [
     ...PRIMARY_FEEDS.flatMap((feed) => items.filter((item) => item.feed === feed)),
     ...items.filter((item) => !PRIMARY_FEEDS.includes(item.feed)),
   ];
   const primaryItems = orderedItems.slice(0, 4);
   const overflowItems = orderedItems.slice(4);
-  const overflowActive = !!topics?.active || (onOpenStreams && streamsActive) ||
+  const overflowActive = !!topics?.active || (onOpenStreams && streamsActive) || (onOpenMinis && minisActive) ||
     (onOpenPodcasts && podcastsActive) || (onOpenLists && listsActive) ||
     overflowItems.some(({ feed }) => feed === currentFeed);
 
@@ -69,7 +73,7 @@ export function MobileFeedNavigation({
     <nav
       aria-label="Feed Navigation"
       className={`${floatingGlassClasses} fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+0.5rem)] z-40 grid px-1 md:hidden`}
-      style={{ gridTemplateColumns: `repeat(${primaryItems.length + (overflowItems.length > 0 || onOpenLists || onOpenStreams || topics || onOpenPodcasts ? 1 : 0)}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${primaryItems.length + (overflowItems.length > 0 || onOpenLists || onOpenStreams || onOpenMinis || topics || onOpenPodcasts ? 1 : 0)}, minmax(0, 1fr))` }}
     >
       {primaryItems.map(({ feed, label: defaultLabel, icon: Icon }) => {
         const label = feed === "readLater" ? readLaterLabel : defaultLabel;
@@ -92,7 +96,7 @@ export function MobileFeedNavigation({
           </button>
         );
       })}
-      {overflowItems.length > 0 || onOpenLists || onOpenStreams || topics || onOpenPodcasts ? (
+      {overflowItems.length > 0 || onOpenLists || onOpenStreams || onOpenMinis || topics || onOpenPodcasts ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label="More Feeds"
@@ -115,16 +119,21 @@ export function MobileFeedNavigation({
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>
-                {(onOpenStreams || onOpenPodcasts || onOpenLists || overflowItems.length > 0) && <DropdownMenuSeparator />}
+                {(onOpenStreams || onOpenMinis || onOpenPodcasts || onOpenLists || overflowItems.length > 0) && <DropdownMenuSeparator />}
               </>
             )}
-            {(onOpenStreams || onOpenPodcasts) && (
+            {(onOpenStreams || onOpenMinis || onOpenPodcasts) && (
               <>
                 <DropdownMenuGroup>
                   <DropdownMenuLabel>Media</DropdownMenuLabel>
                   {onOpenStreams && (
                     <DropdownMenuItem aria-current={streamsActive ? "page" : undefined} className="min-h-11" onClick={onOpenStreams}>
                       <TvMinimalPlay className="size-4" aria-hidden="true" />Streams
+                    </DropdownMenuItem>
+                  )}
+                  {onOpenMinis && (
+                    <DropdownMenuItem aria-current={minisActive ? "page" : undefined} className="min-h-11" onClick={onOpenMinis}>
+                      <Boxes className="size-4" aria-hidden="true" />Minis
                     </DropdownMenuItem>
                   )}
                   {onOpenPodcasts && (

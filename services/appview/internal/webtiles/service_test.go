@@ -277,3 +277,111 @@ func TestHandlersAndIntegrityCheck(t *testing.T) {
 		t.Fatalf("tampered blob status = %d, want 428", rec.Code)
 	}
 }
+
+func TestResolveTileAcceptsStaleStrongRefCIDForUpdatedTile(t *testing.T) {
+	htmlBytes := []byte("<h1>Day 24</h1>")
+	htmlCID := makeRawCID(htmlBytes)
+	oldCID := makeRawCID([]byte("day 8 record"))
+	requestedCID := "sentinel"
+
+	svc := &Service{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		getRecord: func(_ context.Context, did, rkey, cid string) (*atproto.RepoRecord, error) {
+			requestedCID = cid
+			return &atproto.RepoRecord{
+				URI: "at://" + did + "/ing.dasl.masl/" + rkey,
+				CID: makeRawCID([]byte("day 24 record")),
+				Value: map[string]any{
+					"$type": "ing.dasl.masl",
+					"tile": map[string]any{
+						"name": "mu advent",
+						"resources": map[string]any{
+							"/": map[string]any{
+								"src":          map[string]any{"$type": "blob", "ref": map[string]any{"$link": htmlCID}, "size": float64(len(htmlBytes))},
+								"content-type": "text/html",
+							},
+						},
+					},
+				},
+			}, nil
+		},
+		permits:   make(chan struct{}, 2),
+		tileCache: make(map[string]cachedTile),
+	}
+
+	meta, err := svc.ResolveTile(t.Context(), "at://did:plc:mu/ing.dasl.masl/3n3mp4jg26k2v", oldCID)
+	if err != nil {
+		t.Fatalf("ResolveTile with stale CID failed: %v", err)
+	}
+	if requestedCID != "" {
+		t.Fatalf("expected unpinned getRecord lookup for updated tile, got cid=%q", requestedCID)
+	}
+	if meta.Name != "mu advent" {
+		t.Fatalf("unexpected tile name: %q", meta.Name)
+	}
+}
+
+func TestListTilesHandlerAndDirectoryParsing(t *testing.T) {
+	fetches := 0
+	var lastTarget string
+	svc := &Service{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		fetchIndex: func(_ context.Context, target string) ([]byte, error) {
+			fetches++
+			lastTarget = target
+			return []byte(`{
+				"cursor": "next-cursor",
+				"tiles": [
+					{
+						"uri": "at://did:plc:fivmz34azxgjafrk6ogns7k5/ing.dasl.masl/3n3mp4jg26k2v",
+						"url": "https://appmosphe.re/@mu.social/3n3mp4jg26k2v",
+						"did": "did:plc:fivmz34azxgjafrk6ogns7k5",
+						"handle": "mu.social",
+						"rkey": "3n3mp4jg26k2v",
+						"name": "mu advent",
+						"description": "An advent calendar",
+						"categories": ["games"],
+						"icon": "https://appmosphe.re/img/did:plc:fivmz34azxgjafrk6ogns7k5/icon",
+						"screenshots": [{"url": "https://appmosphe.re/img/did:plc:fivmz34azxgjafrk6ogns7k5/shot"}],
+						"likeCount": 12,
+						"createdAt": "2026-12-24T12:08:27.797Z",
+						"author": {"handle": "mu.social", "displayName": "mu", "avatar": "https://cdn.bsky.app/avatar.jpg"}
+					}
+				]
+			}`), nil
+		},
+		permits:  make(chan struct{}, 2),
+		dirCache: make(map[string]cachedDirectory),
+	}
+
+	unauth := httptest.NewRecorder()
+	_ = svc.handleListTiles(unauth, httptest.NewRequest(http.MethodGet, "/xrpc/app.thesocialwire.tile.listTiles", nil))
+	if unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", unauth.Code)
+	}
+
+	authedCtx := reqctx.WithAuth(t.Context(), &reqctx.Auth{DID: "did:plc:viewer"})
+	for range 2 {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/xrpc/app.thesocialwire.tile.listTiles?limit=12", nil).WithContext(authedCtx)
+		if err := svc.handleListTiles(rec, req); err != nil {
+			t.Fatalf("handleListTiles error: %v", err)
+		}
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		var out TileDirectoryResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Cursor != "next-cursor" || len(out.Tiles) != 1 || out.Tiles[0].Name != "mu advent" {
+			t.Fatalf("unexpected directory output: %+v", out)
+		}
+	}
+	if fetches != 1 {
+		t.Fatalf("fetches = %d, want 1 (cached)", fetches)
+	}
+	if lastTarget != "https://appmosphe.re/api/feed?limit=12" {
+		t.Fatalf("unexpected upstream target: %q", lastTarget)
+	}
+}

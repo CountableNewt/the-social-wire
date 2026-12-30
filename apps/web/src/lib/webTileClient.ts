@@ -209,3 +209,110 @@ export async function fetchWebTileResource(
   }
   return new Uint8Array(await response.arrayBuffer());
 }
+
+export interface WebTileDirectoryItem {
+  uri: string;
+  did: string;
+  handle?: string;
+  rkey: string;
+  name: string;
+  description?: string;
+  categories?: string[];
+  iconUrl?: string;
+  screenshotUrl?: string;
+  fallbackUrl: string;
+  authorDisplayName?: string;
+  authorHandle?: string;
+  authorAvatarUrl?: string;
+  likeCount?: number;
+  createdAt?: string;
+}
+
+export interface WebTileDirectoryPage {
+  cursor?: string;
+  tiles: WebTileDirectoryItem[];
+}
+
+function safeHttps(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+export function parseWebTileDirectoryPage(value: unknown): WebTileDirectoryPage | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (!Array.isArray(row.tiles)) return null;
+  const tiles: WebTileDirectoryItem[] = [];
+  for (const entry of row.tiles) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    if (
+      typeof item.uri !== "string" ||
+      typeof item.did !== "string" ||
+      typeof item.rkey !== "string" ||
+      typeof item.name !== "string" ||
+      !item.name
+    ) {
+      continue;
+    }
+    const fallbackUrl = safeHttps(item.fallbackUrl);
+    if (!fallbackUrl) continue;
+    const categories = Array.isArray(item.categories)
+      ? item.categories.filter((c): c is string => typeof c === "string" && c.length > 0)
+      : undefined;
+    const iconUrl = safeHttps(item.iconUrl);
+    const screenshotUrl = safeHttps(item.screenshotUrl);
+    const authorAvatarUrl = safeHttps(item.authorAvatarUrl);
+    tiles.push({
+      uri: item.uri,
+      did: item.did,
+      rkey: item.rkey,
+      name: item.name,
+      fallbackUrl,
+      ...(typeof item.handle === "string" && item.handle ? { handle: item.handle } : {}),
+      ...(typeof item.description === "string" && item.description ? { description: item.description } : {}),
+      ...(categories && categories.length > 0 ? { categories } : {}),
+      ...(iconUrl ? { iconUrl } : {}),
+      ...(screenshotUrl ? { screenshotUrl } : {}),
+      ...(typeof item.authorDisplayName === "string" && item.authorDisplayName ? { authorDisplayName: item.authorDisplayName } : {}),
+      ...(typeof item.authorHandle === "string" && item.authorHandle ? { authorHandle: item.authorHandle } : {}),
+      ...(authorAvatarUrl ? { authorAvatarUrl } : {}),
+      ...(typeof item.likeCount === "number" && item.likeCount >= 0 ? { likeCount: item.likeCount } : {}),
+      ...(typeof item.createdAt === "string" && item.createdAt ? { createdAt: item.createdAt } : {}),
+    });
+  }
+  return {
+    ...(typeof row.cursor === "string" && row.cursor ? { cursor: row.cursor } : {}),
+    tiles,
+  };
+}
+
+export async function fetchWebTileDirectory(
+  session: OAuthSession,
+  options: { q?: string; category?: string; cursor?: string; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<WebTileDirectoryPage> {
+  const params = new URLSearchParams();
+  if (options.q?.trim()) params.set("q", options.q.trim());
+  if (options.category?.trim()) params.set("category", options.category.trim());
+  if (options.cursor?.trim()) params.set("cursor", options.cursor.trim());
+  if (options.limit) params.set("limit", String(options.limit));
+  const query = params.toString();
+  const response = await gatewayFetch(
+    session,
+    query ? `${socialWireXrpc.listTiles}?${query}` : socialWireXrpc.listTiles,
+    { signal },
+  );
+  if (!response.ok) {
+    throw new Error("Minis directory is temporarily unavailable.");
+  }
+  const parsed = parseWebTileDirectoryPage(await response.json());
+  if (!parsed) throw new Error("Invalid Minis directory response.");
+  return parsed;
+}

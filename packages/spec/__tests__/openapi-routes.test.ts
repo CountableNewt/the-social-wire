@@ -105,6 +105,18 @@ describe("OpenAPI route drift", () => {
     const resBruno = readFileSync(join(import.meta.dir, `../../../services/appview/bruno/XRPC/${resNsid}.bru`), "utf8");
     expect(resBruno).toContain(`{{baseUrl}}/xrpc/${resNsid}`);
     expect(resBruno).toContain("DPoP:");
+
+    const listNsid = "app.thesocialwire.tile.listTiles";
+    expect(registeredGoRoutes().has(`GET /xrpc/${listNsid}`)).toBe(true);
+    const listOp = document.paths[`/xrpc/${listNsid}`].get;
+    expect(listOp.security).toEqual([{ ATProtoOAuthDPoP: [] }]);
+    const listLexicon = JSON.parse(readFileSync(join(import.meta.dir, "../../lexicons/app/thesocialwire/tile/listTiles.json"), "utf8"));
+    const listSchema = listOp.responses["200"].content["application/json"].schema;
+    expect(listSchema.required).toEqual(listLexicon.defs.main.output.schema.required);
+    for (const code of ["400", "401", "502"]) expect(listOp.responses[code]).toBeDefined();
+    const listBruno = readFileSync(join(import.meta.dir, `../../../services/appview/bruno/XRPC/${listNsid}.bru`), "utf8");
+    expect(listBruno).toContain(`{{baseUrl}}/xrpc/${listNsid}`);
+    expect(listBruno).toContain("DPoP:");
   });
 
   it("keeps publisher content labels optional and aligned across reader and preview contracts", () => {

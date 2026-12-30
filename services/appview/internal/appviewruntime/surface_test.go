@@ -56,6 +56,7 @@ func TestFunctionSurfacesMountOnlyOwnedProtectedRoutes(t *testing.T) {
 		{Publishing, http.MethodGet, "/xrpc/app.thesocialwire.publication.getLinkPreview"},
 		{Publishing, http.MethodGet, "/xrpc/app.thesocialwire.tile.getTile"},
 		{Publishing, http.MethodGet, "/xrpc/app.thesocialwire.tile.getTileResource"},
+		{Publishing, http.MethodGet, "/xrpc/app.thesocialwire.tile.listTiles"},
 		{Scheduling, http.MethodGet, "/xrpc/at.skej.schedule.list"},
 		{Analytics, http.MethodGet, "/v1/analytics/summary"},
 		{Integrations, http.MethodGet, "/v1/semble/collections"},
