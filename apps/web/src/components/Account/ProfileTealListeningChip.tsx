@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Music } from "lucide-react";
 import { loadTealListeningStatus } from "@/lib/tealListeningStatus";
+import { TealFloatingNotes } from "./TealFloatingNotes";
 import { TealListeningBadge } from "./TealListeningBadge";
 
 type Props = {
@@ -52,7 +53,8 @@ export function ProfileTealListeningChip({ did, compact, active = true, classNam
 
   const chipClasses = "inline-flex max-w-full items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 py-1.5 pl-2 pr-3 text-left text-xs text-teal-950 transition-colors dark:text-teal-50";
   const content = <>
-    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-teal-500/15 text-teal-800 dark:text-teal-300">
+    <span className="relative grid size-7 shrink-0 place-items-center overflow-visible rounded-full bg-teal-500/15 text-teal-800 dark:text-teal-300">
+      <TealFloatingNotes size="md" />
       <Music aria-hidden="true" className="size-4" />
     </span>
     <span className="min-w-0">
