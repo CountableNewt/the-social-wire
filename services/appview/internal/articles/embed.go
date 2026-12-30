@@ -46,20 +46,22 @@ type cachedEmbed struct {
 }
 
 type resolver struct {
-	logger  *slog.Logger
-	page    func(context.Context, string) ([]byte, string, error)
-	record  func(context.Context, atproto.ATURI) (*atproto.RepoRecord, error)
-	pds     func(context.Context, string) (string, error)
-	flights singleflight.Group
-	permits chan struct{}
-	mu      sync.Mutex
-	cache   map[string]cachedEmbed
+	logger        *slog.Logger
+	page          func(context.Context, string) ([]byte, string, error)
+	record        func(context.Context, atproto.ATURI) (*atproto.RepoRecord, error)
+	pds           func(context.Context, string) (string, error)
+	youtubeOEmbed func(context.Context, string) (linkPreview, error)
+	flights       singleflight.Group
+	permits       chan struct{}
+	mu            sync.Mutex
+	cache         map[string]cachedEmbed
 }
 
 func Register(group *httpx.Group, repo *atproto.RepoClient, logger *slog.Logger) {
 	service := &resolver{
 		logger: logger,
 		page:   loadHTML, permits: make(chan struct{}, 16), cache: make(map[string]cachedEmbed),
+		youtubeOEmbed: loadYouTubeOEmbed,
 		record: func(ctx context.Context, uri atproto.ATURI) (*atproto.RepoRecord, error) {
 			return repo.GetRecordWithMetadata(ctx, nil, uri.Repo, uri.Collection, uri.RKey, "")
 		},
@@ -336,6 +338,12 @@ func headDocument(body []byte) (atproto.ATURI, bool) {
 	return atproto.ATURI{}, false
 }
 
+const maxHTMLHeadBytes = 2 << 20
+
+func readHTMLPrefix(body io.Reader, limit int64) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(body, limit))
+}
+
 func loadHTML(ctx context.Context, target string) ([]byte, string, error) {
 	for hop := range 4 {
 		response, err := atproto.PublicMedia.Open(ctx, target, 12*time.Second, map[string]string{"Accept": "text/html"})
@@ -357,14 +365,13 @@ func loadHTML(ctx context.Context, target string) ([]byte, string, error) {
 			response.Body.Close()
 			return nil, "", missingArticle
 		case http.StatusOK:
-			const limit = 1 << 20
-			body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+			// Callers only scan <head> metadata; large pages such as YouTube
+			// watch views exceed 1 MiB overall while keeping metadata in <head>,
+			// so read a bounded prefix instead of rejecting the document.
+			body, err := readHTMLPrefix(response.Body, maxHTMLHeadBytes)
 			response.Body.Close()
 			if err != nil {
 				return nil, "", &pageFailure{"body_read", response.StatusCode}
-			}
-			if len(body) > limit {
-				return nil, "", &pageFailure{"body_limit", response.StatusCode}
 			}
 			return body, target, nil
 		default:

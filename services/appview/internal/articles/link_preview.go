@@ -62,6 +62,15 @@ func (s *resolver) preview(ctx context.Context, raw string) (linkPreview, error)
 	}
 	page, err := s.lookup(ctx, key)
 	if err != nil {
+		if fallback, ok, fbErr := s.youtubeFallback(ctx, key); ok {
+			if fbErr != nil {
+				if errors.Is(fbErr, missingArticle) {
+					return linkPreview{}, missingArticle
+				}
+				return linkPreview{}, err
+			}
+			return fallback, nil
+		}
 		return linkPreview{}, err
 	}
 	value := pageMetadata(page.body, page.finalURL)
@@ -76,6 +85,16 @@ func (s *resolver) preview(ctx context.Context, raw string) (linkPreview, error)
 	}
 	if err := ctx.Err(); err != nil {
 		return linkPreview{}, err
+	}
+	if page.verificationErr != nil && needsYouTubeFallback(value) {
+		if fallback, ok, fbErr := s.youtubeFallback(ctx, key); ok {
+			if fbErr == nil {
+				return fallback, nil
+			}
+			if errors.Is(fbErr, missingArticle) {
+				return linkPreview{}, missingArticle
+			}
+		}
 	}
 	if value.Title == "" && value.Description == "" && value.Image == "" {
 		return linkPreview{}, missingArticle
