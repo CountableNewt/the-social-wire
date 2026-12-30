@@ -318,6 +318,12 @@ struct NewsShellView: View {
                 onOpenSettings: { isAppSettingsPresented = true }
             )
                 .id(appModel.migrationSessionID)
+        case .minis:
+            MinisDirectoryView(
+                usesOverflowNavigation: usesOverflowNavigation(for: .minis),
+                onOpenSettings: { isAppSettingsPresented = true }
+            )
+                .id(appModel.migrationSessionID)
         case .podcasts:
             if let library = currentPodcastLibrary() {
                 PodcastsRootView(
@@ -452,7 +458,7 @@ struct NewsShellView: View {
             standardListNavigationItems
         case .social, .messages, .podcasts:
             []
-        case .streams: []
+        case .streams, .minis: []
         }
     }
 

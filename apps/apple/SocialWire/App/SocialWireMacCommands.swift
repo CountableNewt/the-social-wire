@@ -75,6 +75,9 @@ struct SocialWireMacCommands: Commands {
                     .keyboardShortcut("6", modifiers: .command)
                     .disabled(!appModel.isSignedIn)
             }
+            Button("Minis") { appModel.requestKeyboardSection(.minis) }
+                .keyboardShortcut("8", modifiers: .command)
+                .disabled(!appModel.isSignedIn)
             if appModel.feedPreferences.showPodcasts {
                 Button("Podcasts") { appModel.requestKeyboardSection(.podcasts) }
                     .keyboardShortcut("7", modifiers: .command)

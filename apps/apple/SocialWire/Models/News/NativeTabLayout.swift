@@ -4,7 +4,7 @@ import Foundation
 struct NativeTabLayout: Codable, Equatable {
     static let storageKey = "the-social-wire.apple-tab-layout.v1"
     static let defaultOrder: [NewsRootSection] = [
-        .readLater, .feeds, .lists, .social, .messages, .streams, .podcasts
+        .readLater, .feeds, .lists, .social, .messages, .streams, .minis, .podcasts
     ]
 
     private(set) var order: [NewsRootSection]

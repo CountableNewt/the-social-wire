@@ -20,8 +20,8 @@ const (
 	CollectionNSID = "ing.dasl.masl"
 
 	MaxResourceCount      = 256
-	MaxResourceSizeBytes  = 10 << 20 // 10 MiB per resource blob
-	MaxTileTotalSizeBytes = 25 << 20 // 25 MiB across all resources in a tile
+	MaxResourceSizeBytes  = 15 << 20 // 15 MiB per resource blob
+	MaxTileTotalSizeBytes = 50 << 20 // 50 MiB across all resources in a tile
 	MaxCachedBlobBytes    = 2 << 20  // 2 MiB max single cached blob in memory
 	MaxBlobCacheBytes     = 32 << 20 // 32 MiB bounded in-memory blob cache
 )

@@ -43,8 +43,10 @@ type Service struct {
 	resolvePDS   func(context.Context, string) (string, error)
 	getRecord    func(context.Context, string, string, string) (*atproto.RepoRecord, error)
 	fetchBlob    func(context.Context, string, string, string) ([]byte, error)
+	fetchIndex   func(context.Context, string) ([]byte, error)
 	tileFlights  singleflight.Group
 	blobFlights  singleflight.Group
+	dirFlights   singleflight.Group
 	permits      chan struct{}
 	tileMu       sync.Mutex
 	tileCache    map[string]cachedTile
@@ -52,6 +54,8 @@ type Service struct {
 	blobCache    map[string]*list.Element
 	blobLRU      *list.List
 	blobCacheLen int64
+	dirMu        sync.Mutex
+	dirCache     map[string]cachedDirectory
 }
 
 // Register mounts the authenticated Web Tiles XRPC query endpoints.
@@ -59,6 +63,7 @@ func Register(group *httpx.Group, repo *atproto.RepoClient, logger *slog.Logger)
 	service := NewService(repo, logger)
 	group.Get("/xrpc/app.thesocialwire.tile.getTile", service.handleGetTile)
 	group.Get("/xrpc/app.thesocialwire.tile.getTileResource", service.handleGetTileResource)
+	group.Get("/xrpc/app.thesocialwire.tile.listTiles", service.handleListTiles)
 }
 
 // NewService constructs a Web Tiles resolver backed by repo.
@@ -73,11 +78,13 @@ func NewService(repo *atproto.RepoClient, logger *slog.Logger) *Service {
 		getRecord: func(ctx context.Context, did, rkey, cid string) (*atproto.RepoRecord, error) {
 			return repo.GetRecordWithMetadata(ctx, nil, did, CollectionNSID, rkey, cid)
 		},
-		fetchBlob: defaultFetchBlob,
-		permits:   make(chan struct{}, 16),
-		tileCache: make(map[string]cachedTile),
-		blobCache: make(map[string]*list.Element),
-		blobLRU:   list.New(),
+		fetchBlob:  defaultFetchBlob,
+		fetchIndex: defaultFetchIndex,
+		permits:    make(chan struct{}, 16),
+		tileCache:  make(map[string]cachedTile),
+		blobCache:  make(map[string]*list.Element),
+		blobLRU:    list.New(),
+		dirCache:   make(map[string]cachedDirectory),
 	}
 }
 
@@ -154,12 +161,15 @@ func (s *Service) ResolveTile(ctx context.Context, rawURI, expectedCID string) (
 	if err != nil {
 		return TileMetadata{}, err
 	}
+	// Tiles published with stable rkeys (e.g. `atile publish -s`, multi-day advent
+	// tiles) update in place while older social posts retain historical strongRef CIDs.
+	// Validate any supplied CID syntax, then resolve the latest record at the AT-URI.
 	if expectedCID != "" {
 		if _, err := ParseCIDv1SHA256(expectedCID); err != nil {
 			return TileMetadata{}, ErrInvalidRequest
 		}
 	}
-	cacheKey := strings.ToLower(ref.Repo) + "|" + ref.RKey + "|" + expectedCID
+	cacheKey := strings.ToLower(ref.Repo) + "|" + ref.RKey
 	if cached, ok := s.getCachedTile(cacheKey); ok {
 		return cached, nil
 	}
@@ -183,7 +193,7 @@ func (s *Service) ResolveTile(ctx context.Context, rawURI, expectedCID string) (
 			did = resolved
 		}
 
-		record, err := s.getRecord(work, did, ref.RKey, expectedCID)
+		record, err := s.getRecord(work, did, ref.RKey, "")
 		if err != nil {
 			if errors.Is(err, atproto.ErrRepoUnavailable) {
 				return nil, ErrTileNotFound

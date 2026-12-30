@@ -16,7 +16,7 @@ export const SOCIAL_DESTINATIONS = [
 // Namespaced IDs share the extensible sidebar exclusion list with legacy tool IDs.
 export type NavigationID =
   | "section:readLater" | "section:news" | "section:media" | "section:lists"
-  | "media:streams" | "count:messages" | "count:notifications"
+  | "media:streams" | "media:minis" | "count:messages" | "count:notifications"
   | `social:${(typeof SOCIAL_DESTINATIONS)[number]["section"]}`
   | `topic:${(typeof articleTopics)[number]["id"]}`;
 
@@ -30,6 +30,7 @@ export function sidebarNavigation(preferences: FeedDisplayPreferences) {
     notificationsCount: shown("count:notifications"),
     messagesCount: shown("count:messages"),
     streams: shown("section:media") && shown("media:streams"),
+    minis: shown("section:media") && shown("media:minis"),
     podcasts: shown("section:media") && preferences.showPodcasts,
     lists: shown("section:lists"),
   };

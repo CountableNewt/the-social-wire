@@ -745,6 +745,38 @@ final class SocialWireGatewayClient {
         return response.body
     }
 
+    /// Lists or searches public DASL Web Tiles from the Atmosphere index via AppView XRPC.
+    func listWebTiles(
+        query: String? = nil,
+        category: String? = nil,
+        cursor: String? = nil,
+        limit: Int = 24,
+        expectedViewer: String
+    ) async throws -> WebTileDirectoryPage {
+        var params: [String: String] = ["limit": String(limit)]
+        if let query = query?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
+            params["q"] = query
+        }
+        if let category = category?.trimmingCharacters(in: .whitespacesAndNewlines), !category.isEmpty {
+            params["category"] = category
+        }
+        if let cursor = cursor?.trimmingCharacters(in: .whitespacesAndNewlines), !cursor.isEmpty {
+            params["cursor"] = cursor
+        }
+        let response = try await authorizedRequest(
+            method: "GET",
+            path: SocialWireXRPCMethod.listTiles,
+            query: params,
+            body: nil,
+            contentType: nil,
+            expectedViewer: expectedViewer
+        )
+        guard response.statusCode == 200 else {
+            throw SocialWireError.badResponse("Minis directory could not load (\(response.statusCode)).")
+        }
+        return try JSONDecoder().decode(WebTileDirectoryPage.self, from: response.body)
+    }
+
     private struct ListsErrorEnvelope: Decodable { let message: String? }
 
     func standardReaderListsRequest<Value: Decodable>(method: String = "GET", path: String,

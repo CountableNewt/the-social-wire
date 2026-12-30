@@ -33,6 +33,7 @@ for (const environment of ["prod", "dev", "local"]) test(`live workspaces pass t
 
 test("retired Media routes stay unavailable", () => {
   expect(proxy(new NextRequest("https://thesocialwire.app/media/streams")).headers.get("x-middleware-next")).toBe("1");
+  expect(proxy(new NextRequest("https://thesocialwire.app/media/minis")).headers.get("x-middleware-next")).toBe("1");
   for (const path of ["media", "media/photos", "media/short-videos"]) {
     expect(proxy(new NextRequest(`https://thesocialwire.app/${path}`)).status).toBe(404);
   }
