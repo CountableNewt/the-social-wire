@@ -280,6 +280,7 @@ func (s *service) prepareReadState(w http.ResponseWriter, r *http.Request) error
 	now := time.Now()
 	actedAt := readAgeTimestamp(now)
 	var result preparedSelection
+	setFeedPhase(ctx, "db")
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		status, err := pdsStatus(ctx, tx, auth.DID)
 		if err != nil {

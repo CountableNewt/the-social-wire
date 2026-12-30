@@ -47,6 +47,7 @@ func (s *service) bulkSources(ctx context.Context, auth *reqctx.Auth, scope bulk
 }
 
 func (s *service) selectionSources(ctx context.Context, auth *reqctx.Auth, scope bulkScope, ids []string, unread bool) ([]thinstore.PublicationScope, []privateArticle, error) {
+	setFeedPhase(ctx, "sidebar")
 	sidebar, err := s.publications.Cached(ctx, auth.DID)
 	if err != nil {
 		return nil, nil, err
@@ -80,6 +81,7 @@ func (s *service) selectionSources(ctx context.Context, auth *reqctx.Auth, scope
 	if len(private) > 500 || (unread && len(scopes)+len(private) > maxPreparedPublications) {
 		return nil, nil, httpx.Errorf(http.StatusRequestEntityTooLarge, "Select a smaller read scope")
 	}
+	setFeedPhase(ctx, "private_rss")
 	articles, err := s.privateArticles(ctx, private, false, unread || len(public) == 0)
 	if err != nil {
 		return nil, nil, err
