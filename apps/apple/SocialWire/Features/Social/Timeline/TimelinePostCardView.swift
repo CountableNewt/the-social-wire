@@ -184,7 +184,8 @@ struct TimelinePostCardView: View {
             )
             .padding(.leading, avatarSize + 10)
 
-            if !post.images.isEmpty || post.video != nil || post.externalEmbed != nil || post.quote != nil {
+            let quotedWebTile = services.postManagement.quotedWebTiles[post.uri]
+            if !post.images.isEmpty || post.video != nil || post.externalEmbed != nil || post.quote != nil || quotedWebTile != nil {
                 VStack(alignment: .leading, spacing: 6) {
                     if !post.images.isEmpty {
                         PostImagesView(images: post.images)
@@ -195,11 +196,16 @@ struct TimelinePostCardView: View {
                     }
 
                     if let externalEmbed = post.externalEmbed {
-                        ExternalEmbedView(embed: externalEmbed)
+                        ExternalEmbedView(
+                            embed: externalEmbed,
+                            webTileOverride: services.postManagement.externalWebTiles[post.uri]
+                        )
                     }
 
                     if let quote = post.quote {
                         QuotedPostView(quote: quote)
+                    } else if let quotedWebTile {
+                        QuotedWebTileEmbedView(reference: quotedWebTile)
                     }
                 }
                 .padding(.leading, avatarSize + 10)

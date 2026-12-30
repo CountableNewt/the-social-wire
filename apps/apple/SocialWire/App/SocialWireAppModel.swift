@@ -44,6 +44,12 @@ final class SocialWireAppModel {
         let linkPreview: @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { [gateway = self.gateway] url in
             try? await gateway.composerLinkPreview(url: url, expectedViewer: viewerDID)
         }
+        let webTileLookup: WebTileCache.TileLookup = { [gateway = self.gateway] ref in
+            try await gateway.webTile(reference: ref, expectedViewer: viewerDID)
+        }
+        let webTileResourceLookup: WebTileCache.ResourceLookup = { [gateway = self.gateway] did, cid in
+            try await gateway.webTileResource(did: did, cid: cid, expectedViewer: viewerDID)
+        }
         return socialEnvironments.environment(for: viewerDID) {
             SocialEnvironment(
                 viewerDID: viewerDID,
@@ -52,7 +58,9 @@ final class SocialWireAppModel {
                     viewerDID: viewerDID,
                     appViewService: socialProxy,
                     articleEmbed: articleEmbed,
-                    linkPreview: linkPreview
+                    linkPreview: linkPreview,
+                    webTileLookup: webTileLookup,
+                    webTileResourceLookup: webTileResourceLookup
                 ),
                 gateway: self.gateway,
                 xrpc: self.xrpc,
@@ -60,7 +68,9 @@ final class SocialWireAppModel {
                 delegatedAccounts: self.delegatedAccounts(for: viewerDID),
                 appViewService: socialProxy,
                 articleEmbed: articleEmbed,
-                linkPreview: linkPreview
+                linkPreview: linkPreview,
+                webTileLookup: webTileLookup,
+                webTileResourceLookup: webTileResourceLookup
             )
         }
     }
