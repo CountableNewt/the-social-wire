@@ -14,7 +14,7 @@ import type { AppBskyDraftDefs, AppBskyFeedDefs } from "@atproto/api";
 import type { ThreadActor } from "./threadActorResolver";
 
 type Reference = { uri: string; cid: string };
-export type ThreadSegment = { id: string; text: string; actorDid?: string; removedLinkUrl?: string; linkPreview?: ComposeLinkPreview; media?: ComposerMedia; replyTo?: AppBskyFeedDefs.PostView; quoteTo?: AppBskyFeedDefs.PostView; nativeDraftPost?: AppBskyDraftDefs.DraftPost; unavailableDraftMedia?: boolean };
+export type ThreadSegment = { id: string; text: string; actorDid?: string; removedLinkUrl?: string; linkPreview?: ComposeLinkPreview; media?: ComposerMedia; replyTo?: AppBskyFeedDefs.PostView; quoteTo?: AppBskyFeedDefs.PostView; topic?: string; tags?: string[]; nativeDraftPost?: AppBskyDraftDefs.DraftPost; unavailableDraftMedia?: boolean };
 export type ThreadPublication = { did: string; segments: { draft: ThreadSegment; rkey: string; record?: AppBskyFeedPost.Record; attempted?: boolean; result?: Reference }[] };
 
 export function validThreadText(text: string, media?: ComposerMedia, hasQuote = false) {
@@ -52,7 +52,7 @@ export async function publishBlueskyThread(args: {
   for (const [index, segment] of publication.segments.entries()) {
     const actor = actors.get(segment.draft.actorDid ?? publication.did)!;
     actor.assertCurrentAccount();
-    segment.record ??= await prepareBlueskyPost({ ...segment.draft, ...actor, onMediaProgress: message => args.onMediaProgress?.(`Post ${index + 1}: ${message}`) });
+    segment.record ??= await prepareBlueskyPost({ ...segment.draft, topic: index === 0 ? segment.draft.topic : undefined, ...actor, onMediaProgress: message => args.onMediaProgress?.(`Post ${index + 1}: ${message}`) });
     await args.checkpoint?.();
   }
 

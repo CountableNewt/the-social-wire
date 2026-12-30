@@ -71,6 +71,16 @@ enum SocialServicesFactory {
             await postManagement.ingest(data)
             return data
         }
+        let fetchPostsByURIs: AppServices.PostsByURIsRequest = { uris in
+            let labelers = (try? await subscribedLabelers.dids()) ?? []
+            let queryItems = uris.map { URLQueryItem(name: "uris", value: $0) }
+            let data = try await mapScopeErrors {
+                try await xrpc.socialServiceGetData(method: "app.bsky.feed.getPosts", service: appViewService,
+                                                    queryItems: queryItems, labelers: labelers, expectedViewer: did)
+            }
+            await postManagement.ingest(data)
+            return data
+        }
         let appViewPost: AppServices.AppViewProcedure = { method, body in
             try await mapScopeErrors {
                 try await xrpc.socialServicePostData(method: method, service: appViewService, body: body, expectedViewer: did)
@@ -246,7 +256,8 @@ enum SocialServicesFactory {
                     return nil
                 }
                 return post
-            }
+            },
+            fetchPostsByURIs: fetchPostsByURIs
         )
     }
 

@@ -24,6 +24,7 @@ final class PostManagementStore {
         }
     }
 
+    private(set) var topics: [String: EuroskyTopicTag.Parsed] = [:]
     private(set) var deleted = Set<String>()
     private(set) var edits: [String: Edit] = [:]
     private(set) var extendedBodies: [String: ExtendedPostBody] = [:]
@@ -109,6 +110,11 @@ final class PostManagementStore {
                 moderationLabels[subject] = []
             }
             if let uri = object["uri"]?.string, let record = object["record"]?.object ?? object["value"]?.object {
+                let isReply = record["reply"] != nil
+                if let rawTags = record["tags"]?.array?.compactMap(\.string),
+                   let parsedTopic = EuroskyTopicTag.topic(in: rawTags, isReply: isReply) {
+                    topics[uri] = parsedTopic
+                }
                 if let updatedAt = record["updatedAt"]?.string,
                    let original = record["originalText"]?.string,
                    let text = record["text"]?.string, edits[uri] == nil {
