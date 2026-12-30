@@ -162,7 +162,7 @@ export function SocialPostCard({
               >
                 <ProfileDisplayName name={name} subject={!identity.blur && !identity.filter && !identity.noOverride ? post.author : undefined} pronouns={!identity.blur && !identity.filter && !identity.noOverride ? post.author.pronouns : undefined} />
               </SocialProfileLink>
-              {showListening && !detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} compact /> : null}
+              {showListening ? <SocialListeningStatus did={post.author.did} decision={author} compact /> : null}
             </div>
             {!identity.blur && !identity.filter && !identity.noOverride ? (
               <div className="flex max-w-full items-center gap-1.5">
@@ -187,7 +187,6 @@ export function SocialPostCard({
           <SocialShinyCornerSparkles className="ml-auto self-start" />
         ) : null}
       </div>
-      {showListening && detailedTimestamp ? <SocialListeningStatus did={post.author.did} decision={author} className="self-start" /> : null}
       <SocialPostLabels post={post} moderation={moderation} excludeKeys={excludedLabelKeys} />
       <div data-social-feed-section="body" className="min-w-0"><SocialRichText record={displayRecord} markdown={displayRecord === record.value} cashtags /></div>
       <SocialPostEditHistory record={post.record} />

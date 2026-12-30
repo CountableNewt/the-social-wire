@@ -346,9 +346,11 @@ describe("Social Post Rendering", () => {
       expect(load).not.toHaveBeenCalled();
       for (const notify of observers) notify([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
       const name = "Listening to Teardrop by Massive Attack on teal.fm";
-      const badge = await screen.findByRole("button", { name });
+      const badges = await screen.findAllByRole("button", { name });
+      expect(badges).toHaveLength(2);
+      const badge = badges[0];
       expect(badge.closest("a")).toBeNull();
-      expect((await screen.findByRole("status", { name })).textContent).toContain("Now Playing");
+      expect(screen.queryByRole("status", { name })).toBeNull();
       expect(load).toHaveBeenCalledTimes(1);
       expect(load).toHaveBeenCalledWith(author.did, expect.any(AbortSignal));
       fireEvent.focus(badge);
