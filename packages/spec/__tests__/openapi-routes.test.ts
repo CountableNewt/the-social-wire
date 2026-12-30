@@ -81,6 +81,32 @@ describe("OpenAPI route drift", () => {
     expect(bruno).toContain("DPoP:");
   });
 
+  it("documents authenticated DASL Web Tile XRPC queries aligned with lexicons and Bruno requests", () => {
+    const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
+    const tileNsid = "app.thesocialwire.tile.getTile";
+    expect(registeredGoRoutes().has(`GET /xrpc/${tileNsid}`)).toBe(true);
+    const tileOp = document.paths[`/xrpc/${tileNsid}`].get;
+    expect(tileOp.security).toEqual([{ ATProtoOAuthDPoP: [] }]);
+    const tileLexicon = JSON.parse(readFileSync(join(import.meta.dir, "../../lexicons/app/thesocialwire/tile/getTile.json"), "utf8"));
+    const tileSchema = tileOp.responses["200"].content["application/json"].schema;
+    expect(tileSchema.required).toEqual(tileLexicon.defs.main.output.schema.required);
+    expect(Object.keys(tileSchema.properties).sort()).toEqual(Object.keys(tileLexicon.defs.main.output.schema.properties).sort());
+    for (const code of ["400", "401", "404", "422", "502"]) expect(tileOp.responses[code]).toBeDefined();
+    const tileBruno = readFileSync(join(import.meta.dir, `../../../services/appview/bruno/XRPC/${tileNsid}.bru`), "utf8");
+    expect(tileBruno).toContain(`{{baseUrl}}/xrpc/${tileNsid}`);
+    expect(tileBruno).toContain("DPoP:");
+
+    const resNsid = "app.thesocialwire.tile.getTileResource";
+    expect(registeredGoRoutes().has(`GET /xrpc/${resNsid}`)).toBe(true);
+    const resOp = document.paths[`/xrpc/${resNsid}`].get;
+    expect(resOp.security).toEqual([{ ATProtoOAuthDPoP: [] }]);
+    expect(resOp.responses["200"].headers["X-Content-Type-Options"].schema.const).toBe("nosniff");
+    for (const code of ["400", "401", "404", "422", "428", "502"]) expect(resOp.responses[code]).toBeDefined();
+    const resBruno = readFileSync(join(import.meta.dir, `../../../services/appview/bruno/XRPC/${resNsid}.bru`), "utf8");
+    expect(resBruno).toContain(`{{baseUrl}}/xrpc/${resNsid}`);
+    expect(resBruno).toContain("DPoP:");
+  });
+
   it("keeps publisher content labels optional and aligned across reader and preview contracts", () => {
     const document = Bun.YAML.parse(readFileSync(OPENAPI_PATH, "utf8")) as any;
     const labels = document.components.schemas.ArticleContentLabels;

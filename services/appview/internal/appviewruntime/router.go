@@ -27,6 +27,7 @@ import (
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/syncapi"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/webbridge"
 	"github.com/CountableNewt/the-social-wire/services/appview/internal/webmedia"
+	"github.com/CountableNewt/the-social-wire/services/appview/internal/webtiles"
 )
 
 type runtimeServices struct {
@@ -83,6 +84,7 @@ func buildRouter(core config.Core, env config.Env, services runtimeServices) (ht
 		edge.RegisterGIF(protected, core, admission)
 		services.drafts.Register(protected)
 		articles.Register(protected, services.repo, services.logger)
+		webtiles.Register(protected, services.repo, services.logger)
 	}
 	if services.surface.includes(Reader) {
 		syncapi.Register(protected, services.db, services.repo)

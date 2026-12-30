@@ -858,6 +858,20 @@
       "path": "/xrpc/app.thesocialwire.podcast.getPublicClip",
       "classification": "first-party-xrpc",
       "xrpcNsid": "app.thesocialwire.podcast.getPublicClip"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.tile.getTile",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.tile.getTile"
+    },
+    {
+      "surface": "openapi",
+      "method": "GET",
+      "path": "/xrpc/app.thesocialwire.tile.getTileResource",
+      "classification": "first-party-xrpc",
+      "xrpcNsid": "app.thesocialwire.tile.getTileResource"
     }
   ]
 }

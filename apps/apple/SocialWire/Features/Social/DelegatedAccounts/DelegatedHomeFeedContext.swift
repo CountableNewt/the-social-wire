@@ -18,7 +18,9 @@ final class DelegatedHomeFeedContext {
         account: DelegatedAccount,
         appViewService: String,
         articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup,
-        linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?
+        linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata?,
+        webTileLookup: @escaping WebTileCache.TileLookup = { _ in nil },
+        webTileResourceLookup: @escaping WebTileCache.ResourceLookup = { _, _ in throw URLError(.unsupportedURL) }
     ) {
         self.record = account.record
         self.account = account
@@ -27,7 +29,9 @@ final class DelegatedHomeFeedContext {
             viewerDID: account.did,
             appViewService: appViewService,
             articleEmbed: articleEmbed,
-            linkPreview: linkPreview
+            linkPreview: linkPreview,
+            webTileLookup: webTileLookup,
+            webTileResourceLookup: webTileResourceLookup
         )
         self.services = services
         self.feeds = HomeFeedsModel(

@@ -68,7 +68,10 @@ struct QuotedPostCardView: View {
             }
 
             if let externalEmbed = quote.externalEmbed {
-                ExternalEmbedView(embed: externalEmbed)
+                ExternalEmbedView(
+                    embed: externalEmbed,
+                    webTileOverride: services.postManagement.externalWebTiles[quote.uri]
+                )
             }
         }
         .padding(10)
