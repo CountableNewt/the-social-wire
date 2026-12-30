@@ -1,7 +1,7 @@
 "use client";
 
 import { useSocialTerminology } from "@/hooks/useSocialTerminology";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Plus, SquarePen, XIcon } from "lucide-react";
 import type { AppBskyDraftDefs, AppBskyFeedDefs } from "@atproto/api";
 import { useQueryClient } from "@tanstack/react-query";
@@ -80,11 +80,10 @@ function SocialAccountComposeButton({ initialDraft, initialTopic, startedFromFee
     initialTopic ? withStartingTopic(NEW_EUROSKY_TOPIC_DRAFT, initialTopic) : NEW_EUROSKY_TOPIC_DRAFT,
   );
   const feedTopic = useEuroskyTopicOfFeed(startedFromFeed, open && !initialTopic);
-  useEffect(() => {
-    if (open && feedTopic.data?.displayName) {
-      setTopicDraft(previous => withStartingTopic(previous, feedTopic.data!.displayName));
-    }
-  }, [open, feedTopic.data?.displayName]);
+  const effectiveTopicDraft =
+    open && feedTopic.data?.displayName
+      ? withStartingTopic(topicDraft, feedTopic.data.displayName)
+      : topicDraft;
   const handleKnownTopicSpelling = useCallback((displayName: string) => {
     setTopicDraft(previous => withKnownTopicSpelling(previous, displayName));
   }, []);
@@ -257,7 +256,7 @@ function SocialAccountComposeButton({ initialDraft, initialTopic, startedFromFee
       const linkPreview = previews[0];
       const quoteTo = quotes[0];
       assertCurrentAccount();
-      const rootTopic = topicDraft.value.trim() || undefined;
+      const rootTopic = effectiveTopicDraft.value.trim() || undefined;
       if (mode === "schedule") {
         const instant = scheduledInstant(scheduledAt);
         if (!instant || !scheduler.readiness.data?.connected) throw new Error("Scheduling Is Not Ready.");
@@ -344,7 +343,7 @@ function SocialAccountComposeButton({ initialDraft, initialTopic, startedFromFee
           setMode("now");
         }} addPostDisabled={!draft.loaded || draft.completed || !!unsupportedDraftSettings || pending || closingDraft || locked} addPostLabel={socialDraftHasContent(segments) ? "Add to Personal Draft as Thread" : `Add ${terms.post}`} /> : <form key={session.did} className="flex min-w-0 flex-col gap-3" onKeyDown={event => handlePostComposerShortcut(event, { onAddSegment: !(pending || closingDraft || locked || !draft.loaded || mode === "schedule") ? () => setSegments(previous => [...previous, { id: crypto.randomUUID(), text: "", actorDid: previous.at(-1)?.actorDid ?? session.did }]) : undefined })} onSubmit={event => { event.preventDefault(); void publish(); }}>
           {segments.map((segment, index) => <SocialThreadActorSegment key={segment.id} ownerDid={session.did} actorDid={segment.actorDid ?? session.did}
-            beforeEditor={index === 0 && mode === "now" ? <SocialComposerTopicField topic={topicDraft} disabled={pending || closingDraft || locked || !draft.loaded} onChange={value => setTopicDraft(chosenTopicDraft(value))} onKnownSpelling={handleKnownTopicSpelling} /> : undefined}
+            beforeEditor={index === 0 && mode === "now" ? <SocialComposerTopicField topic={effectiveTopicDraft} disabled={pending || closingDraft || locked || !draft.loaded} onChange={value => setTopicDraft(chosenTopicDraft(value))} onKnownSpelling={handleKnownTopicSpelling} /> : undefined}
             draftPicker={index === 0 ? <SocialDraftPicker currentId={draft.cloudId ?? activeDraft?.id} disabled={pending || closingDraft || locked || !draft.loaded || draft.completed || published || draft.hasConflict} onSelect={switchDraft} /> : null}
             accountPicker={threadEditor ? <SocialComposeAccountPicker ownerDid={session.did} accounts={accounts}
               actorDid={segment.actorDid ?? session.did} label={`${terms.post} ${index + 1} As`} disabled={pending || closingDraft || locked || !draft.loaded}

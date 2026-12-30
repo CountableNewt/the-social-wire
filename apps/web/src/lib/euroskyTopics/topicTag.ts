@@ -12,9 +12,7 @@ const graphemeSegmenter = new Intl.Segmenter("und", { granularity: "grapheme" })
 const textEncoder = new TextEncoder();
 
 export function graphemeLength(text: string): number {
-  let count = 0;
-  for (const _ of graphemeSegmenter.segment(text)) count += 1;
-  return count;
+  return Array.from(graphemeSegmenter.segment(text)).length;
 }
 
 export function firstGraphemes(text: string, max: number): string {
