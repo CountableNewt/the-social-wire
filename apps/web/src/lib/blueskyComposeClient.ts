@@ -7,6 +7,7 @@ import { composeExternalEmbed, type ComposeLinkPreview } from "@/lib/blueskyExte
 import { composeMediaEmbed } from "./blueskyMediaEmbed";
 import { mediaHasContent, mediaReady, type ComposerMedia } from "./composerMedia";
 import { compilePostText, resolvePostText } from "./composePostText";
+import { mergeEuroskyTopicTag } from "./euroskyTopics/topicTag";
 import type { ThreadPublication } from "./blueskyThreadClient";
 
 export function postTextLength(text: string, { markdown = true }: { markdown?: boolean } = {}): { graphemes: number; bytes: number } {
@@ -26,6 +27,8 @@ export type BlueskyPostInput = {
   checkpoint?: () => Promise<void>;
   replyTo?: AppBskyFeedDefs.PostView;
   quoteTo?: AppBskyFeedDefs.PostView;
+  topic?: string;
+  tags?: string[];
   assertCurrentAccount?: () => void;
 };
 
@@ -57,8 +60,11 @@ export async function prepareBlueskyPost(args: BlueskyPostInput): Promise<AppBsk
   const attachedURI = args.nativeDraftPost?.embedExternals?.find(external => external.uri === linkPreview?.uri)?.uri;
   const external = args.media ? await composeMediaEmbed(args.session, args.media, args.assertCurrentAccount, args.onMediaProgress) : await composeExternalEmbed(args.session, args.text, linkPreview, args.assertCurrentAccount, attachedURI);
   const embed = quote && external ? { $type: "app.bsky.embed.recordWithMedia" as const, record: quote, media: external } : quote ?? external;
+  const tags = reply
+    ? (args.tags?.length ? [...args.tags] : undefined)
+    : mergeEuroskyTopicTag(args.tags, args.topic);
   args.assertCurrentAccount?.();
-  return { $type: "app.bsky.feed.post", createdAt: new Date().toISOString(), text, ...(facets?.length ? { facets } : {}), ...(reply ? { reply } : {}), ...(embed ? { embed } : {}) };
+  return { $type: "app.bsky.feed.post", createdAt: new Date().toISOString(), text, ...(facets?.length ? { facets } : {}), ...(reply ? { reply } : {}), ...(embed ? { embed } : {}), ...(tags?.length ? { tags } : {}) };
 }
 
 function quoteEmbed(post: AppBskyFeedDefs.PostView): AppBskyEmbedRecord.Main & { $type: "app.bsky.embed.record" } {

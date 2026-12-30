@@ -52,16 +52,49 @@ final class PostComposerModel {
     private(set) var publishedCount = 0
     private var replyToPublishedPost: TimelinePost?
     let context: Context
+    private(set) var topicDraft: EuroskyTopicDraft = .empty
+    let startedFromFeedURI: String?
     private(set) var isSending = false
     private(set) var didPost = false
     var errorMessage: String?
 
-    init(context: Context = .post, postingAccountDID: String? = nil) {
+    init(
+        context: Context = .post,
+        postingAccountDID: String? = nil,
+        initialTopic: String? = nil,
+        startedFromFeedURI: String? = nil
+    ) {
         var draft = Draft()
         draft.postingAccountDID = postingAccountDID
         drafts = [draft]
         activeDraftID = draft.id
         self.context = context
+        self.startedFromFeedURI = startedFromFeedURI
+        if case .post = context, let initialTopic {
+            topicDraft.applyStartingTopic(initialTopic)
+        }
+    }
+
+    var allowsTopic: Bool {
+        if case .post = context { return true }
+        return false
+    }
+
+    func setTopic(_ value: String) {
+        guard allowsTopic else { return }
+        topicDraft.choose(value)
+    }
+
+    func applyKnownTopicSpelling(_ displayName: String) {
+        guard allowsTopic else { return }
+        topicDraft.applyKnownSpelling(displayName)
+    }
+
+    func resolveFeedTopic(using client: EuroskyTopicsClient = .shared) async {
+        guard allowsTopic, topicDraft.followsHashtag, let feedURI = startedFromFeedURI else { return }
+        if let topic = try? await client.topic(forFeedURI: feedURI) {
+            topicDraft.applyStartingTopic(topic.displayName)
+        }
     }
 
     var activeAttachmentCount: Int {
@@ -112,6 +145,9 @@ final class PostComposerModel {
     func updateText(_ text: String, for draftID: UUID) {
         guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { return }
         drafts[index].text = text
+        if index == 0, allowsTopic {
+            topicDraft.followFirstHashtag(in: text)
+        }
         let quoteLink = allowsInlineQuote(for: index) ? BlueskyPostLink.first(in: text) : nil
         if quoteLink?.rawValue != drafts[index].dismissedQuoteSource {
             drafts[index].dismissedQuoteSource = nil
@@ -339,10 +375,12 @@ final class PostComposerModel {
             for source in sources {
                 let nextContext = replyToPublishedPost.map(Context.reply) ?? context
                 let inlineQuote = allowsInlineQuote(for: publishedCount) ? drafts[publishedCount].quotedPost : nil
+                let rootTopic = (publishedCount == 0 && allowsTopic) ? topicDraft.value.trimmingCharacters(in: .whitespacesAndNewlines) : nil
                 replyToPublishedPost = try await source.publish(
                     records[publishedCount],
                     context: nextContext,
-                    inlineQuote: inlineQuote
+                    inlineQuote: inlineQuote,
+                    topicTag: rootTopic?.isEmpty == false ? rootTopic : nil
                 )
                 publishedCount += 1
             }

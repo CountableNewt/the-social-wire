@@ -27,6 +27,7 @@ final class PostManagementStore {
     private(set) var deleted = Set<String>()
     private(set) var edits: [String: Edit] = [:]
     private(set) var extendedBodies: [String: ExtendedPostBody] = [:]
+    private(set) var topics: [String: EuroskyTopicTag.Parsed] = [:]
     private(set) var externalWebTiles: [String: WebTileReference] = [:]
     private(set) var quotedWebTiles: [String: WebTileReference] = [:]
     private(set) var moderationLabels: [String: [TimelineLabel]] = [:]
@@ -119,6 +120,11 @@ final class PostManagementStore {
                 }
                 if let extended = ExtendedPostBody.resolve(record: record) {
                     extendedBodies[uri] = extended
+                }
+                let isReply = record["reply"] != nil
+                if let rawTags = record["tags"]?.array?.compactMap(\.string),
+                   let parsedTopic = EuroskyTopicTag.topic(in: rawTags, isReply: isReply) {
+                    topics[uri] = parsedTopic
                 }
                 if let externalTile = WebTileReference.fromExternalRecordEmbed(record["embed"]?.object) {
                     externalWebTiles[uri] = externalTile

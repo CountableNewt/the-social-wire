@@ -11,8 +11,8 @@ struct MarkdownPostActionSource: PostActionSource {
         ATProtoPostActionSource(sessionDID: sessionDID, procedure: procedure, blobUpload: blobUpload)
     }
 
-    private func source(_ drafts: [PostThreadDraft], inlineQuotes: [TimelinePost?] = []) -> ATProtoPostActionSource {
-        let records = MarkdownPostDraftQueue(drafts: drafts, inlineQuotes: inlineQuotes)
+    private func source(_ drafts: [PostThreadDraft], inlineQuotes: [TimelinePost?] = [], topicTag: String? = nil) -> ATProtoPostActionSource {
+        let records = MarkdownPostDraftQueue(drafts: drafts, inlineQuotes: inlineQuotes, topicTag: topicTag)
         let procedure = procedure
         return ATProtoPostActionSource(sessionDID: sessionDID, procedure: { method, data in
             let body = try await records.preservingSource(in: data, method: method)
@@ -26,7 +26,8 @@ struct MarkdownPostActionSource: PostActionSource {
     func publish(
         _ draft: PostThreadDraft,
         context: PostComposerModel.Context,
-        inlineQuote: TimelinePost? = nil
+        inlineQuote: TimelinePost? = nil,
+        topicTag: String? = nil
     ) async throws -> TimelinePost {
         let receipt = PostReceipt()
         let did = try await sessionDID()
@@ -41,9 +42,9 @@ struct MarkdownPostActionSource: PostActionSource {
         var rootCID: String?
         switch context {
         case .post:
-            try await writer.source([draft], inlineQuotes: [inlineQuote]).createThread([draft])
+            try await writer.source([draft], inlineQuotes: [inlineQuote], topicTag: topicTag).createThread([draft])
         case .quote(let post):
-            try await writer.createQuoteThread([draft], quoting: post)
+            try await writer.source([draft], topicTag: topicTag).createQuoteThread([draft], quoting: post)
         case .reply(let post):
             try await writer.source([draft], inlineQuotes: [inlineQuote]).createReplyThread([draft], to: post)
             rootURI = post.replyRootURI ?? post.uri
@@ -83,10 +84,12 @@ private actor PostReceipt {
 private actor MarkdownPostDraftQueue {
     let drafts: [PostThreadDraft]
     let inlineQuotes: [TimelinePost?]
+    let topicTag: String?
     private var index = 0
-    init(drafts: [PostThreadDraft], inlineQuotes: [TimelinePost?] = []) {
+    init(drafts: [PostThreadDraft], inlineQuotes: [TimelinePost?] = [], topicTag: String? = nil) {
         self.drafts = drafts
         self.inlineQuotes = inlineQuotes
+        self.topicTag = topicTag
     }
 
     func preservingSource(in data: Data, method: String) throws -> Data {
@@ -115,6 +118,13 @@ private actor MarkdownPostDraftQueue {
                 ])
             } else if record["embed"] == nil {
                 record["embed"] = quoteEmbed
+            }
+        }
+        if index == 0, record["reply"] == nil, let topicTag {
+            let existing = record["tags"]?.array?.compactMap(\.string) ?? []
+            let merged = EuroskyTopicTag.merge(existingTags: existing, topic: topicTag)
+            if !merged.isEmpty {
+                record["tags"] = .array(merged.map(JSONValue.string))
             }
         }
         envelope["record"] = .object(record)

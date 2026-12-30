@@ -129,3 +129,30 @@ it("places trending topics and recommended feeds in separate cards", () => {
   expect(topics.className).toContain("floating-glass");
   expect(feeds.className).toContain("floating-glass");
 });
+
+it("renders mu.social trending topics linking to topic pages", () => {
+  state({
+    euroskyTopics: {
+      data: {
+        lang: "en",
+        trends: [{
+          topic: "photooftheday",
+          displayName: "Photo of the Day",
+          postCount: 24,
+          authorCount: 15,
+          startedAt: "2026-12-29T12:00:00.000Z",
+          status: "hot",
+          link: "/search?q=Photo%20of%20the%20Day",
+        }],
+      },
+      isPending: false,
+      isError: false,
+      refetch: () => {},
+    },
+  });
+  render(<SocialExploreDiscovery moderation={moderation} savedFeeds={[]} enabled search={() => {}} />);
+  const section = screen.getByRole("region", { name: "Topics" });
+  const link = within(section).getByRole("link", { name: /Photo of the Day/ });
+  expect(link.getAttribute("href")).toBe("/social/topic?topic=Photo+of+the+Day");
+  expect(within(section).getByText("Hot")).toBeTruthy();
+});
