@@ -1,6 +1,6 @@
 import { AppBskyActorDefs, type AppBskyFeedDefs, type ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { createAuthenticatedAppViewAgent } from "@/lib/blueskySocialClient";
+import { createSocialPreferencesAgent, createAuthenticatedAppViewAgent } from "@/lib/blueskySocialClient";
 
 const writes = new Map<string, Promise<unknown>>();
 export function serializeSocialPreferences<T>(session: OAuthSession, write: () => Promise<T>): Promise<T> {
@@ -22,7 +22,7 @@ export type SavedFeedAction = "save" | "pin" | "unpin" | "remove";
 export function changeSocialSavedFeed(session: OAuthSession, uri: string, action: SavedFeedAction, type: "feed" | "list" = "feed") {
   if (!new RegExp(`^at://did:[^/]+/${type === "feed" ? "app\\.bsky\\.feed\\.generator" : "app\\.bsky\\.graph\\.list"}/[^/?#]+$`).test(uri)) throw new Error("Invalid feed URI.");
   return serializeSocialPreferences(session, async () => {
-    const agent = createAuthenticatedAppViewAgent(session);
+    const agent = createSocialPreferencesAgent(session);
     const { data } = await agent.app.bsky.actor.getPreferences({});
     const v2 = data.preferences.findLast(AppBskyActorDefs.isSavedFeedsPrefV2);
     const legacy = data.preferences.findLast(AppBskyActorDefs.isSavedFeedsPref);
@@ -49,7 +49,7 @@ export function changeSocialSavedFeed(session: OAuthSession, uri: string, action
 
 export async function getSocialSavedGenerators(session: OAuthSession, signal?: AbortSignal) {
   const agent = createAuthenticatedAppViewAgent(session);
-  const preferences = await agent.getPreferences();
+  const preferences = await createSocialPreferencesAgent(session).getPreferences();
   agent.configureLabelers(preferences.moderationPrefs.labelers.map(item => item.did));
   const uris = [...new Set(preferences.savedFeeds.filter(item => item.type === "feed").map(item => item.value))];
   const feeds: AppBskyFeedDefs.GeneratorView[] = [];

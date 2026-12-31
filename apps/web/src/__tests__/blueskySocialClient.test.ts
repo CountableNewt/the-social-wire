@@ -1,3 +1,4 @@
+import { BLACKSKY_APPVIEW, setSelectedAppView, resetSelectedAppView } from "@/lib/appViewSelection";
 import { describe, expect, it } from "bun:test";
 import type { AppBskyFeedDefs, ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
@@ -114,11 +115,12 @@ describe("Social feed contracts", () => {
     expect(methods).toEqual(["app.bsky.feed.getTimeline"]);
   });
 
-  it("loads real preferences and definitions before exposing a catalog", async () => {
+  it("loads preferences from the PDS and definitions and feeds from Blacksky", async () => {
+    setSelectedAppView(BLACKSKY_APPVIEW);
     const methods: string[] = [];
     const session = fakeSession((method, _url, headers) => {
       methods.push(method);
-      expect(headers.get("atproto-proxy")).toBe("did:web:api.bsky.app#bsky_appview");
+      expect(headers.get("atproto-proxy")).toBe(method === "app.bsky.actor.getPreferences" ? null : "did:web:api.blacksky.community#bsky_appview");
       if (method === "app.bsky.actor.getPreferences") return { preferences: [
         { $type: "app.bsky.actor.defs#savedFeedsPrefV2", items: [{ id: "f", type: "feed", value: feedUri, pinned: true }] },
         { $type: "app.bsky.actor.defs#labelersPref", labelers: [{ did: customLabeler }] },
@@ -127,7 +129,7 @@ describe("Social feed contracts", () => {
       if (method === "app.bsky.feed.getFeedGenerators") return { feeds: [{ uri: feedUri, cid: "bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku", did: "did:plc:feedservice", creator: { did: "did:plc:feeds", handle: "feeds.example" }, displayName: "Network News", avatar: "https://images.example/feed.png", indexedAt: "2026-10-09T00:00:00Z" }] };
       throw new Error(`Unexpected ${method}`);
     });
-    const catalog = await getBlueskySocialCatalog(session);
+    const catalog = await getBlueskySocialCatalog(session).finally(resetSelectedAppView);
     expect(catalog.feeds[1]?.name).toBe("Network News");
     expect(catalog.feeds[1]?.avatar).toBe("https://images.example/feed.png");
     expect(catalog.moderation.userDid).toBe("did:plc:alice");
