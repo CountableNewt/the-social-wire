@@ -32,6 +32,12 @@ export type BlueskySocialPage = {
   cursor?: string;
 };
 
+/** Actor preferences live on the viewer PDS. Alternative AppViews may reject these methods. */
+export function createSocialPreferencesAgent(session: OAuthSession): Agent {
+  // Isolated loopback grants bind every app.bsky RPC to the sandbox proxy.
+  return isIsolatedAtprotoNetwork() ? createAuthenticatedAppViewAgent(session) : new Agent(session);
+}
+
 /** OAuth stays bound to the viewer PDS; its AppView proxy supplies viewer state. */
 export function createAuthenticatedAppViewAgent(session: OAuthSession, options?: { defaultOnly?: boolean }): Agent {
   const network = getAtprotoNetwork();
@@ -113,7 +119,7 @@ function canDisplayCatalogAvatar(decision: ModerationDecision): boolean {
 
 export async function getBlueskySocialCatalog(session: OAuthSession, signal?: AbortSignal, options: { includeFeeds?: boolean; onReady?: (catalog: BlueskySocialCatalog) => void; previousCatalog?: BlueskySocialCatalog } = {}): Promise<BlueskySocialCatalog> {
   const agent = createAuthenticatedAppViewAgent(session);
-  const preferences = await agent.getPreferences();
+  const preferences = await createSocialPreferencesAgent(session).getPreferences();
   throwIfAborted(signal);
   agent.configureLabelers(preferences.moderationPrefs.labelers.map(labeler => labeler.did));
   // No timeline can render until the viewer's custom safety definitions are ready.
