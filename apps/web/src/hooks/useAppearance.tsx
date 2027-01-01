@@ -53,6 +53,8 @@ type AppearanceContextValue = {
   setGlowIntensity: (value: number) => void;
   accentColor: AccentColorPreference;
   setAccentColor: (accentColor: AccentColorPreference) => void;
+  showCompanions: boolean;
+  setShowCompanions: (enabled: boolean) => void;
 };
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null);
@@ -104,6 +106,7 @@ export function AppearanceProvider({
   const [darkCharcoal, setDarkCharcoal] = useState(false);
   const [lowercaseUi, setLowercaseUi] = useState(false);
   const [glowIntensity, setGlow] = useState(DEFAULT_GLOW_INTENSITY);
+  const [showCompanions, setShowCompanions] = useState(false);
   const setGlowIntensity = useCallback((value: number) => setGlow(normalizeGlowIntensity(value)), []);
   const computedTheme = resolveComputedTheme(theme, systemDark);
   const palette = computedTheme === "dark"
@@ -153,6 +156,8 @@ export function AppearanceProvider({
       setGlowIntensity,
       accentColor,
       setAccentColor,
+      showCompanions,
+      setShowCompanions,
     }),
     [
       glowIntensity,
@@ -172,6 +177,7 @@ export function AppearanceProvider({
       lightSepia,
       darkCharcoal,
       theme,
+      showCompanions,
     ],
   );
 

@@ -7,6 +7,7 @@ import {
   Code2,
   Monitor,
   Moon,
+  PawPrint,
   Sun,
   BookOpen,
   Eclipse,
@@ -24,6 +25,7 @@ import {
   type FontPreference,
 } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
+import { CompanionStatusHint } from "@/components/Companions/CompanionStatusHint";
 
 const modeOptions = [
   { value: "system", label: "System", icon: Monitor },
@@ -102,6 +104,8 @@ export function AppearanceSettingsSection() {
     setAccentColor,
     glowIntensity,
     setGlowIntensity,
+    showCompanions,
+    setShowCompanions,
   } = useAppearance();
 
   const themeGroups = [
@@ -387,6 +391,45 @@ export function AppearanceSettingsSection() {
               <Check aria-hidden="true" className="size-4 shrink-0" />
             ) : null}
           </button>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-medium text-foreground">Companions</h3>
+            <span className="text-xs text-muted-foreground">
+              {showCompanions ? "On" : "Off"}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-pressed={showCompanions}
+            onClick={() => setShowCompanions(!showCompanions)}
+            className={cn(
+              "mt-3 flex min-h-10 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+              showCompanions
+                ? selectedOptionClassName
+                : "border-border bg-background text-muted-foreground hover:border-primary/45 hover:text-foreground",
+            )}
+          >
+            <PawPrint
+              aria-hidden="true"
+              className="size-4 shrink-0"
+              strokeWidth={1.9}
+            />
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+              Walking Companions
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {showCompanions ? "On" : "Off"}
+            </span>
+            {showCompanions ? (
+              <Check aria-hidden="true" className="size-4 shrink-0" />
+            ) : null}
+          </button>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            Have your rpg.actor walk your Atmochi along the bottom of the app.
+          </p>
+          <CompanionStatusHint enabled={showCompanions} />
         </div>
       </div>
     </section>

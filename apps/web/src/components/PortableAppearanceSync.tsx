@@ -26,6 +26,7 @@ function portable(value: WebAppearance): Required<WebAppearance> {
     lowercaseUi: value.lowercaseUi === true,
     accentColor: isAccentColorPreference(value.accentColor) ? value.accentColor : DEFAULT_ACCENT_COLOR,
     glowIntensity: normalizeGlowIntensity(value.glowIntensity),
+    showCompanions: value.showCompanions === true,
   };
 }
 
@@ -57,6 +58,7 @@ export function PortableAppearanceSync() {
       appearance.setLowercaseUi(next.lowercaseUi);
       appearance.setAccentColor(next.accentColor);
       appearance.setGlowIntensity(next.glowIntensity);
+      appearance.setShowCompanions(next.showCompanions);
     }
     // Hook setters are stable; the canonical remote snapshot owns hydration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
