@@ -1,0 +1,231 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.tile.getTile",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Resolve and validate a DASL Web Tile (ing.dasl.masl) manifest for thin clients.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "uri"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Canonical ing.dasl.masl AT-URI or appmosphe.re tile URL."
+          },
+          "cid": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Optional expected record CID."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "uri",
+            "did",
+            "rkey",
+            "name",
+            "resources",
+            "totalSize",
+            "fallbackUrl"
+          ],
+          "properties": {
+            "uri": {
+              "type": "string"
+            },
+            "did": {
+              "type": "string"
+            },
+            "rkey": {
+              "type": "string"
+            },
+            "cid": {
+              "type": "string"
+            },
+            "manifestCid": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "shortName": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 600
+            },
+            "categories": {
+              "type": "array",
+              "maxLength": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 48
+              }
+            },
+            "themeColor": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "backgroundColor": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "sizing": {
+              "type": "ref",
+              "ref": "#tileSizing"
+            },
+            "icon": {
+              "type": "ref",
+              "ref": "#tileMedia"
+            },
+            "screenshot": {
+              "type": "ref",
+              "ref": "#tileMedia"
+            },
+            "resources": {
+              "type": "array",
+              "maxLength": 256,
+              "items": {
+                "type": "ref",
+                "ref": "#tileResource"
+              }
+            },
+            "totalSize": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fallbackUrl": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "NotFound"
+        },
+        {
+          "name": "InvalidTile"
+        },
+        {
+          "name": "UpstreamUnavailable"
+        }
+      ]
+    },
+    "tileSizing": {
+      "type": "object",
+      "description": "Validated DASL tp-size hints from the tile manifest.",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "minWidth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "minHeight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "maxWidth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "maxHeight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "fit": {
+          "type": "string",
+          "knownValues": [
+            "none",
+            "width",
+            "height",
+            "both"
+          ]
+        }
+      }
+    },
+    "tileMedia": {
+      "type": "object",
+      "description": "Validated preview icon or screenshot entry inside the tile resources.",
+      "required": [
+        "path",
+        "cid",
+        "contentType"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "cid": {
+          "type": "string"
+        },
+        "contentType": {
+          "type": "string"
+        },
+        "sizes": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "tileResource": {
+      "type": "object",
+      "description": "One content-addressed resource declared in an ing.dasl.masl manifest.",
+      "required": [
+        "path",
+        "cid",
+        "size",
+        "contentType"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "cid": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "contentType": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "unknown",
+          "description": "Allowlisted lowercase HTTP response headers from the MASL resource entry."
+        }
+      }
+    }
+  }
+}

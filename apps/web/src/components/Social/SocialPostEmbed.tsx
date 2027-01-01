@@ -23,6 +23,8 @@ import { socialGalleryImages } from "./socialGalleryImages";
 import { SocialYouTubeEmbed } from "./SocialYouTubeEmbed";
 import { socialYouTubePlayerUrl } from "./socialYouTubePlayerUrl";
 import { SocialQuotedPost } from "./SocialQuotedPost";
+import { SocialWebTileEmbed } from "./SocialWebTileEmbed";
+import { webTileFallbackUrl, webTileReferenceFromQuotedRecord } from "@/lib/webTileReference";
 
 type Embed = AppBskyFeedDefs.PostView["embed"] | AppBskyEmbedRecord.View;
 
@@ -65,7 +67,7 @@ export function SocialPostEmbed({
     if (gif) return <SocialGifEmbed key={gif.fullsize} external={embed.external} image={gif} />;
     const youtube = socialYouTubePlayerUrl(href);
     if (youtube) return <SocialYouTubeEmbed external={embed.external} href={href} src={youtube} />;
-    return <SocialExternalEmbed external={embed.external} href={href} />;
+    return <SocialExternalEmbed external={embed.external} href={href} recordEmbed={recordEmbed} />;
   }
   if (AppBskyEmbedVideo.isView(embed)) {
     const src = socialHttpsUrl(embed.playlist);
@@ -104,6 +106,29 @@ export function SocialPostEmbed({
       <p className="text-sm text-muted-foreground">Attachment unavailable.</p>
     );
   const quote = embed.record;
+  const quotedTileRef = webTileReferenceFromQuotedRecord(embed, recordEmbed);
+  if (quotedTileRef) {
+    const fallbackHref = webTileFallbackUrl(quotedTileRef.uri);
+    const fallbackCard = (
+      <a
+        href={fallbackHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block rounded-xl border bg-muted/30 p-3 text-sm hover:bg-muted/60"
+      >
+        <p className="font-medium">Web Tile</p>
+        <p className="truncate text-xs text-muted-foreground">{fallbackHref}</p>
+      </a>
+    );
+    return (
+      <SocialWebTileEmbed
+        key={quotedTileRef.uri}
+        tileRef={quotedTileRef}
+        href={fallbackHref}
+        fallback={fallbackCard}
+      />
+    );
+  }
   if (
     !AppBskyEmbedRecord.isViewRecord(quote) ||
     !AppBskyFeedPost.isRecord(quote.value)

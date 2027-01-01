@@ -63,6 +63,8 @@ final class AppServices {
     let resolveExternalEmbed: ExternalEmbedResolver
     let resolveAtmoRsvpDetails: @Sendable (URL) async -> AtmoRsvpEmbedMetadata?
     let resolveStandardSiteArticle: @Sendable (URL) async -> StandardSiteSocialEmbed?
+    let resolveWebTile: @Sendable (WebTileReference) async -> WebTileSocialMetadata?
+    let loadWebTileResource: @Sendable (_ did: String, _ cid: String) async -> Data?
     let resolveLinkPreview: LinkPreviewResolver
     let resolveQuotedPost: QuotedPostResolver
     let updatePublicationSubscription: StandardSiteRecordUpdate
@@ -97,6 +99,8 @@ final class AppServices {
         postPDSProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
         moderationProcedure: @escaping AppViewProcedure = { _, _ in throw URLError(.unsupportedURL) },
         resolveStandardSiteArticle: @escaping @Sendable (URL) async -> StandardSiteSocialEmbed? = { _ in nil },
+        resolveWebTile: @escaping @Sendable (WebTileReference) async -> WebTileSocialMetadata? = { _ in nil },
+        loadWebTileResource: @escaping @Sendable (_ did: String, _ cid: String) async -> Data? = { _, _ in nil },
         resolveAtmoRsvpDetails: @escaping @Sendable (URL) async -> AtmoRsvpEmbedMetadata? = { _ in nil },
         resolveQuotedPost: @escaping QuotedPostResolver = { _ in nil },
         fetchPostsByURIs: PostsByURIsRequest? = nil
@@ -137,6 +141,8 @@ final class AppServices {
         self.resolveExternalEmbed = resolveExternalEmbed
         self.resolveAtmoRsvpDetails = resolveAtmoRsvpDetails
         self.resolveStandardSiteArticle = resolveStandardSiteArticle
+        self.resolveWebTile = resolveWebTile
+        self.loadWebTileResource = loadWebTileResource
         self.resolveLinkPreview = resolveLinkPreview
         self.resolveQuotedPost = resolveQuotedPost
         self.updatePublicationSubscription = updatePublicationSubscription

@@ -3,10 +3,16 @@ import SwiftUI
 
 struct ExternalEmbedView: View {
     private let source: TimelineExternalEmbed
+    private let webTileOverride: WebTileReference?
     @State private var resolved: TimelineExternalEmbed?
     @State private var repository: (url: URL, metadata: TangledRepositoryMetadata)?
     @State private var forgeDetail: (url: URL, metadata: ForgeDetailMetadata)?
     @State private var article: (url: URL, metadata: StandardSiteSocialEmbed)?
+    @State private var webTile: (reference: WebTileReference, metadata: WebTileSocialMetadata)?
+
+    private var tileReference: WebTileReference? {
+        webTileOverride ?? WebTileReference.parse(source.uri.absoluteString)
+    }
 
     private var embed: TimelineExternalEmbed {
         guard let resolved, resolved.uri == source.uri else { return source }
@@ -24,8 +30,9 @@ struct ExternalEmbedView: View {
     @State private var showsGIFViewer = false
     @State private var loadedGIFAspectRatio: CGFloat?
 
-    init(embed: TimelineExternalEmbed) {
+    init(embed: TimelineExternalEmbed, webTileOverride: WebTileReference? = nil) {
         self.source = embed
+        self.webTileOverride = webTileOverride
         _subscriptionURI = State(initialValue: embed.standardSite?.viewerSubscriptionURI)
         _recommendURI = State(initialValue: embed.standardSite?.viewerRecommendURI)
     }
@@ -59,6 +66,12 @@ struct ExternalEmbedView: View {
                       let player = ExternalMediaURL.streamplacePlaylist(embed.uri) {
                 ExternalMediaEmbedView(player: .stream(player), destination: embed.uri, title: embed.title,
                                        description: embed.description, thumbnail: embed.thumbnailURL)
+            } else if let webTile, webTile.reference == tileReference {
+                WebTileEmbedView(
+                    metadata: webTile.metadata,
+                    destination: embed.uri,
+                    fallbackThumbnailURL: embed.thumbnailURL
+                )
             } else if let atmoRsvp = embed.atmoRsvp {
                 AtmoRsvpEmbedView(
                     metadata: atmoRsvp,
@@ -93,9 +106,16 @@ struct ExternalEmbedView: View {
             subscriptionURI = updated.standardSite?.viewerSubscriptionURI
             recommendURI = updated.standardSite?.viewerRecommendURI
         }
+        .task(id: tileReference) {
+            webTile = nil
+            guard let tileRef = tileReference else { return }
+            let resolvedTile = await services.resolveWebTile(tileRef)
+            guard !Task.isCancelled else { return }
+            webTile = resolvedTile.map { (tileRef, $0) }
+        }
         .task(id: source.uri) {
             article = nil
-            guard source.animatedGIFURL == nil, ExternalMediaURL.youtubePlayer(source.uri) == nil,
+            guard tileReference == nil, source.animatedGIFURL == nil, ExternalMediaURL.youtubePlayer(source.uri) == nil,
                   ExternalMediaURL.streamplacePlaylist(source.uri) == nil,
                   TangledStringMetadataCache.reference(source.uri) == nil,
                   TangledRepositoryCache.reference(source.uri) == nil,

@@ -1,0 +1,16 @@
+meta {
+  name: List Web Tiles Directory
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/xrpc/app.thesocialwire.tile.listTiles?limit=24
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{oauthAccessToken}}
+  DPoP: {{dpopProof}}
+}

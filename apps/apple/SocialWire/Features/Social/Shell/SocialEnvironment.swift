@@ -55,13 +55,17 @@ final class SocialEnvironment {
     @ObservationIgnored private let appViewService: String
     @ObservationIgnored private let articleEmbed: StandardSiteMetadataModel.ArticleLookup
     @ObservationIgnored private let linkPreview: @Sendable (URL) async -> ComposerLinkPreviewMetadata?
+    @ObservationIgnored private let webTileLookup: WebTileCache.TileLookup
+    @ObservationIgnored private let webTileResourceLookup: WebTileCache.ResourceLookup
     @ObservationIgnored private var delegatedHomeContexts: [DelegatedAccountRecord: DelegatedHomeFeedContext] = [:]
 
     init(viewerDID: String, services: AppServices, gateway: SocialWireGatewayClient,
          xrpc: XRPCClient, auth: ATProtoOAuthService, delegatedAccounts: DelegatedAccountsModel,
          appViewService: String = SocialServicesFactory.appViewService,
          articleEmbed: @escaping StandardSiteMetadataModel.ArticleLookup = { _ in nil },
-         linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { _ in nil }) {
+         linkPreview: @escaping @Sendable (URL) async -> ComposerLinkPreviewMetadata? = { _ in nil },
+         webTileLookup: @escaping WebTileCache.TileLookup = { _ in nil },
+         webTileResourceLookup: @escaping WebTileCache.ResourceLookup = { _, _ in throw URLError(.unsupportedURL) }) {
         self.viewerDID = viewerDID
         self.terminologyStore = SocialTerminologyStore(viewer: viewerDID) { try await xrpc.personalSpaceClient() }
         self.services = services
@@ -71,6 +75,8 @@ final class SocialEnvironment {
         self.appViewService = appViewService
         self.articleEmbed = articleEmbed
         self.linkPreview = linkPreview
+        self.webTileLookup = webTileLookup
+        self.webTileResourceLookup = webTileResourceLookup
         let resolver = ATProtoResolver()
         let resolveHandle: PostFacetEncoder.HandleResolver = { try? await resolver.resolveDID(handleOrDID: $0) }
         scheduling = SchedulingModel(client: SkejSchedulingClient(gateway: gateway, viewerDID: viewerDID, resolveHandle: resolveHandle))
@@ -130,7 +136,9 @@ final class SocialEnvironment {
             account: account,
             appViewService: appViewService,
             articleEmbed: articleEmbed,
-            linkPreview: linkPreview
+            linkPreview: linkPreview,
+            webTileLookup: webTileLookup,
+            webTileResourceLookup: webTileResourceLookup
         )
         delegatedHomeContexts[account.record] = context
         return context

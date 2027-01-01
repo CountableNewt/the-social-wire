@@ -1,0 +1,49 @@
+{
+  "lexicon": 1,
+  "id": "app.thesocialwire.tile.getTileResource",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Fetch a CID-verified DASL Web Tile resource blob from the tile author's PDS.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "did",
+          "cid"
+        ],
+        "properties": {
+          "did": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Repository DID owning the tile blob."
+          },
+          "cid": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Expected DASL CIDv1 SHA-256 of the blob bytes."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/octet-stream"
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest"
+        },
+        {
+          "name": "NotFound"
+        },
+        {
+          "name": "InvalidTile"
+        },
+        {
+          "name": "IntegrityMismatch"
+        },
+        {
+          "name": "UpstreamUnavailable"
+        }
+      ]
+    }
+  }
+}
