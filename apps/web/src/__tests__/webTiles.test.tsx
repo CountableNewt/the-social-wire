@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import * as Auth from "@/hooks/useAuth";
+import * as Runtime from "@/lib/webTileRuntime";
 import * as Gateway from "@/lib/socialWireGatewayClient";
 import {
   parseWebTileUri,
@@ -134,6 +135,35 @@ describe("webTileClient and webTileRuntime", () => {
     expect(Array.from(bytes)).toEqual([1, 2, 3, 4]);
   });
 
+  it("retries a temporary resource outage once", async () => {
+    let attempts = 0;
+    const gateway = spyOn(Gateway, "gatewayFetch").mockImplementation(async () =>
+      ++attempts === 1 ? new Response(null, { status: 503 }) : new Response("ok"));
+    restores.push(() => gateway.mockRestore());
+    const bytes = await fetchWebTileResource({} as OAuthSession, SAMPLE_TILE.did, SAMPLE_CID);
+    expect(new TextDecoder().decode(bytes)).toBe("ok");
+    expect(attempts).toBe(2);
+  });
+
+  it("reports document readiness separately from failed script loads", async () => {
+    const events: string[] = [];
+    const loader = createAppViewPathLoader({
+      ...SAMPLE_TILE,
+      resources: [...SAMPLE_TILE.resources, { path: "/app.js", cid: "script", size: 12, contentType: "text/javascript" }],
+    }, async (_, cid) => {
+      if (cid === "script") throw new Error("Unavailable");
+      return new Uint8Array([1]);
+    }, {
+      onDocumentReady: () => events.push("document"),
+      onAssetError: () => events.push("error"),
+    });
+    await loader.resolvePath("/icon.png");
+    expect(events).toEqual([]);
+    await loader.resolvePath("/");
+    expect((await loader.resolvePath("/app.js")).status).toBe(502);
+    expect(events).toEqual(["document", "error"]);
+  });
+
   it("builds MASL manifests, caches resolved paths, and applies strict sandbox defaults", async () => {
     expect(resolveWebTilesLoadDomain()).toBe(DEFAULT_WEB_TILES_LOAD_DOMAIN);
     expect(WEB_TILE_SANDBOX).toBe("allow-scripts allow-same-origin allow-forms");
@@ -207,6 +237,8 @@ describe("SocialWebTileEmbed", () => {
     expect(view.getByText("Run Tile")).toBeTruthy();
     expect(view.container.querySelector("iframe")).toBeNull();
 
+    const createTile = spyOn(Runtime, "createAppViewTile");
+    restores.push(() => createTile.mockRestore());
     // Clicking Run Tile mounts the sandboxed iframe on the isolated load domain.
     fireEvent.click(view.getByText("Run Tile"));
     await waitFor(() => expect(view.getByTestId("web-tile-runner")).toBeTruthy());
@@ -217,9 +249,19 @@ describe("SocialWebTileEmbed", () => {
     expect(iframe!.getAttribute("src")).toContain("https://load.webtil.es/");
     expect(iframe!.getAttribute("allow")).toContain("sync-xhr 'none'");
 
+    const tile = createTile.mock.results[0]!.value as ReturnType<typeof createAppViewTile>;
+    act(() => { tile.dispatchEvent(new Event("load")); });
+    expect(view.getByText("Starting Sandboxed Tile…")).toBeTruthy();
+    act(() => { tile.dispatchEvent(Object.assign(new Event("error"), { reason: "timeout" })); });
+    expect(view.getByText("This Web Tile took too long to start.")).toBeTruthy();
+    expect(view.container.querySelector("iframe")).toBeNull();
+    fireEvent.click(view.getByText("Retry"));
+    expect(view.container.querySelector("iframe")).toBeTruthy();
+    expect(createTile).toHaveBeenCalledTimes(2);
+
     // Closing returns to the static preview card.
     act(() => {
-      fireEvent.click(view.getByText("Close Tile"));
+      fireEvent.click(view.getByRole("button", { name: "Close Tile" }));
     });
     expect(view.getByTestId("web-tile-card")).toBeTruthy();
     expect(view.container.querySelector("iframe")).toBeNull();

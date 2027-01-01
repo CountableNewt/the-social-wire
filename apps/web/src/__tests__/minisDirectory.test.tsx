@@ -70,6 +70,30 @@ describe("Minis directory page", () => {
     expect(view.getByText("Run Tile")).toBeTruthy();
     expect(view.getByText("Load More")).toBeTruthy();
 
+    for (const [key, value] of Object.entries({
+      requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0),
+      cancelAnimationFrame: clearTimeout,
+      getComputedStyle: window.getComputedStyle.bind(window),
+      MutationObserver: window.MutationObserver,
+      HTMLElement: window.HTMLElement,
+      Element: window.Element,
+      Node: window.Node,
+    })) {
+      const original = Object.getOwnPropertyDescriptor(globalThis, key);
+      Object.defineProperty(globalThis, key, { configurable: true, value });
+      restores.push(() => {
+        if (original) Object.defineProperty(globalThis, key, original);
+        else Reflect.deleteProperty(globalThis, key);
+      });
+    }
+    const card = view.getByTestId("mini-directory-card");
+    fireEvent.click(view.getByText("Run Tile"));
+    const dialog = await view.findByRole("dialog", { name: "mu advent" });
+    expect(card.contains(dialog)).toBe(false);
+    expect(card.isConnected).toBe(true);
+    fireEvent.click(view.getByText("Close Tile"));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
     fireEvent.click(view.getByRole("button", { name: "Games" }));
     await waitFor(() =>
       expect(requestedPaths.some((p) => p.includes("category=games"))).toBe(true),

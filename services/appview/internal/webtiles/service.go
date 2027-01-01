@@ -278,10 +278,11 @@ func (s *Service) ResolveResource(ctx context.Context, did, rawCID string) ([]by
 func defaultFetchBlob(ctx context.Context, pdsBase, did, cid string) ([]byte, error) {
 	endpoint := strings.TrimRight(pdsBase, "/") + "/xrpc/com.atproto.sync.getBlob?did=" +
 		url.QueryEscape(did) + "&cid=" + url.QueryEscape(cid)
-	resp, err := atproto.PublicMedia.Open(ctx, endpoint, fetchTimeout, map[string]string{
-		"User-Agent": "the-social-wire/web-tiles",
-		"Accept":     "*/*",
-	})
+	// PDSes may redirect getBlob to signed object storage. Stream validates
+	// and pins each hop, while this deadline bounds the entire download.
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	resp, err := atproto.PublicMedia.Stream(ctx, endpoint, "")
 	if err != nil {
 		return nil, ErrUpstream
 	}

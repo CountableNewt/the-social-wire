@@ -6,6 +6,7 @@ import { Boxes, ExternalLink, Loader2, Play, RefreshCw, Search } from "lucide-re
 import { FeedHeader } from "@/components/FeedHeader/FeedHeader";
 import { SocialWebTileRunner } from "@/components/Social/SocialWebTileRunner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/useAuth";
 import { useWebTile } from "@/hooks/useWebTile";
@@ -21,51 +22,62 @@ const MINI_CATEGORIES = [
   { id: "social", label: "Social" },
 ] as const;
 
-function MiniDirectoryCard({ item }: { item: WebTileDirectoryItem }) {
+function MiniLauncher({ item }: { item: WebTileDirectoryItem }) {
   const [running, setRunning] = useState(false);
   const resolved = useWebTile(running ? { uri: item.uri } : null);
 
-  if (running) {
-    if (resolved.data) {
-      return (
-        <SocialWebTileRunner
-          metadata={resolved.data}
-          fallbackHref={item.fallbackUrl}
-          onClose={() => setRunning(false)}
-        />
-      );
-    }
-    return (
-      <div className="flex flex-col gap-3 rounded-xl border bg-muted/20 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="truncate text-sm font-semibold">{item.name}</p>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setRunning(false)}>
-            Close Tile
-          </Button>
-        </div>
-        {resolved.isError || (resolved.isSuccess && !resolved.data) ? (
-          <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
-            <p>This Mini could not be loaded right now.</p>
-            <a
-              href={item.fallbackUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-foreground hover:bg-muted"
-            >
-              <ExternalLink className="size-3.5" aria-hidden="true" />
-              <span>Open Externally</span>
-            </a>
-          </div>
+  return (
+    <Dialog open={running} onOpenChange={setRunning}>
+      <DialogTrigger render={<Button type="button" size="sm" className="h-8 gap-1.5 text-xs" />}>
+        <Play className="size-3.5" aria-hidden="true" />
+        <span>Run Tile</span>
+      </DialogTrigger>
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[calc(100dvh-1.5rem)] min-w-0 grid-cols-1 gap-0 overflow-y-auto bg-background p-0 [&_iframe]:max-h-[calc(100dvh-5rem)] sm:max-w-[min(56rem,calc(100vw-2rem))]"
+      >
+        <DialogTitle className="sr-only">{item.name}</DialogTitle>
+        {!running ? null : resolved.data ? (
+          <SocialWebTileRunner
+            metadata={resolved.data}
+            fallbackHref={item.fallbackUrl}
+            onClose={() => setRunning(false)}
+          />
         ) : (
-          <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            <span>Loading Web Tile…</span>
+          <div className="flex flex-col gap-3 rounded-xl border bg-muted/20 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="truncate text-sm font-semibold">{item.name}</p>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setRunning(false)}>
+                Close Tile
+              </Button>
+            </div>
+            {resolved.isError || (resolved.isSuccess && !resolved.data) ? (
+              <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
+                <p>This Mini could not be loaded right now.</p>
+                <a
+                  href={item.fallbackUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                >
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                  <span>Open Externally</span>
+                </a>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                <span>Loading Web Tile…</span>
+              </div>
+            )}
           </div>
         )}
-      </div>
-    );
-  }
+      </DialogContent>
+    </Dialog>
+  );
+}
 
+function MiniDirectoryCard({ item }: { item: WebTileDirectoryItem }) {
   const authorLabel = item.authorHandle || item.handle;
 
   return (
@@ -131,15 +143,7 @@ function MiniDirectoryCard({ item }: { item: WebTileDirectoryItem }) {
         ) : null}
 
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-          <Button
-            type="button"
-            size="sm"
-            className="h-8 gap-1.5 text-xs"
-            onClick={() => setRunning(true)}
-          >
-            <Play className="size-3.5" aria-hidden="true" />
-            <span>Run Tile</span>
-          </Button>
+          <MiniLauncher item={item} />
           <a
             href={item.fallbackUrl}
             target="_blank"
