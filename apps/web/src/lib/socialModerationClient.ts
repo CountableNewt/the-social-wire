@@ -1,6 +1,6 @@
 import { LABELS, AppBskyLabelerDefs, interpretLabelValueDefinitions, type AppBskyActorDefs, type InterpretedLabelValueDefinition, type LabelPreference, type ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
-import { createAuthenticatedAppViewAgent, socialErrorMessage } from "@/lib/blueskySocialClient";
+import { createSocialPreferencesAgent, createAuthenticatedAppViewAgent, socialErrorMessage } from "@/lib/blueskySocialClient";
 import { isTerminalOAuthSessionError } from "@/lib/auth";
 import { SCOPE_RECOVERY_MESSAGE } from "@/lib/oauthScopeRecovery";
 
@@ -21,7 +21,7 @@ export async function getSocialLabeler(session: OAuthSession, actor: string, sig
   const value = actor.trim().replace(/^@/, "");
   if (!value || /[\s/?#]/.test(value)) throw new Error("Enter a labeler handle or DID.");
   const agent = createAuthenticatedAppViewAgent(session);
-  const preferences = await agent.getPreferences();
+  const preferences = await createSocialPreferencesAgent(session).getPreferences();
   signal?.throwIfAborted();
   agent.configureLabelers(preferences.moderationPrefs.labelers.map(labeler => labeler.did));
   const profile = await agent.app.bsky.actor.getProfile({ actor: value }, { signal });
@@ -43,7 +43,7 @@ function isLabelerAuthenticationError(error: unknown, depth = 0): boolean {
 
 export async function getSocialModerationSettings(session: OAuthSession, signal?: AbortSignal) {
   const agent = createAuthenticatedAppViewAgent(session);
-  const preferences = await agent.getPreferences();
+  const preferences = await createSocialPreferencesAgent(session).getPreferences();
   signal?.throwIfAborted();
   const mandatory = agent.appLabelers;
   const subscribed = preferences.moderationPrefs.labelers.map(item => item.did);
@@ -93,7 +93,7 @@ export const BUILTIN_SOCIAL_LABELS = { porn: "Adult Content", sexual: "Sexually 
 export type SocialLabelerChange = { type: "adult"; enabled: boolean } | { type: "builtin"; label: keyof typeof BUILTIN_SOCIAL_LABELS; visibility: LabelPreference } | { type: "subscribe"; did: string } | { type: "unsubscribe"; did: string } | { type: "label"; did: string; label: string; visibility: LabelPreference };
 
 export async function changeSocialLabeler(session: OAuthSession, change: SocialLabelerChange) {
-  const agent = createAuthenticatedAppViewAgent(session);
+  const agent = createSocialPreferencesAgent(session);
   if (change.type === "adult") {
     await agent.setAdultContentEnabled(change.enabled);
   } else if (change.type === "builtin") {

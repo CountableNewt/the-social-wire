@@ -76,7 +76,7 @@ describe("Lists and feed directory contracts", () => {
     ];
     let active = 0; let maxActive = 0;
     const session = fakeSession(async (method, _url, body, headers) => {
-      expect(headers.get("atproto-proxy")).toBe("did:web:api.bsky.app#bsky_appview");
+      expect(headers.has("atproto-proxy")).toBe(false);
       if (method.endsWith("getPreferences")) { active++; maxActive = Math.max(maxActive, active); return { preferences: structuredClone(preferences) }; }
       await Promise.resolve(); preferences = body.preferences as Record<string, unknown>[]; active--; return {};
     });
