@@ -292,6 +292,10 @@
               "accentColor": {
                 "type": "string",
                 "maxLength": 16
+              },
+              "showCompanions": {
+                "type": "boolean",
+                "default": false
               }
             }
           },

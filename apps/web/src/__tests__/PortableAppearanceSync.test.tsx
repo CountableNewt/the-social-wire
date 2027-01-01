@@ -12,8 +12,8 @@ import { mergePreferencesRecord, type PDSClient, type PreferencesRecord, type Re
 const restores: (() => void)[] = [];
 afterEach(() => { cleanup(); restores.splice(0).reverse().forEach(restore => restore()); });
 const viewer = "did:plc:appearance";
-const local: Required<NonNullable<PreferencesRecord["webAppearance"]>> = { theme: "system", lightSepia: false, darkCharcoal: false, font: "sans", fontFamily: "system", boldText: false, lowercaseUi: false, accentColor: "indigo", glowIntensity: 50 };
-const remote: NonNullable<PreferencesRecord["webAppearance"]> = { theme: "dark", font: "mono", fontFamily: "geist", boldText: true, lowercaseUi: true, accentColor: "teal", glowIntensity: 0 };
+const local: Required<NonNullable<PreferencesRecord["webAppearance"]>> = { theme: "system", lightSepia: false, darkCharcoal: false, font: "sans", fontFamily: "system", boldText: false, lowercaseUi: false, accentColor: "indigo", glowIntensity: 50, showCompanions: false };
+const remote: NonNullable<PreferencesRecord["webAppearance"]> = { theme: "dark", font: "mono", fontFamily: "geist", boldText: true, lowercaseUi: true, accentColor: "teal", glowIntensity: 0, showCompanions: true };
 function record(appearance?: PreferencesRecord["webAppearance"]): RepoRecord<PreferencesRecord> {
   return { uri: `at://${viewer}/app.thesocialwire.preferences/self`, cid: "preferences", value: mergePreferencesRecord({ ...(appearance ? { webAppearance: appearance } : {}), appleAppearance: { theme: "light", font: "rounded", accentColor: "purple", boldText: true }, showSocial: false }, null) };
 }
@@ -21,7 +21,7 @@ const settle = () => act(async () => { await new Promise(resolve => setTimeout(r
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { resolve, promise }; }
 function fixture(initial?: PreferencesRecord["webAppearance"]) {
   let current = { ...local }, oauth = { did: viewer } as unknown as OAuthSession;
-  const setters = { setLightSepia: mock(() => {}), setDarkCharcoal: mock(() => {}), setTheme: mock(() => {}), setFont: mock(() => {}), setFontFamily: mock(() => {}), setLowercaseUi: mock(() => {}), setBoldText: mock(() => {}), setAccentColor: mock(() => {}), setGlowIntensity: mock(() => {}) };
+  const setters = { setLightSepia: mock(() => {}), setDarkCharcoal: mock(() => {}), setTheme: mock(() => {}), setFont: mock(() => {}), setFontFamily: mock(() => {}), setLowercaseUi: mock(() => {}), setBoldText: mock(() => {}), setAccentColor: mock(() => {}), setGlowIntensity: mock(() => {}), setShowCompanions: mock(() => {}) };
   const auth = spyOn(Auth, "useAuth").mockImplementation(() => ({ session: { did: oauth.did }, getOAuthSession: () => oauth } as ReturnType<typeof Auth.useAuth>));
   const appearance = spyOn(Appearance, "useAppearance").mockImplementation(() => ({ ...current, computedTheme: "light", ...setters }));
   let authoritative = record(initial);
@@ -47,6 +47,7 @@ test("remote platform appearance hydrates before any local defaults can be writt
   expect(f.setters.setLowercaseUi).toHaveBeenCalledWith(true);
   expect(f.setters.setAccentColor).toHaveBeenCalledWith("teal");
   expect(f.setters.setGlowIntensity).toHaveBeenCalledWith(0);
+  expect(f.setters.setShowCompanions).toHaveBeenCalledWith(true);
   expect(f.upsert).not.toHaveBeenCalled();
 });
 test("records saved before Theme Color hydrate the default accent without rewriting", async () => {
@@ -110,6 +111,12 @@ test("switching accounts cancels a delayed old-account preference write", async 
   f.update({ theme: "dark" }); await settle(); f.switchAccount();
   await act(async () => { delayed.resolve(record(local)); await new Promise(resolve => setTimeout(resolve, 0)); });
   expect(f.upsert).not.toHaveBeenCalled();
+});
+
+test("Walking Companions toggle edits sync with web appearance", async () => {
+  const f = fixture(local); f.update({ showCompanions: true }); await settle();
+  expect(f.upsert).toHaveBeenCalledTimes(1);
+  expect(f.upsert.mock.calls[0][0].webAppearance).toEqual({ ...local, showCompanions: true });
 });
 
 test("a new viewer without preferences starts with system fonts and indigo", () => {

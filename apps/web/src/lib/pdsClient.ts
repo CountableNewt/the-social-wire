@@ -218,7 +218,7 @@ export interface PreferencesRecord {
   socialSettings?: Record<string, unknown>;
   savedFeedPosts?: boolean;
   socialTerminology?: Partial<SocialTerminology>;
-  webAppearance?: { theme: ThemePreference; lightSepia?: boolean; darkCharcoal?: boolean; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; lowercaseUi?: boolean; accentColor?: AccentColorPreference; glowIntensity?: number };
+  webAppearance?: { theme: ThemePreference; lightSepia?: boolean; darkCharcoal?: boolean; font: "sans" | "serif" | "mono"; fontFamily: "system" | "geist"; boldText: boolean; lowercaseUi?: boolean; accentColor?: AccentColorPreference; glowIntensity?: number; showCompanions?: boolean };
   appleAppearance?: { theme: ThemePreference | "sepia" | "charcoal"; glowEnabled?: boolean; font: "rounded" | "serif" | "mono"; accentColor: string; boldText: boolean };
   articleLabelPreferences?: Partial<Record<"sexual" | "ai-generated", "show" | "warn" | "hide">>;
   createdAt: string;
