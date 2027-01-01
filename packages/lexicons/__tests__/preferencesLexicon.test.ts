@@ -54,3 +54,10 @@ test("saved feed mixing accepts an optional boolean", () => {
   }
   expect(() => lexicons.assertValidRecord(record.$type, { ...record, savedFeedPosts: "false" })).toThrow();
 });
+
+test("webAppearance accepts optional showCompanions boolean", () => {
+  for (const showCompanions of [true, false]) {
+    expect(() => lexicons.assertValidRecord(record.$type, { ...record, webAppearance: { theme: "system", showCompanions } })).not.toThrow();
+  }
+  expect(() => lexicons.assertValidRecord(record.$type, { ...record, webAppearance: { theme: "system", showCompanions: "yes" } })).toThrow();
+});

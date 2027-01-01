@@ -25,6 +25,7 @@ import { Toaster } from "@/components/shared/Toaster";
 import { ToastViewerCleanup } from "@/components/shared/ToastViewerCleanup";
 import { AuthProvider } from "@/hooks/useAuth";
 import { PodcastPlayerProvider } from "@/components/Podcasts/PodcastPlayerProvider";
+import { CompanionOverlay } from "@/components/Companions/CompanionOverlay";
 import { AppearanceProvider } from "@/hooks/useAppearance";
 import { createIndexedDbQueryPersister } from "@/lib/indexedDbQueryPersister";
 import type { PublicationSidebarProjection } from "@/lib/publicationProjectionClient";
@@ -110,7 +111,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
                 <BrandNotificationSync />
                 <SidebarExpandedKeysSync />
                 <AppViewPreferenceSync />
-                <PodcastPlayerProvider><ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary></SocialVerificationProvider></ArticleModerationProvider></PodcastPlayerProvider>
+                <PodcastPlayerProvider><ArticleModerationProvider><SocialVerificationProvider><WorkspaceBoundary>{children}</WorkspaceBoundary><CompanionOverlay /></SocialVerificationProvider></ArticleModerationProvider></PodcastPlayerProvider>
               </PostAuthMigrationGate>
             </StreamPlayerProvider>
           </SocialTerminologyProvider>
