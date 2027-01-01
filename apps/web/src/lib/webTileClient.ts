@@ -203,7 +203,12 @@ export async function fetchWebTileResource(
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
   const params = new URLSearchParams({ did, cid });
-  const response = await gatewayFetch(session, `${socialWireXrpc.getTileResource}?${params}`, { signal });
+  const path = `${socialWireXrpc.getTileResource}?${params}`;
+  let response = await gatewayFetch(session, path, { signal });
+  if ([502, 503, 504].includes(response.status) && !signal?.aborted) {
+    await response.body?.cancel();
+    response = await gatewayFetch(session, path, { signal });
+  }
   if (!response.ok) {
     throw new Error(`Web Tile resource unavailable (${response.status}).`);
   }

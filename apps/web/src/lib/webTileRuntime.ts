@@ -53,10 +53,16 @@ export function toMaslManifest(metadata: WebTileMetadata): AnyMasl {
 
 export type TileResourceFetcher = (did: string, cid: string) => Promise<Uint8Array>;
 
+interface TileLoadEvents {
+  onDocumentReady: () => void;
+  onAssetError: () => void;
+}
+
 /** Creates a TilePathLoader backed by AppView's CID-verified XRPC resource endpoint. */
 export function createAppViewPathLoader(
   metadata: WebTileMetadata,
   fetchResource: TileResourceFetcher,
+  events?: TileLoadEvents,
 ): TilePathLoader {
   const byPath = new Map<string, WebTileResource>(
     metadata.resources.map((resource) => [resource.path, resource]),
@@ -79,6 +85,10 @@ export function createAppViewPathLoader(
           bytesCache.set(resource.cid, pending);
         }
         const bytes = await pending;
+        if (requestedPath === "/") {
+          if (!bytes.length) throw new Error("Empty tile document");
+          events?.onDocumentReady();
+        }
         const headers: MaslHeaders = {
           ...(resource.headers as MaslHeaders | undefined),
           "content-type": resource.contentType,
@@ -91,6 +101,9 @@ export function createAppViewPathLoader(
           body: bytes,
         };
       } catch {
+        if (/javascript|ecmascript|text\/css|application\/wasm/i.test(resource.contentType)) {
+          events?.onAssetError();
+        }
         return { ok: false, status: 502, statusText: "Bad Gateway" };
       }
     },
@@ -105,10 +118,11 @@ export const WEB_TILE_REFUSED_FEATURES: readonly string[] = [...REFUSABLE];
 export function createAppViewTile(
   metadata: WebTileMetadata,
   fetchResource: TileResourceFetcher,
+  events?: TileLoadEvents,
   mothership = getSharedTileMothership(),
 ): Tile {
   const manifest = toMaslManifest(metadata);
-  const pathLoader = createAppViewPathLoader(metadata, fetchResource);
+  const pathLoader = createAppViewPathLoader(metadata, fetchResource, events);
   return new Tile(mothership, metadata.uri, manifest, pathLoader, {
     cid: metadata.cid,
     manifestCid: metadata.manifestCid,

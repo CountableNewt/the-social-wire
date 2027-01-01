@@ -51,7 +51,7 @@ export function SocialWebTileRunner({
   const hostRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [runKey, setRunKey] = useState(0);
+  const failed = status === "error";
   const [pendingLink, setPendingLink] = useState<PendingLinkConfirmation | null>(null);
   const pendingLinkRef = useRef<PendingLinkConfirmation | null>(null);
 
@@ -63,6 +63,7 @@ export function SocialWebTileRunner({
   }, []);
 
   useEffect(() => {
+    if (failed) return;
     const container = hostRef.current;
     const oauth = getOAuthSession();
     if (!container || !oauth) {
@@ -76,8 +77,20 @@ export function SocialWebTileRunner({
 
     let active = true;
     const controller = new AbortController();
-    const tile = createAppViewTile(metadata, (did, cid) =>
-      fetchWebTileResource(oauth, did, cid, controller.signal),
+    const tile = createAppViewTile(
+      metadata,
+      (did, cid) => fetchWebTileResource(oauth, did, cid, controller.signal),
+      {
+        // The loader's "load" event only means its worker is ready.
+        onDocumentReady() {
+          if (active) setStatus(previous => previous === "error" ? previous : "ready");
+        },
+        onAssetError() {
+          if (!active) return;
+          setStatus("error");
+          setErrorMessage("A script or stylesheet for this Web Tile could not load.");
+        },
+      },
     );
 
     const frame = tile.renderContent(initialTileHeight(metadata), {
@@ -118,13 +131,15 @@ export function SocialWebTileRunner({
     const focusGuard = guardFocus(tile, frame);
     const scrollGuard = guardScroll(tile, frame);
 
-    const handleLoad = () => {
-      if (active) setStatus("ready");
-    };
-    const handleError = () => {
+    const handleError = (event: Event) => {
       if (active) {
         setStatus("error");
-        setErrorMessage("This Web Tile could not start in the sandbox.");
+        const reason = "reason" in event ? event.reason : undefined;
+        if (reason === "timeout") setErrorMessage("This Web Tile took too long to start.");
+        else if (reason === "worker" || reason === "unsupported") {
+          setErrorMessage("This browser could not start the tile’s sandbox. Try opening it externally.");
+        } else if (reason === "content") setErrorMessage("The tile’s page could not be downloaded.");
+        else setErrorMessage("This Web Tile could not start in the sandbox.");
       }
     };
     const handleStopped = () => {
@@ -134,7 +149,6 @@ export function SocialWebTileRunner({
       }
     };
 
-    tile.addEventListener("load", handleLoad);
     tile.addEventListener("error", handleError);
     tile.addEventListener("stopped", handleStopped);
 
@@ -156,7 +170,6 @@ export function SocialWebTileRunner({
       active = false;
       controller.abort();
       resizeObserver?.disconnect();
-      tile.removeEventListener("load", handleLoad);
       tile.removeEventListener("error", handleError);
       tile.removeEventListener("stopped", handleStopped);
       sizeControl.stop();
@@ -167,7 +180,7 @@ export function SocialWebTileRunner({
       container.replaceChildren();
       void tile.close();
     };
-  }, [getOAuthSession, metadata, runKey, settlePendingLink]);
+  }, [failed, getOAuthSession, metadata, settlePendingLink]);
 
   const handleConfirmOpenLink = () => {
     const current = pendingLinkRef.current;
@@ -181,34 +194,30 @@ export function SocialWebTileRunner({
       data-testid="web-tile-runner"
       className="overflow-hidden rounded-xl border bg-muted/20"
     >
-      <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
-        <div className="min-w-0">
-          <p className="truncate text-xs font-medium">{metadata.name}</p>
-          <p className="text-[11px] text-muted-foreground">
-            Sandboxed Web Tile · No Network Access
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <a
-            href={fallbackHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-            <span>Open Externally</span>
-          </a>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={onClose}
-          >
-            <X className="size-3.5" aria-hidden="true" />
-            <span>Close Tile</span>
-          </Button>
-        </div>
+      <div className="flex items-center gap-1 border-b px-3 py-1.5">
+        <p className="min-w-0 flex-1 truncate text-sm font-medium" title={metadata.name}>
+          {metadata.name}
+        </p>
+        <a
+          href={fallbackHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Open Externally"
+          title="Open Externally"
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <ExternalLink className="size-4" aria-hidden="true" />
+        </a>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close Tile"
+          title="Close Tile"
+          onClick={onClose}
+        >
+          <X className="size-4" aria-hidden="true" />
+        </Button>
       </div>
 
       <div className="relative min-h-40 w-full">
@@ -229,7 +238,7 @@ export function SocialWebTileRunner({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setRunKey((k) => k + 1)}
+                onClick={() => setStatus("loading")}
               >
                 <RotateCcw className="size-3.5" aria-hidden="true" />
                 <span>Retry</span>
