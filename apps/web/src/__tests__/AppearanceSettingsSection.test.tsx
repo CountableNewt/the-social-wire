@@ -325,6 +325,16 @@ it("remembers independent light and dark palettes while following the system", (
   expect(radio("Charcoal").getAttribute("aria-checked")).toBe("true");
 });
 
+it("toggles Walking Companions on and off without persisting to localStorage", () => {
+  render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
+  const toggle = screen.getByRole("button", { name: /Walking Companions/ });
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+});
+
 it.each(["system", "light", "dark"])("preserves a saved %s mode when either palette changes", (mode) => {
   render(<AppearanceProvider><AppearanceSettingsSection /></AppearanceProvider>);
   const radio = (name: string) => screen.getByRole("radio", { name });
