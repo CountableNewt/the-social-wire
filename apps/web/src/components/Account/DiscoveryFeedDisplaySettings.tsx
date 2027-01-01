@@ -27,7 +27,10 @@ export function DiscoveryFeedDisplaySettings(props: Props) {
       onChange: value => props.setFeedUnreadCountVisible(id, value),
     },
   });
-  const media: DisplayRow[] = [{ label: "Streams", ...item("media:streams") }];
+  const media: DisplayRow[] = [
+    { label: "Streams", ...item("media:streams") },
+    { label: "Minis", ...item("media:minis") },
+  ];
   media.push({
     label: "Podcasts",
     visible: preferences.showPodcasts,

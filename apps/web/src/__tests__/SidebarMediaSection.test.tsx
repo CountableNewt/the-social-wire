@@ -9,30 +9,32 @@ afterEach(() => {
   mock.restore();
 });
 
-it("groups Streams and Podcasts in Media and respects individual visibility controls", () => {
+it("groups Streams, Minis, and Podcasts in Media and respects individual visibility controls", () => {
   spyOn(Mobile, "useIsMobile").mockReturnValue(false);
   const navigate = mock((href: string) => href);
-  const menu = (showPodcasts: boolean, pathname = "/podcasts/shows", showStreams = true) => (
+  const menu = (showPodcasts: boolean, pathname = "/podcasts/shows", showStreams = true, showMinis = true) => (
     <SidebarProvider>
-      <SidebarMediaSection showStreams={showStreams} showPodcasts={showPodcasts} pathname={pathname} onNavigate={navigate} />
+      <SidebarMediaSection showStreams={showStreams} showMinis={showMinis} showPodcasts={showPodcasts} pathname={pathname} onNavigate={navigate} />
     </SidebarProvider>
   );
   const view = render(menu(true));
   const media = within(screen.getByRole("list", { name: "Media" }));
   expect(screen.queryByText("Listen")).toBeNull();
-  const [streams, podcasts] = media.getAllByRole("button");
+  const [streams, minis, podcasts] = media.getAllByRole("button");
   expect(streams.textContent).toBe("Streams");
+  expect(minis.textContent).toBe("Minis");
   expect(podcasts.textContent).toBe("Podcasts");
   expect(podcasts.getAttribute("aria-current")).toBe("page");
   fireEvent.click(streams);
+  fireEvent.click(minis);
   fireEvent.click(podcasts);
-  expect(navigate.mock.calls).toEqual([["/media/streams"], ["/podcasts"]]);
+  expect(navigate.mock.calls).toEqual([["/media/streams"], ["/media/minis"], ["/podcasts"]]);
   view.rerender(menu(false, "/media/streams"));
   expect(streams.getAttribute("aria-current")).toBe("page");
   expect(media.queryByText("Podcasts")).toBeNull();
-  view.rerender(menu(true, "/podcasts", false));
+  view.rerender(menu(true, "/media/minis", false, true));
   expect(media.queryByText("Streams")).toBeNull();
-  expect(media.getByText("Podcasts")).toBeTruthy();
-  view.rerender(menu(false, "/podcasts", false));
+  expect(media.getByText("Minis").closest("button")?.getAttribute("aria-current")).toBe("page");
+  view.rerender(menu(false, "/podcasts", false, false));
   expect(screen.queryByText("Media")).toBeNull();
 });

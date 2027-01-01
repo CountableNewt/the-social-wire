@@ -28,6 +28,8 @@ final class PostManagementStore {
     private(set) var deleted = Set<String>()
     private(set) var edits: [String: Edit] = [:]
     private(set) var extendedBodies: [String: ExtendedPostBody] = [:]
+    private(set) var externalWebTiles: [String: WebTileReference] = [:]
+    private(set) var quotedWebTiles: [String: WebTileReference] = [:]
     private(set) var moderationLabels: [String: [TimelineLabel]] = [:]
     let relationships = SocialRelationshipStore()
     @ObservationIgnored private var accountAgeRequests: [String: Task<Date?, Never>] = [:]
@@ -123,6 +125,15 @@ final class PostManagementStore {
                 }
                 if let extended = ExtendedPostBody.resolve(record: record) {
                     extendedBodies[uri] = extended
+                }
+                if let externalTile = WebTileReference.fromExternalRecordEmbed(record["embed"]?.object) {
+                    externalWebTiles[uri] = externalTile
+                }
+                if let quotedTile = WebTileReference.fromQuotedRecordEmbed(
+                    embed: object["embed"]?.object,
+                    recordEmbed: record["embed"]?.object
+                ) {
+                    quotedWebTiles[uri] = quotedTile
                 }
             }
             object.values.forEach(ingest)

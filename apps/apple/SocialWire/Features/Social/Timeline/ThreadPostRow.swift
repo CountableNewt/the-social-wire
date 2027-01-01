@@ -121,11 +121,16 @@ struct ThreadPostRow: View {
                 }
 
                 if let externalEmbed = post.externalEmbed {
-                    ExternalEmbedView(embed: externalEmbed)
+                    ExternalEmbedView(
+                        embed: externalEmbed,
+                        webTileOverride: services.postManagement.externalWebTiles[post.uri]
+                    )
                 }
 
                 if let quote = post.quote {
                     QuotedPostView(quote: quote)
+                } else if let quotedWebTile = services.postManagement.quotedWebTiles[post.uri] {
+                    QuotedWebTileEmbedView(reference: quotedWebTile)
                 }
 
                 PostActionsView(post: post)

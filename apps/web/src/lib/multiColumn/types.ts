@@ -25,7 +25,8 @@ export type MultiColumnSectionId =
   | "tools:contentCalendar"
   | "tools:analytics"
   | "media:podcasts"
-  | "media:streams";
+  | "media:streams"
+  | "media:minis";
 
 /**
  * Account scope bound to a single pane:

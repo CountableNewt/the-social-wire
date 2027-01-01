@@ -706,6 +706,77 @@ final class SocialWireGatewayClient {
         return try JSONDecoder().decode(ComposerLinkPreviewMetadata.self, from: response.body)
     }
 
+    /// Resolves a validated DASL Web Tile (`ing.dasl.masl`) manifest via AppView XRPC.
+    func webTile(reference: WebTileReference, expectedViewer: String) async throws -> WebTileSocialMetadata? {
+        var query = ["uri": reference.uri]
+        if let cid = reference.cid, !cid.isEmpty {
+            query["cid"] = cid
+        }
+        let response = try await authorizedRequest(
+            method: "GET",
+            path: SocialWireXRPCMethod.getTile,
+            query: query,
+            body: nil,
+            contentType: nil,
+            expectedViewer: expectedViewer
+        )
+        if response.statusCode == 404 || response.statusCode == 422 { return nil }
+        guard response.statusCode == 200 else {
+            throw SocialWireError.badResponse("Web Tile could not load (\(response.statusCode)).")
+        }
+        let metadata = try JSONDecoder().decode(WebTileSocialMetadata.self, from: response.body)
+        guard metadata.isValid else { throw SocialWireError.invalidURL }
+        return metadata
+    }
+
+    /// Fetches a CID-verified DASL Web Tile resource blob via AppView XRPC.
+    func webTileResource(did: String, cid: String, expectedViewer: String) async throws -> Data {
+        let response = try await authorizedRequest(
+            method: "GET",
+            path: SocialWireXRPCMethod.getTileResource,
+            query: ["did": did, "cid": cid],
+            body: nil,
+            contentType: nil,
+            expectedViewer: expectedViewer
+        )
+        guard response.statusCode == 200 else {
+            throw SocialWireError.badResponse("Web Tile resource could not load (\(response.statusCode)).")
+        }
+        return response.body
+    }
+
+    /// Lists or searches public DASL Web Tiles from the Atmosphere index via AppView XRPC.
+    func listWebTiles(
+        query: String? = nil,
+        category: String? = nil,
+        cursor: String? = nil,
+        limit: Int = 24,
+        expectedViewer: String
+    ) async throws -> WebTileDirectoryPage {
+        var params: [String: String] = ["limit": String(limit)]
+        if let query = query?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
+            params["q"] = query
+        }
+        if let category = category?.trimmingCharacters(in: .whitespacesAndNewlines), !category.isEmpty {
+            params["category"] = category
+        }
+        if let cursor = cursor?.trimmingCharacters(in: .whitespacesAndNewlines), !cursor.isEmpty {
+            params["cursor"] = cursor
+        }
+        let response = try await authorizedRequest(
+            method: "GET",
+            path: SocialWireXRPCMethod.listTiles,
+            query: params,
+            body: nil,
+            contentType: nil,
+            expectedViewer: expectedViewer
+        )
+        guard response.statusCode == 200 else {
+            throw SocialWireError.badResponse("Minis directory could not load (\(response.statusCode)).")
+        }
+        return try JSONDecoder().decode(WebTileDirectoryPage.self, from: response.body)
+    }
+
     private struct ListsErrorEnvelope: Decodable { let message: String? }
 
     func standardReaderListsRequest<Value: Decodable>(method: String = "GET", path: String,

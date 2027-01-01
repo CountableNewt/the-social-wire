@@ -701,6 +701,7 @@ export function AppSidebar({
           />
           <SidebarMediaSection
             showStreams={navigation.streams}
+            showMinis={navigation.minis}
             showPodcasts={navigation.podcasts}
             pathname={pathname}
             onNavigate={href => { setOpenMobile(false); router.push(href); }}
@@ -809,6 +810,8 @@ export function AppSidebar({
       topics={topics}
       onOpenStreams={navigation.streams ? () => router.push("/media/streams") : undefined}
       streamsActive={pathname === "/media/streams"}
+      onOpenMinis={navigation.minis ? () => router.push("/media/minis") : undefined}
+      minisActive={pathname === "/media/minis"}
       onOpenPodcasts={navigation.podcasts ? () => router.push("/podcasts") : undefined}
       podcastsActive={pathname === "/podcasts" || pathname.startsWith("/podcasts/")}
       onOpenLists={navigation.lists ? () => setOpenMobile(true) : undefined}
