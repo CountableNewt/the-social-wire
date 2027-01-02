@@ -275,6 +275,9 @@ struct SettingsView: View {
                 } label: {
                     Label("Send Feedback", systemImage: "bubble.left.and.bubble.right")
                 }
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    LabeledContent("Version", value: version)
+                }
             }
         }
         .navigationTitle("Settings")
