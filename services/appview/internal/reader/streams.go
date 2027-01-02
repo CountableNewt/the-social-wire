@@ -194,7 +194,8 @@ func (s *service) refreshFeed(w http.ResponseWriter, r *http.Request) error {
 		return refreshPreparationError(err)
 	}
 	if handled {
-		// Private publishers are read fresh when the client reopens the feed.
+		// Private publishers are read when the client reopens the feed, at most
+		// privateFeedTTL stale.
 		// A background refresh must never enroll them in shared ingestion.
 		requested = publicationScopes(auth.DID, slices.DeleteFunc(slices.Clone(rows), isSkyreaderPrivate))
 	} else {

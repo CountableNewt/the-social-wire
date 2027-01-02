@@ -245,3 +245,52 @@ func TestPrepareUnreadRejectsInvalidSelections(t *testing.T) {
 		}
 	}
 }
+
+func TestPrepareReusesPrivateFeedButNotReadState(t *testing.T) {
+	s, ctx, items := bulkSelectionFixture(t)
+	source, calls := s.readPrivateRSS, 0
+	s.privateFeeds = newPrivateFeedCache()
+	s.readPrivateRSS = func(ctx context.Context, feed string) ([]thinstore.IndexedContentItem, error) {
+		calls++
+		return source(ctx, feed)
+	}
+	private := ingest.PrivateRSSArticleID(selectionFeed, "story")
+	prepare := func() []string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/xrpc/app.thesocialwire.appview.prepareReadState", strings.NewReader(`{"scope":{"kind":"subscribed"}}`))
+		r.Header.Set("Content-Type", "application/json")
+		if err := traceReadState("prepare", s.prepareReadState)(w, r); err != nil {
+			t.Fatal(err)
+		}
+		timing := w.Header().Get("Server-Timing")
+		for _, phase := range []string{"sidebar", "private_rss", "db", "read_state_total"} {
+			if !strings.Contains(timing, phase+";dur=") {
+				t.Fatalf("missing %s in %q", phase, timing)
+			}
+		}
+		if strings.Contains(timing, "http") {
+			t.Fatalf("timing exposes a feed: %q", timing)
+		}
+		var selection preparedSelection
+		if err := json.Unmarshal(w.Body.Bytes(), &selection); err != nil {
+			t.Fatal(err)
+		}
+		if selection.SubjectURIs == nil {
+			return nil
+		}
+		return *selection.SubjectURIs
+	}
+	if got := prepare(); !slices.Equal(got, []string{private, items[2]}) {
+		t.Fatalf("first selection %v", got)
+	}
+	if err := changeReadMark(ctx, s.db, testViewer, private, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := prepare(); slices.Contains(got, private) {
+		t.Fatalf("cached feed hid a new read mark: %v", got)
+	}
+	if calls != 1 {
+		t.Fatalf("downloaded the feed %d times", calls)
+	}
+}

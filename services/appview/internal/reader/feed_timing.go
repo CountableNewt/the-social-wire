@@ -20,7 +20,7 @@ type feedTimingKey struct{}
 type feedTiming struct {
 	*httpx.Recorder
 	started, phaseStart time.Time
-	phase               string
+	phase, total        string
 	timings             strings.Builder
 }
 
@@ -42,7 +42,7 @@ func (t *feedTiming) appendDuration(name string, duration time.Duration) {
 func (t *feedTiming) finish() {
 	now := time.Now()
 	t.appendDuration(t.phase, now.Sub(t.phaseStart))
-	t.appendDuration("appview_feed", now.Sub(t.started))
+	t.appendDuration(t.total, now.Sub(t.started))
 	t.Header().Add("Server-Timing", t.timings.String())
 }
 
@@ -63,7 +63,7 @@ func (t *feedTiming) Write(body []byte) (int, error) {
 func traceFeed(next httpx.Handler) httpx.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		start := time.Now()
-		t := &feedTiming{Recorder: httpx.Record(w), started: start, phaseStart: start, phase: "admission"}
+		t := &feedTiming{Recorder: httpx.Record(w), started: start, phaseStart: start, phase: "admission", total: "appview_feed"}
 		r = r.WithContext(context.WithValue(r.Context(), feedTimingKey{}, t))
 		err := next(t, r)
 		var typed *httpx.Error
@@ -82,6 +82,27 @@ func traceFeed(next httpx.Handler) httpx.Handler {
 			slog.WarnContext(r.Context(), "Feed request timing", "request_id", reqctx.RequestID(r.Context()),
 				"status", status, "server_timing", t.timings.String())
 		}
+		return err
+	}
+}
+
+// traceReadState always logs, unlike traceFeed: bulk marking is infrequent, and
+// a quiet success would otherwise leave no record of where its time went.
+func traceReadState(operation string, next httpx.Handler) httpx.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		start := time.Now()
+		t := &feedTiming{Recorder: httpx.Record(w), started: start, phaseStart: start, phase: "admission", total: "read_state_total"}
+		r = r.WithContext(context.WithValue(r.Context(), feedTimingKey{}, t))
+		err := next(t, r)
+		status := t.Status()
+		if !t.Written() {
+			t.finish()
+			if err != nil {
+				status = httpx.StatusOf(err)
+			}
+		}
+		slog.InfoContext(r.Context(), "Read-state request timing", "request_id", reqctx.RequestID(r.Context()),
+			"operation", operation, "status", status, "server_timing", t.timings.String())
 		return err
 	}
 }
