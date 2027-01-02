@@ -99,6 +99,8 @@ for (const service of ["latr-link", "semble"] as const) {
       value: { readLaterService: service, readLaterConnections: { semble: { collectionUri } } },
     });
     const latr = spyOn(LatrBookmarksClient.prototype, "save").mockResolvedValue({} as MergedLatrSave);
+    const lookup = spyOn(LatrBookmarksClient.prototype, "getBySubject").mockResolvedValue(undefined);
+    restores.push(() => lookup.mockRestore());
     const list = spyOn(LatrBookmarksClient.prototype, "listAll").mockResolvedValue([]);
     const semble = spyOn(SemblePDSClient.prototype, "saveUrl").mockResolvedValue({
       card: { uri: "card", cid: "c" }, link: { uri: "link", cid: "l" }, normalizedUrl: metadata.articleUrl,
@@ -109,10 +111,11 @@ for (const service of ["latr-link", "semble"] as const) {
     expect(button.previousElementSibling).toBe(screen.getByRole("link", { name: "Open Article" }));
     expect(list).not.toHaveBeenCalled();
     if (service === "latr-link") {
-      const lookup = spyOn(LatrBookmarksClient.prototype, "getBySubject")
+      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      lookup
         .mockResolvedValueOnce(undefined)
         .mockResolvedValueOnce({ subjectUri: metadata.articleUrl, state: "unread" } as MergedLatrSave);
-      restores.push(() => lookup.mockRestore());
+
       latr.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("lost response"));
       fireEvent.click(button);
       await screen.findByRole("alert");
@@ -130,5 +133,29 @@ for (const service of ["latr-link", "semble"] as const) {
       expect(latr.mock.calls[0][0]).toBe(metadata.articleUrl);
       expect(semble).not.toHaveBeenCalled();
     }
+  });
+}
+
+for (const [state, label] of [["unread", "Saved"], ["archived", "Archived"]] as const) {
+  it(`shares the ${label} status across Standard.site cards without loading the library`, async () => {
+    const f = fixture();
+    const metadata = {
+      documentUri: "at://did:plc:author/site.standard.document/story",
+      publicationUri: "at://did:plc:author/site.standard.publication/main",
+      authorDid: "did:plc:author", publicationName: "Example", publicationUrl: "https://example.test",
+      articleUrl: "https://example.test/article", title: "Article", description: "Summary",
+    };
+    f.qc.setQueryData(accountPreferencesQueryKey(f.oauth.did), { uri: `at://${f.oauth.did}/app.thesocialwire.preferences/self`, value: { readLaterService: "latr-link" } });
+    const lookup = spyOn(LatrBookmarksClient.prototype, "getBySubject")
+      .mockResolvedValue({ subjectUri: metadata.articleUrl, state } as MergedLatrSave);
+    const list = spyOn(LatrBookmarksClient.prototype, "listAll").mockResolvedValue([]);
+    restores.push(() => lookup.mockRestore(), () => list.mockRestore(), () => f.qc.clear());
+    render(<><StandardSiteReadLaterButton metadata={metadata} /><StandardSiteReadLaterButton metadata={metadata} /></>, { wrapper: f.wrapper });
+    const buttons = await screen.findAllByRole("button", { name: label });
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every(button => button.hasAttribute("disabled"))).toBe(true);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup).toHaveBeenCalledWith(metadata.articleUrl);
+    expect(list).not.toHaveBeenCalled();
   });
 }
