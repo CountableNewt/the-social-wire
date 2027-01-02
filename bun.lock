@@ -13,7 +13,7 @@
     },
     "apps/web": {
       "name": "web",
-      "version": "0.1.0",
+      "version": "1.14.2",
       "dependencies": {
         "@atproto/api": "^0.19.17",
         "@atproto/lex-cbor": "0.1.6",

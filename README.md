@@ -2,6 +2,10 @@
 
 A reader for the [standard.site](https://standard.site) publishing ecosystem, built on ATProto.
 
+## Versioning
+
+The website and Apple apps share a [Pride Versioning](https://pridever.org/) release number. In `PROUD.DEFAULT.SHAME`, bump the first number for releases we’re especially proud of, the second for regular releases, and the third for embarrassing fixes. Update `apps/web/package.json` and `MARKETING_VERSION` in `apps/apple/project.yml` together, refresh the Bun lockfile, and regenerate the Xcode project. Apple build numbers are independent.
+
 ## Overview
 
 The Social Wire lets you read publications from people you follow on Bluesky and the broader ATProto network. Your reading preferences — folders, publication organisation — are stored on your own ATProto PDS, not on our servers.
