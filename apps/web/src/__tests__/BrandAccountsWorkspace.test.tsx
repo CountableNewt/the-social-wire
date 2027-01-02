@@ -134,7 +134,7 @@ test("mention suggestions use the brand session and insert its selected handle",
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value: "Hello @person", selectionStart: 13 } });
   const option = await screen.findByRole("option", { name: /@person\.test$/ });
-  expect(people).toHaveBeenCalledWith(expect.objectContaining({ session: state.connection.session, moderation: expect.objectContaining({ userDid: brand }), kind: "people", query: "person" }));
+  expect(people).toHaveBeenCalledWith(expect.objectContaining({ session: state.connection.session, moderation: expect.objectContaining({ userDid: brand }), kind: "typeahead", query: "person" }));
   fireEvent.click(option); expect((input as HTMLTextAreaElement).value).toBe("Hello @person.test ");
 });
 test("callback failures give a recovery action without rendering untrusted URL messages", async () => {

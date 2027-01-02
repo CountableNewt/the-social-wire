@@ -25,7 +25,12 @@ export async function searchLoginHandles(
   signal?: AbortSignal
 ): Promise<LoginHandleSuggestion[]> {
   const query = loginHandleSearchQuery(value);
-  if (!query) return [];
+  return query ? searchActorTypeahead(query, signal) : [];
+}
+
+export async function searchActorTypeahead(value: string, signal?: AbortSignal): Promise<LoginHandleSuggestion[]> {
+  const query = value.trim().replace(/^@/, "");
+  if (!query || /[:/]/.test(query)) return [];
 
   const url = new URL(
     "/xrpc/app.bsky.actor.searchActorsTypeahead",
