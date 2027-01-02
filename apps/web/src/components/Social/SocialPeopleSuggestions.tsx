@@ -20,7 +20,7 @@ export const SocialPeopleSuggestions = forwardRef<PeopleSuggestionControl, { act
   const [active, setActive] = useState(0);
   useEffect(() => { const timer = setTimeout(() => setDebounced(query), 200); return () => clearTimeout(timer); }, [query]);
   const ready = debounced !== undefined && debounced === query;
-  const results = useSocialExplore(debounced ?? "", "people", ready ? moderation : undefined, actor);
+  const results = useSocialExplore(debounced ?? "", "typeahead", ready ? moderation : undefined, actor);
   const matches = results.data?.pages[0]?.actors;
   const actors = moderation && debounced === query ? (matches ?? []).filter(actor => {
     const decision = moderateProfile(actor, moderation).ui("profileList");
