@@ -13,6 +13,7 @@ afterEach(() => restores.splice(0).reverse().forEach(restore => restore()));
 function agent() {
   const calls = {
     configureLabelers: mock(() => {}),
+    profile: mock(async () => ({ data: actor })),
     suggestions: mock(async () => ({ data: { actors: [actor], cursor: "next" } })),
     actors: mock(async () => ({ data: { actors: [actor] } })),
     search: mock(async () => ({ data: { posts: [] } })),
@@ -21,7 +22,7 @@ function agent() {
     unread: mock(async () => ({ data: { count: 3 } })),
     seen: mock(async () => ({ success: true })),
   };
-  const instance = { configureLabelers: calls.configureLabelers, app: { bsky: { actor: { getSuggestions: calls.suggestions, searchActors: calls.actors }, feed: { searchPosts: calls.search, getPosts: calls.posts }, notification: { listNotifications: calls.notifications, getUnreadCount: calls.unread, updateSeen: calls.seen } } } };
+  const instance = { configureLabelers: calls.configureLabelers, app: { bsky: { actor: { getProfile: calls.profile, getSuggestions: calls.suggestions, searchActors: calls.actors }, feed: { searchPosts: calls.search, getPosts: calls.posts }, notification: { listNotifications: calls.notifications, getUnreadCount: calls.unread, updateSeen: calls.seen } } } };
   const create = spyOn(BaseClient, "createAuthenticatedAppViewAgent").mockReturnValue(instance as unknown as Agent);
   restores.push(() => create.mockRestore());
   return { ...calls, create };
@@ -31,6 +32,23 @@ function notification(reason = "reply", uri = "at://did:plc:other/app.bsky.feed.
 }
 
 describe("authenticated discovery clients", () => {
+  it("uses Waow for typeahead and only displays authenticated matching profiles", async () => {
+    const calls = agent();
+    const original = globalThis.fetch;
+    restores.push(() => { globalThis.fetch = original; });
+    const signal = new AbortController().signal;
+    globalThis.fetch = mock(async (input: URL, init: RequestInit) => {
+      expect(input.origin).toBe("https://typeahead.waow.tech");
+      expect(input.searchParams.get("q")).toBe("o");
+      expect(init.signal).toBe(signal);
+      return Response.json({ actors: [{ ...actor, handle: "stale.test" }, actor, { did: "did:plc:missing" }] });
+    }) as unknown as typeof fetch;
+    const page = await getSocialExplorePage({ session, moderation, query: "@o", kind: "typeahead", signal });
+    expect(page.actors).toEqual([actor]);
+    expect(calls.profile).toHaveBeenCalledTimes(2);
+    expect(calls.actors).not.toHaveBeenCalled();
+    expect(calls.suggestions).not.toHaveBeenCalled();
+  });
   it("requests real suggestions, post search and actor search with cancellation and labelers", async () => {
     const calls = agent();
     const signal = new AbortController().signal;

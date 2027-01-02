@@ -1,10 +1,11 @@
+import { searchActorTypeahead } from "./loginHandleTypeahead";
 import { validateSocialPostRecord } from "@/lib/socialPostRecord";
 import { type AppBskyActorDefs, type AppBskyFeedDefs, type AppBskyNotificationListNotifications, type ModerationOpts } from "@atproto/api";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { createAuthenticatedAppViewAgent, socialErrorMessage } from "./blueskySocialClient";
 import { socialReplyMetadata } from "./socialReplyMetadata";
 
-export type SocialExploreKind = "posts" | "people";
+export type SocialExploreKind = "posts" | "people" | "typeahead";
 export type SocialExplorePage = { posts: AppBskyFeedDefs.PostView[]; actors: AppBskyActorDefs.ProfileView[]; cursor?: string };
 export type SocialNotification = AppBskyNotificationListNotifications.Notification;
 export type SocialNotificationPage = { notifications: SocialNotification[]; posts: AppBskyFeedDefs.PostView[]; unavailablePostUris?: string[]; cursor?: string; seenAt?: string };
@@ -30,6 +31,22 @@ export async function getSocialExplorePage(args: { session: OAuthSession; modera
   const q = args.query.trim();
   const options = { signal: args.signal };
   const pagination = { cursor: args.cursor, limit: 25 };
+  if (args.kind === "typeahead") {
+    const candidates = await searchActorTypeahead(q, args.signal);
+    args.signal?.throwIfAborted();
+    // Waow supplies ranking. Only authenticated profiles carry viewer blocks and labels.
+    // Existing OAuth grants allow getProfile, not the batch getProfiles method.
+    const dids = [...new Set(candidates.map(actor => actor.did).filter(did => did?.startsWith("did:")))].slice(0, 6);
+    const profiles = await Promise.allSettled(dids.map(actor => agent.app.bsky.actor.getProfile({ actor }, options)));
+    args.signal?.throwIfAborted();
+    if (profiles.length && profiles.every(result => result.status === "rejected")) throw profiles[0].reason;
+    const actors = profiles.flatMap((result, index) => {
+      if (result.status !== "fulfilled" || result.value.data.did !== dids[index]) return [];
+      const { $type: _type, ...profile } = result.value.data;
+      return [profile];
+    });
+    return { actors, posts: [] };
+  }
   if (!q) {
     const result = await agent.app.bsky.actor.getSuggestions(pagination, options);
     return { actors: result.data.actors, posts: [], cursor: result.data.cursor };
