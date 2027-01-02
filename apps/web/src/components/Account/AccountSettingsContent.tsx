@@ -2,6 +2,7 @@
 
 import { BookOpen, ChevronDown, Database, Headphones, Palette, ShieldCheck, UserRound } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { version } from "../../../package.json";
 import { Button } from "@/components/ui/button";
 import { AccountProfileSettings } from "./AccountProfileSettings";
 import { SocialTerminologySettings } from "./SocialTerminologySettings";
@@ -121,6 +122,8 @@ export function AccountSettingsContent({ compact = false }: { compact?: boolean 
     }
   }, [selected, anchor, compact]);
 
+  const release = <p className="col-span-full px-2 py-3 text-xs tabular-nums text-muted-foreground">The Social Wire v{version}</p>;
+
   return <div id="settings" className={compact ? "min-w-0 w-full wrap-anywhere" : "@container/settings mx-auto flex min-h-0 min-w-0 wrap-anywhere w-full max-w-5xl flex-1 flex-col"}>
     <PersonalSpaceCleanupNotice />
     <div className={compact ? "px-3 py-2 sm:px-5" : "grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,auto)_minmax(0,1fr)] px-4 @[44rem]/settings:grid-cols-[minmax(12rem,max-content)_minmax(0,1fr)] @[44rem]/settings:grid-rows-1 @[44rem]/settings:gap-6 @[44rem]/settings:px-6"}>
@@ -128,6 +131,7 @@ export function AccountSettingsContent({ compact = false }: { compact?: boolean 
         {categories.map(({ id, label, Icon }) => <Button key={id} variant={selected === id ? "selected" : "ghost"} aria-pressed={selected === id} aria-controls={prefix + id} className="h-auto min-h-9 min-w-0 shrink-0 justify-start px-2 py-1.5 text-left whitespace-normal" onClick={() => selectCategory(id)}>
           <Icon aria-hidden="true" />{label}
         </Button>)}
+        {release}
       </nav>}
       <div ref={panel} className={compact ? "divide-y" : "min-h-0 min-w-0 overflow-y-auto overscroll-contain scroll-pt-4 pt-4 pb-[calc(1.5rem+var(--mobile-navigation-clearance,0px))]"}>
         {categories.map(({ id, label, summary, Icon, render }) => {
@@ -146,6 +150,7 @@ export function AccountSettingsContent({ compact = false }: { compact?: boolean 
             </section>
           </div>;
         })}
+        {compact && release}
       </div>
     </div>
   </div>;
