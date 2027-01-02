@@ -16,7 +16,7 @@ configs:
 settings:
   base:
     SWIFT_VERSION: 6.0
-    MARKETING_VERSION: 1.0
+    MARKETING_VERSION: 1.14.2
     CURRENT_PROJECT_VERSION: 1
     DEVELOPMENT_TEAM: G39TU2R26A
     CODE_SIGN_STYLE: Automatic
@@ -56,6 +56,7 @@ targets:
         CFBundleDisplayName: The Social Wire
         # Short bundle name (Settings, Spotlight, etc.); **`PRODUCT_NAME`** stays `SocialWire` for module / binary paths.
         CFBundleName: The Social Wire
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleURLTypes:
           - CFBundleURLName: com.samclemente.the-social-wire.oauth
             CFBundleURLSchemes:
@@ -149,6 +150,7 @@ targets:
       properties:
         CFBundleDisplayName: The Social Wire
         CFBundleName: The Social Wire
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleURLTypes:
           - CFBundleURLName: com.samclemente.the-social-wire.oauth
             CFBundleURLSchemes:
