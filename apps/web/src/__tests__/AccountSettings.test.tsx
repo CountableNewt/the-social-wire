@@ -188,6 +188,14 @@ test("read-history and import legacy hash changes open settings on the profile",
   }
 });
 
+for (const compact of [false, true]) {
+  test(`shows the release in ${compact ? "compact" : "full"} settings`, async () => {
+    const { version } = await import("../../package.json");
+    render(<AccountSettingsContent compact={compact} />);
+    expect(screen.getByText(`The Social Wire v${version}`)).toBeTruthy();
+  });
+}
+
 test("logout requires confirmation and Cancel keeps the account signed in", async () => {
   render(<AccountSettingsContent />);
   fireEvent.click(screen.getByRole("button", { name: "Account" }));

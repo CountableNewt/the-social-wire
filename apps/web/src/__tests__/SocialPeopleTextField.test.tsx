@@ -20,7 +20,7 @@ beforeEach(() => {
     spyOn(auth, "useAuth").mockReturnValue({ session: { did: moderation.userDid }, getOAuthSession: () => fakeOAuth } as ReturnType<typeof auth.useAuth>),
     spyOn(catalog, "useBlueskySocialCatalog").mockImplementation(() => ({ data: { moderation: safety } } as unknown as ReturnType<typeof catalog.useBlueskySocialCatalog>)),
     spyOn(discovery, "useSocialExplore").mockImplementation((query, _kind, safety) => {
-      if (safety) queries.push(query);
+      if (safety) { expect(_kind).toBe("typeahead"); queries.push(query); }
       return { data: { pages: [{ actors: [{ did: "did:plc:alice", handle: "alice.test", displayName: "Alice" }, { did: "did:plc:bob", handle: "bob.test", displayName: "Bob" }, { did: "did:plc:blocked", handle: "blocked.test", displayName: "Blocked", viewer: { blocking: "at://did:plc:viewer/app.bsky.graph.block/example" } }] }] } } as unknown as ReturnType<typeof discovery.useSocialExplore>;
     }),
     spyOn(marketData, "searchMarketSymbols").mockImplementation(async (_session, q) => {
