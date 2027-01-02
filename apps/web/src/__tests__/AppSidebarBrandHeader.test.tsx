@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
+import * as appEnv from "@/lib/appEnv";
 import * as NextImage from "next/image";
 import type { ImageProps } from "next/image";
 
@@ -21,6 +22,20 @@ describe("AppSidebarBrandHeader", () => {
     restoreImageSpy = undefined;
   });
 
+  for (const env of ["dev", "prod", "local", "test"]) {
+    it(`shows the sidebar version only in dev (environment ${env})`, async () => {
+      const { AppSidebarBrandHeader } = await import("@/components/AppSidebar/AppSidebarBrandHeader");
+      const { version } = await import("../../package.json");
+      const environment = spyOn(appEnv, "getAppEnv").mockReturnValue(env);
+      try {
+        render(<AppSidebarBrandHeader />);
+        expect(Boolean(screen.queryByText(`v${version}`))).toBe(env === "dev");
+      } finally {
+        environment.mockRestore();
+      }
+    });
+  }
+
   it("places the logo and unclipped title on one row without status badges or actions", async () => {
     const { AppSidebarBrandHeader } = await import(
       "@/components/AppSidebar/AppSidebarBrandHeader"
@@ -39,8 +54,6 @@ describe("AppSidebarBrandHeader", () => {
     expect(logo?.className).toContain("row-start-1");
     expect(title.className).toContain("whitespace-nowrap");
     expect(title.className).not.toContain("truncate");
-    const { version } = await import("../../package.json");
-    expect(screen.getByText(`v${version}`)).toBeTruthy();
     expect(screen.queryByText("Beta")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });

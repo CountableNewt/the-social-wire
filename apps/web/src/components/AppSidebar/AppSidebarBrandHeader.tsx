@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { version } from "../../../package.json";
 
+import { getAppEnv } from "@/lib/appEnv";
 import { SidebarHeader } from "@/components/ui/sidebar";
 
 export function AppSidebarBrandHeader() {
@@ -28,9 +29,11 @@ export function AppSidebarBrandHeader() {
         <span className="col-start-2 whitespace-nowrap text-[13px] font-bold leading-tight tracking-[-0.02em] text-sidebar-foreground">
           The Social Wire
         </span>
-        <span className="text-[11px] tabular-nums text-sidebar-foreground/65">
-          v{version}
-        </span>
+        {getAppEnv() === "dev" && (
+          <span className="text-[11px] tabular-nums text-sidebar-foreground/65">
+            v{version}
+          </span>
+        )}
       </div>
     </SidebarHeader>
   );
