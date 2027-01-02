@@ -273,6 +273,9 @@ function useBookmarkMutation(action: "delete" | "archive" | "unarchive") {
     },
     onError: (_error, _params, context) =>
       restoreLatrSaveQueries(qc, context, clients?.saveKeys),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: articleStatusKey(clients?.did) });
+    },
     onSettled: () => {
       invalidateLatrSaveQueries(qc, clients?.saveKeys);
     },
@@ -393,6 +396,12 @@ export function useSaveReadLaterEntryMutation(options?: { confirmSlowSave?: bool
         restoreLatrSaveQueries(qc, context.snapshot, clients?.saveKeys);
       }
     },
+    onSuccess: (_data, params, context) => {
+      if (context?.provider === "latr-gateway" && clients) {
+        const { subject } = resolveReadLaterSaveTarget(params);
+        qc.setQueryData([...articleStatusKey(clients.did), subject], "Saved");
+      }
+    },
     onSettled: (_data, _error, _params, context) => {
       if (context?.provider === "semble") {
         const viewerDid = sembleWriter?.viewerDid;
@@ -411,6 +420,33 @@ export function useSaveReadLaterEntryMutation(options?: { confirmSlowSave?: bool
       void qc.invalidateQueries({ queryKey: clients?.tagsKey ?? LATR_TAGS_QUERY_KEY });
     },
   });
+}
+
+function articleStatusKey(did?: string) {
+  return ["latrArticleStatus", did] as const;
+}
+
+/** Feed cards must never download or migrate the viewer's bookmark library. */
+export function useArticleBookmarkStatus(entryId: string, url: string, ready: boolean) {
+  const clients = useReadLaterClients();
+  const usingSemble = useConfiguredReadLaterService().serviceId === "semble";
+  const cached = useEntryIsLatrSaved(entryId, url, { cacheOnly: true });
+  const { subject } = resolveReadLaterSaveTarget({ entryId, url });
+  const status = useQuery({
+    queryKey: [...articleStatusKey(clients?.did), subject],
+    enabled: ready && !usingSemble && !!clients && !!subject,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      const row = await clients!.bookmarks.getBySubject(subject);
+      return row ? (row.state === "archived" ? "Archived" : "Saved") : null;
+    },
+  });
+  return {
+    usingSemble,
+    checking: !usingSemble && status.isLoading && !cached,
+    label: !usingSemble && status.data !== undefined ? status.data : cached ? "Saved" : null,
+  };
 }
 
 export function useEntryIsLatrSaved(
