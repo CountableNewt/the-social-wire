@@ -39,6 +39,8 @@ describe("AppSidebarBrandHeader", () => {
     expect(logo?.className).toContain("row-start-1");
     expect(title.className).toContain("whitespace-nowrap");
     expect(title.className).not.toContain("truncate");
+    const { version } = await import("../../package.json");
+    expect(screen.getByText(`v${version}`)).toBeTruthy();
     expect(screen.queryByText("Beta")).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });

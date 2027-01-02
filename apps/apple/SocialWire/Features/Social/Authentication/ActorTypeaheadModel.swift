@@ -25,7 +25,9 @@ final class ActorTypeaheadModel {
             ]
             guard let url = components.url else { return }
             var request = URLRequest(url: url)
-            request.setValue("TheSocialWire/1.0", forHTTPHeaderField: "X-Client")
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                request.setValue("TheSocialWire/\(version)", forHTTPHeaderField: "X-Client")
+            }
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   let http = response as? HTTPURLResponse,
                   200..<300 ~= http.statusCode,
